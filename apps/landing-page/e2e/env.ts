@@ -28,6 +28,10 @@ export const TURNSTILE_TOKEN = 'e2e-turnstile-token';
 export const APP_ENV: Record<string, string> = {
   // Turns off the Astro dev toolbar (astro.config.mjs).
   E2E: '1',
+  // Session times are formatted on the server, in Richmond time. Running the
+  // server far from Eastern makes a formatter that forgets the time zone show
+  // the wrong hour, on a developer's laptop in Richmond as well as on CI.
+  TZ: 'Pacific/Auckland',
   // Momence v1 (events, teachers, products) -> mock server
   MOMENCE_HOST_ID: 'e2e',
   MOMENCE_API_TOKEN: 'e2e',

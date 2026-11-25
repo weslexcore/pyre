@@ -97,26 +97,47 @@ test('Escape leaves the count as it was', async ({ page, db }, testInfo) => {
 });
 
 test(
-  'dropping to the re-order level tells the admins',
+  'dropping to the re-order level tells the admins, once per drop',
   { tag: DESKTOP_ONLY_TAG },
   async ({ page, db }, testInfo) => {
     const name = uniqueTag(testInfo, 'Electrolytes');
     const id = await seedItem(db, { name, in_stock: 10, reorder_at: 5 });
+    const count = async (in_stock: number) => {
+      const response = await page.request.patch(`/api/admin/inventory?id=${id}`, {
+        data: { in_stock },
+      });
+      expect(response.status()).toBe(200);
+    };
+    // The admin's low-stock alerts for this item. The PATCH awaits the
+    // notifier, so each answer is final when the count returns. A new alert
+    // supersedes the unread old one, so a fresh alert shows as a new row id.
+    const alertsToAdmin = async () => {
+      const { data } = await db
+        .from('staff_notifications')
+        .select('id')
+        .eq('source_id', id)
+        .eq('kind', 'inventory_low')
+        .eq('recipient_email', ADMIN.email);
+      return (data ?? []).map((n) => n.id as string);
+    };
 
-    const response = await page.request.patch(`/api/admin/inventory?id=${id}`, {
-      data: { in_stock: 4 },
-    });
-    expect(response.status()).toBe(200);
+    // Still above the level: nobody is told. Then it crosses: one alert.
+    await count(8);
+    expect(await alertsToAdmin()).toEqual([]);
+    await count(4);
+    const first = await alertsToAdmin();
+    expect(first).toHaveLength(1);
 
-    await expect
-      .poll(async () => {
-        const { data } = await db
-          .from('staff_notifications')
-          .select('recipient_email, kind')
-          .eq('source_id', id);
-        return (data ?? []).map((n) => `${n.kind}:${n.recipient_email}`);
-      })
-      .toContain(`inventory_low:${ADMIN.email}`);
+    // Already low: a further drop is not news, and the alert is left as it was.
+    await count(3);
+    expect(await alertsToAdmin()).toEqual(first);
+
+    // Restocked, then low again: that is news.
+    await count(10);
+    await count(2);
+    const second = await alertsToAdmin();
+    expect(second).toHaveLength(1);
+    expect(second).not.toEqual(first);
   }
 );
 

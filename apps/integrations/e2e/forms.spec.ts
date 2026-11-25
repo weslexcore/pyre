@@ -3,6 +3,7 @@
 
 import { allowConsole, DESKTOP_ONLY_TAG } from '@pyre/e2e-utils';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { APP_URL } from './ports';
 import { expect, open, test } from './test';
 
 const TITLE_QUESTION = { kind: 'builtin', key: 'title', label: null, hint: null, required: true };
@@ -79,24 +80,59 @@ test('a staff-only form sends visitors to sign in', async ({ page, db }) => {
 });
 
 test.describe('the submit API', { tag: DESKTOP_ONLY_TAG }, () => {
+  // Answers travel under the question id: '$title' for the builtin title
+  // (questionId in lib/boards/forms). A body that is otherwise valid makes each
+  // guard the only thing that can refuse it.
+  const answers = (title: string) => ({ $title: title });
+  const cardCount = async (db: SupabaseClient, boardId: string) =>
+    (await db.from('board_cards').select('id', { count: 'exact', head: true }).eq('board_id', boardId))
+      .count;
+
+  test('takes a well-formed submission', async ({ request, db }) => {
+    const { slug, boardId } = await seedForm(db);
+    const response = await request.post(`/api/forms/${slug}`, {
+      data: { answers: answers('Leaky tap'), startedAt: Date.now() - 60_000 },
+    });
+    expect(response.status()).toBe(201);
+    expect(await cardCount(db, boardId)).toBe(1);
+  });
+
   test('quietly drops a bot that fills the hidden field', async ({ request, db }) => {
     const { slug, boardId } = await seedForm(db);
     const response = await request.post(`/api/forms/${slug}`, {
-      data: { answers: { title: 'spam' }, startedAt: Date.now() - 60_000, website: 'http://spam' },
+      data: { answers: answers('spam'), startedAt: Date.now() - 60_000, website: 'http://spam' },
     });
     expect(response.status()).toBe(200);
-    const { count } = await db
-      .from('board_cards')
-      .select('id', { count: 'exact', head: true })
-      .eq('board_id', boardId);
-    expect(count).toBe(0);
+    expect(await response.json()).toMatchObject({ ok: true });
+    expect(await cardCount(db, boardId)).toBe(0);
   });
 
   test('refuses a form sent too fast', async ({ request, db }) => {
-    const { slug } = await seedForm(db);
+    const { slug, boardId } = await seedForm(db);
     const response = await request.post(`/api/forms/${slug}`, {
-      data: { answers: { title: 'hurried' }, startedAt: Date.now() },
+      data: { answers: answers('hurried'), startedAt: Date.now() },
     });
     expect(response.status()).toBe(400);
+    expect(await response.json()).toEqual({ error: 'Please take a moment and try again' });
+    expect(await cardCount(db, boardId)).toBe(0);
+  });
+
+  test('refuses a closed form', async ({ request, db }) => {
+    const { slug, boardId } = await seedForm(db, { enabled: false });
+    const response = await request.post(`/api/forms/${slug}`, {
+      data: { answers: answers('too late'), startedAt: Date.now() - 60_000 },
+    });
+    expect(response.status()).toBe(410);
+    expect(await cardCount(db, boardId)).toBe(0);
+  });
+
+  test('a staff-only form refuses an anonymous caller', async ({ request, db }) => {
+    const { slug, boardId } = await seedForm(db, { access: 'admin' });
+    const response = await request.post(`/api/forms/${slug}`, {
+      headers: { origin: APP_URL },
+      data: { answers: answers('sneaky'), startedAt: Date.now() - 60_000 },
+    });
+    expect(response.status()).toBe(401);
+    expect(await cardCount(db, boardId)).toBe(0);
   });
 });

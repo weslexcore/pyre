@@ -31,9 +31,16 @@ test.describe('signed in without admin access', () => {
   });
 });
 
-test('the admin API refuses an anonymous caller', { tag: DESKTOP_ONLY_TAG }, async ({
-  request,
-}) => {
-  const response = await request.get('/api/admin/check');
-  expect(response.status()).toBe(401);
-});
+// Each admin route checks the caller itself, so each one is tried.
+for (const path of [
+  '/api/admin/check',
+  '/api/admin/webhook-logs',
+  '/api/admin/webhook-stats',
+  '/api/admin/campaign-performance',
+  '/api/admin/mailchimp-tags',
+]) {
+  test(`${path} refuses an anonymous caller`, { tag: DESKTOP_ONLY_TAG }, async ({ request }) => {
+    const response = await request.get(path);
+    expect(response.status()).toBe(401);
+  });
+}

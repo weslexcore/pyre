@@ -52,6 +52,26 @@ test.describe('mailing-list sign-up', { tag: DESKTOP_ONLY_TAG }, () => {
     expect(data).toEqual([{ lists: ['newsletter', 'volunteer'], source: 'promo_popup' }]);
   });
 
+  // A volunteer sign-up carries the newsletter too, so only this order shows
+  // whether a repeat sign-up merges lists or overwrites them.
+  test('a later newsletter sign-up keeps a volunteer on the volunteer list', async ({
+    request,
+    db,
+  }, testInfo) => {
+    const email = uniqueEmail(testInfo, 'volunteer-first');
+    await subscribe(request, { email, list: 'volunteer', source: 'volunteer' });
+    expect(
+      (await subscribe(request, { email, list: 'newsletter', source: 'website_form' })).status()
+    ).toBe(200);
+    const { data } = await db
+      .from('newsletter_subscribers')
+      .select('lists, source')
+      .eq('email', email);
+    expect(data).toHaveLength(1);
+    expect([...(data?.[0]?.lists ?? [])].sort()).toEqual(['newsletter', 'volunteer']);
+    expect(data?.[0]?.source).toBe('volunteer');
+  });
+
   test('an address that opted out stays suppressed', async ({ request, db }, testInfo) => {
     const email = uniqueEmail(testInfo, 'opted-out');
     await db

@@ -25,6 +25,19 @@ async function openForm(page: Page) {
   return form;
 }
 
+/**
+ * Counts the page's calls to the mailing-list route. The drop tests use it to
+ * prove the form itself held a bot back: the route would also discard one,
+ * so the upstream log alone can't tell which layer did.
+ */
+function routeCalls(page: Page) {
+  const calls: string[] = [];
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname === '/api/mailing-list') calls.push(request.method());
+  });
+  return calls;
+}
+
 const success = (page: Page) =>
   page.locator('#signup [data-signup-success]').filter({ visible: true });
 const error = (page: Page) => page.locator('#signup [data-signup-error]').filter({ visible: true });
@@ -139,16 +152,21 @@ test.describe('when the integrations service is down', () => {
 });
 
 test('rejects an invalid email without sending anything', async ({ page }, testInfo) => {
+  const calls = routeCalls(page);
   const form = await openForm(page);
 
   await form.locator('[data-signup-email]').fill(`not-an-email-${testInfo.testId}`);
   await waitForFormReady(form);
   await form.getByRole('button', { name: /join/i }).click();
 
+  // The route answers with the same copy, so only the request count shows
+  // the form caught it.
   await expect(error(page)).toHaveText('Please enter a valid email.');
+  expect(calls).toHaveLength(0);
 });
 
 test('silently drops a bot: filled honeypot', async ({ page }, testInfo) => {
+  const calls = routeCalls(page);
   const address = uniqueEmail(testInfo, 'bot-honeypot');
   const form = await openForm(page);
 
@@ -161,11 +179,13 @@ test('silently drops a bot: filled honeypot', async ({ page }, testInfo) => {
 
   // Give a real submission time to have happened, then check it didn't.
   await page.waitForTimeout(1_000);
+  expect(calls).toHaveLength(0);
   expect(await forwarded(address)).toHaveLength(0);
   await expect(success(page)).toHaveCount(0);
 });
 
 test('silently drops a bot: submitted too fast', async ({ page }, testInfo) => {
+  const calls = routeCalls(page);
   const address = uniqueEmail(testInfo, 'bot-fast');
   const form = await openForm(page);
 
@@ -178,10 +198,13 @@ test('silently drops a bot: submitted too fast', async ({ page }, testInfo) => {
   await form.getByRole('button', { name: /join/i }).click();
 
   await page.waitForTimeout(1_000);
+  expect(calls).toHaveLength(0);
   expect(await forwarded(address)).toHaveLength(0);
+  await expect(success(page)).toHaveCount(0);
 });
 
 test('silently drops a bot: no input from any device', async ({ page }, testInfo) => {
+  const calls = routeCalls(page);
   const address = uniqueEmail(testInfo, 'bot-script');
   const form = await openForm(page);
 
@@ -195,6 +218,7 @@ test('silently drops a bot: no input from any device', async ({ page }, testInfo
   await form.evaluate((el: HTMLFormElement) => el.requestSubmit());
 
   await page.waitForTimeout(1_000);
+  expect(calls).toHaveLength(0);
   expect(await forwarded(address)).toHaveLength(0);
   await expect(success(page)).toHaveCount(0);
 });
@@ -204,6 +228,23 @@ test.describe('the route on its own', () => {
     const address = uniqueEmail(testInfo, 'route-fast');
     const response = await request.post('/api/mailing-list', {
       data: { email: address, form_timestamp: String(Date.now()), turnstileToken: 'x' },
+    });
+    expect(response.status()).toBe(200);
+    expect(await response.json()).toEqual({ ok: true, result: 'subscribed' });
+    expect(await forwarded(address)).toHaveLength(0);
+  });
+
+  test('tells a bot that fills a honeypot it worked, and sends nothing', async ({
+    request,
+  }, testInfo) => {
+    const address = uniqueEmail(testInfo, 'route-honeypot');
+    const response = await request.post('/api/mailing-list', {
+      data: {
+        email: address,
+        website_url: 'https://spam.example',
+        form_timestamp: String(Date.now() - 10_000),
+        turnstileToken: 'x',
+      },
     });
     expect(response.status()).toBe(200);
     expect(await response.json()).toEqual({ ok: true, result: 'subscribed' });

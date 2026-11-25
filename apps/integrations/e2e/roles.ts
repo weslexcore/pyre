@@ -119,6 +119,15 @@ export const SCHEDULE_VIEWER: Role = {
   storageState: state('schedule-viewer'),
 };
 
+/** Writes newsletters (holds the page) but is not an admin, so cannot send one. */
+export const NEWSLETTER_EDITOR: Role = {
+  email: 'e2e-newsletter-editor@e2e.test',
+  displayName: 'Nico Newsletter',
+  isAdmin: false,
+  pages: ['/admin/newsletters'],
+  storageState: state('newsletter-editor'),
+};
+
 /** On the roster (scheduled) but with no dashboard access. */
 export const ROSTER_ONLY: Role = {
   email: 'e2e-roster@e2e.test',
@@ -153,6 +162,7 @@ export const ROLES: Role[] = [
   MANAGER,
   SCHEDULER,
   SCHEDULE_VIEWER,
+  NEWSLETTER_EDITOR,
   ROSTER_ONLY,
   ...defaultProjects().flatMap((project) =>
     (['link', 'code'] as const).map((purpose) => signInRole(project.name ?? 'default', purpose))

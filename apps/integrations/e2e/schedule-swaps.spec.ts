@@ -73,10 +73,16 @@ test.describe('swaps', { tag: DESKTOP_ONLY_TAG }, () => {
     expect(await assignee(db, shiftB.id)).toEqual([await staffId(STAFF)]);
     const { data: sub } = await db
       .from('sub_requests')
-      .select('status')
+      .select('status, claimed_by_staff_id')
       .eq('shift_id', shiftA.id)
       .single();
-    expect((sub as { status: string }).status).not.toBe('open');
+    expect(sub).toEqual({ status: 'claimed', claimed_by_staff_id: await staffId(STAFF_2) });
+    const { data: offer } = await db
+      .from('sub_swap_offers')
+      .select('status')
+      .eq('id', offerId)
+      .single();
+    expect(offer).toEqual({ status: 'accepted' });
   });
 
   test('declining leaves both shifts as they were', async ({
@@ -99,6 +105,13 @@ test.describe('swaps', { tag: DESKTOP_ONLY_TAG }, () => {
       .eq('id', offerId)
       .single();
     expect((offer as { status: string }).status).toBe('declined');
+    // The sub request stays open for someone else to take.
+    const { data: sub } = await db
+      .from('sub_requests')
+      .select('status')
+      .eq('shift_id', shiftA.id)
+      .single();
+    expect(sub).toEqual({ status: 'open' });
     expect(await assignee(db, shiftA.id)).toEqual([await staffId(STAFF)]);
     expect(await assignee(db, shiftB.id)).toEqual([await staffId(STAFF_2)]);
   });
@@ -129,7 +142,9 @@ test.describe('swaps', { tag: DESKTOP_ONLY_TAG }, () => {
     const shiftA = await seedShift({ staff: [STAFF], daysAhead: day });
     const shiftB = await seedShift({ staff: [STAFF], daysAhead: day + 1 });
     const sam = await as(STAFF);
-    await sam.post('/api/admin/shift-sub', { data: { shiftId: shiftA.id } });
+    expect((await sam.post('/api/admin/shift-sub', { data: { shiftId: shiftA.id } })).status()).toBe(
+      201
+    );
     const { data: sub } = await db
       .from('sub_requests')
       .select('id')
@@ -140,5 +155,6 @@ test.describe('swaps', { tag: DESKTOP_ONLY_TAG }, () => {
       data: { subId: (sub as { id: string }).id, shiftId: shiftB.id },
     });
     expect(response.status()).toBe(400);
+    expect((await response.json()).error).toMatch(/your own sub request/);
   });
 });

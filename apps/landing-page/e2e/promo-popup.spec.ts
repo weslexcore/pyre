@@ -35,8 +35,8 @@ async function open(page: Page, path: string) {
 test('appears after its delay, folds into a tab when closed, and reopens from it after a reload', async ({
   page,
 }) => {
-  test.skip(!popup, 'No popup is live');
-  if (!popup?.promoText) return;
+  test.skip(!popup?.promoText, 'No popup with promo text is live');
+  if (!popup?.promoText) return; // narrows the type; test.skip has already ended the test
 
   // Installed, the fake clock still runs in real time; pausing it means a
   // slow page load can't use up the delay before the first check.

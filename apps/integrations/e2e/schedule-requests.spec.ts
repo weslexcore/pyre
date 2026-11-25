@@ -115,6 +115,18 @@ test.describe('changing your hours', { tag: DESKTOP_ONLY_TAG }, () => {
       .select('id')
       .eq('assignment_id', assignmentId)
       .single();
+    // Hours feed pay: staff can't approve their own.
+    const selfApproved = await (await as(STAFF)).patch('/api/admin/hours-change-requests', {
+      data: { id: (request as { id: string }).id, action: 'approve' },
+    });
+    expect(selfApproved.status()).toBe(403);
+    const { data: unchanged } = await db
+      .from('shift_assignments')
+      .select('starts_at')
+      .eq('id', assignmentId)
+      .single();
+    expect(unchanged).toEqual({ starts_at: '10:00:00' });
+
     const approved = await (await as(MANAGER)).patch('/api/admin/hours-change-requests', {
       data: { id: (request as { id: string }).id, action: 'approve' },
     });
@@ -164,6 +176,10 @@ test.describe('changing the schedule', { tag: DESKTOP_ONLY_TAG }, () => {
         data: { id: shift.id, label: `${shift.label} (moved)` },
       });
       expect(edited.status(), await edited.text()).toBe(200);
+      const { data: saved } = await db.from('shifts').select('label').eq('id', shift.id).single();
+      expect(saved).toEqual({ label: `${shift.label} (moved)` });
+      const { data: made } = await db.from('shifts').select('id').eq('label', label);
+      expect(made).toHaveLength(1);
     } finally {
       await db.from('shifts').delete().eq('label', label);
     }
@@ -171,8 +187,13 @@ test.describe('changing the schedule', { tag: DESKTOP_ONLY_TAG }, () => {
 });
 
 test.describe('calendar feed', { tag: DESKTOP_ONLY_TAG }, () => {
-  test('your feed lists your shifts by its secret link', async ({ as, request, seedShift }) => {
+  test('your feed lists your shifts, and only yours, by its secret link', async ({
+    as,
+    request,
+    seedShift,
+  }) => {
     const shift = await seedShift({ staff: [STAFF] });
+    const theirs = await seedShift({ staff: [STAFF_2] });
     const urls = await (await (await as(STAFF)).get('/api/admin/calendar-feed')).json();
     expect(urls.teamFeedUrl).toBeNull();
 
@@ -180,7 +201,9 @@ test.describe('calendar feed', { tag: DESKTOP_ONLY_TAG }, () => {
     const feed = await request.get(new URL(urls.feedUrl).pathname + new URL(urls.feedUrl).search);
     expect(feed.status()).toBe(200);
     expect(feed.headers()['content-type']).toContain('text/calendar');
-    expect(await feed.text()).toContain(shift.label);
+    const body = await feed.text();
+    expect(body).toContain(shift.label);
+    expect(body).not.toContain(theirs.label);
 
     const team = await request.get(
       `${new URL(urls.feedUrl).pathname}${new URL(urls.feedUrl).search}&scope=team`
@@ -188,13 +211,15 @@ test.describe('calendar feed', { tag: DESKTOP_ONLY_TAG }, () => {
     expect(team.status()).toBe(403);
   });
 
-  test('a manager gets the team feed', async ({ as, request }) => {
+  test("a manager's team feed lists everyone's shifts", async ({ as, request, seedShift }) => {
+    const theirs = await seedShift({ staff: [STAFF_2] });
     const urls = await (await (await as(MANAGER)).get('/api/admin/calendar-feed')).json();
     expect(urls.teamFeedUrl).toBeTruthy();
     const team = await request.get(
       new URL(urls.teamFeedUrl).pathname + new URL(urls.teamFeedUrl).search
     );
     expect(team.status()).toBe(200);
+    expect(await team.text()).toContain(theirs.label);
   });
 
   test('an unknown token finds nothing', async ({ request }) => {

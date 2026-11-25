@@ -6,7 +6,13 @@
 // answered with the same success as a real one.
 
 import type { Page } from '@playwright/test';
-import { allowConsole, stubJson, TURNSTILE_SOLVED, uniqueEmail } from '@pyre/e2e-utils';
+import {
+  allowConsole,
+  stubJson,
+  stubTurnstile,
+  TURNSTILE_SOLVED,
+  uniqueEmail,
+} from '@pyre/e2e-utils';
 import { UPSTREAM_EMAIL_LABEL } from './mock-server/integrations-fixtures';
 import { expect, test, upstreamRequests, waitForFormReady } from './test';
 
@@ -77,6 +83,23 @@ test('a bot that fills a honeypot is told it worked, and nothing is sent', async
 
   await expect(success(page)).toBeVisible();
   expect(await upstreamRequests(UPSTREAM, (body) => body.email === email)).toHaveLength(0);
+});
+
+test.describe('when the security check fails', () => {
+  test.use({ consoleAllowlist: allowConsole(/status of 400/) });
+
+  test('says so and sends nothing', async ({ page }, testInfo) => {
+    // A token the mock siteverify rejects.
+    await stubTurnstile(page, 'forged-token');
+    const email = uniqueEmail(testInfo, 'perk-forged');
+    await page.goto('/perks');
+    await fill(page, { partner: 'bft', email });
+    await submitButton(page).click();
+
+    await expect(error(page)).toHaveText('Security check failed. Please try again.');
+    await expect(success(page)).toBeHidden();
+    expect(await upstreamRequests(UPSTREAM, (body) => body.email === email)).toHaveLength(0);
+  });
 });
 
 test.describe('when the partner is not taking requests', () => {

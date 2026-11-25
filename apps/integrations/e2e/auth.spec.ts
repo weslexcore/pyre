@@ -2,8 +2,9 @@
 // back to where someone was going, sign-in by password and by emailed link,
 // and sign-out.
 
-import { allowConsole, emailLinks, mailpitClient } from '@pyre/e2e-utils';
+import { allowConsole, DESKTOP_ONLY_TAG, emailLinks, mailpitClient } from '@pyre/e2e-utils';
 import { SUPABASE } from './env';
+import { APP_URL } from './ports';
 import { PASSWORD, ROSTER_ONLY, signInRole, WATER_STAFF } from './roles';
 import { expect, open, openAdminMenu, test } from './test';
 
@@ -100,6 +101,38 @@ test.describe('signed in', () => {
     await page.goto('/admin/water');
     await expect(page).toHaveURL(/\/\?returnUrl=/);
   });
+});
+
+// ROSTER_ONLY is on the staff list (they get scheduled) and has a real
+// password, but holds no pages: neither way of signing in lets them in.
+test('someone on the roster without dashboard access cannot sign in', {
+  tag: DESKTOP_ONLY_TAG,
+}, async ({ request }) => {
+  const since = new Date();
+  const headers = { origin: APP_URL };
+
+  const password = await request.post('/api/auth/password', {
+    headers,
+    data: { email: ROSTER_ONLY.email, password: PASSWORD },
+  });
+  expect(password.status()).toBe(400);
+  expect(await password.json()).toEqual({ error: 'Email or password is incorrect.' });
+  expect(password.headers()['set-cookie'] ?? '').not.toMatch(/sb-/);
+
+  // A link request is answered like any other, so it can't probe the roster,
+  // and no link is sent.
+  const link = await request.post('/api/auth/login', {
+    headers,
+    data: { email: ROSTER_ONLY.email },
+  });
+  expect(link.status()).toBe(200);
+  expect(await link.json()).toEqual({ ok: true });
+  // Give a real send the time to land, then check none did.
+  await new Promise((resolve) => setTimeout(resolve, 1_500));
+  const sent = (await mailpit.messagesTo(ROSTER_ONLY.email)).filter(
+    (message) => new Date(message.Created).getTime() >= since.getTime() - 1_000
+  );
+  expect(sent).toEqual([]);
 });
 
 test.describe('signed in without dashboard access', () => {

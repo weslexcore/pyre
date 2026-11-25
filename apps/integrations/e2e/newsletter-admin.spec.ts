@@ -4,7 +4,7 @@
 
 import { allowConsole, DESKTOP_ONLY_TAG, uniqueEmail, uniqueTag } from '@pyre/e2e-utils';
 import { EMAIL_MEDIA_MAX_BYTES } from '../src/lib/email/media';
-import { ADMIN, STAFF } from './roles';
+import { ADMIN, NEWSLETTER_EDITOR, STAFF } from './roles';
 import { expect, open, test } from './test';
 import { type SentEmail, upstreamRequests } from './upstream';
 
@@ -240,5 +240,50 @@ test.describe('staff without the page', { tag: DESKTOP_ONLY_TAG }, () => {
       multipart: { file: { name: 'a.png', mimeType: 'image/png', buffer: PNG } },
     });
     expect(upload.status()).toBe(403);
+  });
+});
+
+// Sending mails the whole list, so holding the page is not enough.
+test.describe('an editor who is not an admin', { tag: DESKTOP_ONLY_TAG }, () => {
+  test.use({ storageState: NEWSLETTER_EDITOR.storageState as string });
+
+  test('can open the issues, but cannot send or stop one', async ({ request, db }, testInfo) => {
+    const subject = uniqueTag(testInfo, 'E2E editor issue');
+    const { data: issue } = await db
+      .from('newsletters')
+      .insert({
+        campaign: `newsletter-e2e-editor-${Date.now()}`,
+        content: { type: 'blocks', subject, preview: '', background: 'clouds', blocks: [] },
+        status: 'draft',
+      })
+      .select('id')
+      .single()
+      .throwOnError();
+    const id = (issue as { id: string }).id;
+    try {
+      expect((await request.get('/api/admin/newsletters')).status()).toBe(200);
+
+      const send = await request.post(`/api/admin/newsletters/${id}/send`, { data: {} });
+      expect(send.status()).toBe(403);
+      const { data: stillDraft } = await db
+        .from('newsletters')
+        .select('status')
+        .eq('id', id)
+        .single();
+      expect(stillDraft).toEqual({ status: 'draft' });
+
+      // Scheduled by an admin: the editor can't call it off either.
+      await db.from('newsletters').update({ status: 'sending' }).eq('id', id).throwOnError();
+      const cancel = await request.post(`/api/admin/newsletters/${id}/cancel`, { data: {} });
+      expect(cancel.status()).toBe(403);
+      const { data: stillSending } = await db
+        .from('newsletters')
+        .select('status')
+        .eq('id', id)
+        .single();
+      expect(stillSending).toEqual({ status: 'sending' });
+    } finally {
+      await db.from('newsletters').delete().eq('id', id);
+    }
   });
 });

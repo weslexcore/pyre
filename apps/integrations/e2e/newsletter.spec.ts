@@ -145,20 +145,34 @@ test.describe('newsletter send', { tag: DESKTOP_ONLY_TAG }, () => {
     const email = uniqueEmail(testInfo, 'not-yet');
     await db.from('newsletter_subscribers').insert({ email, source: 'e2e' }).throwOnError();
     const later = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
-    await db
+    const { data: inserted } = await db
       .from('newsletters')
       .insert([
         { campaign: 'newsletter-e2e-draft', content, status: 'draft', send_after: null },
         { campaign: 'newsletter-e2e-later', content, status: 'sending', send_after: later },
       ])
+      .select('id')
       .throwOnError();
-
-    const response = await request.get('/api/cron/tick?job=newsletter-send', {
-      headers: { authorization: `Bearer ${SECRETS.cron}` },
-      timeout: 60_000,
-    });
-    expect(response.status()).toBe(200);
-    expect(await batchedTo(email, 'newsletter-e2e-draft')).toEqual([]);
-    expect(await batchedTo(email, 'newsletter-e2e-later')).toEqual([]);
+    const ids = (inserted ?? []).map((row) => row.id as string);
+    try {
+      const response = await request.get('/api/cron/tick?job=newsletter-send', {
+        headers: { authorization: `Bearer ${SECRETS.cron}` },
+        timeout: 60_000,
+      });
+      expect(response.status()).toBe(200);
+      // The job ran (a skipped job would send nothing either) and passed both by.
+      const { jobs } = (await response.json()) as {
+        jobs: Record<string, { skipped?: string; issues: { id: string }[] }>;
+      };
+      expect(jobs['newsletter-send'].skipped).toBeUndefined();
+      expect(jobs['newsletter-send'].issues.map((issue) => issue.id)).not.toContain(ids[0]);
+      expect(jobs['newsletter-send'].issues.map((issue) => issue.id)).not.toContain(ids[1]);
+      expect(await batchedTo(email, 'newsletter-e2e-draft')).toEqual([]);
+      expect(await batchedTo(email, 'newsletter-e2e-later')).toEqual([]);
+    } finally {
+      // The scheduled one falls due tomorrow; on a reused local stack it would
+      // then mail every subscriber and crowd later runs' issues out of the job.
+      await db.from('newsletters').delete().in('id', ids);
+    }
   });
 });

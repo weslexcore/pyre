@@ -263,27 +263,38 @@ test.describe('what the suggester saves from a thread', { tag: DESKTOP_ONLY_TAG 
     expect(String(outsider.body.error)).toContain('owner@pyresauna.com');
 
     // Named people and the thread's date are kept; with nobody named the
-    // card falls to the board's default assignees.
-    const checked = await save(
-      request,
-      runId,
-      [card({ assigneeEmails: [STAFF_2.email.toUpperCase()], dueDate }), card({})],
-      true
-    );
-    expect(checked.status, JSON.stringify(checked.body)).toBe(200);
-    const [named, nobody] = checked.body.suggestions as {
-      payload: { assigneeEmails: string[]; dueDate: string | null };
-    }[];
-    expect(named?.payload.assigneeEmails).toEqual([STAFF_2.email]);
-    expect(named?.payload.dueDate).toBe(dueDate);
-
-    const { data: board } = await db
+    // card falls to the board's default assignees. A board of the test's own
+    // carries a default, so the fallback has something to fall to.
+    const slug = `e2e-defaults-${tag}`.toLowerCase().replace(/[^a-z0-9-]/g, '-');
+    await db
       .from('boards')
-      .select('default_assignee_emails')
-      .eq('slug', 'goals')
-      .single();
-    expect(nobody?.payload.assigneeEmails).toEqual(
-      (board as { default_assignee_emails: string[] | null }).default_assignee_emails ?? []
-    );
+      .insert({
+        slug,
+        name: `E2E defaults ${tag}`,
+        card_noun: 'task',
+        include_in_all_tasks: false,
+        default_assignee_emails: [ADMIN.email],
+      })
+      .throwOnError();
+    try {
+      const checked = await save(
+        request,
+        runId,
+        [
+          card({ assigneeEmails: [STAFF_2.email.toUpperCase()], dueDate }),
+          card({ board: slug }),
+        ],
+        true
+      );
+      expect(checked.status, JSON.stringify(checked.body)).toBe(200);
+      const [named, nobody] = checked.body.suggestions as {
+        payload: { assigneeEmails: string[]; dueDate: string | null };
+      }[];
+      expect(named?.payload.assigneeEmails).toEqual([STAFF_2.email]);
+      expect(named?.payload.dueDate).toBe(dueDate);
+      expect(nobody?.payload.assigneeEmails).toEqual([ADMIN.email]);
+    } finally {
+      await db.from('boards').delete().eq('slug', slug);
+    }
   });
 });
