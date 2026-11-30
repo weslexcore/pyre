@@ -10,6 +10,7 @@ import { PartnerDenied } from './templates/PartnerDenied';
 import { PartnerReconciliation } from './templates/PartnerReconciliation';
 import { PartnerVerificationRequest } from './templates/PartnerVerificationRequest';
 import { PartnerVerified } from './templates/PartnerVerified';
+import { PyreAgentEmail } from './templates/PyreAgentEmail';
 import { ReferralRedeemed } from './templates/ReferralRedeemed';
 import { ReferralRewardEarned } from './templates/ReferralRewardEarned';
 import { ScheduleLint } from './templates/ScheduleLint';
@@ -72,6 +73,11 @@ export const EMAIL_TEMPLATES: Registry = {
   'admin-message': {
     subject: (p) => p.title,
     Component: AdminMessage,
+  },
+  // Written by Pyre Agent (send_email) for a staff member; the agent writes the subject.
+  'pyre-agent-email': {
+    subject: (p) => p.subject,
+    Component: PyreAgentEmail,
   },
   'sub-request-notice': {
     subject: (p) =>

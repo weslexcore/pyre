@@ -31,6 +31,7 @@ export type PyreOp =
   | 'message'
   | 'suggest'
   | 'suggest_inventory'
+  | 'email'
   | 'schedule_draft'
   | 'schedule_start'
   | 'schedule_revise'
@@ -50,15 +51,17 @@ export const SCHEDULE_READ_OPS: readonly PyreOp[] = [
 ];
 
 /**
- * Which page an op or proposal needs the person to hold. Messages and
- * suggestions need none beyond Pyre Agent itself: everyone reads the
- * messages addressed to them, and anyone may suggest (someone else decides).
+ * Which page an op or proposal needs the person to hold. Messages,
+ * suggestions and email need none beyond Pyre Agent itself: everyone reads
+ * the messages addressed to them, anyone may suggest (someone else decides),
+ * and anyone may email the team (only the team: the integrations app
+ * refuses any recipient not on the staff roster).
  */
 export function areaOf(
   op: PyreOp,
   kind?: ProposalKind
 ): 'boards' | 'inventory' | 'schedule' | 'schedule_read' | 'schedule_changes' | 'any' {
-  if (op === 'messages' || op === 'message' || op === 'suggest') return 'any';
+  if (op === 'messages' || op === 'message' || op === 'suggest' || op === 'email') return 'any';
   if (op === 'schedule_changes') return 'schedule_changes';
   if (SCHEDULE_READ_OPS.includes(op)) return 'schedule_read';
   if (op.startsWith('schedule_') || kind === 'schedule.review') return 'schedule';

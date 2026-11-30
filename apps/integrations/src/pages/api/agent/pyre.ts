@@ -33,6 +33,13 @@
 //   draft is a proposal (op 'propose', kind schedule.review), applied only
 //   when the person presses Apply — the agent never makes a draft live.
 //
+//   op 'email' → { to: string[], subject, bodyMd, routineRunId? } an internal email,
+//                written by the agent for this person and sent now: every
+//                recipient must be an active person on the staff roster
+//                ("me", "admins", "shift leads", "everyone", a display name,
+//                or their staff email), or nothing is sent (lib/pyre-agent/email)
+//                → { subject, sentTo, alreadySent, notSent } | 4xx { error }
+//
 //   The schedule reads need only the Schedule page, and each applies the
 //   dashboard's own visibility (lib/pyre-agent/schedule-reads): what an
 //   employee sees of other people is what the board shows them.
@@ -56,13 +63,14 @@
 import type { APIRoute } from 'astro';
 import { canViewPage, hasScheduleManage } from '@/components/admin/adminTools';
 import { agentUnauthorizedResponse, isAgentAuthorized } from '@/lib/agent/auth';
-import { getAccess } from '@/lib/auth/access';
+import { getAccess, listStaff } from '@/lib/auth/access';
 import { canViewBoardsTool } from '@/lib/boards/access';
 import { getDb } from '@/lib/db';
 import { normalizeEmail } from '@/lib/email/address';
 import { json } from '@/lib/http/route';
 import { INVENTORY_HREF } from '@/lib/inventory/types';
 import { proposeAction } from '@/lib/pyre-agent/actions';
+import { parseEmailInput, resolveRecipients, sendAgentEmail } from '@/lib/pyre-agent/email';
 import { inventoryForAgent } from '@/lib/pyre-agent/inventory';
 import { messageForAgent, messagesForAgent } from '@/lib/pyre-agent/messages';
 import { loadScheduleDraft } from '@/lib/pyre-agent/schedule';
@@ -313,6 +321,26 @@ export const POST: APIRoute = async ({ request }) => {
         }
         return json({ suggestions: result.suggestions, reviewer: result.reviewer });
       }
+      case 'email': {
+        if (!sessionId) return json({ error: 'sessionId is required to send an email' }, 400);
+        const parsed = parseEmailInput(input);
+        if (!parsed.ok) return json({ error: parsed.error }, 400);
+        const roster = await listStaff();
+        if (!roster)
+          return json({ error: 'The staff roster is unavailable; nothing was sent' }, 503);
+        const resolved = resolveRecipients(roster, email, parsed.email.to);
+        if (!resolved.ok) return json({ error: resolved.error, unknown: resolved.unknown }, 422);
+        const result = await sendAgentEmail(db, roster, {
+          senderEmail: email,
+          sessionId,
+          routineRunId: isUuid(input.routineRunId) ? input.routineRunId : null,
+          origin: new URL(request.url).origin,
+          email: parsed.email,
+          recipients: resolved.recipients,
+        });
+        if (!result.ok) return json({ error: result.error }, result.status);
+        return json(result.result);
+      }
       case 'schedule_draft': {
         if (!isWeekStart(input.weekStart)) {
           return json({ error: 'weekStart must be a Monday as YYYY-MM-DD' }, 400);
@@ -401,7 +429,7 @@ export const POST: APIRoute = async ({ request }) => {
         return json(
           {
             error:
-              'op must be goals, board, cards, inventory, propose, messages, message, suggest, suggest_inventory, schedule_draft, schedule_start, schedule_revise, schedule_requests, schedule_availability, schedule_duties, schedule_timesheet, or schedule_changes',
+              'op must be goals, board, cards, inventory, propose, messages, message, suggest, suggest_inventory, email, schedule_draft, schedule_start, schedule_revise, schedule_requests, schedule_availability, schedule_duties, schedule_timesheet, or schedule_changes',
           },
           400
         );

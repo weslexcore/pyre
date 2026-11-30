@@ -1,0 +1,44 @@
+// Pyre Agent's send_email: an internal email written for the person in the
+// conversation (or the owner of the routine that opened it) — a shift-note
+// digest, a re-order list, a heads-up to the team. Goes through the
+// integrations app's /api/agent/pyre (op 'email') as the person, which
+// resolves every recipient against the active staff roster and refuses the
+// whole email if any is not on it, so nothing reaches outside the team. That
+// side also dedupes a replayed call (one email per session and content) and
+// caps how many emails a session may send.
+//
+// The routine run id comes from the session's auth (lib/role routineRunOf),
+// never from the model, so an email is only ever labelled with the routine
+// that actually opened the session.
+
+import type { KnowledgeScope } from '../role';
+import { callPyre } from './boards';
+
+export interface SendEmailInput {
+  to: string[];
+  subject: string;
+  bodyMd: string;
+}
+
+export async function sendEmail(
+  scope: KnowledgeScope,
+  sessionId: string | null,
+  routineRunId: string | null,
+  input: SendEmailInput
+): Promise<Record<string, unknown>> {
+  if (!sessionId) return { error: 'This session has no id; an email cannot be sent from it.' };
+  if (process.env.AGENT_FORCE_DRY_RUN === '1') {
+    return {
+      dryRun: true,
+      subject: input.subject,
+      wouldSendTo: input.to,
+      note: 'Dry run: nothing was sent.',
+    };
+  }
+  return callPyre(scope, sessionId, 'email', {
+    to: input.to,
+    subject: input.subject,
+    bodyMd: input.bodyMd,
+    ...(routineRunId ? { routineRunId } : {}),
+  });
+}

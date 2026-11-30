@@ -40,6 +40,7 @@
 import { defineDynamic, defineTool } from 'eve/tools';
 import { z } from 'zod';
 import { findCards, getGoalsAndBoards, propose, readBoard } from '../lib/knowledge/boards';
+import { sendEmail } from '../lib/knowledge/email';
 import { getInventory } from '../lib/knowledge/inventory';
 import { getShiftNotes, getWaterLog, readIncident } from '../lib/knowledge/logs';
 import { getShifts } from '../lib/knowledge/schedule';
@@ -59,7 +60,7 @@ import {
 import { KNOWLEDGE_SOURCES, searchKnowledge } from '../lib/knowledge/search';
 import { readSop, sopTableOfContents } from '../lib/knowledge/sops';
 import { getMessages, readMessage, suggest, suggestInventory } from '../lib/knowledge/suggest';
-import { type KnowledgeScope, resolveRole, suggestTargetOf } from '../lib/role';
+import { type KnowledgeScope, resolveRole, routineRunOf, suggestTargetOf } from '../lib/role';
 import { getWeekContextTool } from '../lib/scheduler/get-week-context';
 import { saveProposalTool } from '../lib/scheduler/save-proposal';
 import { searchOpenCards } from '../lib/suggester/cards';
@@ -770,6 +771,26 @@ export default defineDynamic({
           }),
           execute(input, ctx) {
             return suggest(scopeOf(ctx), ctx.session?.id ?? null, 'message.edit', input);
+          },
+        }),
+        send_email: defineTool({
+          description:
+            'Send an internal email now, from Pyre Agent on behalf of this person (replies go to them): a digest of shift notes, a re-order list from the inventory, a heads-up to the team. Only people on the staff roster can receive it — "me" (this person), "admins", "shift leads", "everyone", or a person by full display name (a first name works when only one person has it); any other recipient refuses the whole email, and the error lists the roster. Gather and check everything first, then send once, with the finished content: the body is markdown, links to dashboard pages may be relative (/admin/inventory). In a live conversation, send only when the person asked for an email and has seen the recipients, subject and body, or told you exactly what to send; in a routine run, send when the routine asks for an email. The result names who it reached and who it did not, and why.',
+          inputSchema: z.object({
+            to: z
+              .array(z.string().min(1).max(120))
+              .min(1)
+              .max(40)
+              .describe('Recipients: "me", "admins", "shift leads", "everyone", or staff display names.'),
+            subject: z.string().min(1).max(150).describe('One line, specific: "Re-order list — week of Nov 30".'),
+            bodyMd: z
+              .string()
+              .min(1)
+              .max(20000)
+              .describe('The email body in markdown: short paragraphs, bullets or a table, links to the dashboard pages it draws on.'),
+          }),
+          execute(input, ctx) {
+            return sendEmail(scopeOf(ctx), ctx.session?.id ?? null, routineRunOf(ctx.session?.auth), input);
           },
         }),
         get_inventory: defineTool({

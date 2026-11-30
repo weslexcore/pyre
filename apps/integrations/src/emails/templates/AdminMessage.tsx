@@ -62,7 +62,8 @@ const cell = {
 };
 const rule = { border: 'none', borderTop: `1px solid ${COLORS.blackSoft}`, margin: '24px 0' };
 
-const components: Components = {
+/** Markdown drawn with inline styles for email; shared with PyreAgentEmail. */
+export const markdownComponents: Components = {
   h1: ({ children }) => <Text style={subheading}>{children}</Text>,
   h2: ({ children }) => <Text style={subheading}>{children}</Text>,
   h3: ({ children }) => <Text style={minorHeading}>{children}</Text>,
@@ -136,7 +137,7 @@ export function AdminMessage({
     <EmailLayout preview={`${authorName}: ${title}`}>
       <Text style={heading}>{title}</Text>
       <Text style={muted}>From {authorName}</Text>
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+      <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
         {bodyMd}
       </ReactMarkdown>
       {requiresAck && (
