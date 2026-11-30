@@ -41,6 +41,8 @@ describe('resolveRole', () => {
       water: true,
       schedule: false,
       scheduleManage: false,
+      scheduleTimesheet: false,
+      scheduleChanges: false,
       boards: false,
       inventory: false,
     });
@@ -77,6 +79,8 @@ describe('parseKnowledgeScope', () => {
         water: true,
         schedule: true,
         scheduleManage: true,
+        scheduleTimesheet: true,
+        scheduleChanges: true,
         boards: true,
         inventory: true,
       })
@@ -88,6 +92,8 @@ describe('parseKnowledgeScope', () => {
       water: true,
       schedule: true,
       scheduleManage: true,
+      scheduleTimesheet: true,
+      scheduleChanges: true,
       boards: true,
       inventory: true,
     });
@@ -102,6 +108,13 @@ describe('parseKnowledgeScope', () => {
   it('treats the schedule manage grant as a strict boolean', () => {
     expect(parseKnowledgeScope({ scheduleManage: 'true' }).scheduleManage).toBe(false);
     expect(parseKnowledgeScope({ scheduleManage: true }).scheduleManage).toBe(true);
+  });
+
+  it('treats the timesheet and change-log grants as strict booleans', () => {
+    expect(parseKnowledgeScope({ scheduleTimesheet: 'true' }).scheduleTimesheet).toBe(false);
+    expect(parseKnowledgeScope({ scheduleTimesheet: true }).scheduleTimesheet).toBe(true);
+    expect(parseKnowledgeScope({ scheduleChanges: 1 }).scheduleChanges).toBe(false);
+    expect(parseKnowledgeScope({ scheduleChanges: true }).scheduleChanges).toBe(true);
   });
 
   it('treats the boards grant as a strict boolean', () => {

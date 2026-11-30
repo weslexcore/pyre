@@ -33,7 +33,21 @@ export type PyreOp =
   | 'suggest_inventory'
   | 'schedule_draft'
   | 'schedule_start'
-  | 'schedule_revise';
+  | 'schedule_revise'
+  | 'schedule_requests'
+  | 'schedule_availability'
+  | 'schedule_duties'
+  | 'schedule_timesheet'
+  | 'schedule_changes';
+
+/** The schedule reads: anyone with the Schedule page, each showing what the board would show them. */
+export const SCHEDULE_READ_OPS: readonly PyreOp[] = [
+  'schedule_requests',
+  'schedule_availability',
+  'schedule_duties',
+  'schedule_timesheet',
+  'schedule_changes',
+];
 
 /**
  * Which page an op or proposal needs the person to hold. Messages and
@@ -43,8 +57,10 @@ export type PyreOp =
 export function areaOf(
   op: PyreOp,
   kind?: ProposalKind
-): 'boards' | 'inventory' | 'schedule' | 'any' {
+): 'boards' | 'inventory' | 'schedule' | 'schedule_read' | 'schedule_changes' | 'any' {
   if (op === 'messages' || op === 'message' || op === 'suggest') return 'any';
+  if (op === 'schedule_changes') return 'schedule_changes';
+  if (SCHEDULE_READ_OPS.includes(op)) return 'schedule_read';
   if (op.startsWith('schedule_') || kind === 'schedule.review') return 'schedule';
   if (op === 'inventory' || op === 'suggest_inventory') return 'inventory';
   if (op === 'propose' && kind?.startsWith('inventory.')) return 'inventory';
@@ -68,6 +84,18 @@ export async function callPyre(
   }
   if (area === 'inventory' && !scope.inventory) {
     return { error: 'This person does not hold the Inventory page, so the list is not available.' };
+  }
+  if ((area === 'schedule_read' || area === 'schedule_changes') && !scope.schedule) {
+    return {
+      error:
+        'This person does not hold the Schedule page, so the staff schedule is not available to them.',
+    };
+  }
+  if (area === 'schedule_changes' && !scope.scheduleChanges) {
+    return {
+      error:
+        'The schedule change log is only for people with change-log access or admins; an admin can grant it on /admin/users.',
+    };
   }
   if (area === 'schedule' && !scope.scheduleManage) {
     return {

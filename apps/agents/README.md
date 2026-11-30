@@ -93,6 +93,27 @@ never gets a shell.
   never leave the database through it. The knowledge prompt gets today's
   Eastern date appended per turn so "last week" resolves to real dates.
   `tests/schedule.test.ts` pins the window and shaping logic.
+- **The rest of the schedule, one slice per tool.** Beside `get_shifts`,
+  five reads cover everything else on `/admin/schedule`, so a question pulls
+  in only the slice it needs: `get_schedule_requests` (shift requests, sub
+  requests, swap offers, hours changes — open or decided, with who decided
+  and why), `get_availability` (time off, who is out day by day, and shift
+  preferences), `get_duties` (the duty catalog, who is trained, and who has
+  each off-shift duty), `get_timesheet` (hours by week, stipends, pay,
+  paydays), and `get_schedule_changes` (the change log). They go through the
+  integrations app's `POST /api/agent/pyre` (ops `schedule_requests`,
+  `schedule_availability`, `schedule_duties`, `schedule_timesheet`,
+  `schedule_changes`; `lib/pyre-agent/schedule-reads.ts` there) as the
+  asker, which resolves their grants on every call and applies the
+  dashboard's visibility rule for rule: a plain Schedule grant sees their
+  own requests, time off, preferences, hours and pay, plus open subs, swap
+  offers on them and duties (which the board shows everyone);
+  `schedule:manage` sees everyone's requests (with reasons and notes), time
+  off, preferences and hours; `schedule:timesheet` adds everyone's pay; the
+  change log needs `schedule:changes`. People are named by display name —
+  no emails. The scope carries `scheduleTimesheet` and `scheduleChanges` so
+  the prompt can say what the person may see; `tests/schedule-reads.test.ts`
+  here and `schedule-reads.test.ts` there pin the rules.
 - **Who may ask** is the "Ask" checkbox on `/admin/users` (the
   `/admin/ask` page grant); the dashboard's ask route checks it on every
   request.

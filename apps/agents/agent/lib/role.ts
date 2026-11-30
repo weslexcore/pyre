@@ -88,6 +88,18 @@ export interface KnowledgeScope {
    */
   scheduleManage: boolean;
   /**
+   * Whether they see everyone's hours and pay on the timesheet
+   * (schedule:timesheet, or an admin with the schedule page). Without it the
+   * timesheet shows everyone's hours to schedule managers and only their own
+   * to everyone else; the integrations app applies the grant on every call.
+   */
+  scheduleTimesheet: boolean;
+  /**
+   * Whether they read the schedule change log (schedule:changes, or an admin
+   * with the schedule page): get_schedule_changes is offered only then.
+   */
+  scheduleChanges: boolean;
+  /**
    * Whether they hold the Boards tool or any single board (goals, boards,
    * and their cards). Which boards, and whether they may create one, the
    * integrations app resolves from `email` on every call (/api/agent/pyre),
@@ -112,6 +124,8 @@ export const DEFAULT_KNOWLEDGE_SCOPE: KnowledgeScope = {
   water: false,
   schedule: false,
   scheduleManage: false,
+  scheduleTimesheet: false,
+  scheduleChanges: false,
   boards: false,
   inventory: false,
 };
@@ -144,6 +158,8 @@ export function parseKnowledgeScope(raw: unknown): KnowledgeScope {
     water: v.water === true,
     schedule: v.schedule === true,
     scheduleManage: v.scheduleManage === true,
+    scheduleTimesheet: v.scheduleTimesheet === true,
+    scheduleChanges: v.scheduleChanges === true,
     boards: v.boards === true,
     inventory: v.inventory === true,
   };
