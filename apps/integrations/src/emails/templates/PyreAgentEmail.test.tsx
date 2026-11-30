@@ -1,0 +1,31 @@
+import { render } from '@react-email/components';
+import { describe, expect, it } from 'vitest';
+import type { PyreAgentEmailProps } from '../types';
+import { PyreAgentEmail } from './PyreAgentEmail';
+
+// An email Pyre Agent wrote for a staff member: whose it is (and which
+// routine, when one sent it) has to be plain, since it comes from a no-reply
+// sender, and the agent's markdown has to read as formatting.
+
+const base: PyreAgentEmailProps = {
+  senderName: 'Wes',
+  subject: 'Re-order list',
+  bodyMd: '| Item | On hand |\n| --- | --- |\n| Towels | 38 |',
+  agentUrl: 'https://example.test/admin/ask',
+};
+
+describe('PyreAgentEmail', () => {
+  it('says who it is from and draws the markdown', async () => {
+    const html = await render(<PyreAgentEmail {...base} />);
+    expect(html).toContain('From Wes, via Pyre Agent');
+    expect(html).toContain('<table');
+    expect(html).toContain('Towels');
+    expect(html).toContain('href="https://example.test/admin/ask"');
+  });
+
+  it('names the routine that sent it', async () => {
+    const html = await render(<PyreAgentEmail {...base} routineTitle="Weekly re-order" />);
+    expect(html).toContain('routine');
+    expect(html).toContain('Weekly re-order');
+  });
+});

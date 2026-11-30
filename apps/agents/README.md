@@ -159,6 +159,24 @@ never gets a shell.
   `POST /api/agent/routines` (`agent/lib/knowledge/routines.ts`), which closes
   the run and notifies the owner. Tables: `pyre_agent_routines`,
   `pyre_agent_routine_runs` (migration `20261016170216_pyre_agent_routines`).
+- **Internal email.** `send_email` (`agent/lib/knowledge/email.ts`) sends an
+  email now, written by the agent for the person in the conversation — or
+  for a routine's owner, which is the point: "Every Monday, email the shift
+  leads what needs re-ordering", "Every morning, email me a digest of
+  yesterday's shift notes". It goes through `POST /api/agent/pyre` (op
+  `email`; `lib/pyre-agent/email.ts` in the integrations app), which resolves
+  every recipient against the active staff roster — "me", "admins", "shift
+  leads", "everyone", a display name, or the email on their staff row — and
+  refuses the whole email if any is not on it, so it can never reach a guest,
+  a vendor, or an address read out of a document. It sends through
+  `sendTemplate` as the `pyre-agent-email` template (Reply-To: the person),
+  logged in `email_sends` with a send key of session + content, so a
+  replayed tool step cannot send twice; a session may send at most 10
+  emails. Recipients come back by display name only. Like every template,
+  it delivers only to whitelisted addresses until it is turned live on
+  `/admin/email-templates` (or `EMAIL_LIVE_TEMPLATES`). The prompt has the
+  agent show a draft and wait for a yes in a live chat, and send without
+  asking in a routine run.
 - **Conversations that outlive their session.** When someone writes into a
   conversation whose session has ended, the integrations ask route starts a
   new session whose opening message carries the conversation so far in an
