@@ -1,4 +1,4 @@
-// Pyre Agent's window onto the goals, boards and inventory: the pyre-agents
+// Pyre Agent's window onto the goals, boards, inventory and schedule: the pyre-agents
 // knowledge role calls this for every goal, board, card and inventory read,
 // and for every change it proposes, on behalf of the person in the
 // conversation. Their access is resolved here, fresh, from their email (the
@@ -33,6 +33,18 @@
 //   draft is a proposal (op 'propose', kind schedule.review), applied only
 //   when the person presses Apply — the agent never makes a draft live.
 //
+//   The schedule reads need only the Schedule page, and each applies the
+//   dashboard's own visibility (lib/pyre-agent/schedule-reads): what an
+//   employee sees of other people is what the board shows them.
+//     op 'schedule_requests'     → { type?, status?, person?, from?, to?, limit? }
+//                                  shift requests, sub requests, swap offers, hours changes
+//     op 'schedule_availability' → { person?, from?, to? } time off and shift preferences
+//     op 'schedule_duties'       → { person?, from?, to? } the duty catalog, who is trained,
+//                                  and who does each off-shift duty
+//     op 'schedule_timesheet'    → { person?, from?, to? } hours by week, stipends, pay
+//     op 'schedule_changes'      → { entityType?, query?, from?, to?, limit? } the change
+//                                  log (schedule:changes)
+//
 // A suggestion is not a proposal: it goes through the shift-note suggestion
 // pipeline (lib/pyre-agent/suggestions) and is decided by whoever decides
 // suggestions — the asker in the chat when they can, the admins otherwise.
@@ -54,6 +66,15 @@ import { proposeAction } from '@/lib/pyre-agent/actions';
 import { inventoryForAgent } from '@/lib/pyre-agent/inventory';
 import { messageForAgent, messagesForAgent } from '@/lib/pyre-agent/messages';
 import { loadScheduleDraft } from '@/lib/pyre-agent/schedule';
+import {
+  REQUEST_TYPES,
+  type RequestType,
+  scheduleAvailabilityForAgent,
+  scheduleChangesForAgent,
+  scheduleDutiesForAgent,
+  scheduleRequestsForAgent,
+  scheduleTimesheetForAgent,
+} from '@/lib/pyre-agent/schedule-reads';
 import {
   isPyreAgentSuggestionKind,
   PYRE_AGENT_SUGGESTION_KINDS,
@@ -86,6 +107,25 @@ const NO_INVENTORY = 'This person does not hold the Inventory page; the list is 
 const NO_SCHEDULE =
   'This person cannot manage the schedule, so they cannot draft or confirm one; a schedule manager or an admin can';
 const SCHEDULE_OPS = ['schedule_draft', 'schedule_start', 'schedule_revise'];
+const NO_SCHEDULE_PAGE =
+  'This person does not hold the Schedule page, so the staff schedule is not theirs to see';
+const SCHEDULE_READ_OPS = [
+  'schedule_requests',
+  'schedule_availability',
+  'schedule_duties',
+  'schedule_timesheet',
+  'schedule_changes',
+];
+
+/** A string input, trimmed and capped, or undefined. */
+function text(value: unknown, max = 100): string | undefined {
+  return typeof value === 'string' && value.trim() ? value.trim().slice(0, max) : undefined;
+}
+
+/** The window and person every schedule read takes. */
+function windowInput(input: Record<string, unknown>) {
+  return { person: text(input.person), from: text(input.from, 10), to: text(input.to, 10) };
+}
 
 /** The person as the schedule change log and the draft request name them. */
 async function requesterFor(email: string, sessionId: string): Promise<DraftRequester> {
@@ -138,6 +178,9 @@ export const POST: APIRoute = async ({ request }) => {
   const scheduleManage = hasScheduleManage(access);
   if (SCHEDULE_OPS.includes(String(body.op)) && !scheduleManage) {
     return json({ error: NO_SCHEDULE }, 403);
+  }
+  if (SCHEDULE_READ_OPS.includes(String(body.op)) && !canViewPage(access, '/admin/schedule')) {
+    return json({ error: NO_SCHEDULE_PAGE }, 403);
   }
 
   try {
@@ -318,11 +361,47 @@ export const POST: APIRoute = async ({ request }) => {
         if (!result.ok) return json({ error: result.error }, result.status);
         return json({ started: true, weekStart: input.weekStart });
       }
+      case 'schedule_requests': {
+        const type = input.type;
+        const status = input.status;
+        const result = await scheduleRequestsForAgent(db, access, email, {
+          ...windowInput(input),
+          type:
+            typeof type === 'string' && (REQUEST_TYPES as readonly string[]).includes(type)
+              ? (type as RequestType)
+              : 'all',
+          status: status === 'decided' || status === 'all' ? status : 'open',
+          limit: typeof input.limit === 'number' ? input.limit : undefined,
+        });
+        return json(result, 'error' in result ? 404 : 200);
+      }
+      case 'schedule_availability': {
+        const result = await scheduleAvailabilityForAgent(db, access, email, windowInput(input));
+        return json(result, 'error' in result ? 403 : 200);
+      }
+      case 'schedule_duties': {
+        const result = await scheduleDutiesForAgent(db, access, email, windowInput(input));
+        return json(result, 'error' in result ? 404 : 200);
+      }
+      case 'schedule_timesheet': {
+        const result = await scheduleTimesheetForAgent(db, access, email, windowInput(input));
+        return json(result, 'error' in result ? 403 : 200);
+      }
+      case 'schedule_changes': {
+        const result = await scheduleChangesForAgent(db, access, {
+          entityType: text(input.entityType, 40),
+          query: text(input.query),
+          from: text(input.from, 10),
+          to: text(input.to, 10),
+          limit: typeof input.limit === 'number' ? input.limit : undefined,
+        });
+        return json(result, 'error' in result ? 403 : 200);
+      }
       default:
         return json(
           {
             error:
-              'op must be goals, board, cards, inventory, propose, messages, message, suggest, suggest_inventory, schedule_draft, schedule_start, or schedule_revise',
+              'op must be goals, board, cards, inventory, propose, messages, message, suggest, suggest_inventory, schedule_draft, schedule_start, schedule_revise, schedule_requests, schedule_availability, schedule_duties, schedule_timesheet, or schedule_changes',
           },
           400
         );

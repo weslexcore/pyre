@@ -1,0 +1,96 @@
+// The granular schedule tools route through /api/agent/pyre as the person,
+// which applies the dashboard's visibility. What the agent side owns: each
+// read is refused before the network when the person lacks the Schedule
+// page (and the change log its own grant), the email always comes from the
+// scope, and the prompt tells the model what this person may see.
+
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const postAgentApi = vi.fn(async (_path: string, _body: Record<string, unknown>) => ({
+  status: 200,
+  body: { ok: true } as Record<string, unknown>,
+}));
+vi.mock('../agent/lib/api', () => ({ postAgentApi }));
+
+const { areaOf } = await import('../agent/lib/knowledge/boards');
+const { getAvailability, getDuties, getScheduleChanges, getScheduleRequests, getTimesheet } =
+  await import('../agent/lib/knowledge/schedule-reads');
+const { knowledgeInstructionsFor, scheduleAccessLine } = await import(
+  '../agent/lib/prompts/knowledge'
+);
+const { DEFAULT_KNOWLEDGE_SCOPE } = await import('../agent/lib/role');
+
+const EMPLOYEE = { ...DEFAULT_KNOWLEDGE_SCOPE, email: 'sam@pyresauna.com', schedule: true };
+
+beforeEach(() => postAgentApi.mockClear());
+
+describe('areaOf', () => {
+  it('puts the reads on the Schedule page, not the manage grant', () => {
+    expect(areaOf('schedule_requests')).toBe('schedule_read');
+    expect(areaOf('schedule_availability')).toBe('schedule_read');
+    expect(areaOf('schedule_duties')).toBe('schedule_read');
+    expect(areaOf('schedule_timesheet')).toBe('schedule_read');
+    expect(areaOf('schedule_changes')).toBe('schedule_changes');
+    expect(areaOf('schedule_draft')).toBe('schedule');
+  });
+});
+
+describe('schedule reads', () => {
+  it('refuse without the Schedule page, before the network', async () => {
+    const scope = { ...EMPLOYEE, schedule: false };
+    for (const read of [getScheduleRequests, getAvailability, getDuties, getTimesheet]) {
+      expect(await read(scope, {})).toHaveProperty('error');
+    }
+    expect(postAgentApi).not.toHaveBeenCalled();
+  });
+
+  it('go to /api/agent/pyre as the person in the scope', async () => {
+    await getScheduleRequests(EMPLOYEE, { status: 'decided', person: 'me' });
+    expect(postAgentApi).toHaveBeenCalledWith('/api/agent/pyre', {
+      email: 'sam@pyresauna.com',
+      sessionId: null,
+      op: 'schedule_requests',
+      input: { status: 'decided', person: 'me' },
+    });
+  });
+
+  it('need no manage grant for the reads', async () => {
+    await getTimesheet(EMPLOYEE, {});
+    expect(postAgentApi).toHaveBeenCalledTimes(1);
+  });
+
+  it('keep the change log to its own grant', async () => {
+    expect(await getScheduleChanges(EMPLOYEE, {})).toHaveProperty('error');
+    expect(postAgentApi).not.toHaveBeenCalled();
+    await getScheduleChanges({ ...EMPLOYEE, scheduleChanges: true }, { entityType: 'shift' });
+    expect(postAgentApi).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('scheduleAccessLine', () => {
+  it('tells the model what an employee, a manager, and timesheet access see', () => {
+    expect(scheduleAccessLine(EMPLOYEE)).toContain(
+      'only their own requests, time off, and preferences'
+    );
+    expect(scheduleAccessLine(EMPLOYEE)).toContain('Timesheet: only their own hours and pay.');
+    expect(scheduleAccessLine({ ...EMPLOYEE, scheduleManage: true })).toContain(
+      "Timesheet: everyone's hours, but pay only for their own."
+    );
+    expect(scheduleAccessLine({ ...EMPLOYEE, scheduleTimesheet: true })).toContain(
+      "Timesheet: everyone's hours and pay."
+    );
+    expect(scheduleAccessLine({ ...EMPLOYEE, scheduleChanges: true })).toContain(
+      'They can read the schedule change log.'
+    );
+    expect(scheduleAccessLine({ ...EMPLOYEE, schedule: false })).toContain(
+      'does not hold the Schedule page'
+    );
+  });
+
+  it('lands in the knowledge prompt', () => {
+    const prompt = knowledgeInstructionsFor('2026-11-30', EMPLOYEE);
+    expect(prompt).toContain(scheduleAccessLine(EMPLOYEE));
+    expect(prompt).toContain('`get_schedule_requests`');
+    expect(prompt).toContain('`get_timesheet`');
+  });
+});

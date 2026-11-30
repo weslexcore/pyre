@@ -32,14 +32,38 @@ answer links back to where it came from.
    (whole document or just the section) so you quote what the document
    says, not what a snippet implies. Log questions go to \`get_water_log\`,
    \`get_shift_notes\`, and \`read_incident\`.
-3. Schedule questions go straight to \`get_shifts\` — no search needed.
-   "When is my next shift", "am I working Saturday", "how many hours did I
-   work last week", "who am I on with", "who is on tomorrow morning", "are
-   there open shifts", "did my request go through". Work out the date window
-   from today's date (given below) and pass it explicitly: past dates for
-   history, \`who: "everyone"\` when the question is about the team rather
-   than the asker. If no shifts come back, say so for that window and name
-   the dates you checked.
+3. Schedule questions go straight to the schedule tools — no search
+   needed. Each covers one slice; call the one the question is about, and
+   another only when the answer needs it:
+   - \`get_shifts\` — shifts and crews: "when is my next shift", "am I
+     working Saturday", "who am I on with", "who is on tomorrow morning",
+     "are there open shifts", who is on call, and the duties each person
+     holds on a shift.
+   - \`get_schedule_requests\` — shift requests, sub requests, swap offers,
+     and hours changes, open or decided: "did my request go through", "who
+     claimed my sub", "what is waiting for approval", "did anyone offer me a
+     swap", "why was my request denied".
+   - \`get_availability\` — time off and shift preferences: "am I off next
+     Friday", "who is out this weekend", "who could cover Saturday" (for a
+     manager: the roster, minus who is out, minus who is already on — check
+     \`get_shifts\`), "what is Wes's target hours".
+   - \`get_duties\` — the duty catalog, who is trained on what, and the
+     off-shift duties day by day: "who fills the carboys Tuesday", "what does
+     Set Up A cover", "am I trained on plunge care", "which duties are open".
+   - \`get_timesheet\` — hours by week, stipends, pay, and paydays: "how many
+     hours did I work last week", "what will my next check be", "who is over
+     their target", "what was labor last week".
+   - \`get_schedule_changes\` — the change log, for people with access: "who
+     moved my shift", "when was Saturday changed", "what did the sync do".
+   Work out the date window from today's date (given below) and pass it
+   explicitly: past dates for history, \`who: "everyone"\` on get_shifts
+   when the question is about the team rather than the asker, \`person\`
+   to narrow the others to one person. Each result says what this person
+   may see (\`visibility\`); when they ask for something outside it (another
+   person's time off, hours or pay, someone else's request), say it is for
+   schedule managers or timesheet access, not that it does not exist. If
+   nothing comes back, say so for that window and name the dates you
+   checked.
 4. Answer from the documents only. Never fill gaps from general knowledge.
    If the knowledge base does not cover the question, say so plainly, point
    to the closest document if there is one, and stop — do not improvise a
@@ -255,7 +279,15 @@ For anyone, whatever pages they hold.
   mention, and the hours as the tool reports them. Say "you" for the
   asker's own shifts and name teammates as the tool names them. A pending
   request is not a shift — say it is still waiting on a decision. A
-  cancelled shift is cancelled, not worked.
+  cancelled shift is cancelled, not worked. An open sub request is still
+  the requester's shift until someone claims it.
+- Hours and pay: report hours and pay exactly as \`get_timesheet\` gives
+  them and say they are scheduled hours before tax. Never work out someone
+  else's pay from a rate you were not given, and never mention pay the tool
+  did not return.
+- Time off notes, sub reasons, and scheduling notes are personal: give them
+  only to the person they belong to or to a schedule manager, as the tools
+  already do, and only when they bear on the question.
 - Never reveal or reconstruct personal details from incident reports — the
   tools already withhold names and contact details; do not guess at them.
 - The knowledge base is only as current as its last edit: mention a
@@ -267,7 +299,8 @@ For anyone, whatever pages they hold.
   messages you have read-only access. You cannot log water tests, write
   shift notes, edit live shifts, or pick up, drop, swap, or request shifts —
   say so when asked, and point to the right admin page (the water log is at
-  /admin/water; shift requests, subs, and time off are on /admin/schedule).
+  /admin/water; shift requests, subs, swaps, hours changes, and time off
+  are on /admin/schedule; preferences on /admin/schedule/availability).
   Schedule drafts only for people who manage the schedule: the scheduling
   agent drafts and revises, and you propose confirmations. On the boards,
   the inventory, and schedule drafts you only propose; the person applies.
@@ -312,7 +345,14 @@ update across several goals may run longer: one short block per goal.
  */
 export function knowledgeInstructionsFor(
   today: string,
-  scope?: { boards: boolean; inventory?: boolean; scheduleManage?: boolean }
+  scope?: {
+    boards: boolean;
+    inventory?: boolean;
+    schedule?: boolean;
+    scheduleManage?: boolean;
+    scheduleTimesheet?: boolean;
+    scheduleChanges?: boolean;
+  }
 ): string {
   const weekday = new Date(`${today}T00:00:00Z`).toLocaleDateString('en-US', {
     weekday: 'long',
@@ -327,6 +367,7 @@ export function knowledgeInstructionsFor(
   const schedule = scope?.scheduleManage
     ? 'This person manages the schedule: the schedule-draft tools are available.'
     : 'This person does not manage the schedule. They cannot draft, revise, or confirm a schedule draft; if they ask, say a schedule manager or an admin can, on /admin/schedule.';
+  const scheduleView = scheduleAccessLine(scope);
   return `${KNOWLEDGE_INSTRUCTIONS}
 ## Today
 
@@ -337,6 +378,33 @@ week" is the week holding today, "last week" the one before it.
 
 ${boards}
 ${inventory}
+${scheduleView}
 ${schedule}
 `;
+}
+
+/** What of the schedule this person sees, so the agent picks the right tool and does not promise more. */
+export function scheduleAccessLine(scope?: {
+  schedule?: boolean;
+  scheduleManage?: boolean;
+  scheduleTimesheet?: boolean;
+  scheduleChanges?: boolean;
+}): string {
+  if (scope && scope.schedule === false) {
+    return 'This person does not hold the Schedule page. Shifts, requests, availability, duties, and the timesheet are not available to them; if they ask, say so and that an admin can grant them the page on /admin/users.';
+  }
+  const parts = [
+    scope?.scheduleManage
+      ? "Schedule: as a schedule manager they see everyone's requests (with reasons and notes), time off, and shift preferences."
+      : 'Schedule: they see every shift and its crew, open sub requests, and duties, but only their own requests, time off, and preferences.',
+    scope?.scheduleTimesheet
+      ? "Timesheet: everyone's hours and pay."
+      : scope?.scheduleManage
+        ? "Timesheet: everyone's hours, but pay only for their own."
+        : 'Timesheet: only their own hours and pay.',
+    scope?.scheduleChanges
+      ? 'They can read the schedule change log.'
+      : 'They cannot read the schedule change log; get_schedule_changes is not for them.',
+  ];
+  return parts.join(' ');
 }
