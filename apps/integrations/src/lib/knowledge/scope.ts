@@ -9,7 +9,9 @@
 import {
   canViewPage,
   hasIncidentsManage,
+  hasScheduleChanges,
   hasScheduleManage,
+  hasScheduleTimesheet,
   SHIFT_NOTES_HREF,
 } from '@/components/admin/adminTools';
 import type { AdminGate } from '@/lib/auth/admin';
@@ -33,6 +35,17 @@ export interface KnowledgeScope {
    * /api/agent/pyre checks it again on every call.
    */
   scheduleManage: boolean;
+  /**
+   * Whether they see everyone's hours and pay on the timesheet
+   * (schedule:timesheet, or an admin holding the schedule page). Only steers
+   * what the agent says it can answer; /api/agent/pyre applies the grant.
+   */
+  scheduleTimesheet: boolean;
+  /**
+   * Whether they read the schedule change log (schedule:changes, or an admin
+   * holding the schedule page): the change-log tool is offered only then.
+   */
+  scheduleChanges: boolean;
   /**
    * Goals and boards: whether they hold the Boards tool or any single board.
    * Which boards, and whether they may create one, is resolved per call by
@@ -86,6 +99,8 @@ export async function knowledgeScopeForAccess(
     // agent never reads them), so the tool needs no all/mine split.
     schedule: canViewPage(access, '/admin/schedule'),
     scheduleManage: hasScheduleManage(access),
+    scheduleTimesheet: hasScheduleTimesheet(access),
+    scheduleChanges: hasScheduleChanges(access),
     boards: canViewBoardsTool(access),
     inventory: canViewPage(access, INVENTORY_HREF),
   };

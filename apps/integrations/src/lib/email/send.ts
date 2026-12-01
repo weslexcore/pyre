@@ -23,6 +23,11 @@ export interface SendTemplateArgs<K extends EmailTemplateKey> {
    * idempotency.
    */
   cc?: string | string[];
+  /**
+   * Where a reply goes instead of the from address (e.g. the staff member a
+   * Pyre Agent email was written for). Not gated: it never receives this send.
+   */
+  replyTo?: string;
   template: K;
   props: EmailPropsByTemplate[K];
   /**
@@ -63,6 +68,7 @@ export interface SendTemplateArgs<K extends EmailTemplateKey> {
 export async function sendTemplate<K extends EmailTemplateKey>({
   to,
   cc,
+  replyTo,
   template,
   props,
   kind = 'transactional',
@@ -168,6 +174,7 @@ export async function sendTemplate<K extends EmailTemplateKey>({
       from,
       to,
       ...(effectiveCc.length > 0 && { cc: effectiveCc }),
+      ...(replyTo && { replyTo }),
       subject,
       react: createElement(entry.Component, renderProps),
       ...(Object.keys(headers).length > 0 && { headers }),

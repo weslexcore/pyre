@@ -173,6 +173,22 @@ export interface AdminMessageEmailProps {
   requiresAck?: boolean;
 }
 
+// Pyre Agent email (send_email) — transactional, internal: only ever to
+// people on the staff roster, on behalf of the person whose conversation or
+// routine wrote it.
+
+export interface PyreAgentEmailProps {
+  /** Who it is from, as the roster names them (the conversation's or routine's owner). */
+  senderName: string;
+  subject: string;
+  /** The body, markdown, with relative links already made absolute. */
+  bodyMd: string;
+  /** The saved routine that wrote it, when a routine run sent it. */
+  routineTitle?: string;
+  /** The dashboard's Pyre Agent page. */
+  agentUrl: string;
+}
+
 // Staff scheduling sub requests (all transactional — no unsubscribeUrl).
 
 export interface SubRequestNoticeProps {
@@ -491,6 +507,7 @@ export interface EmailPropsByTemplate {
   'referral-redeemed': ReferralRedeemedProps;
   'referral-reward-earned': ReferralRewardEarnedProps;
   'admin-message': AdminMessageEmailProps;
+  'pyre-agent-email': PyreAgentEmailProps;
   'sub-request-notice': SubRequestNoticeProps;
   'sub-open-notice': SubOpenNoticeProps;
   'sub-claimed-notice': SubClaimedNoticeProps;

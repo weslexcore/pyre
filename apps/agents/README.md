@@ -93,6 +93,27 @@ never gets a shell.
   never leave the database through it. The knowledge prompt gets today's
   Eastern date appended per turn so "last week" resolves to real dates.
   `tests/schedule.test.ts` pins the window and shaping logic.
+- **The rest of the schedule, one slice per tool.** Beside `get_shifts`,
+  five reads cover everything else on `/admin/schedule`, so a question pulls
+  in only the slice it needs: `get_schedule_requests` (shift requests, sub
+  requests, swap offers, hours changes — open or decided, with who decided
+  and why), `get_availability` (time off, who is out day by day, and shift
+  preferences), `get_duties` (the duty catalog, who is trained, and who has
+  each off-shift duty), `get_timesheet` (hours by week, stipends, pay,
+  paydays), and `get_schedule_changes` (the change log). They go through the
+  integrations app's `POST /api/agent/pyre` (ops `schedule_requests`,
+  `schedule_availability`, `schedule_duties`, `schedule_timesheet`,
+  `schedule_changes`; `lib/pyre-agent/schedule-reads.ts` there) as the
+  asker, which resolves their grants on every call and applies the
+  dashboard's visibility rule for rule: a plain Schedule grant sees their
+  own requests, time off, preferences, hours and pay, plus open subs, swap
+  offers on them and duties (which the board shows everyone);
+  `schedule:manage` sees everyone's requests (with reasons and notes), time
+  off, preferences and hours; `schedule:timesheet` adds everyone's pay; the
+  change log needs `schedule:changes`. People are named by display name —
+  no emails. The scope carries `scheduleTimesheet` and `scheduleChanges` so
+  the prompt can say what the person may see; `tests/schedule-reads.test.ts`
+  here and `schedule-reads.test.ts` there pin the rules.
 - **Who may ask** is the "Ask" checkbox on `/admin/users` (the
   `/admin/ask` page grant); the dashboard's ask route checks it on every
   request.
@@ -138,6 +159,24 @@ never gets a shell.
   `POST /api/agent/routines` (`agent/lib/knowledge/routines.ts`), which closes
   the run and notifies the owner. Tables: `pyre_agent_routines`,
   `pyre_agent_routine_runs` (migration `20261016170216_pyre_agent_routines`).
+- **Internal email.** `send_email` (`agent/lib/knowledge/email.ts`) sends an
+  email now, written by the agent for the person in the conversation — or
+  for a routine's owner, which is the point: "Every Monday, email the shift
+  leads what needs re-ordering", "Every morning, email me a digest of
+  yesterday's shift notes". It goes through `POST /api/agent/pyre` (op
+  `email`; `lib/pyre-agent/email.ts` in the integrations app), which resolves
+  every recipient against the active staff roster — "me", "admins", "shift
+  leads", "everyone", a display name, or the email on their staff row — and
+  refuses the whole email if any is not on it, so it can never reach a guest,
+  a vendor, or an address read out of a document. It sends through
+  `sendTemplate` as the `pyre-agent-email` template (Reply-To: the person),
+  logged in `email_sends` with a send key of session + content, so a
+  replayed tool step cannot send twice; a session may send at most 10
+  emails. Recipients come back by display name only. Like every template,
+  it delivers only to whitelisted addresses until it is turned live on
+  `/admin/email-templates` (or `EMAIL_LIVE_TEMPLATES`). The prompt has the
+  agent show a draft and wait for a yes in a live chat, and send without
+  asking in a routine run.
 - **Conversations that outlive their session.** When someone writes into a
   conversation whose session has ended, the integrations ask route starts a
   new session whose opening message carries the conversation so far in an

@@ -2,8 +2,10 @@
 // scheduler sessions get the drafting tools, knowledge sessions (Pyre Agent)
 // get the read-only knowledge-base tools plus the goals-and-boards and
 // inventory reads and propose_* tools — which only store a proposal the
-// person applies from the chat (lib/knowledge/boards.ts) — the schedule-draft
-// tools for schedule managers (which start a separate scheduler session to do
+// person applies from the chat (lib/knowledge/boards.ts) — the granular
+// schedule reads (requests, availability, duties, timesheet, change log;
+// lib/knowledge/schedule-reads.ts), the schedule-draft tools for schedule
+// managers (which start a separate scheduler session to do
 // the drafting, and only propose confirmations; lib/knowledge/schedule-drafts.ts),
 // and the
 // suggest_* tools, which file an SOP or message change in the shift-note
@@ -38,9 +40,17 @@
 import { defineDynamic, defineTool } from 'eve/tools';
 import { z } from 'zod';
 import { findCards, getGoalsAndBoards, propose, readBoard } from '../lib/knowledge/boards';
+import { sendEmail } from '../lib/knowledge/email';
 import { getInventory } from '../lib/knowledge/inventory';
 import { getShiftNotes, getWaterLog, readIncident } from '../lib/knowledge/logs';
 import { getShifts } from '../lib/knowledge/schedule';
+import {
+  getAvailability,
+  getDuties,
+  getScheduleChanges,
+  getScheduleRequests,
+  getTimesheet,
+} from '../lib/knowledge/schedule-reads';
 import {
   getScheduleDraft,
   proposeScheduleReview,
@@ -50,7 +60,7 @@ import {
 import { KNOWLEDGE_SOURCES, searchKnowledge } from '../lib/knowledge/search';
 import { readSop, sopTableOfContents } from '../lib/knowledge/sops';
 import { getMessages, readMessage, suggest, suggestInventory } from '../lib/knowledge/suggest';
-import { type KnowledgeScope, resolveRole, suggestTargetOf } from '../lib/role';
+import { type KnowledgeScope, resolveRole, routineRunOf, suggestTargetOf } from '../lib/role';
 import { getWeekContextTool } from '../lib/scheduler/get-week-context';
 import { saveProposalTool } from '../lib/scheduler/save-proposal';
 import { searchOpenCards } from '../lib/suggester/cards';
@@ -285,6 +295,117 @@ export default defineDynamic({
           }),
           execute(input, ctx) {
             return getShifts(scopeOf(ctx), input);
+          },
+        }),
+        get_schedule_requests: defineTool({
+          description:
+            'Requests on the staff schedule (/admin/schedule), by kind: shift requests (someone asking to work a shift), sub requests (someone asking for cover; who claimed it), swap offers (a teammate offering their own shift in exchange for one up for a sub), and hours changes (someone asking to come in early or stay late). Each with the person, the shift (weekday, date, times), what was asked, any note, and how it was decided (status, by whom, when, and the reason). Default: what is still open, for everyone the person may see. A schedule manager sees everyone\'s, with reasons and notes; anyone else sees their own, plus every open sub request and the swap offers on it (anyone may claim or offer). For "did my request go through", "who asked for a sub this week", "what is waiting on me to approve", "who claimed Sarah\'s Saturday". Times are Eastern.',
+          inputSchema: z.object({
+            type: z
+              .enum(['shift', 'sub', 'swap', 'hours', 'all'])
+              .optional()
+              .describe('One kind of request, or all (default).'),
+            status: z
+              .enum(['open', 'decided', 'all'])
+              .optional()
+              .describe(
+                'open (default): still waiting on a decision. decided: approved, denied, claimed, cancelled, declined, withdrawn. all: both.'
+              ),
+            person: z
+              .string()
+              .max(100)
+              .optional()
+              .describe('Only this person\'s ("me" for the asker, or a name); omit for everyone visible.'),
+            from: dateString.optional().describe('Earliest shift date, inclusive.'),
+            to: dateString.optional().describe('Latest shift date, inclusive.'),
+            limit: z.number().int().min(1).max(200).optional().describe('Max rows per kind (default 60).'),
+          }),
+          execute(input, ctx) {
+            return getScheduleRequests(scopeOf(ctx), input);
+          },
+        }),
+        get_availability: defineTool({
+          description:
+            'Availability on the staff schedule (/admin/schedule/availability) for a date window: time off (one-off dates and recurring weekly blocks, all day or between times, emergencies marked), who is out day by day, and shift preferences (target hours per week, min/preferred/max shifts per week, scheduling notes in their own words). A schedule manager sees everyone\'s, plus the active roster, so "who is free Saturday" is the roster minus who is out (and minus who is already on a shift — get_shifts). Anyone else sees only their own. Default window: the next four weeks.',
+          inputSchema: z.object({
+            person: z
+              .string()
+              .max(100)
+              .optional()
+              .describe('Only this person ("me" for the asker, or a name); omit for everyone visible.'),
+            from: dateString.optional().describe('First day, inclusive (default today).'),
+            to: dateString
+              .optional()
+              .describe('Last day, inclusive (day-by-day lists stop after 31 days).'),
+          }),
+          execute(input, ctx) {
+            return getAvailability(scopeOf(ctx), input);
+          },
+        }),
+        get_duties: defineTool({
+          description:
+            'Duties on the staff schedule (/admin/schedule/duties): the duty catalog (set-up and break-down halves, the in-session roles, and off-shift duties like filling the carboys) with what each covers, the days it runs, its SOP link, and — for duties that need training — who is trained (and whether the asker is); plus the off-shift duties day by day for a window: who has each, which are still open, and which were ticked done. Who holds which duty on a shift is on each crew member in get_shifts. Everyone on the schedule sees all of this. Default window: the next two weeks.',
+          inputSchema: z.object({
+            person: z
+              .string()
+              .max(100)
+              .optional()
+              .describe('Only off-shift duties this person has ("me" or a name); omit for all.'),
+            from: dateString.optional().describe('First day, inclusive (default today).'),
+            to: dateString.optional().describe('Last day, inclusive (at most 31 days).'),
+          }),
+          execute(input, ctx) {
+            return getDuties(scopeOf(ctx), input);
+          },
+        }),
+        get_timesheet: defineTool({
+          description:
+            'The timesheet (/admin/schedule/timesheet): scheduled hours by Monday–Sunday week and in total per person — shift count, hours, stipend hours (recurring paid extras like ordering supplies), and pay (hours × rate) where the person may see it — plus the stipends in effect and upcoming paydays. Schedule managers and timesheet holders see everyone\'s hours; only timesheet holders see other people\'s pay; everyone else sees only their own hours and pay. Default: the last four weeks and this one (whole weeks, at most 26). For "how many hours did I work this pay period", "what will I be paid", "who is over their target", "what was labor last week".',
+          inputSchema: z.object({
+            person: z
+              .string()
+              .max(100)
+              .optional()
+              .describe('Only this person ("me" or a name); omit for everyone visible.'),
+            from: dateString.optional().describe('A day in the first week.'),
+            to: dateString.optional().describe('A day in the last week.'),
+          }),
+          execute(input, ctx) {
+            return getTimesheet(scopeOf(ctx), input);
+          },
+        }),
+        get_schedule_changes: defineTool({
+          description:
+            'The schedule change log (/admin/schedule/changes), newest first: who changed what and when — shifts, assignments, time off, requests and their decisions, sub requests and swaps, drafts approved or discarded, duty assignments and training, preference edits, the standing instructions, and the Momence sync. For "who moved my shift", "when was Saturday changed", "what did the sync do this morning". Only for people with change-log access.',
+          inputSchema: z.object({
+            entityType: z
+              .enum([
+                'shift',
+                'assignment',
+                'time_off',
+                'proposal',
+                'sync',
+                'request',
+                'sub_request',
+                'agent_instructions',
+                'staff_prefs',
+                'duty_assignment',
+                'duty_training',
+                'swap_offer',
+              ])
+              .optional()
+              .describe('Only one kind of change.'),
+            query: z
+              .string()
+              .max(100)
+              .optional()
+              .describe('Words to find in the change summary or the name of who made it.'),
+            from: dateString.optional().describe('Earliest day, inclusive.'),
+            to: dateString.optional().describe('Latest day, inclusive.'),
+            limit: z.number().int().min(1).max(200).optional().describe('Max entries (default 40).'),
+          }),
+          execute(input, ctx) {
+            return getScheduleChanges(scopeOf(ctx), input);
           },
         }),
         get_schedule_draft: defineTool({
@@ -650,6 +771,26 @@ export default defineDynamic({
           }),
           execute(input, ctx) {
             return suggest(scopeOf(ctx), ctx.session?.id ?? null, 'message.edit', input);
+          },
+        }),
+        send_email: defineTool({
+          description:
+            'Send an internal email now, from Pyre Agent on behalf of this person (replies go to them): a digest of shift notes, a re-order list from the inventory, a heads-up to the team. Only people on the staff roster can receive it — "me" (this person), "admins", "shift leads", "everyone", or a person by full display name (a first name works when only one person has it); any other recipient refuses the whole email, and the error lists the roster. Gather and check everything first, then send once, with the finished content: the body is markdown, links to dashboard pages may be relative (/admin/inventory). In a live conversation, send only when the person asked for an email and has seen the recipients, subject and body, or told you exactly what to send; in a routine run, send when the routine asks for an email. The result names who it reached and who it did not, and why.',
+          inputSchema: z.object({
+            to: z
+              .array(z.string().min(1).max(120))
+              .min(1)
+              .max(40)
+              .describe('Recipients: "me", "admins", "shift leads", "everyone", or staff display names.'),
+            subject: z.string().min(1).max(150).describe('One line, specific: "Re-order list — week of Nov 30".'),
+            bodyMd: z
+              .string()
+              .min(1)
+              .max(20000)
+              .describe('The email body in markdown: short paragraphs, bullets or a table, links to the dashboard pages it draws on.'),
+          }),
+          execute(input, ctx) {
+            return sendEmail(scopeOf(ctx), ctx.session?.id ?? null, routineRunOf(ctx.session?.auth), input);
           },
         }),
         get_inventory: defineTool({
