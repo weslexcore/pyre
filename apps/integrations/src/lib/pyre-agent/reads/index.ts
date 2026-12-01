@@ -5,14 +5,17 @@
 // with their input. Server-only.
 
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { checklistRunsRead } from './checklists';
+import { myNotificationsRead } from './notifications';
 import { type AgentRead, type AgentReader, isReadError } from './types';
 
 export const AGENT_READS: Record<string, AgentRead> = {
-  // Filled in below as each area lands.
+  checklist_runs: checklistRunsRead,
+  my_notifications: myNotificationsRead,
 };
 
 export function isAgentReadOp(op: unknown): op is string {
-  return typeof op === 'string' && Object.hasOwn(AGENT_READS, op);
+  return typeof op === 'string' && Object.prototype.hasOwnProperty.call(AGENT_READS, op);
 }
 
 /** The read's result and the HTTP status to answer with. */
