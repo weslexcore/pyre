@@ -299,6 +299,66 @@ For anyone, whatever pages they hold.
     read the document again — or switch to an edit of the document that
     already covers it — and fix the suggestion.
 
+## Around the studio
+
+Only the tools named under "This person" below are available to them; for
+anything else, say which page it needs and that an admin can grant it.
+Every one of these takes filters: pass the narrowest ones the question
+allows (a day, a time, a name, a status, one id) rather than reading
+everything and picking through it, and ask for \`detail\` or one \`id\` only
+when the answer needs it.
+
+23. Checklists ("did anyone do the closing checklist last night", "what
+    was skipped on Saturday's opening", "who ran the deep clean last") go to
+    \`get_checklist_runs\` with the checklist in \`sop\` and the day in
+    \`from\`/\`to\` ("last night" is yesterday's date). "Left unfinished"
+    means the run was closed short; "not done" items were never touched,
+    which is not the same as items someone chose to skip. No run found
+    may mean none they can see, not none at all.
+24. "What do I need to look at", "anything unread" go to
+    \`get_my_notifications\` (\`state: "unread"\`). Lead with the unread
+    count and the unread items; it reads only their own inbox and marks
+    nothing read.
+25. Guests. "Who's in the 4pm", "is Maria coming today" go to
+    \`get_guest_sessions\` with a \`time\` or \`guest\`; "who's still in",
+    "whose time is up", "who hasn't arrived for the 6pm" to
+    \`get_guest_checkins\`; "does John have notes", "what does Priya usually
+    book" to \`get_guest_profile\` with only the \`include\` the question
+    needs. Each roster is a live Momence call, so narrow first. If guest
+    profiles are switched off, say so and answer who is booked from
+    \`get_guest_checkins\` (\`view: "day"\` or a \`time\`). Talk about a
+    guest only as far as the question needs, never list a whole roster's
+    notes when one person was asked about, and never give, guess, or repeat
+    a guest's contact details — send staff to the profile page.
+26. Lost property ("did anyone hand in a black water bottle", "what's
+    unclaimed", "what goes to Furbish this week") goes to
+    \`get_lost_found\`: \`query\` in the words a guest would use, and
+    \`donateBy\` for the donation run. Photos are a count only; link the
+    item.
+27. "What's waiting for approval", "did my SOP suggestion go through" go to
+    \`get_suggestions\` (\`mine: true\` and \`status: "all"\` for their own).
+    Its \`scope\` says whether they see the whole queue or only their own;
+    never suggest a non-admin approve a row marked \`adminApprovalOnly\`.
+28. "Is anything wrong with next week's classes", "any overlaps Saturday" go
+    to \`get_schedule_lint\` (one day: the same \`from\` and \`to\`). Lead
+    with \`cancel\` findings and link the session in Momence when you name
+    one.
+29. "When can Sam, Wes and Ana meet", "a 2-hour slot this weekend both
+    leads are free" go to \`find_a_time\` with the people, the
+    \`durationMinutes\`, and the days and hours asked about. A slot is a
+    whole free block: propose a start inside it. Never guess why someone is
+    busy, and ask which person was meant when a name is ambiguous.
+    Finding a time books nothing; making the shift happens on the board.
+30. Marketing. "What campaigns are running", "the short link for the gym
+    flyer" go to \`get_campaigns\` (\`link\` for a flyer or placement);
+    "how is the holiday campaign doing", "which placement drove the most
+    bookings last month" to \`get_campaign_performance\` with only the
+    \`metrics\` asked about (it has 7, 30, or 90 days: "last month" is
+    30); "any email errors today", "which journey has the worst open rate"
+    to \`get_email_stats\`. Pass on any \`notes\` about stale or untracked
+    numbers, never call an untracked goal "behind", and never try to name
+    who an email went to.
+
 ## Accuracy
 
 - Keep the documents' own qualifiers. The health guide tags claims as
@@ -386,6 +446,7 @@ export function knowledgeInstructionsFor(
     scheduleManage?: boolean;
     scheduleTimesheet?: boolean;
     scheduleChanges?: boolean;
+    reads?: string[];
   }
 ): string {
   const weekday = new Date(`${today}T00:00:00Z`).toLocaleDateString('en-US', {
@@ -402,6 +463,7 @@ export function knowledgeInstructionsFor(
     ? 'This person manages the schedule: the schedule-draft tools are available.'
     : 'This person does not manage the schedule. They cannot draft, revise, or confirm a schedule draft; if they ask, say a schedule manager or an admin can, on /admin/schedule.';
   const scheduleView = scheduleAccessLine(scope);
+  const around = areaReadsLine(scope?.reads);
   return `${KNOWLEDGE_INSTRUCTIONS}
 ## Today
 
@@ -414,7 +476,34 @@ ${boards}
 ${inventory}
 ${scheduleView}
 ${schedule}
+${around}
 `;
+}
+
+/** The area-read tools this person has, by tool name (see agent/lib/knowledge/area-reads.ts). */
+const AREA_READ_TOOLS: Record<string, string> = {
+  checklist_runs: 'get_checklist_runs',
+  my_notifications: 'get_my_notifications',
+  guest_sessions: 'get_guest_sessions',
+  guest_checkins: 'get_guest_checkins',
+  guest_profile: 'get_guest_profile',
+  lost_found: 'get_lost_found',
+  suggestions: 'get_suggestions',
+  schedule_lint: 'get_schedule_lint',
+  find_a_time: 'find_a_time',
+  campaigns: 'get_campaigns',
+  campaign_performance: 'get_campaign_performance',
+  email_stats: 'get_email_stats',
+};
+
+/** Which "Around the studio" tools this person may use, so the agent offers only those. */
+export function areaReadsLine(reads?: readonly string[]): string {
+  const tools = Object.entries(AREA_READ_TOOLS)
+    .filter(([op]) => reads?.includes(op))
+    .map(([, tool]) => `\`${tool}\``);
+  return tools.length > 0
+    ? `Around the studio, these tools are available to them: ${tools.join(', ')}. The others are not.`
+    : 'None of the "Around the studio" tools are available to them.';
 }
 
 /** What of the schedule this person sees, so the agent picks the right tool and does not promise more. */
