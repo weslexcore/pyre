@@ -70,6 +70,7 @@ import { normalizeEmail } from '@/lib/email/address';
 import { json } from '@/lib/http/route';
 import { INVENTORY_HREF } from '@/lib/inventory/types';
 import { proposeAction } from '@/lib/pyre-agent/actions';
+import { isAgentReadOp, runAgentRead } from '@/lib/pyre-agent/reads';
 import { parseEmailInput, resolveRecipients, sendAgentEmail } from '@/lib/pyre-agent/email';
 import { inventoryForAgent } from '@/lib/pyre-agent/inventory';
 import { messageForAgent, messagesForAgent } from '@/lib/pyre-agent/messages';
@@ -189,6 +190,19 @@ export const POST: APIRoute = async ({ request }) => {
   }
   if (SCHEDULE_READ_OPS.includes(String(body.op)) && !canViewPage(access, '/admin/schedule')) {
     return json({ error: NO_SCHEDULE_PAGE }, 403);
+  }
+
+  // The area reads (checklist runs, guests, lost & found, notifications,
+  // suggestions, schedule lint, find a time, campaigns, email stats) each
+  // check their own page's grant; see lib/pyre-agent/reads.
+  if (isAgentReadOp(body.op)) {
+    try {
+      const result = await runAgentRead(db, { email, access }, body.op, input);
+      return json(result.body, result.status);
+    } catch (error) {
+      console.error('[pyre-agent] read failed:', error);
+      return json({ error: error instanceof Error ? error.message : 'The read failed' }, 500);
+    }
   }
 
   try {
