@@ -5,8 +5,11 @@
 // with their input. Server-only.
 
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { campaignPerformanceRead, campaignsRead } from './campaigns';
 import { checklistRunsRead } from './checklists';
+import { emailStatsRead } from './email-stats';
 import { findATimeRead } from './find-a-time';
+import { guestCheckinsRead, guestProfileRead, guestSessionsRead } from './guests';
 import { LOST_FOUND_READ } from './lost-found';
 import { myNotificationsRead } from './notifications';
 import { scheduleLintRead } from './schedule-lint';
@@ -20,10 +23,18 @@ export const AGENT_READS: Record<string, AgentRead> = {
   suggestions: SUGGESTIONS_READ,
   schedule_lint: scheduleLintRead,
   find_a_time: findATimeRead,
+  guest_sessions: guestSessionsRead,
+  guest_checkins: guestCheckinsRead,
+  guest_profile: guestProfileRead,
+  campaigns: campaignsRead,
+  campaign_performance: campaignPerformanceRead,
+  email_stats: emailStatsRead,
 };
 
+const READ_OPS = new Set(Object.keys(AGENT_READS));
+
 export function isAgentReadOp(op: unknown): op is string {
-  return typeof op === 'string' && Object.prototype.hasOwnProperty.call(AGENT_READS, op);
+  return typeof op === 'string' && READ_OPS.has(op);
 }
 
 /** The read's result and the HTTP status to answer with. */
