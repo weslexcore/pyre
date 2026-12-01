@@ -1,0 +1,33 @@
+// Every Pyre Agent read in this folder, by the op name pyre-agents calls on
+// /api/agent/pyre. One entry per slice of the dashboard, each with its own
+// grant check and its own filters (see ./types). runAgentRead is the whole
+// dispatch: refuse when the person lacks the page's grant, otherwise read
+// with their input. Server-only.
+
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { type AgentRead, type AgentReader, isReadError } from './types';
+
+export const AGENT_READS: Record<string, AgentRead> = {
+  // Filled in below as each area lands.
+};
+
+export function isAgentReadOp(op: unknown): op is string {
+  return typeof op === 'string' && Object.hasOwn(AGENT_READS, op);
+}
+
+/** The read's result and the HTTP status to answer with. */
+export async function runAgentRead(
+  db: SupabaseClient,
+  reader: AgentReader,
+  op: string,
+  input: Record<string, unknown>
+): Promise<{ status: number; body: Record<string, unknown> }> {
+  const read = AGENT_READS[op];
+  if (!read) return { status: 400, body: { error: `Unknown read ${op}` } };
+  if (!read.canRead(reader.access)) return { status: 403, body: { error: read.noAccess } };
+  const result = await read.read(db, reader, input);
+  if (isReadError(result)) {
+    return { status: result.status ?? 400, body: { error: result.error } };
+  }
+  return { status: 200, body: result };
+}
