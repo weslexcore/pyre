@@ -70,10 +70,10 @@ import { normalizeEmail } from '@/lib/email/address';
 import { json } from '@/lib/http/route';
 import { INVENTORY_HREF } from '@/lib/inventory/types';
 import { proposeAction } from '@/lib/pyre-agent/actions';
-import { isAgentReadOp, runAgentRead } from '@/lib/pyre-agent/reads';
 import { parseEmailInput, resolveRecipients, sendAgentEmail } from '@/lib/pyre-agent/email';
 import { inventoryForAgent } from '@/lib/pyre-agent/inventory';
 import { messageForAgent, messagesForAgent } from '@/lib/pyre-agent/messages';
+import { isAgentReadOp, runAgentRead } from '@/lib/pyre-agent/reads';
 import { loadScheduleDraft } from '@/lib/pyre-agent/schedule';
 import {
   REQUEST_TYPES,

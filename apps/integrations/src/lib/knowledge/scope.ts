@@ -17,6 +17,7 @@ import {
 import type { AdminGate } from '@/lib/auth/admin';
 import { canViewBoardsTool } from '@/lib/boards/access';
 import { INVENTORY_HREF } from '@/lib/inventory/types';
+import { AGENT_READS } from '@/lib/pyre-agent/reads';
 import type { SopRole } from '@/lib/sops/levels';
 import { getSopRole } from '@/lib/sops/role';
 
@@ -58,6 +59,12 @@ export interface KnowledgeScope {
    * (inventory:manage) is resolved per call by /api/agent/pyre.
    */
   inventory: boolean;
+  /**
+   * The area reads (lib/pyre-agent/reads) this person may call, by op name —
+   * each read's own page grant, checked here so the agent only offers what
+   * they can open, and checked again by /api/agent/pyre on every call.
+   */
+  reads: string[];
 }
 
 /** Request headers that turn a pyre-agents session into a knowledge session. */
@@ -103,7 +110,15 @@ export async function knowledgeScopeForAccess(
     scheduleChanges: hasScheduleChanges(access),
     boards: canViewBoardsTool(access),
     inventory: canViewPage(access, INVENTORY_HREF),
+    reads: readsFor(access),
   };
+}
+
+/** The read ops whose page grant this person holds, in registry order. */
+export function readsFor(access: AdminGate['access']): string[] {
+  return Object.entries(AGENT_READS)
+    .filter(([, read]) => read.canRead(access))
+    .map(([op]) => op);
 }
 
 export function knowledgeHeaders(

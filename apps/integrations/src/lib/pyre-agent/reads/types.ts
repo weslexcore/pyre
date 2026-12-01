@@ -41,8 +41,6 @@ export interface AgentRead {
 
 export function isReadError(value: unknown): value is ReadError {
   return (
-    !!value &&
-    typeof value === 'object' &&
-    typeof (value as { error?: unknown }).error === 'string'
+    !!value && typeof value === 'object' && typeof (value as { error?: unknown }).error === 'string'
   );
 }
