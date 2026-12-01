@@ -6,8 +6,10 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { checklistRunsRead } from './checklists';
+import { findATimeRead } from './find-a-time';
 import { LOST_FOUND_READ } from './lost-found';
 import { myNotificationsRead } from './notifications';
+import { scheduleLintRead } from './schedule-lint';
 import { SUGGESTIONS_READ } from './suggestions';
 import { type AgentRead, type AgentReader, isReadError } from './types';
 
@@ -16,6 +18,8 @@ export const AGENT_READS: Record<string, AgentRead> = {
   my_notifications: myNotificationsRead,
   lost_found: LOST_FOUND_READ,
   suggestions: SUGGESTIONS_READ,
+  schedule_lint: scheduleLintRead,
+  find_a_time: findATimeRead,
 };
 
 export function isAgentReadOp(op: unknown): op is string {
