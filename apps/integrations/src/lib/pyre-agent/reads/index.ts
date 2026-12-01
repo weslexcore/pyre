@@ -6,12 +6,16 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { checklistRunsRead } from './checklists';
+import { LOST_FOUND_READ } from './lost-found';
 import { myNotificationsRead } from './notifications';
+import { SUGGESTIONS_READ } from './suggestions';
 import { type AgentRead, type AgentReader, isReadError } from './types';
 
 export const AGENT_READS: Record<string, AgentRead> = {
   checklist_runs: checklistRunsRead,
   my_notifications: myNotificationsRead,
+  lost_found: LOST_FOUND_READ,
+  suggestions: SUGGESTIONS_READ,
 };
 
 export function isAgentReadOp(op: unknown): op is string {
