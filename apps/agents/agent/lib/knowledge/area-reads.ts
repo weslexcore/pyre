@@ -1,0 +1,60 @@
+// Pyre Agent's area reads: checklist runs, the asker's notifications, guests
+// (who's coming, check-ins, profiles), lost & found, the suggestions queue,
+// schedule lint, find a time, campaigns and their performance, and email
+// stats. Each is one op on the integrations app's /api/agent/pyre, called as
+// the person in the conversation; that side owns the grant check, the
+// filters, and what each person may see (lib/pyre-agent/reads there). Every
+// read takes filters, so a call brings in only the slice the question needs.
+//
+// The session's scope lists the reads this person may call (`reads`, from
+// each read's own page grant); a read outside it is refused here, before the
+// network, and the integrations app checks the live grant again anyway.
+
+import { postAgentApi } from '../api';
+import type { KnowledgeScope } from '../role';
+
+/** Every area read, with the page a person needs for it (for the refusal). */
+export const AREA_READS = {
+  checklist_runs: 'the SOPs page (/admin/sops)',
+  my_notifications: 'the dashboard',
+  lost_found: 'the Lost & Found page (/admin/lost-found)',
+  suggestions: 'Pyre Agent',
+  schedule_lint: 'the Schedule Lint page (/admin/schedule-lint)',
+  find_a_time: 'the manage side of the schedule (schedule:manage)',
+  guest_sessions: 'the Guests page (/admin/guests)',
+  guest_checkins: 'the Guests page (/admin/guests)',
+  guest_profile: 'the Guests page (/admin/guests)',
+  campaigns: 'the Campaigns or Journeys page',
+  campaign_performance: 'the Campaigns or Journeys page',
+  email_stats: 'the Email Performance page (/admin/email)',
+} as const;
+
+export type AreaRead = keyof typeof AREA_READS;
+
+export function canRead(scope: KnowledgeScope, op: AreaRead): boolean {
+  return scope.reads.includes(op);
+}
+
+/** One area read as the person. Refused before the network when their scope lacks it. */
+export async function readArea(
+  scope: KnowledgeScope,
+  op: AreaRead,
+  input: Record<string, unknown>
+): Promise<Record<string, unknown>> {
+  if (!canRead(scope, op)) {
+    return {
+      error: `This person does not have ${AREA_READS[op]}, so this is not available to them; an admin can grant it on /admin/users.`,
+    };
+  }
+  if (!scope.email) return { error: 'This session has no asker email; this is unavailable.' };
+  const { status, body } = await postAgentApi('/api/agent/pyre', {
+    email: scope.email,
+    sessionId: null,
+    op,
+    input,
+  });
+  if (status >= 400) {
+    return { error: typeof body.error === 'string' ? body.error : `Request failed (HTTP ${status})` };
+  }
+  return body;
+}

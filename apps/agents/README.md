@@ -114,6 +114,25 @@ never gets a shell.
   no emails. The scope carries `scheduleTimesheet` and `scheduleChanges` so
   the prompt can say what the person may see; `tests/schedule-reads.test.ts`
   here and `schedule-reads.test.ts` there pin the rules.
+- **Around the studio: one tool per area.** Checklist runs
+  (`get_checklist_runs`), the asker's own notifications
+  (`get_my_notifications`), guests (`get_guest_sessions` for who's coming,
+  `get_guest_checkins` for who is in and whose time is up,
+  `get_guest_profile`), lost & found (`get_lost_found`), the suggestions
+  queue (`get_suggestions`), schedule lint (`get_schedule_lint`), find a time
+  (`find_a_time`), campaigns (`get_campaigns`, `get_campaign_performance`) and
+  email stats (`get_email_stats`). Each is one op on the integrations app's
+  `POST /api/agent/pyre`, implemented in `lib/pyre-agent/reads/` there: every
+  read declares the page grant it needs (`canRead`, the same check the
+  dashboard page makes) and its own filters, so a call brings in only the
+  slice a question needs, and applies the dashboard's visibility to the
+  person asking. None of them returns guest or staff emails, phone numbers,
+  or tokens. The scope carries `reads`, the ops whose grant the person holds
+  (computed from those `canRead`s by `knowledgeScopeForAccess`), so the
+  prompt names only the tools they have and `agent/lib/knowledge/area-reads.ts`
+  refuses the rest before the network; the integrations app checks the live
+  grant again on every call. `tests/area-reads.test.ts` here and the
+  `*.test.ts` beside each read there pin the rules.
 - **Who may ask** is the "Ask" checkbox on `/admin/users` (the
   `/admin/ask` page grant); the dashboard's ask route checks it on every
   request.

@@ -39,6 +39,7 @@
 
 import { defineDynamic, defineTool } from 'eve/tools';
 import { z } from 'zod';
+import { readArea } from '../lib/knowledge/area-reads';
 import { findCards, getGoalsAndBoards, propose, readBoard } from '../lib/knowledge/boards';
 import { sendEmail } from '../lib/knowledge/email';
 import { getInventory } from '../lib/knowledge/inventory';
@@ -406,6 +407,278 @@ export default defineDynamic({
           }),
           execute(input, ctx) {
             return getScheduleChanges(scopeOf(ctx), input);
+          },
+        }),
+        get_checklist_runs: defineTool({
+          description:
+            'The SOP checklist-run log (/admin/sops/runs): who ran which checklist (opening, closing, deep clean…), when, whether it was completed, left unfinished or is still open, and which items were skipped or never done — only for checklists the asker may read. Default: the last 7 days (today only for status "open"; the last 90 days when a checklist is named). The list already names skipped and missed items; ask for detail or one run id only when the item-by-item record (who checked each item, when) is needed. For "did anyone do the closing checklist last night?", "what was skipped on Saturday\'s opening?", "who ran the deep clean last?", "anything open right now?".',
+          inputSchema: z.object({
+            sop: z
+              .string()
+              .max(80)
+              .optional()
+              .describe('The checklist: its slug or words from its title ("closing", "deep clean").'),
+            from: dateString.optional().describe('Earliest run date (Eastern), inclusive.'),
+            to: dateString.optional().describe('Latest run date (Eastern), inclusive.'),
+            status: z
+              .enum(['all', 'open', 'completed', 'unfinished', 'finished'])
+              .optional()
+              .describe('open = still running; completed; unfinished = closed short; finished = completed or unfinished. Default all.'),
+            person: z
+              .string()
+              .max(100)
+              .optional()
+              .describe('"me" or a name: runs they started, ended, or checked items in.'),
+            gaps: z.boolean().optional().describe('Only runs where something was skipped or left undone.'),
+            detail: z.boolean().optional().describe('Add the item-by-item record to each run (few runs).'),
+            id: z.string().max(40).optional().describe('One run in full, by id.'),
+            limit: z.number().int().min(1).max(100).optional().describe('Max runs (default 20; 3 with detail).'),
+          }),
+          execute(input, ctx) {
+            return readArea(scopeOf(ctx), 'checklist_runs', input);
+          },
+        }),
+        get_my_notifications: defineTool({
+          description:
+            "The asker's own dashboard inbox (/admin/notifications): the unread count, totals by kind, and the live notifications — mentions, admin messages, replies, schedule changes, sub requests, SOP edits, goal activity, shift-note replies — unread first, each with who caused it, when, and a link. Only ever the asker's own; reading marks nothing read. For \"what do I need to look at?\", \"anything unread?\", \"did anyone mention me?\", \"any schedule changes for me this week?\".",
+          inputSchema: z.object({
+            state: z.enum(['all', 'unread', 'read']).optional().describe('Default all (unread first).'),
+            kind: z
+              .union([z.string().max(40), z.array(z.string().max(40)).max(20)])
+              .optional()
+              .describe('One kind or several: mentions, messages, replies, schedule, sub, sop, goals, shift notes, suggestions, inventory, routines.'),
+            from: dateString.optional().describe('Earliest day (Eastern), inclusive.'),
+            to: dateString.optional().describe('Latest day (Eastern), inclusive.'),
+            query: z.string().max(80).optional().describe('Words that must appear in the notification.'),
+            limit: z.number().int().min(1).max(100).optional().describe('Max notifications (default 20).'),
+          }),
+          execute(input, ctx) {
+            return readArea(scopeOf(ctx), 'my_notifications', input);
+          },
+        }),
+        get_lost_found: defineTool({
+          description:
+            'The Lost & Found log (/admin/lost-found): items guests left behind, where each is kept, whose it is if known, how many photos it has, whether guests from the sessions it was found after were emailed and what they answered, and its status (unclaimed, claimed, picked up, due for donation, donated to Furbish Thrift after 30 days, discarded). A list gives one line per item with its link; pass id (uuid or LF- case number) for one item in full with who was asked and its history. Default: items still on hand (everything when searching by words). For "did anyone turn in a black water bottle?", "what\'s still unclaimed?", "what goes to Furbish this week?" (donateBy: the end of the week).',
+          inputSchema: z.object({
+            query: z.string().max(100).optional().describe('What the guest would call it ("black bottle", "ring").'),
+            status: z
+              .string()
+              .max(30)
+              .optional()
+              .describe('on_hand (default), claims, closed, all, or one of unclaimed, claim_pending, claimed, due_for_donation, picked_up, donated, discarded.'),
+            from: dateString.optional().describe('Earliest found date, inclusive.'),
+            to: dateString.optional().describe('Latest found date, inclusive.'),
+            donateBy: dateString.optional().describe('Items whose 30-day donation date falls on or before this day.'),
+            asked: z.enum(['asked', 'not_asked', 'any']).optional().describe('Whether any guest was emailed about it.'),
+            id: z.string().max(60).optional().describe('One item in full: its id or LF- case number.'),
+            limit: z.number().int().min(1).max(100).optional().describe('Max items (default 25).'),
+          }),
+          execute(input, ctx) {
+            return readArea(scopeOf(ctx), 'lost_found', input);
+          },
+        }),
+        get_suggestions: defineTool({
+          description:
+            'The suggestions queue (/admin/suggestions): follow-ups proposed by the shift-note suggester and by Pyre Agent — tasks and task comments, SOP edits and new SOPs, hours corrections, inventory counts and new items, messages — and where each stands: waiting, approved (with a link to what it made), or dismissed, and by whom. People who decide suggestions see the whole queue; anyone else sees only what they asked Pyre Agent for (the result\'s scope says which). Default: what is waiting. A list gives one line each; pass id for the full suggestion with its rationale and exact change. For "what\'s waiting for approval?", "did my SOP suggestion get approved?" (mine, kind sop, status all), "what has the agent suggested from this week\'s shift notes?".',
+          inputSchema: z.object({
+            status: z
+              .enum(['pending', 'approved', 'dismissed', 'decided', 'all'])
+              .optional()
+              .describe('Default pending.'),
+            kind: z
+              .union([z.string().max(40), z.array(z.string().max(40)).max(10)])
+              .optional()
+              .describe('task, comment, sop, hours, inventory, message, or an exact kind like sop.edit.'),
+            source: z.enum(['shift_note', 'pyre_agent']).optional().describe('Where it came from; default both.'),
+            from: dateString.optional().describe('Earliest day it was suggested, inclusive.'),
+            to: dateString.optional().describe('Latest day it was suggested, inclusive.'),
+            mine: z.boolean().optional().describe('Only ones the asker asked for, decided, or edited.'),
+            query: z.string().max(100).optional().describe('Words to find in the suggestion.'),
+            id: z.string().max(40).optional().describe('One suggestion in full, by id.'),
+            limit: z.number().int().min(1).max(100).optional().describe('Max suggestions (default 25).'),
+          }),
+          execute(input, ctx) {
+            return readArea(scopeOf(ctx), 'suggestions', input);
+          },
+        }),
+        get_schedule_lint: defineTool({
+          description:
+            'Runs the Schedule Lint checks (/admin/schedule-lint) against the Momence class schedule and returns what they found: regular sessions under a special event, untagged sessions, drafts starting soon, duplicates, capacity outliers, the schedule running out, and the admins\' own rules (opening hours, required tags, expected capacity, lengths). Severity cancel = take it off the calendar, fix = the session is wrong, notice = worth a look. Default: unresolved findings for the next two weeks. For "is anything wrong with next week\'s classes?", "any overlaps on Saturday?", "which issues are still unresolved?", "what did we mark as fine?".',
+          inputSchema: z.object({
+            from: dateString.optional().describe('First session date (default today).'),
+            to: dateString.optional().describe('Last session date (default two weeks out; at most 59 days ahead).'),
+            rule: z
+              .union([z.string().max(60), z.array(z.string().max(60)).max(10)])
+              .optional()
+              .describe('One check or several: overlap, untagged, draft, duplicate, capacity, horizon, opening hours, duration, or words from a rule name.'),
+            severity: z
+              .union([z.enum(['cancel', 'fix', 'notice']), z.array(z.enum(['cancel', 'fix', 'notice'])).max(3)])
+              .optional()
+              .describe('Default all severities.'),
+            status: z.enum(['unresolved', 'resolved', 'all']).optional().describe('Default unresolved.'),
+            query: z.string().max(80).optional().describe('Words from the session or event title, or the finding.'),
+            includeDisabled: z.boolean().optional().describe('Also run rules that are switched off.'),
+            limit: z.number().int().min(1).max(100).optional().describe('Max findings (default 25).'),
+          }),
+          execute(input, ctx) {
+            return readArea(scopeOf(ctx), 'schedule_lint', input);
+          },
+        }),
+        find_a_time: defineTool({
+          description:
+            "Finds times a group of staff are all free (/admin/schedule/find-a-time): their time off and existing shifts count as busy. Returns each shared free block at least as long as asked, within the dates and time of day given, soonest first; when little fits, also the closest days with who is free and who is busy (only as time off or the shift they are on). For meetings, trainings, or a shift a group works together: \"when can Sam, Wes and Ana all meet next week?\", \"a 2-hour slot this weekend when both leads are free\". Only for people who manage the schedule; it finds a time, it does not book one.",
+          inputSchema: z.object({
+            people: z
+              .array(z.string().max(60))
+              .min(1)
+              .max(12)
+              .describe('Names as the roster has them; "me" for the asker, "leads" for every shift lead.'),
+            from: dateString.optional().describe('First day (default today).'),
+            to: dateString.optional().describe('Last day (default six days after from; at most 31 days).'),
+            durationMinutes: z.number().int().min(15).max(720).optional().describe('How long it must be (default 60).'),
+            earliest: z.string().max(12).optional().describe('Earliest start, e.g. "9am" or "17:00" (default 08:00).'),
+            latest: z.string().max(12).optional().describe('Latest end, e.g. "9pm" (default 22:00).'),
+            days: z
+              .union([z.string().max(40), z.array(z.string().max(12)).max(7)])
+              .optional()
+              .describe('any (default), weekdays, weekends, or day names.'),
+            limit: z.number().int().min(1).max(50).optional().describe('Max slots (default 10).'),
+          }),
+          execute(input, ctx) {
+            return readArea(scopeOf(ctx), 'find_a_time', input);
+          },
+        }),
+        get_guest_sessions: defineTool({
+          description:
+            "Who's coming (/admin/guests/sessions): the day's sessions with start and end (Eastern), booked count, and spots left; for the few sessions you narrow to, who is booked — name, checked in or not, profile summary, roster preferences, latest staff note. A bare day returns counts only: narrow with time, partOfDay, or session to get names, or guest to find which session someone is in. Never returns guest contact details. Needs guest profiles switched on (if they are off, use get_guest_checkins). For \"who's in the 4pm?\", \"how many are booked tomorrow morning?\", \"is Maria coming today?\", \"any first-timers in the 6pm?\" (detail).",
+          inputSchema: z.object({
+            date: z.string().max(10).optional().describe('YYYY-MM-DD, today, tomorrow, or yesterday (default today).'),
+            time: z.string().max(12).optional().describe('A start time ("16:00", "4pm"); an hour alone matches that hour.'),
+            partOfDay: z.enum(['morning', 'afternoon', 'evening']).optional(),
+            session: z.string().max(80).optional().describe('Words from the class name, or a session id.'),
+            guest: z.string().max(80).optional().describe('A guest name: only sessions they are booked on.'),
+            roster: z.boolean().optional().describe('Load who is booked (default: only when 3 or fewer sessions match).'),
+            detail: z.boolean().optional().describe('Add first visit, membership and visit count per guest (2 sessions at most).'),
+            limit: z.number().int().min(1).max(60).optional().describe('Max sessions (default 30).'),
+            guestLimit: z.number().int().min(1).max(80).optional().describe('Max guests per session (default 30).'),
+          }),
+          execute(input, ctx) {
+            return readArea(scopeOf(ctx), 'guest_sessions', input);
+          },
+        }),
+        get_guest_checkins: defineTool({
+          description:
+            "Check Ins (/admin/guests/check-ins): who is checked in now and how their sessions are going — when they checked in, when their time ends, minutes left or over, which check-ins are due or overdue — and who has not arrived yet. Default: guests on the floor now (sessions from the last four hours and the next hour). For \"who's still in the sauna?\", \"whose time is up?\" (status attention), \"who's due their 15-minute check?\", \"has John checked in?\", \"who's still to arrive for the 6pm?\".",
+          inputSchema: z.object({
+            view: z.enum(['floor', 'current', 'next', 'day']).optional().describe('Default floor; day for a whole day.'),
+            date: z.string().max(10).optional().describe('YYYY-MM-DD, today, tomorrow, or yesterday (implies view day).'),
+            status: z
+              .enum(['here', 'due', 'over', 'attention', 'waiting', 'earlier', 'all'])
+              .optional()
+              .describe('here = on the floor; attention = due or over; waiting = booked, not here yet; earlier = checked out or no-show.'),
+            time: z.string().max(12).optional().describe('A session start time ("18:00", "6pm").'),
+            partOfDay: z.enum(['morning', 'afternoon', 'evening']).optional(),
+            session: z.string().max(80).optional().describe('Words from the class name, or a session id.'),
+            guest: z.string().max(80).optional().describe('One guest by name.'),
+            detail: z.boolean().optional().describe('Add their plan (member, pack, drop-in) and first-visit flag.'),
+            limit: z.number().int().min(1).max(100).optional().describe('Max guests (default 40).'),
+          }),
+          execute(input, ctx) {
+            return readArea(scopeOf(ctx), 'guest_checkins', input);
+          },
+        }),
+        get_guest_profile: defineTool({
+          description:
+            "One guest's profile (/admin/guests): the staff summary, their answers to the profile questions (heat, scents…), staff notes, and from Momence their visit history, habits, upcoming bookings, and what they are on. Give a name; when several guests match you get a short list — call again with memberId. Use include to fetch only what was asked (notes alone makes no Momence call). Never returns contact details. Needs guest profiles switched on. For \"does Maria have any notes?\", \"what does John usually book?\", \"is Sam a member?\", \"when is Priya next in?\".",
+          inputSchema: z.object({
+            name: z.string().min(2).max(80).optional().describe('The guest name to look up.'),
+            memberId: z.string().max(20).optional().describe('Open this guest directly (from a match list or another read).'),
+            include: z
+              .array(z.enum(['preferences', 'notes', 'visits', 'purchases']))
+              .max(4)
+              .optional()
+              .describe('What to fetch (default all four).'),
+            notesLimit: z.number().int().min(1).max(50).optional().describe('Max notes (default 10).'),
+            limit: z.number().int().min(1).max(20).optional().describe('Max matches when the name is ambiguous (default 8).'),
+          }),
+          execute(input, ctx) {
+            return readArea(scopeOf(ctx), 'guest_profile', input);
+          },
+        }),
+        get_campaigns: defineTool({
+          description:
+            'The Campaigns tool (/admin/campaigns): marketing campaigns (type, phase, run dates, goals) and the tagged links made for each placement, with short links, QR targets, and all-time clicks. No arguments lists the campaigns not archived, one line each; campaign gives one campaign\'s goals and every placement link; link (and/or placement) finds a link across campaigns and standalone short links. For "what campaigns are running?" (status live), "what placements does the holiday campaign have?", "what\'s the short link for the gym flyer?" (link: "gym flyer").',
+          inputSchema: z.object({
+            campaign: z.string().max(100).optional().describe('A campaign by name words, slug, or id.'),
+            status: z
+              .enum(['active', 'live', 'upcoming', 'ended', 'archived', 'all'])
+              .optional()
+              .describe('Default active (not archived) for a list, all when a campaign is named.'),
+            type: z.enum(['event', 'sale', 'newsletter', 'launch', 'evergreen', 'other']).optional(),
+            link: z.string().max(100).optional().describe('Words to find a link: placement, note, utm values, short code.'),
+            placement: z.string().max(60).optional().describe('A placement or group (qr-print, print, social…).'),
+            includeStandalone: z.boolean().optional().describe('Include standalone short links in a link search (default true).'),
+            limit: z.number().int().min(1).max(150).optional().describe('Max campaigns (default 25) or links (default 40).'),
+          }),
+          execute(input, ctx) {
+            return readArea(scopeOf(ctx), 'campaigns', input);
+          },
+        }),
+        get_campaign_performance: defineTool({
+          description:
+            'The campaign performance report (/admin/campaigns/performance): short-link clicks, visits, mailing-list and intro-offer signups, bookings, and intro, pack and membership purchases, attributed by first-touch utm_campaign over the last 7, 30, or 90 days — per campaign (with progress against each campaign\'s own goals, judged against pace while it runs), per placement link, or per utm_source. Pick only the metrics the question needs. For "how is the holiday campaign doing against its goals?", "which placement drove the most bookings last month?" (groupBy placement, sortBy bookings), "which channel brings the most visitors?" (groupBy source). The newsletter\'s results are here, under its campaign.',
+          inputSchema: z.object({
+            campaign: z.string().max(100).optional().describe('Narrow to a campaign by name words, slug, or id.'),
+            days: z.number().int().min(1).max(365).optional().describe('7, 30, or 90 (others snap up). Default 30, or the campaign\'s goal window when one is named.'),
+            groupBy: z.enum(['campaign', 'placement', 'source']).optional().describe('Default campaign.'),
+            metrics: z
+              .array(
+                z.enum([
+                  'clicks',
+                  'pageviews',
+                  'visitors',
+                  'mailingListSignups',
+                  'introOfferSignups',
+                  'bookings',
+                  'introPurchases',
+                  'creditPacks',
+                  'memberships',
+                ])
+              )
+              .max(9)
+              .optional()
+              .describe('Only these numbers (default all).'),
+            sortBy: z.string().max(30).optional().describe('A metric to sort by, descending (default visitors).'),
+            status: z.enum(['active', 'live', 'upcoming', 'ended', 'archived', 'all']).optional(),
+            hideEmpty: z.boolean().optional().describe('Leave out rows with nothing in the chosen metrics (default true).'),
+            limit: z.number().int().min(1).max(100).optional().describe('Max rows (default 20).'),
+          }),
+          execute(input, ctx) {
+            return readArea(scopeOf(ctx), 'campaign_performance', input);
+          },
+        }),
+        get_email_stats: defineTool({
+          description:
+            'Email performance from the send log (/admin/email): sends, failures, suppressions, and delivery, open, click and bounce rates for a window up to 90 days, grouped by template, journey, journey step, kind, or day; plus recent failed sends (template and error — never the recipient) and new suppressions by reason. The monthly newsletter is a Resend broadcast and is not here: use get_campaign_performance on its campaign. For "any email errors today?" (days 1), "which journey has the worst open rate?" (groupBy journey, sortBy openRate, order asc), "how many emails went out this week?".',
+          inputSchema: z.object({
+            days: z.number().int().min(1).max(90).optional().describe('The last N days through today (default 14).'),
+            from: dateString.optional().describe('First day (Eastern), instead of days.'),
+            to: dateString.optional().describe('Last day (Eastern), inclusive.'),
+            groupBy: z.enum(['template', 'journey', 'step', 'kind', 'day', 'none']).optional().describe('Default template.'),
+            template: z.string().max(60).optional().describe('Part of a template key.'),
+            journey: z.string().max(80).optional().describe('A journey by id or name words.'),
+            kind: z.enum(['marketing', 'transactional']).optional(),
+            campaign: z.string().max(60).optional().describe('Part of the send\'s utm campaign.'),
+            sortBy: z
+              .enum(['sent', 'failed', 'suppressed', 'failureRate', 'deliveryRate', 'openRate', 'clickRate', 'bounceRate'])
+              .optional(),
+            order: z.enum(['asc', 'desc']).optional(),
+            minSent: z.number().int().min(0).max(100000).optional().describe('Leave out groups with fewer sends (default 0; 5 when sorting by a rate).'),
+            limit: z.number().int().min(1).max(100).optional().describe('Max groups (default 15).'),
+            errors: z.number().int().min(0).max(50).optional().describe('Recent failures to list (default 10; 0 for none).'),
+          }),
+          execute(input, ctx) {
+            return readArea(scopeOf(ctx), 'email_stats', input);
           },
         }),
         get_schedule_draft: defineTool({

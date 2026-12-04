@@ -17,6 +17,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { getSetting } from '@/lib/settings/store';
 import { applyHunks, sectionHunk } from '@/lib/sops/sop-edit';
 import { checkPayload } from './approve';
+import { inventoryPhase, orderInventoryChanges } from './inventory-order';
 import { dueDateFor, isImportance, isSeverity } from './priority';
 import type { SourceRecord } from './sources';
 import type { NewSuggestion } from './store';
@@ -26,6 +27,7 @@ import {
   MAX_RATIONALE,
   type SopHunk,
   type SuggestionKind,
+  stockAfterChange,
 } from './types';
 
 export type IntakeResult =
@@ -276,7 +278,20 @@ export async function intakeSuggestions(
 
   const out: NewSuggestion[] = [];
   const newItemNames = new Set<string>();
-  for (const [index, entry] of raw.entries()) {
+  // Inventory counts are stored (and so applied) with every increase ahead
+  // of every decrease (./inventory-order); `index` stays the agent's own, so
+  // errors and credits point at what it sent.
+  const ordered = orderInventoryChanges(
+    raw.map((entry, index) => ({ entry, index })),
+    ({ entry }) => {
+      const o = asObject(entry);
+      return inventoryPhase(o?.kind, asObject(o?.payload));
+    }
+  );
+  // The stock an item is left with by the counts already taken in this run,
+  // so "328 on hand" then "54 used" comes to 274, not to the record minus 54.
+  const projected = new Map<string, number>();
+  for (const { entry, index } of ordered) {
     const item = asObject(entry);
     if (!item) return { ok: false, status: 400, error: 'each suggestion must be an object', index };
     if (!isSuggestionKind(item.kind)) {
@@ -318,7 +333,37 @@ export async function intakeSuggestions(
       newItemNames.add(name);
     }
 
-    const checked = await checkPayload(db, kind, payload);
+    // A change on an item an earlier row in this run already counted is
+    // checked as the total it leaves (a set on the same item), then kept a
+    // change, so approving still applies it to the stock as it stands then.
+    const itemId = kind === 'inventory.count' ? payload.itemId : undefined;
+    const change = kind === 'inventory.count' ? payload.change : undefined;
+    const base = typeof itemId === 'string' ? projected.get(itemId) : undefined;
+    let checked: Awaited<ReturnType<typeof checkPayload>>;
+    if (base !== undefined && typeof change === 'number' && Number.isFinite(change)) {
+      const next = stockAfterChange(base, change);
+      if (next === null) {
+        return {
+          ok: false,
+          status: 422,
+          error: `A change of ${change} would take ${String(payload.itemName ?? 'this item')} below zero after the count earlier in this run`,
+          index,
+        };
+      }
+      const asSet = await checkPayload(db, kind, { ...payload, inStock: next, change: null });
+      checked = asSet.ok
+        ? {
+            ...asSet,
+            payload: { ...asSet.payload, change, previousInStock: base } as typeof asSet.payload,
+          }
+        : asSet;
+    } else {
+      checked = await checkPayload(db, kind, payload);
+    }
+    if (checked.ok && kind === 'inventory.count') {
+      const counted = checked.payload as { itemId: string; inStock: number };
+      projected.set(counted.itemId, counted.inStock);
+    }
     if (!checked.ok) {
       return {
         ok: false,

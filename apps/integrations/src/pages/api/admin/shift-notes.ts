@@ -30,12 +30,13 @@
 // on it. Admins, who triage the log, get the signals with each note (and a
 // pending marker right after a write); authors never do.
 //
-//   GET                          → { notes, attachments, replies, people, viewer, scope,
+//   GET                          → { notes, attachments, replies, reactions, people, viewer, scope,
 //                                    classifications (admins) }
-//   POST   { noteDate, body, adminOnly?, attachmentIds? } → { note, attachments, people, classification? }
+//   POST   { body, adminOnly?, attachmentIds?, noteDate? } (noteDate defaults to today, ET) → { note, attachments, people, classification? }
 //   PATCH  { id, noteDate?, body?, adminOnly?, status? } → { note, activity, people, classification? }
 //   DELETE ?id=<uuid>            → { ok: true }
 
+import { todayEastern } from '@pyre/schedule-core';
 import type { APIRoute } from 'astro';
 import { SHIFT_NOTES_HREF } from '@/components/admin/adminTools';
 import { type AdminGate, assertSameOrigin, requirePage } from '@/lib/auth/admin';
@@ -64,6 +65,7 @@ import {
 } from '@/lib/shift-notes/access';
 import { recordEdit, recordStatusChange } from '@/lib/shift-notes/activity';
 import { MAX_ATTACHMENTS_PER_NOTE } from '@/lib/shift-notes/media';
+import type { ShiftNoteReactionRow } from '@/lib/shift-notes/reactions';
 import { isNoteDate, normalizeBody } from '@/lib/shift-notes/validate';
 import { getPeopleNames } from '@/lib/sops/people';
 import { suggestionsEnabled } from '@/lib/suggestions/eligibility';
@@ -123,8 +125,13 @@ async function sweepStagedAttachments(db: NonNullable<ReturnType<typeof getDb>>)
  * The name directory for everyone a set of notes (and their replies) names:
  * who wrote, edited, and triaged them, and whoever their text @-mentions.
  */
-function peopleFor(notes: ShiftNoteRow[], replies: ShiftNoteReplyRow[] = []) {
+function peopleFor(
+  notes: ShiftNoteRow[],
+  replies: ShiftNoteReplyRow[] = [],
+  reactions: ShiftNoteReactionRow[] = []
+) {
   return getPeopleNames([
+    ...reactions.map((r) => r.author_email),
     ...notes.flatMap((n) => [
       n.author_email,
       n.updated_by ?? '',
@@ -194,7 +201,7 @@ export const GET: APIRoute = async ({ cookies }) => {
   let query = db
     .from('shift_notes')
     .select('*')
-    .order('note_date', { ascending: false })
+    // Newest post first: a note is dated by when it was written.
     .order('created_at', { ascending: false })
     .limit(LIST_LIMIT);
 
@@ -215,7 +222,7 @@ export const GET: APIRoute = async ({ cookies }) => {
 
   // Each note's media and each note's thread are independent of each other,
   // so they are read together.
-  const [attachRes, replyRes] = await Promise.all([
+  const [attachRes, replyRes, reactionRes] = await Promise.all([
     notes.length > 0
       ? db
           .from('shift_note_attachments')
@@ -230,9 +237,17 @@ export const GET: APIRoute = async ({ cookies }) => {
           .in('note_id', noteIds)
           .order('created_at', { ascending: true })
       : Promise.resolve({ data: [], error: null }),
+    notes.length > 0
+      ? db
+          .from('shift_note_reactions')
+          .select('*')
+          .in('note_id', noteIds)
+          .order('created_at', { ascending: true })
+      : Promise.resolve({ data: [], error: null }),
   ]);
   if (attachRes.error) return dbError(attachRes.error);
   if (replyRes.error) return dbError(replyRes.error);
+  if (reactionRes.error) return dbError(reactionRes.error);
 
   // Each note's media, keyed by note id, in upload order.
   const attachments: Record<string, ShiftNoteAttachmentRow[]> = {};
@@ -255,10 +270,21 @@ export const GET: APIRoute = async ({ cookies }) => {
     else replies[row.note_id] = [row];
   }
 
+  // Emoji reactions, keyed by note id: the note's own and those on the
+  // comments the viewer can see (a private comment's stay with the admins).
+  const visibleReplyIds = new Set(visibleReplies.map((r) => r.id));
+  const reactions: Record<string, ShiftNoteReactionRow[]> = {};
+  for (const row of (reactionRes.data ?? []) as ShiftNoteReactionRow[]) {
+    if (row.reply_id !== null && !visibleReplyIds.has(row.reply_id)) continue;
+    const group = reactions[row.note_id];
+    if (group) group.push(row);
+    else reactions[row.note_id] = [row];
+  }
+
   // The names, the classifier's findings, and the settings switch: again
   // independent, again together.
   const [people, classifications, suggestions] = await Promise.all([
-    peopleFor(notes, visibleReplies),
+    peopleFor(notes, visibleReplies, Object.values(reactions).flat()),
     viewer.isAdmin ? loadClassifications(db, 'shift_note', noteIds) : Promise.resolve(null),
     viewer.isAdmin ? suggestionsEnabled() : Promise.resolve(false),
   ]);
@@ -267,6 +293,7 @@ export const GET: APIRoute = async ({ cookies }) => {
     notes,
     attachments,
     replies,
+    reactions,
     people,
     // What the classifier found in each note, keyed by note id — admins only.
     ...(viewer.isAdmin
@@ -306,9 +333,13 @@ export const POST: APIRoute = async ({ cookies, request }) => {
     return json({ error: 'Invalid JSON body' }, 400);
   }
 
-  if (!isNoteDate(body.noteDate)) {
+  // A note is about the shift it was posted from: its date is the day it was
+  // written (America/New_York). The composer no longer asks; a caller may
+  // still send one.
+  if (body.noteDate !== undefined && !isNoteDate(body.noteDate)) {
     return json({ error: 'noteDate must be a YYYY-MM-DD date' }, 400);
   }
+  const noteDate = body.noteDate === undefined ? todayEastern() : (body.noteDate as string);
   const noteBody = normalizeBody(body.body);
   if (!noteBody) return json({ error: 'body must be non-empty text' }, 400);
   // Shared unless the writer asks for admins only.
@@ -338,7 +369,7 @@ export const POST: APIRoute = async ({ cookies, request }) => {
   const { data, error } = await db
     .from('shift_notes')
     .insert({
-      note_date: body.noteDate,
+      note_date: noteDate,
       body: noteBody,
       author_email: email,
       admin_only: adminOnly,

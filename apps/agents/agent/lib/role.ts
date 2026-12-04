@@ -113,6 +113,13 @@ export interface KnowledgeScope {
    * resolves per call, so this only decides whether the tools are offered.
    */
   inventory: boolean;
+  /**
+   * The area reads this person may call, by op name (checklist_runs,
+   * guest_checkins, lost_found, …): each read's own page grant, resolved by
+   * the integrations app from lib/pyre-agent/reads there, and checked again
+   * on every call. See agent/lib/knowledge/area-reads.ts.
+   */
+  reads: string[];
 }
 
 /** The scope a knowledge session gets when the caller sends none: staff-level SOPs only. */
@@ -128,6 +135,7 @@ export const DEFAULT_KNOWLEDGE_SCOPE: KnowledgeScope = {
   scheduleChanges: false,
   boards: false,
   inventory: false,
+  reads: [],
 };
 
 function logScope(value: unknown): LogScope {
@@ -162,7 +170,17 @@ export function parseKnowledgeScope(raw: unknown): KnowledgeScope {
     scheduleChanges: v.scheduleChanges === true,
     boards: v.boards === true,
     inventory: v.inventory === true,
+    reads: parseReads(v.reads),
   };
+}
+
+/** Op names only (lowercase words and underscores), deduplicated, at most 40. */
+function parseReads(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const ops = value.filter(
+    (op): op is string => typeof op === 'string' && /^[a-z][a-z_]{0,39}$/.test(op)
+  );
+  return [...new Set(ops)].slice(0, 40);
 }
 
 function attribute(auth: SessionAuthContext | null, key: string): string | undefined {
