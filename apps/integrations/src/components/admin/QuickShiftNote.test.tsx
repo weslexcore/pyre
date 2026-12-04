@@ -26,6 +26,12 @@ describe('QuickShiftNote', () => {
     expect(overlay.split(' ')).toContain('hidden');
   });
 
+  it('asks for no shift date: a note is dated by when it is posted', () => {
+    const html = renderToStaticMarkup(<QuickShiftNote />);
+    expect(html).not.toContain('type="date"');
+    expect(html).not.toContain('Shift date');
+  });
+
   it('offers text, a camera shot, and photo / video uploads', () => {
     const html = renderToStaticMarkup(<QuickShiftNote />);
     expect(html).toContain('What&#x27;s worth noting');
@@ -36,8 +42,8 @@ describe('QuickShiftNote', () => {
 });
 
 describe('createdNotice', () => {
-  it('names the day and counts what was attached', () => {
-    expect(createdNotice(created(2), 2)).toBe('Note added for Thursday, Sep 24. 2 files attached.');
+  it('counts what was attached', () => {
+    expect(createdNotice(created(2), 2)).toBe('Note added. 2 files attached.');
   });
 
   it('flags files that did not make it onto the note', () => {
