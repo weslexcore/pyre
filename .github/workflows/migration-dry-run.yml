@@ -1,0 +1,84 @@
+# Run `supabase db push --dry-run` against production on every PR, so a PR
+# whose migrations production would refuse fails here instead of after merge
+# in supabase-migrations.yml. It catches:
+#   - a migration older than one production has already applied
+#   - production having migrations this branch doesn't (e.g. pushed from
+#     staging, which shares the production database): merge or copy them in
+# The SQL itself isn't run here; the integrations E2E suite applies every
+# migration to a fresh database whenever migrations change.
+#
+# It connects as `migration_dry_run`, a login role that can only read
+# supabase_migrations.schema_migrations, so no production password or access
+# token is exposed to PR branches. One repository secret:
+#   SUPABASE_DRY_RUN_DB_URL  postgresql://migration_dry_run.<project-ref>:<password>@<session-pooler-host>:5432/postgres
+# (the session pooler host is under Connect → Session pooler in the
+# dashboard; the direct db.<ref>.supabase.co host is IPv6-only and GitHub's
+# runners can't reach it). Create the role once from the SQL editor:
+#   create role migration_dry_run login password '<password>' noinherit;
+#   grant usage on schema supabase_migrations to migration_dry_run;
+#   grant select on supabase_migrations.schema_migrations to migration_dry_run;
+#
+# The job runs on every PR and passes straight away when nothing under
+# apps/supabase changed, so `Migration dry run` can be a required check.
+
+name: Migration dry run
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: migration-dry-run-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  dry-run:
+    name: Migration dry run
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: filter
+        if: ${{ github.event_name == 'pull_request' }}
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            supabase:
+              - 'apps/supabase/migrations/**'
+              - 'apps/supabase/config.toml'
+              - '.github/workflows/migration-dry-run.yml'
+
+      - name: Nothing to check
+        if: ${{ github.event_name == 'pull_request' && steps.filter.outputs.supabase != 'true' }}
+        run: echo "No migration changes; skipping the dry run."
+
+      - name: Check secret
+        if: ${{ github.event_name != 'pull_request' || steps.filter.outputs.supabase == 'true' }}
+        env:
+          SUPABASE_DRY_RUN_DB_URL: ${{ secrets.SUPABASE_DRY_RUN_DB_URL }}
+        run: |
+          if [ -z "$SUPABASE_DRY_RUN_DB_URL" ]; then
+            echo "::error::Missing repository secret SUPABASE_DRY_RUN_DB_URL. See the comment at the top of .github/workflows/migration-dry-run.yml."
+            exit 1
+          fi
+
+      # Same CLI version as supabase-migrations.yml, which does the real push;
+      # bump both together. Pinned because resolving "latest" calls the GitHub
+      # API, which rate-limited a deploy on 2026-12-04.
+      - uses: supabase/setup-cli@v1
+        if: ${{ github.event_name != 'pull_request' || steps.filter.outputs.supabase == 'true' }}
+        with:
+          version: 3.5.0
+
+      # The PR is checked out as its merge with the base branch, so this is
+      # exactly the set of migration files the push after merge would see.
+      - name: Dry run against production
+        if: ${{ github.event_name != 'pull_request' || steps.filter.outputs.supabase == 'true' }}
+        env:
+          SUPABASE_DRY_RUN_DB_URL: ${{ secrets.SUPABASE_DRY_RUN_DB_URL }}
+          PGSSLMODE: require
+        run: supabase db push --dry-run --remote="$SUPABASE_DRY_RUN_DB_URL" --workdir apps
