@@ -168,7 +168,9 @@ never gets a shell.
   'inventory_orders'`: open, delivered or cancelled orders, each line with
   what has come in and what is still to come) and
   `propose_inventory_order` / `propose_inventory_order_update` (placing,
-  changing or cancelling one — `inventory:manage`) and
+  changing or cancelling one — `inventory:manage`; a line is an item on
+  the list, or something named that the list does not count, like a new
+  fire pit, whose delivery is tracked on the order without stock) and
   `propose_inventory_order_receipt` (marking a whole order or some lines
   delivered — anyone with the page), replayed through
   `/api/admin/inventory-orders` and `/api/admin/inventory-order-receipts`.

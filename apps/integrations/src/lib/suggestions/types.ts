@@ -311,7 +311,8 @@ export interface InventoryReceivePayload {
   orderId: string;
   /** "Uline #A-12", for the admin reading it. */
   orderLabel: string;
-  itemId: string;
+  /** Null for a line not on the inventory list: no stock moves. */
+  itemId: string | null;
   itemName: string;
   /** The line as it stood when this was last checked. */
   ordered: number | null;
@@ -745,7 +746,7 @@ function parseInventoryReceivePayload(raw: unknown): ParseResult<InventoryReceiv
       quantity,
       orderId: isUuid(o.orderId) ? o.orderId : '',
       orderLabel: str(o.orderLabel),
-      itemId: isUuid(o.itemId) ? o.itemId : '',
+      itemId: isUuid(o.itemId) ? o.itemId : null,
       itemName: str(o.itemName),
       ordered: quantityOrNull(o.ordered),
       receivedSoFar: quantityOrNull(o.receivedSoFar),

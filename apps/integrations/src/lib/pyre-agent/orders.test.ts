@@ -102,6 +102,30 @@ describe('proposeOrderCreate', () => {
   });
 });
 
+describe('a line not on the inventory list', () => {
+  it('is ordered by name and needs no item', async () => {
+    const result = await proposeOrderCreate(db(), MANAGER, {
+      vendor: 'Fire Co',
+      lines: [{ name: 'Fire pit', quantity: 1, unitCostCents: 89900 }],
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.proposal.steps[0].body.lines).toEqual([
+      { itemId: null, name: 'Fire pit', quantity: 1, unitCostCents: 89900 },
+    ]);
+    expect(result.proposal.details[0]).toContain('not on the inventory list');
+  });
+
+  it('is received on the order, with no stock', async () => {
+    setOrder([line({ item_id: null, item_name: 'Fire pit', quantity: 1 })]);
+    const result = await proposeOrderReceive(db(), STAFF, { orderId: ORDER });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.proposal.steps[0].body).toEqual({ receipts: [{ lineId: LINE_A, quantity: 1 }] });
+    expect(result.proposal.details.at(-1)).toContain('no stock changes');
+  });
+});
+
 describe('proposeOrderUpdate', () => {
   it('turns lineId into the route’s id and describes the change', async () => {
     setOrder([line(), line({ id: LINE_B, item_id: ITEM_B, item_name: 'Cups', quantity: 10 })]);

@@ -211,18 +211,34 @@ async function loadItems(db: SupabaseClient, ids: string[]): Promise<Map<string,
   return new Map(((data ?? []) as ItemFacts[]).map((i) => [i.id, i]));
 }
 
-/** Rows for new lines: the item's name as it stands, and its cost unless the order gives one. */
+/** The inventory items among new lines (the rest are not on the list). */
+function listedIds(lines: NewLineInput[]): string[] {
+  return lines.map((l) => l.itemId).filter((id): id is string => !!id);
+}
+
+/**
+ * Rows for new lines: an item's name as it stands and its cost unless the
+ * order gives one; a line not on the list, as typed.
+ */
 async function lineRows(
   db: SupabaseClient,
   orderId: string,
   lines: NewLineInput[],
   startAt: number
 ): Promise<{ rows: Row[]; items: Map<string, ItemFacts> }> {
-  const items = await loadItems(
-    db,
-    lines.map((l) => l.itemId)
-  );
+  const items = await loadItems(db, listedIds(lines));
   const rows = lines.map((line, i) => {
+    if (!line.itemId) {
+      // Not on the list: tracked on the order, no stock.
+      return {
+        order_id: orderId,
+        item_id: null,
+        item_name: (line.name ?? '').slice(0, ORDER_LIMITS.itemName),
+        quantity: line.quantity,
+        unit_cost_cents: line.unitCostCents,
+        position: startAt + i,
+      };
+    }
     const item = items.get(line.itemId);
     if (!item) throw new OrderError(`No inventory item ${line.itemId}; pick one from the list`);
     return {
@@ -253,11 +269,8 @@ export async function createOrder(
   input: OrderCreateInput,
   email: string
 ): Promise<Order> {
-  const items = await loadItems(
-    db,
-    input.lines.map((l) => l.itemId)
-  );
-  const missing = input.lines.find((l) => !items.has(l.itemId));
+  const items = await loadItems(db, listedIds(input.lines));
+  const missing = input.lines.find((l) => l.itemId && !items.has(l.itemId));
   if (missing) throw new OrderError(`No inventory item ${missing.itemId}; pick one from the list`);
   const vendors = new Set([...items.values()].map((i) => i.vendor).filter(Boolean));
   const vendor =
@@ -316,7 +329,7 @@ export async function patchOrder(
   const removing = new Set(input.removeLines ?? []);
   const kept = order.lines.filter((l) => !removing.has(l.id));
   for (const line of input.addLines ?? []) {
-    if (kept.some((l) => l.item_id === line.itemId)) {
+    if (line.itemId && kept.some((l) => l.item_id === line.itemId)) {
       throw new OrderError('That item is already on this order; change its quantity instead', 409);
     }
   }
@@ -392,11 +405,12 @@ export interface ReceiveResult {
   receipt_id: string;
   order_id: string;
   line_id: string;
-  item_id: string;
+  /** Null for a line not on the list: no stock moved. */
+  item_id: string | null;
   item_name: string;
   quantity: number;
-  stock_before: number;
-  stock_after: number;
+  stock_before: number | null;
+  stock_after: number | null;
   /** A retried suggestion approval found the receipt it had already made. */
   already: boolean;
 }
@@ -430,11 +444,11 @@ export async function receiveLine(
     receipt_id: String(r.receipt_id),
     order_id: String(r.order_id),
     line_id: String(r.line_id),
-    item_id: String(r.item_id),
+    item_id: r.item_id == null ? null : String(r.item_id),
     item_name: String(r.item_name),
     quantity: num(r.quantity),
-    stock_before: num(r.stock_before),
-    stock_after: num(r.stock_after),
+    stock_before: r.stock_before == null ? null : num(r.stock_before),
+    stock_after: r.stock_after == null ? null : num(r.stock_after),
     already: r.already === true,
   };
 }

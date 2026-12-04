@@ -228,8 +228,15 @@ export interface OrderFieldsInput {
   expectedOn?: string | null;
 }
 
+/**
+ * A line to add: an item on the list (itemId), whose stock a delivery adds
+ * to, or something the list does not count — a new fire pit, a replacement
+ * part — named on the line (name, no itemId), tracked on the order only.
+ */
 export interface NewLineInput {
-  itemId: string;
+  itemId: string | null;
+  /** What it is, for a line not on the list; ignored when itemId is given. */
+  name?: string;
   quantity: number;
   unitCostCents: number | null;
 }
@@ -287,14 +294,34 @@ function parseNewLines(raw: unknown, label: string): Parsed<NewLineInput[]> {
   const lines: NewLineInput[] = [];
   for (const [i, entry] of raw.entries()) {
     const o = entry && typeof entry === 'object' ? (entry as Record<string, unknown>) : null;
-    if (!o || !isUuid(o.itemId)) return fail(`${label}[${i}].itemId must be an inventory item id`);
+    if (!o) return fail(`${label}[${i}] must be { itemId, quantity } or { name, quantity }`);
+    let itemId: string | null = null;
+    let name: string | undefined;
+    if (o.itemId != null && o.itemId !== '') {
+      if (!isUuid(o.itemId)) return fail(`${label}[${i}].itemId must be an inventory item id`);
+      itemId = o.itemId;
+    } else {
+      name = typeof o.name === 'string' ? o.name.trim().replace(/\s+/g, ' ') : '';
+      if (!name) {
+        return fail(
+          `${label}[${i}] needs an itemId from the list, or a name for something the list does not track`
+        );
+      }
+      if (name.length > ORDER_LIMITS.itemName) {
+        return fail(`${label}[${i}].name is at most ${ORDER_LIMITS.itemName} characters`);
+      }
+    }
     const quantity = positiveQuantity(o.quantity);
     if (quantity === null) {
       return fail(`${label}[${i}].quantity must be a number from more than 0 to ${MAX_QUANTITY}`);
     }
     const cost = costCents(o.unitCostCents);
     if (cost instanceof Error) return fail(`${label}[${i}]: ${cost.message}`);
-    lines.push({ itemId: o.itemId, quantity, unitCostCents: cost });
+    lines.push(
+      itemId
+        ? { itemId, quantity, unitCostCents: cost }
+        : { itemId, name, quantity, unitCostCents: cost }
+    );
   }
   return { ok: true, value: lines };
 }
@@ -308,6 +335,7 @@ export function parseOrderCreate(body: Record<string, unknown>): Parsed<OrderCre
   if (lines.value.length === 0) return fail('Add at least one item to the order');
   const ids = new Set<string>();
   for (const line of lines.value) {
+    if (!line.itemId) continue;
     if (ids.has(line.itemId))
       return fail('Each item goes on an order once; add to its quantity instead');
     ids.add(line.itemId);

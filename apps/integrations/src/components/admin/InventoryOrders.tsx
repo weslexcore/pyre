@@ -488,8 +488,16 @@ function LineRow({
               {line.item_name}
             </a>
           ) : (
-            <span className="text-sm text-white/50" title="No longer on the inventory list">
+            <span
+              className={`text-sm ${
+                state === 'cancelled' ? 'text-white/40 line-through' : 'text-[var(--pyre-creme)]'
+              }`}
+              title="Not on the inventory list: its delivery is tracked here, without stock"
+            >
               {line.item_name}
+              <span className="ml-2 font-mono text-[10px] uppercase tracking-wide text-white/40">
+                not stocked
+              </span>
             </span>
           )}
           <span className="ml-2 font-mono text-xs text-white/50">
@@ -508,7 +516,7 @@ function LineRow({
         >
           {lineProgress(line)}
         </span>
-        {remaining > 0 && line.item_id && !receiving && (
+        {remaining > 0 && !receiving && (
           <button
             type="button"
             className={buttonClass}
@@ -605,21 +613,39 @@ interface DraftLine {
   /** The saved line, when editing one; null for a new line. */
   id: string | null;
   itemId: string;
+  /**
+   * Not an item on the list (a new fire pit): named here, tracked on the
+   * order, and receiving it moves no stock.
+   */
+  custom: boolean;
+  name: string;
   quantity: string;
   cost: string;
   /** Something has arrived on it: it can't be removed or moved to another item. */
   locked: boolean;
 }
 
+/** The item picker's choice for something the list does not track. */
+const NOT_LISTED = '__not-listed';
+
 function draftLine(item: InventoryRow | undefined, itemId: string): DraftLine {
   const suggested = item?.reorder_at != null ? Math.max(item.reorder_at * 2 - item.in_stock, 1) : 1;
   return {
     id: null,
     itemId,
+    custom: false,
+    name: '',
     quantity: formatQuantity(suggested),
     cost: item?.unit_cost_cents == null ? '' : (item.unit_cost_cents / 100).toFixed(2),
     locked: false,
   };
+}
+
+/** A line to send: an item on the list, or something named that the list does not track. */
+function newLine(line: DraftLine, quantity: number, cost: number | null) {
+  return line.custom
+    ? { itemId: null, name: line.name.trim(), quantity, unitCostCents: cost }
+    : { itemId: line.itemId, quantity, unitCostCents: cost };
 }
 
 function OrderEditor({
@@ -648,9 +674,11 @@ function OrderEditor({
       ? order.lines.map((l) => ({
           id: l.id,
           itemId: l.item_id ?? '',
+          custom: !l.item_id,
+          name: l.item_name,
           quantity: formatQuantity(l.quantity),
           cost: l.unit_cost_cents == null ? '' : (l.unit_cost_cents / 100).toFixed(2),
-          locked: l.receipts.length > 0 || !l.item_id,
+          locked: l.receipts.length > 0,
         }))
       : []
   );
@@ -687,10 +715,17 @@ function OrderEditor({
     setError(null);
     const parsed: { line: DraftLine; quantity: number; cost: number | null }[] = [];
     for (const line of lines) {
-      if (!line.itemId) return setError('Pick an item on every line, or remove the empty one');
+      if (line.custom ? !line.name.trim() : !line.itemId) {
+        return setError(
+          line.custom
+            ? 'Name what was ordered on every line, or remove the empty one'
+            : 'Pick an item on every line, or remove the empty one'
+        );
+      }
       const quantity = parseQuantity(line.quantity);
       if (quantity == null || quantity <= 0) {
-        return setError(`Enter how many of ${byId.get(line.itemId)?.name ?? 'each item'} to order`);
+        const name = line.custom ? line.name.trim() : byId.get(line.itemId)?.name;
+        return setError(`Enter how many of ${name ?? 'each item'} to order`);
       }
       let cost: number | null = null;
       if (line.cost.trim()) {
@@ -713,11 +748,7 @@ function OrderEditor({
       if (!order) {
         res = await sendJson(INVENTORY_ORDERS_API, 'POST', {
           ...fields,
-          lines: parsed.map((p) => ({
-            itemId: p.line.itemId,
-            quantity: p.quantity,
-            unitCostCents: p.cost,
-          })),
+          lines: parsed.map((p) => newLine(p.line, p.quantity, p.cost)),
         });
       } else {
         const kept = new Set(parsed.map((p) => p.line.id).filter(Boolean));
@@ -725,7 +756,7 @@ function OrderEditor({
           ...fields,
           addLines: parsed
             .filter((p) => !p.line.id)
-            .map((p) => ({ itemId: p.line.itemId, quantity: p.quantity, unitCostCents: p.cost })),
+            .map((p) => newLine(p.line, p.quantity, p.cost)),
           updateLines: parsed.flatMap((p) => {
             const saved = order.lines.find((l) => l.id === p.line.id);
             if (!saved) return [];
@@ -818,36 +849,69 @@ function OrderEditor({
           {items === null && <p className="text-xs text-white/50">Loading the inventory…</p>}
           {lines.map((line, index) => (
             <div key={line.id ?? `new-${index}`} className="flex flex-wrap items-center gap-2">
-              <select
-                aria-label="Item"
-                value={line.itemId}
-                disabled={line.locked}
-                onChange={(e) => {
-                  const item = byId.get(e.target.value);
-                  set(index, {
-                    itemId: e.target.value,
-                    ...(item && !line.cost && item.unit_cost_cents != null
-                      ? { cost: (item.unit_cost_cents / 100).toFixed(2) }
-                      : {}),
-                  });
-                }}
-                className={`${compactSelectClass} min-w-0 flex-1`}
-              >
-                <option value="">Pick an item…</option>
-                {line.locked && !byId.get(line.itemId) && (
-                  <option value={line.itemId}>
-                    {order?.lines.find((l) => l.id === line.id)?.item_name ?? 'Removed item'}
-                  </option>
-                )}
-                {active
-                  .filter((i) => i.id === line.itemId || !used.has(i.id))
-                  .map((i) => (
-                    <option key={i.id} value={i.id}>
-                      {i.name}
-                      {isLow(i) ? ' (low)' : ''}
+              {line.custom ? (
+                <span className="flex min-w-0 flex-1 items-center gap-2">
+                  <input
+                    aria-label="What was ordered"
+                    placeholder="What was ordered (e.g. Fire pit)"
+                    value={line.name}
+                    maxLength={ORDER_LIMITS.itemName}
+                    disabled={!!line.id}
+                    title={
+                      line.id
+                        ? 'Not on the inventory list: tracked on the order, no stock'
+                        : undefined
+                    }
+                    onChange={(e) => set(index, { name: e.target.value })}
+                    className={`${compactInputClass} min-w-0 flex-1`}
+                  />
+                  {!line.id && (
+                    <button
+                      type="button"
+                      className="font-mono text-[10px] uppercase tracking-wide text-white/40 hover:text-white"
+                      onClick={() => set(index, { custom: false, name: '' })}
+                    >
+                      From list
+                    </button>
+                  )}
+                </span>
+              ) : (
+                <select
+                  aria-label="Item"
+                  value={line.itemId}
+                  disabled={line.locked}
+                  onChange={(e) => {
+                    if (e.target.value === NOT_LISTED) {
+                      set(index, { custom: true, itemId: '' });
+                      return;
+                    }
+                    const item = byId.get(e.target.value);
+                    set(index, {
+                      itemId: e.target.value,
+                      ...(item && !line.cost && item.unit_cost_cents != null
+                        ? { cost: (item.unit_cost_cents / 100).toFixed(2) }
+                        : {}),
+                    });
+                  }}
+                  className={`${compactSelectClass} min-w-0 flex-1`}
+                >
+                  <option value="">Pick an item…</option>
+                  {line.locked && !byId.get(line.itemId) && (
+                    <option value={line.itemId}>
+                      {order?.lines.find((l) => l.id === line.id)?.item_name ?? 'Removed item'}
                     </option>
-                  ))}
-              </select>
+                  )}
+                  {active
+                    .filter((i) => i.id === line.itemId || !used.has(i.id))
+                    .map((i) => (
+                      <option key={i.id} value={i.id}>
+                        {i.name}
+                        {isLow(i) ? ' (low)' : ''}
+                      </option>
+                    ))}
+                  <option value={NOT_LISTED}>Something not on the list…</option>
+                </select>
+              )}
               <input
                 aria-label="Quantity"
                 inputMode="decimal"
@@ -864,10 +928,20 @@ function OrderEditor({
                 onChange={(e) => set(index, { cost: e.target.value })}
                 className={`${compactInputClass} w-24`}
               />
-              {line.itemId && byId.get(line.itemId) && (
-                <span className="font-mono text-[10px] text-white/40">
-                  {formatQuantity(byId.get(line.itemId)?.in_stock ?? 0)} in stock
+              {line.custom ? (
+                <span
+                  className="font-mono text-[10px] text-white/40"
+                  title="Not on the inventory list: receiving it marks the order, and no stock changes"
+                >
+                  not stocked
                 </span>
+              ) : (
+                line.itemId &&
+                byId.get(line.itemId) && (
+                  <span className="font-mono text-[10px] text-white/40">
+                    {formatQuantity(byId.get(line.itemId)?.in_stock ?? 0)} in stock
+                  </span>
+                )
               )}
               <button
                 type="button"
@@ -892,13 +966,26 @@ function OrderEditor({
             >
               Add item
             </button>
+            <button
+              type="button"
+              className={buttonClass}
+              title="Something the inventory list does not count, like a new fire pit: its delivery is tracked on the order, without stock"
+              onClick={() =>
+                setLines((prev) => [
+                  ...prev,
+                  { ...draftLine(undefined, ''), custom: true, quantity: '1' },
+                ])
+              }
+            >
+              Add something not on the list
+            </button>
             {lowToAdd.length > 0 && (
               <button
                 type="button"
                 className={buttonClass}
                 onClick={() =>
                   setLines((prev) => [
-                    ...prev.filter((l) => l.itemId),
+                    ...prev.filter((l) => l.itemId || (l.custom && l.name.trim())),
                     ...lowToAdd.map((i) => draftLine(i, i.id)),
                   ])
                 }

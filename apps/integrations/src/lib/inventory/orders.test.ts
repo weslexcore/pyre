@@ -151,6 +151,33 @@ describe('request bodies', () => {
     expect(parseOrderCreate({ lines: [{ itemId: 'towels', quantity: 2 }] }).ok).toBe(false);
   });
 
+  it('takes a line for something the list does not track, by name', () => {
+    const parsed = parseOrderCreate({
+      lines: [
+        { name: '  New   fire pit ', quantity: 1, unitCostCents: 89900 },
+        { itemId: ITEM_A, quantity: 2 },
+      ],
+    });
+    expect(parsed.ok && parsed.value.lines).toEqual([
+      { itemId: null, name: 'New fire pit', quantity: 1, unitCostCents: 89900 },
+      { itemId: ITEM_A, quantity: 2, unitCostCents: null },
+    ]);
+    expect(parseOrderCreate({ lines: [{ name: '   ', quantity: 1 }] }).ok).toBe(false);
+    expect(parseOrderCreate({ lines: [{ quantity: 1 }] }).ok).toBe(false);
+    expect(parseOrderPatch({ addLines: [{ name: 'Heater element', quantity: 2 }] })).toEqual({
+      ok: true,
+      value: {
+        addLines: [{ itemId: null, name: 'Heater element', quantity: 2, unitCostCents: null }],
+      },
+    });
+  });
+
+  it('leaves a line not on the list out of what is on order per item', () => {
+    expect(
+      onOrderByItem([order([line({ item_id: null, item_name: 'Fire pit', quantity: 1 })])]).size
+    ).toBe(0);
+  });
+
   it('takes a patch with only the keys given', () => {
     expect(parseOrderPatch({ note: 'call first' })).toEqual({
       ok: true,
