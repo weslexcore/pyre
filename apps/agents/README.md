@@ -164,9 +164,18 @@ never gets a shell.
   applies, replayed through `/api/admin/inventory` under their own grants —
   so anyone with the page may count, and only `inventory:manage` may change
   anything else or add an item.
+  Orders from vendors work the same way: `get_inventory_orders` (`op:
+  'inventory_orders'`: open, delivered or cancelled orders, each line with
+  what has come in and what is still to come) and
+  `propose_inventory_order` / `propose_inventory_order_update` (placing,
+  changing or cancelling one — `inventory:manage`) and
+  `propose_inventory_order_receipt` (marking a whole order or some lines
+  delivered — anyone with the page), replayed through
+  `/api/admin/inventory-orders` and `/api/admin/inventory-order-receipts`.
   `suggest_inventory_changes` is the other path, for counts read out of
   shift notes rather than given by the person: it files the batch — counts
-  (`inventory.count`) and new items (`inventory.create`) — in the shift-note
+  (`inventory.count`), new items (`inventory.create`) and deliveries on open
+  orders (`inventory_order.receive`) — in the shift-note
   suggestion pipeline (`op: 'suggest_inventory'`), each credited to the note
   it came from, as one run an admin reviews and approves together.
 - **Routines.** People save requests on `/admin/ask/routines` to run on a

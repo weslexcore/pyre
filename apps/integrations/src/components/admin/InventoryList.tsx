@@ -37,6 +37,7 @@ import { sendJson } from '@/lib/client/api';
 import { useCachedJson } from '@/lib/client/cachedJson';
 import { etStamp } from '@/lib/client/format';
 import { optimistic } from '@/lib/client/optimistic';
+import { INVENTORY_ORDERS_HREF } from '@/lib/inventory/orders';
 import {
   COUNT_SCHEDULES,
   countEveryLabel,
@@ -450,6 +451,9 @@ export function InventoryList() {
           />
           Show all fields
         </label>
+        <a href={INVENTORY_ORDERS_HREF} className={buttonClass}>
+          Orders
+        </a>
         {canManage && (
           <button
             type="button"
@@ -713,7 +717,7 @@ function ItemRow({
           editable={canManage}
           onSave={(v) => (v ? onSave({ name: v }) : Promise.resolve(false))}
         />
-        {(due || low || !item.active) && (
+        {(due || low || !item.active || !!item.on_order) && (
           <div className="flex flex-wrap items-center gap-1.5 px-1.5 pb-1">
             {!item.active && (
               <span className={`${chipClass} border-white/20 text-white/50`}>Inactive</span>
@@ -735,6 +739,15 @@ function ItemRow({
                 onShowOrder={onShowOrder}
                 onDetails={onDetails}
               />
+            )}
+            {!!item.on_order && (
+              <a
+                href={INVENTORY_ORDERS_HREF}
+                className={`${chipClass} border-sky-400/50 bg-sky-400/10 text-sky-300 hover:border-sky-400`}
+                title="Still to come on open orders"
+              >
+                On order · {formatQuantity(item.on_order)}
+              </a>
             )}
           </div>
         )}
@@ -920,6 +933,11 @@ function ItemRow({
             { label: 'Analytics', onSelect: onAnalytics },
             ...(canManage
               ? [
+                  {
+                    label: 'Place an order',
+                    onSelect: () =>
+                      window.location.assign(`${INVENTORY_ORDERS_HREF}?new=1&item=${item.id}`),
+                  },
                   {
                     label: item.active ? 'Mark inactive' : 'Mark active',
                     onSelect: onToggleActive,

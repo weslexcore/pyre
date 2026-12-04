@@ -7,6 +7,7 @@ import { type PointerEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { useCachedJson } from '@/lib/client/cachedJson';
 import { etStamp, etStampWithYear } from '@/lib/client/format';
 import { changedFields, formatFieldValue, stockDelta } from '@/lib/inventory/changes';
+import { orderHref } from '@/lib/inventory/orders';
 import {
   formatDaysLeft,
   formatPerWeek,
@@ -455,6 +456,25 @@ function EntryBody({ entry }: { entry: InventoryHistoryEntry }) {
       })}
       {entry.action === 'import' && (
         <li className="text-xs text-white/40">From the first inventory's stock records</li>
+      )}
+      {entry.action === 'receive' && (
+        <li className="text-xs text-white/40">
+          {entry.changes.in_stock &&
+          Number(entry.changes.in_stock.to) < Number(entry.changes.in_stock.from)
+            ? 'A delivery taken back'
+            : 'A delivery came in'}
+          {entry.purchase_order_id && (
+            <>
+              {' · '}
+              <a
+                href={orderHref(entry.purchase_order_id)}
+                className="underline decoration-white/20 hover:text-white"
+              >
+                the order
+              </a>
+            </>
+          )}
+        </li>
       )}
     </ul>
   );

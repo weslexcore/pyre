@@ -12,6 +12,7 @@ import { todayEastern } from '@pyre/schedule-core';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { hasInventoryManage, type PageAccess } from '@/components/admin/adminTools';
 import { usageByItem } from '@/lib/inventory/history';
+import { onOrder } from '@/lib/inventory/order-store';
 import {
   countEveryLabel,
   daysLeft,
@@ -97,6 +98,8 @@ export function itemView(
         ? `${item.how_to_order.slice(0, HOW_TO_ORDER_PREVIEW)}…`
         : item.how_to_order,
     active: item.active,
+    // Still to come on open orders (get_inventory_orders has the orders).
+    ...(item.on_order ? { onOrder: item.on_order } : {}),
     url: inventoryItemHref(item.id),
   };
 }
@@ -130,12 +133,13 @@ export async function inventoryForAgent(
   );
   const shown = rows.slice(0, Math.min(Math.max(input.limit ?? MAX_ITEMS, 1), MAX_ITEMS));
 
-  const [people, origins] = await Promise.all([
+  const [people, origins, ordered] = await Promise.all([
     getPeopleNames(shown.map((i) => i.last_counted_by).filter((e): e is string => !!e)),
     suggestionOrigins(
       db,
       shown.map((i) => i.last_count_suggestion_id).filter((id): id is string => !!id)
     ),
+    onOrder(db),
   ]);
 
   const active = items.filter((i) => i.active);
@@ -153,7 +157,7 @@ export async function inventoryForAgent(
     count: rows.length,
     items: shown.map((item) =>
       itemView(
-        item,
+        { ...item, on_order: ordered.get(item.id) ?? 0 },
         now,
         people,
         item.last_count_suggestion_id ? origins[item.last_count_suggestion_id] : undefined

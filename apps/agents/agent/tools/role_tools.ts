@@ -42,7 +42,7 @@ import { z } from 'zod';
 import { readArea } from '../lib/knowledge/area-reads';
 import { findCards, getGoalsAndBoards, propose, readBoard } from '../lib/knowledge/boards';
 import { sendEmail } from '../lib/knowledge/email';
-import { getInventory } from '../lib/knowledge/inventory';
+import { getInventory, getInventoryOrders } from '../lib/knowledge/inventory';
 import { getShiftNotes, getWaterLog, readIncident } from '../lib/knowledge/logs';
 import { getShifts } from '../lib/knowledge/schedule';
 import {
@@ -1137,7 +1137,7 @@ export default defineDynamic({
         }),
         suggest_inventory_changes: defineTool({
           description:
-            "Suggest the inventory changes the shift notes call for, as one batch an admin reviews and approves together: a count on an item the list has (inventory.count — the number on hand a note gives, or how much it moved: used, received) and a new item for a supply the list does not track yet (inventory.create). Read the notes with get_shift_notes and the list with get_inventory first. Give each change the shiftNoteId it was read from, so its count is credited to that note's author at the note's time. Filed for review like a shift-note suggestion, not applied: an admin edits the counts or items in place and approves the batch.",
+            "Suggest the inventory changes the shift notes call for, as one batch an admin reviews and approves together: a count on an item the list has (inventory.count — the number on hand a note gives, or how much it moved: used), a new item for a supply the list does not track yet (inventory.create), and a delivery on an open order (inventory_order.receive — a note says something that was ordered arrived; approving marks that order line received and adds it to stock, so never also send a positive count change for the same delivery). Read the notes with get_shift_notes, the list with get_inventory and, when a note mentions a delivery, the open orders with get_inventory_orders first. Give each change the shiftNoteId it was read from, so its count is credited to that note's author at the note's time. Filed for review like a shift-note suggestion, not applied: an admin edits the counts or items in place and approves the batch.",
           inputSchema: z.object({
             changes: z
               .array(
@@ -1184,6 +1184,21 @@ export default defineDynamic({
                     shiftNoteId: z.string().uuid().optional().describe('The note id from get_shift_notes.'),
                     rationale: z.string().min(1).max(600).describe('What the note said, briefly.'),
                   }),
+                  z.object({
+                    kind: z.literal('inventory_order.receive'),
+                    lineId: z
+                      .string()
+                      .uuid()
+                      .describe('The order line (lineId) from get_inventory_orders that the delivery was for.'),
+                    quantity: z
+                      .number()
+                      .positive()
+                      .max(100000)
+                      .optional()
+                      .describe('How many arrived. Omit when the note says the order (or that item on it) came in full.'),
+                    shiftNoteId: z.string().uuid().optional().describe('The note id from get_shift_notes.'),
+                    rationale: z.string().min(1).max(600).describe('What the note said, briefly.'),
+                  }),
                 ])
               )
               .min(1)
@@ -1192,6 +1207,111 @@ export default defineDynamic({
           }),
           execute(input, ctx) {
             return suggestInventory(scopeOf(ctx), ctx.session?.id ?? null, input.changes);
+          },
+        }),
+        get_inventory_orders: defineTool({
+          description:
+            'Orders placed with vendors for inventory items (/admin/inventory/orders): each order with its id, vendor, order number, when it was placed and is expected, who placed it, its status (Ordered, Partly delivered, Delivered, Cancelled), total, and every line — lineId, itemId, item, how many were ordered, how many have come in and are still to come, cost each, whether it was cancelled, and each delivery (how many, who received it, when, and whether it was read from a shift note). Default: open orders (not yet all in). Filter by words (vendor, order number, item), by item, or fetch one order. Plus whether this person may place and change orders (canManage). Available only when the person holds the Inventory page.',
+          inputSchema: z.object({
+            status: z
+              .enum(['open', 'delivered', 'cancelled', 'all'])
+              .optional()
+              .describe('open = still waiting on something (default); delivered = everything in; cancelled; all.'),
+            query: z.string().max(120).optional().describe('Words to match against vendor, order number, note and item names.'),
+            orderId: z.string().uuid().optional().describe('One order, by id.'),
+            itemId: z.string().uuid().optional().describe('Only orders with this item (id from get_inventory) on them.'),
+            limit: z.number().int().min(1).max(40).optional().describe('Max orders (default 40).'),
+          }),
+          execute(input, ctx) {
+            return getInventoryOrders(scopeOf(ctx), input);
+          },
+        }),
+        propose_inventory_order: defineTool({
+          description:
+            'Propose placing (recording) an order with a vendor, for people get_inventory_orders says canManage: the items (ids from get_inventory) and how many of each, and when the person gave them the vendor, order number, the date it was ordered and is expected, cost per unit and a note. The vendor defaults to the items\' shared vendor and the cost to each item\'s cost. Nothing is added to stock until the order is marked received. Check get_inventory_orders first so you do not record an order that is already there. Applied only when they press Apply.',
+          inputSchema: z.object({
+            vendor: z.string().max(120).optional(),
+            reference: z.string().max(200).optional().describe("The vendor's order number, an invoice number or a tracking link."),
+            orderedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('YYYY-MM-DD; default today.'),
+            expectedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('YYYY-MM-DD, when it should arrive.'),
+            note: z.string().max(2000).optional(),
+            lines: z
+              .array(
+                z.object({
+                  itemId: z.string().uuid().describe('The item id from get_inventory.'),
+                  quantity: z.number().positive().max(100000).describe('How many were ordered.'),
+                  unitCostCents: z.number().int().min(0).optional().describe('Cost of one unit, in cents ($4.50 is 450).'),
+                })
+              )
+              .min(1)
+              .max(100)
+              .describe('One per item; each item once.'),
+            rationale: z.string().max(600).describe('One or two sentences on why, for the person deciding.'),
+          }),
+          execute(input, ctx) {
+            return propose(scopeOf(ctx), ctx.session?.id ?? null, 'inventory_order.create', input);
+          },
+        }),
+        propose_inventory_order_update: defineTool({
+          description:
+            'Propose a change to an order, for people get_inventory_orders says canManage: its vendor, order number, dates or note; a line\'s quantity or cost; cancelling a line the vendor will not send (cancelled: true; false expects it again); adding items; removing a line nothing has arrived on; or cancel: true to cancel everything on the order still to come. Only what is given changes. Use lineId and orderId from get_inventory_orders. Applied only when they press Apply.',
+          inputSchema: z.object({
+            orderId: z.string().uuid().describe('The order id from get_inventory_orders.'),
+            vendor: z.string().max(120).nullable().optional(),
+            reference: z.string().max(200).nullable().optional(),
+            orderedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+            expectedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+            note: z.string().max(2000).nullable().optional(),
+            cancel: z.literal(true).optional().describe('Cancel everything on the order that has not arrived.'),
+            updateLines: z
+              .array(
+                z.object({
+                  lineId: z.string().uuid(),
+                  quantity: z.number().positive().max(100000).optional(),
+                  unitCostCents: z.number().int().min(0).nullable().optional(),
+                  cancelled: z.boolean().optional(),
+                })
+              )
+              .max(100)
+              .optional(),
+            addLines: z
+              .array(
+                z.object({
+                  itemId: z.string().uuid(),
+                  quantity: z.number().positive().max(100000),
+                  unitCostCents: z.number().int().min(0).optional(),
+                })
+              )
+              .max(100)
+              .optional(),
+            removeLines: z.array(z.string().uuid()).max(100).optional().describe('lineIds to take off (only lines nothing has arrived on).'),
+            rationale: z.string().max(600).describe('One or two sentences on why, for the person deciding.'),
+          }),
+          execute(input, ctx) {
+            return propose(scopeOf(ctx), ctx.session?.id ?? null, 'inventory_order.update', input);
+          },
+        }),
+        propose_inventory_order_receipt: defineTool({
+          description:
+            'Propose marking a delivery in, for anyone with the Inventory page: what the person says arrived on one order. Give orderId alone when the whole order came (everything still to come), or receipts — one per line that came, with how many (omit quantity for all of that line still to come) — when it came piecemeal. Applying adds each quantity to the item\'s stock, recorded as received by this person, and moves the order along. Use ids from get_inventory_orders. Applied only when they press Apply.',
+          inputSchema: z.object({
+            orderId: z.string().uuid().optional().describe('The order id from get_inventory_orders.'),
+            receipts: z
+              .array(
+                z.object({
+                  lineId: z.string().uuid().describe('The lineId from get_inventory_orders.'),
+                  quantity: z.number().positive().max(100000).optional().describe('How many arrived; omit for all still to come.'),
+                })
+              )
+              .max(100)
+              .optional(),
+            rationale: z.string().max(600).describe('One or two sentences on why, for the person deciding.'),
+          }),
+          execute(input, ctx) {
+            if (!input.orderId && !input.receipts?.length) {
+              return { error: 'Give orderId (the whole order came) or receipts (which lines, how many).' };
+            }
+            return propose(scopeOf(ctx), ctx.session?.id ?? null, 'inventory_order.receive', input);
           },
         }),
         propose_inventory_item: defineTool({

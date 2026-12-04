@@ -1,0 +1,937 @@
+// Inventory orders (/admin/inventory/orders): what has been ordered from
+// vendors and what of it has come in. Each order is a card with its lines;
+// a delivery is marked in line by line ("Received", with how many came), or
+// all at once ("Everything arrived"), and every one adds to the item's
+// stock with a row in its history. A delivery entered by mistake can be
+// taken back. Anyone with the inventory page receives; inventory:manage
+// places, edits, cancels and deletes orders. /api/admin/inventory-orders and
+// /api/admin/inventory-order-receipts are the security boundary.
+//
+// Links: ?order=<id> opens on an order; ?new=1&item=<id> starts a new order
+// with that item on it (the inventory list's Order button).
+
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import {
+  buttonClass,
+  compactInputClass,
+  compactSelectClass,
+  goldButtonClass,
+} from '@/components/admin/ui';
+import { sendJson } from '@/lib/client/api';
+import { useCachedJson } from '@/lib/client/cachedJson';
+import { etStamp } from '@/lib/client/format';
+import {
+  INVENTORY_ORDERS_API,
+  INVENTORY_RECEIPTS_API,
+  isOpenStatus,
+  lineProgress,
+  lineRemaining,
+  lineState,
+  ORDER_LIMITS,
+  ORDER_STATUS_LABELS,
+  type Order,
+  type OrderLine,
+  type OrderPatchInput,
+  type OrderStatus,
+  type OrdersResponse,
+  orderLabel,
+  orderTotalCents,
+} from '@/lib/inventory/orders';
+import {
+  formatCents,
+  formatQuantity,
+  isLow,
+  parseDollars,
+  parseQuantity,
+} from '@/lib/inventory/rules';
+import {
+  INVENTORY_API,
+  INVENTORY_HREF,
+  type InventoryResponse,
+  type InventoryRow,
+  inventoryItemHref,
+} from '@/lib/inventory/types';
+import { personName } from '@/lib/sops/names';
+import { ErrorBanner } from './ErrorBanner';
+import { Chip } from './incidentUi';
+import { Modal, modalPanelClass } from './Modal';
+
+type View = 'open' | 'received' | 'cancelled' | 'all';
+
+const VIEWS: { key: View; label: string }[] = [
+  { key: 'open', label: 'Open' },
+  { key: 'received', label: 'Delivered' },
+  { key: 'cancelled', label: 'Cancelled' },
+  { key: 'all', label: 'All' },
+];
+
+const STATUS_CLASS: Record<OrderStatus, string> = {
+  ordered: 'border-sky-400/40 bg-sky-400/10 text-sky-300',
+  partial: 'border-amber-400/40 bg-amber-400/10 text-amber-300',
+  received: 'border-emerald-400/40 bg-emerald-400/10 text-emerald-300',
+  cancelled: 'border-white/20 bg-white/5 text-white/50',
+};
+
+const pillClass = 'rounded border px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wide';
+const microLabel = 'font-mono text-[10px] uppercase tracking-wide text-white/50';
+
+function inView(order: Order, view: View): boolean {
+  if (view === 'all') return true;
+  if (view === 'open') return isOpenStatus(order.status);
+  return order.status === view;
+}
+
+function matches(order: Order, search: string): boolean {
+  const q = search.trim().toLowerCase();
+  if (!q) return true;
+  return [order.vendor, order.reference, order.note, ...order.lines.map((l) => l.item_name)].some(
+    (s) => s?.toLowerCase().includes(q)
+  );
+}
+
+function ymd(d: string): string {
+  return new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
+/** ?order= / ?new= / ?item= from a link, read once and dropped. */
+function takeLinkParams(): { order: string | null; newWith: string | null; isNew: boolean } {
+  if (typeof window === 'undefined') return { order: null, newWith: null, isNew: false };
+  const url = new URL(window.location.href);
+  const order = url.searchParams.get('order');
+  const isNew = url.searchParams.get('new') === '1';
+  const newWith = url.searchParams.get('item');
+  if (order || isNew || newWith) {
+    for (const key of ['order', 'new', 'item']) url.searchParams.delete(key);
+    window.history.replaceState(null, '', url.toString());
+  }
+  return { order, newWith, isNew };
+}
+
+export function InventoryOrders() {
+  const { data, error, loading, setData } = useCachedJson<OrdersResponse>(
+    `${INVENTORY_ORDERS_API}?status=all`,
+    { freshMs: 0 }
+  );
+  const inventory = useCachedJson<InventoryResponse>(INVENTORY_API);
+  const [view, setView] = useState<View>('open');
+  const [search, setSearch] = useState('');
+  const [editing, setEditing] = useState<{ order: Order | null; seedItem: string | null } | null>(
+    null
+  );
+  const [highlight, setHighlight] = useState<string | null>(null);
+  const [banner, setBanner] = useState<string | null>(null);
+
+  useEffect(() => {
+    const link = takeLinkParams();
+    if (link.order) {
+      setHighlight(link.order);
+      setView('all');
+    }
+    if (link.isNew || link.newWith) setEditing({ order: null, seedItem: link.newWith });
+  }, []);
+
+  useEffect(() => {
+    if (!highlight || !data) return;
+    document.getElementById(`order-${highlight}`)?.scrollIntoView({ block: 'center' });
+  }, [highlight, data]);
+
+  const orders = data?.orders ?? [];
+  const shown = useMemo(
+    () => orders.filter((o) => inView(o, view) && matches(o, search)),
+    [orders, view, search]
+  );
+  const counts = useMemo(
+    () =>
+      Object.fromEntries(VIEWS.map((v) => [v.key, orders.filter((o) => inView(o, v.key)).length])),
+    [orders]
+  );
+
+  if (loading) return <p className="text-sm text-white/50">Loading orders…</p>;
+  if (error || !data) return <ErrorBanner>{error ?? 'Could not load orders'}</ErrorBanner>;
+  const { canManage, people } = data;
+
+  /** Put an order the server sent back in place (or at the top, when new). */
+  const accept = (order: Order, more?: Record<string, string>) => {
+    setData((prev) => {
+      if (!prev) return prev;
+      const exists = prev.orders.some((o) => o.id === order.id);
+      return {
+        ...prev,
+        people: { ...prev.people, ...(more ?? {}) },
+        orders: exists
+          ? prev.orders.map((o) => (o.id === order.id ? order : o))
+          : [order, ...prev.orders],
+      };
+    });
+    // Stock moved: the inventory list re-reads it.
+    void inventory.reload();
+  };
+
+  const remove = (id: string) =>
+    setData((prev) => (prev ? { ...prev, orders: prev.orders.filter((o) => o.id !== id) } : prev));
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          type="search"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search vendors, order numbers, items"
+          aria-label="Search orders"
+          className={`${compactInputClass} w-full sm:w-64`}
+        />
+        {VIEWS.map((v) => (
+          <Chip
+            key={v.key}
+            label={`${v.label} (${counts[v.key] ?? 0})`}
+            selected={view === v.key}
+            onClick={() => setView(v.key)}
+          />
+        ))}
+        <a
+          href={INVENTORY_HREF}
+          className="font-mono text-xs uppercase tracking-wide text-white/60 underline decoration-white/20 hover:text-white sm:ml-auto"
+        >
+          Inventory list
+        </a>
+        {canManage && (
+          <button
+            type="button"
+            className={goldButtonClass}
+            onClick={() => setEditing({ order: null, seedItem: null })}
+          >
+            New order
+          </button>
+        )}
+      </div>
+
+      {banner && <ErrorBanner>{banner}</ErrorBanner>}
+
+      {shown.length === 0 ? (
+        <p className="rounded border border-white/10 bg-white/[0.03] p-4 text-sm text-white/60">
+          {orders.length === 0
+            ? canManage
+              ? 'No orders yet. Press New order when you place one, and mark it received when it arrives — what comes in is added to stock.'
+              : 'No orders yet. Someone who manages inventory enters them; you can mark deliveries in when they arrive.'
+            : 'No orders here.'}
+        </p>
+      ) : (
+        <ul className="space-y-3">
+          {shown.map((order) => (
+            <OrderCard
+              key={order.id}
+              order={order}
+              people={people}
+              canManage={canManage}
+              highlighted={highlight === order.id}
+              onChanged={accept}
+              onDeleted={() => remove(order.id)}
+              onEdit={() => setEditing({ order, seedItem: null })}
+              onError={setBanner}
+            />
+          ))}
+        </ul>
+      )}
+
+      {editing && (
+        <OrderEditor
+          order={editing.order}
+          seedItem={editing.seedItem}
+          items={inventory.data?.items ?? null}
+          onClose={() => setEditing(null)}
+          onSaved={(order, more) => {
+            accept(order, more);
+            setEditing(null);
+            setHighlight(order.id);
+            if (!inView(order, view)) setView('all');
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// One order
+// ---------------------------------------------------------------------------
+
+function OrderCard({
+  order,
+  people,
+  canManage,
+  highlighted,
+  onChanged,
+  onDeleted,
+  onEdit,
+  onError,
+}: {
+  order: Order;
+  people: Record<string, string>;
+  canManage: boolean;
+  highlighted: boolean;
+  onChanged: (order: Order, people?: Record<string, string>) => void;
+  onDeleted: () => void;
+  onEdit: () => void;
+  onError: (message: string | null) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const total = orderTotalCents(order);
+  const open = isOpenStatus(order.status);
+  const delivered = order.lines.some((l) => l.receipts.length > 0);
+  const waiting = order.lines.filter((l) => lineRemaining(l) > 0);
+
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true);
+    setError(null);
+    onError(null);
+    try {
+      await fn();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Something went wrong');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const receive = (receipts: { lineId: string; quantity: number | null }[] | null) =>
+    run(async () => {
+      const body = receipts ? { receipts } : { orderId: order.id };
+      const res = await sendJson<{ order: Order; people: Record<string, string> }>(
+        INVENTORY_RECEIPTS_API,
+        'POST',
+        body
+      );
+      onChanged(res.order, res.people);
+    });
+
+  const patch = (body: OrderPatchInput) =>
+    run(async () => {
+      const res = await sendJson<{ order: Order; people: Record<string, string> }>(
+        `${INVENTORY_ORDERS_API}?id=${order.id}`,
+        'PATCH',
+        body
+      );
+      onChanged(res.order, res.people);
+    });
+
+  const undo = (receiptId: string) =>
+    run(async () => {
+      const res = await sendJson<{ order: Order; people: Record<string, string> }>(
+        `${INVENTORY_RECEIPTS_API}?id=${receiptId}`,
+        'DELETE'
+      );
+      onChanged(res.order, res.people);
+    });
+
+  const destroy = () =>
+    run(async () => {
+      if (!window.confirm(`Delete the order ${orderLabel(order)}? This can't be undone.`)) return;
+      await sendJson(`${INVENTORY_ORDERS_API}?id=${order.id}`, 'DELETE');
+      onDeleted();
+    });
+
+  return (
+    <li
+      id={`order-${order.id}`}
+      className={`rounded border bg-white/[0.03] p-3 sm:p-4 ${
+        highlighted ? 'border-[var(--pyre-gold)]/60' : 'border-white/10'
+      }`}
+    >
+      <div className="flex flex-wrap items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="truncate text-base font-semibold text-[var(--pyre-creme)]">
+              {orderLabel(order)}
+            </h2>
+            <span className={`${pillClass} ${STATUS_CLASS[order.status]}`}>
+              {ORDER_STATUS_LABELS[order.status]}
+            </span>
+          </div>
+          <p className="mt-0.5 text-xs text-white/50">
+            Ordered {ymd(order.ordered_on)} by {personName(order.created_by, people)}
+            {order.expected_on && open && ` · expected ${ymd(order.expected_on)}`}
+            {total != null && ` · ${formatCents(total)}`}
+            {order.reference && /^https?:\/\//i.test(order.reference) && (
+              <>
+                {' · '}
+                <a
+                  href={order.reference}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="underline decoration-white/20 hover:text-white"
+                >
+                  tracking ↗
+                </a>
+              </>
+            )}
+          </p>
+          {order.note && (
+            <p className="mt-1 whitespace-pre-wrap break-words text-sm text-white/70">
+              {order.note}
+            </p>
+          )}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {open && waiting.length > 0 && (
+            <button
+              type="button"
+              className={goldButtonClass}
+              disabled={busy}
+              onClick={() => void receive(null)}
+              title="Mark everything still to come as delivered, and add it to stock"
+            >
+              Everything arrived
+            </button>
+          )}
+          {canManage && (
+            <button type="button" className={buttonClass} disabled={busy} onClick={onEdit}>
+              Edit
+            </button>
+          )}
+          {canManage && open && (
+            <button
+              type="button"
+              className={buttonClass}
+              disabled={busy}
+              onClick={() => {
+                if (window.confirm('Cancel everything on this order that has not arrived?')) {
+                  void patch({ cancel: true });
+                }
+              }}
+            >
+              Cancel order
+            </button>
+          )}
+          {canManage && !delivered && (
+            <button type="button" className={buttonClass} disabled={busy} onClick={destroy}>
+              Delete
+            </button>
+          )}
+        </div>
+      </div>
+
+      <ul className="mt-3 divide-y divide-white/5 rounded border border-white/10">
+        {order.lines.map((line) => (
+          <LineRow
+            key={line.id}
+            line={line}
+            people={people}
+            canManage={canManage}
+            busy={busy}
+            onReceive={(quantity) => void receive([{ lineId: line.id, quantity }])}
+            onCancel={(cancelled) => void patch({ updateLines: [{ id: line.id, cancelled }] })}
+            onUndo={(receiptId) => {
+              if (window.confirm('Take this delivery back? It comes off the stock again.')) {
+                void undo(receiptId);
+              }
+            }}
+          />
+        ))}
+      </ul>
+      {error && <ErrorBanner className="mt-2">{error}</ErrorBanner>}
+    </li>
+  );
+}
+
+function LineRow({
+  line,
+  people,
+  canManage,
+  busy,
+  onReceive,
+  onCancel,
+  onUndo,
+}: {
+  line: OrderLine;
+  people: Record<string, string>;
+  canManage: boolean;
+  busy: boolean;
+  onReceive: (quantity: number) => void;
+  onCancel: (cancelled: boolean) => void;
+  onUndo: (receiptId: string) => void;
+}) {
+  const remaining = lineRemaining(line);
+  const state = lineState(line);
+  const [receiving, setReceiving] = useState(false);
+  const [amount, setAmount] = useState(formatQuantity(remaining));
+  const [bad, setBad] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (receiving) inputRef.current?.select();
+  }, [receiving]);
+
+  const submit = () => {
+    const n = parseQuantity(amount);
+    if (n == null || n <= 0) return setBad(true);
+    setReceiving(false);
+    onReceive(n);
+  };
+
+  return (
+    <li className="space-y-1 px-2 py-2 sm:px-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="min-w-0 flex-1">
+          {line.item_id ? (
+            <a
+              href={inventoryItemHref(line.item_id)}
+              className={`text-sm underline decoration-white/20 hover:text-white ${
+                state === 'cancelled' ? 'text-white/40 line-through' : 'text-[var(--pyre-creme)]'
+              }`}
+            >
+              {line.item_name}
+            </a>
+          ) : (
+            <span className="text-sm text-white/50" title="No longer on the inventory list">
+              {line.item_name}
+            </span>
+          )}
+          <span className="ml-2 font-mono text-xs text-white/50">
+            {formatQuantity(line.quantity)} ordered
+            {line.unit_cost_cents != null && ` · ${formatCents(line.unit_cost_cents)} each`}
+          </span>
+        </div>
+        <span
+          className={`font-mono text-xs ${
+            state === 'received'
+              ? 'text-emerald-300'
+              : state === 'partial'
+                ? 'text-amber-300'
+                : 'text-white/50'
+          }`}
+        >
+          {lineProgress(line)}
+        </span>
+        {remaining > 0 && line.item_id && !receiving && (
+          <button
+            type="button"
+            className={buttonClass}
+            disabled={busy}
+            onClick={() => {
+              setAmount(formatQuantity(remaining));
+              setBad(false);
+              setReceiving(true);
+            }}
+          >
+            Received
+          </button>
+        )}
+        {canManage && state !== 'received' && (
+          <button
+            type="button"
+            className="font-mono text-[10px] uppercase tracking-wide text-white/40 hover:text-white"
+            disabled={busy}
+            onClick={() => onCancel(!line.cancelled)}
+            title={line.cancelled ? 'Expect the rest again' : 'The rest will not come'}
+          >
+            {line.cancelled ? 'Un-cancel' : 'Cancel line'}
+          </button>
+        )}
+      </div>
+      {receiving && (
+        <form
+          className="flex flex-wrap items-center gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            submit();
+          }}
+        >
+          <label className={microLabel} htmlFor={`receive-${line.id}`}>
+            How many arrived
+          </label>
+          <input
+            id={`receive-${line.id}`}
+            ref={inputRef}
+            inputMode="decimal"
+            value={amount}
+            onChange={(e) => {
+              setAmount(e.target.value);
+              setBad(false);
+            }}
+            className={`${compactInputClass} w-24`}
+          />
+          <button type="submit" className={goldButtonClass} disabled={busy}>
+            Add to stock
+          </button>
+          <button type="button" className={buttonClass} onClick={() => setReceiving(false)}>
+            Never mind
+          </button>
+          {bad && (
+            <span className="font-mono text-[10px] text-[var(--pyre-red)]">
+              Enter a number more than 0
+            </span>
+          )}
+        </form>
+      )}
+      {line.receipts.length > 0 && (
+        <ul className="space-y-0.5 pl-1">
+          {line.receipts.map((r) => (
+            <li
+              key={r.id}
+              className="flex flex-wrap items-center gap-2 font-mono text-[10px] text-white/50"
+            >
+              <span>
+                +{formatQuantity(r.quantity)} received by {personName(r.received_by, people)},{' '}
+                {etStamp(r.received_at)}
+                {r.suggestion_id && ' · from a shift note'}
+              </span>
+              <button
+                type="button"
+                className="uppercase tracking-wide text-white/30 hover:text-white"
+                disabled={busy}
+                onClick={() => onUndo(r.id)}
+              >
+                Undo
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Placing or editing an order
+// ---------------------------------------------------------------------------
+
+interface DraftLine {
+  /** The saved line, when editing one; null for a new line. */
+  id: string | null;
+  itemId: string;
+  quantity: string;
+  cost: string;
+  /** Something has arrived on it: it can't be removed or moved to another item. */
+  locked: boolean;
+}
+
+function draftLine(item: InventoryRow | undefined, itemId: string): DraftLine {
+  const suggested = item?.reorder_at != null ? Math.max(item.reorder_at * 2 - item.in_stock, 1) : 1;
+  return {
+    id: null,
+    itemId,
+    quantity: formatQuantity(suggested),
+    cost: item?.unit_cost_cents == null ? '' : (item.unit_cost_cents / 100).toFixed(2),
+    locked: false,
+  };
+}
+
+function OrderEditor({
+  order,
+  seedItem,
+  items,
+  onClose,
+  onSaved,
+}: {
+  order: Order | null;
+  seedItem: string | null;
+  items: InventoryRow[] | null;
+  onClose: () => void;
+  onSaved: (order: Order, people: Record<string, string>) => void;
+}) {
+  const id = useId();
+  const firstRef = useRef<HTMLInputElement>(null);
+  const byId = useMemo(() => new Map((items ?? []).map((i) => [i.id, i])), [items]);
+  const [vendor, setVendor] = useState(order?.vendor ?? '');
+  const [reference, setReference] = useState(order?.reference ?? '');
+  const [orderedOn, setOrderedOn] = useState(order?.ordered_on ?? '');
+  const [expectedOn, setExpectedOn] = useState(order?.expected_on ?? '');
+  const [note, setNote] = useState(order?.note ?? '');
+  const [lines, setLines] = useState<DraftLine[]>(() =>
+    order
+      ? order.lines.map((l) => ({
+          id: l.id,
+          itemId: l.item_id ?? '',
+          quantity: formatQuantity(l.quantity),
+          cost: l.unit_cost_cents == null ? '' : (l.unit_cost_cents / 100).toFixed(2),
+          locked: l.receipts.length > 0 || !l.item_id,
+        }))
+      : []
+  );
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  // A new order opened from an item starts with it (and its vendor) once the list is in.
+  const seeded = useRef(false);
+  useEffect(() => {
+    if (order || seeded.current || !items) return;
+    seeded.current = true;
+    const item = seedItem ? byId.get(seedItem) : undefined;
+    if (item) {
+      setLines([draftLine(item, item.id)]);
+      if (item.vendor) setVendor(item.vendor);
+    } else setLines([{ ...draftLine(undefined, ''), quantity: '' }]);
+  }, [items, order, seedItem, byId]);
+
+  const active = (items ?? []).filter((i) => i.active);
+  const used = new Set(lines.map((l) => l.itemId));
+  // Items that need re-ordering and are not on the order yet — from this
+  // vendor when one is given.
+  const lowToAdd = active.filter(
+    (i) =>
+      isLow(i) &&
+      !used.has(i.id) &&
+      (!vendor.trim() || (i.vendor ?? '').toLowerCase() === vendor.trim().toLowerCase())
+  );
+
+  const set = (index: number, patch: Partial<DraftLine>) =>
+    setLines((prev) => prev.map((l, i) => (i === index ? { ...l, ...patch } : l)));
+
+  const save = async () => {
+    setError(null);
+    const parsed: { line: DraftLine; quantity: number; cost: number | null }[] = [];
+    for (const line of lines) {
+      if (!line.itemId) return setError('Pick an item on every line, or remove the empty one');
+      const quantity = parseQuantity(line.quantity);
+      if (quantity == null || quantity <= 0) {
+        return setError(`Enter how many of ${byId.get(line.itemId)?.name ?? 'each item'} to order`);
+      }
+      let cost: number | null = null;
+      if (line.cost.trim()) {
+        cost = parseDollars(line.cost);
+        if (cost == null) return setError(`${line.cost} isn't a price`);
+      }
+      parsed.push({ line, quantity, cost });
+    }
+    if (parsed.length === 0) return setError('Add at least one item');
+    const fields = {
+      vendor: vendor.trim() || null,
+      reference: reference.trim() || null,
+      note: note.trim() || null,
+      expectedOn: expectedOn || null,
+      ...(orderedOn ? { orderedOn } : {}),
+    };
+    setBusy(true);
+    try {
+      let res: { order: Order; people: Record<string, string> };
+      if (!order) {
+        res = await sendJson(INVENTORY_ORDERS_API, 'POST', {
+          ...fields,
+          lines: parsed.map((p) => ({
+            itemId: p.line.itemId,
+            quantity: p.quantity,
+            unitCostCents: p.cost,
+          })),
+        });
+      } else {
+        const kept = new Set(parsed.map((p) => p.line.id).filter(Boolean));
+        const body: OrderPatchInput = {
+          ...fields,
+          addLines: parsed
+            .filter((p) => !p.line.id)
+            .map((p) => ({ itemId: p.line.itemId, quantity: p.quantity, unitCostCents: p.cost })),
+          updateLines: parsed.flatMap((p) => {
+            const saved = order.lines.find((l) => l.id === p.line.id);
+            if (!saved) return [];
+            if (saved.quantity === p.quantity && saved.unit_cost_cents === p.cost) return [];
+            return [{ id: saved.id, quantity: p.quantity, unitCostCents: p.cost }];
+          }),
+          removeLines: order.lines.filter((l) => !kept.has(l.id)).map((l) => l.id),
+        };
+        res = await sendJson(`${INVENTORY_ORDERS_API}?id=${order.id}`, 'PATCH', body);
+      }
+      onSaved(res.order, res.people);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not save the order');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal
+      labelledBy={id}
+      onClose={onClose}
+      initialFocus={firstRef}
+      panelClassName={`${modalPanelClass} flex max-h-[90vh] w-full max-w-2xl flex-col overflow-y-auto p-5`}
+    >
+      <div className="mb-3 flex items-start justify-between gap-3">
+        <h2 id={id} className="text-lg font-semibold text-[var(--pyre-creme)]">
+          {order ? `Edit ${orderLabel(order)}` : 'New order'}
+        </h2>
+        <button type="button" className={buttonClass} onClick={onClose}>
+          Close
+        </button>
+      </div>
+      <form
+        className="space-y-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save();
+        }}
+      >
+        <div className="grid gap-2 sm:grid-cols-2">
+          <label className="block">
+            <span className={microLabel}>Vendor</span>
+            <input
+              ref={firstRef}
+              value={vendor}
+              maxLength={ORDER_LIMITS.vendor}
+              onChange={(e) => setVendor(e.target.value)}
+              className={`${compactInputClass} mt-1 w-full`}
+              list={`${id}-vendors`}
+            />
+            <datalist id={`${id}-vendors`}>
+              {[...new Set(active.map((i) => i.vendor).filter(Boolean))].map((v) => (
+                <option key={v} value={v ?? ''} />
+              ))}
+            </datalist>
+          </label>
+          <label className="block">
+            <span className={microLabel}>Order number or tracking link</span>
+            <input
+              value={reference}
+              maxLength={ORDER_LIMITS.reference}
+              onChange={(e) => setReference(e.target.value)}
+              className={`${compactInputClass} mt-1 w-full`}
+            />
+          </label>
+          <label className="block">
+            <span className={microLabel}>Ordered on</span>
+            <input
+              type="date"
+              value={orderedOn}
+              onChange={(e) => setOrderedOn(e.target.value)}
+              className={`${compactInputClass} mt-1 w-full`}
+              placeholder="today"
+            />
+          </label>
+          <label className="block">
+            <span className={microLabel}>Expected</span>
+            <input
+              type="date"
+              value={expectedOn}
+              onChange={(e) => setExpectedOn(e.target.value)}
+              className={`${compactInputClass} mt-1 w-full`}
+            />
+          </label>
+        </div>
+
+        <fieldset className="space-y-2">
+          <legend className={`${microLabel} mb-1`}>Items</legend>
+          {items === null && <p className="text-xs text-white/50">Loading the inventory…</p>}
+          {lines.map((line, index) => (
+            <div key={line.id ?? `new-${index}`} className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label="Item"
+                value={line.itemId}
+                disabled={line.locked}
+                onChange={(e) => {
+                  const item = byId.get(e.target.value);
+                  set(index, {
+                    itemId: e.target.value,
+                    ...(item && !line.cost && item.unit_cost_cents != null
+                      ? { cost: (item.unit_cost_cents / 100).toFixed(2) }
+                      : {}),
+                  });
+                }}
+                className={`${compactSelectClass} min-w-0 flex-1`}
+              >
+                <option value="">Pick an item…</option>
+                {line.locked && !byId.get(line.itemId) && (
+                  <option value={line.itemId}>
+                    {order?.lines.find((l) => l.id === line.id)?.item_name ?? 'Removed item'}
+                  </option>
+                )}
+                {active
+                  .filter((i) => i.id === line.itemId || !used.has(i.id))
+                  .map((i) => (
+                    <option key={i.id} value={i.id}>
+                      {i.name}
+                      {isLow(i) ? ' (low)' : ''}
+                    </option>
+                  ))}
+              </select>
+              <input
+                aria-label="Quantity"
+                inputMode="decimal"
+                placeholder="qty"
+                value={line.quantity}
+                onChange={(e) => set(index, { quantity: e.target.value })}
+                className={`${compactInputClass} w-20`}
+              />
+              <input
+                aria-label="Cost each"
+                inputMode="decimal"
+                placeholder="$ each"
+                value={line.cost}
+                onChange={(e) => set(index, { cost: e.target.value })}
+                className={`${compactInputClass} w-24`}
+              />
+              {line.itemId && byId.get(line.itemId) && (
+                <span className="font-mono text-[10px] text-white/40">
+                  {formatQuantity(byId.get(line.itemId)?.in_stock ?? 0)} in stock
+                </span>
+              )}
+              <button
+                type="button"
+                className="ml-auto font-mono text-[10px] uppercase tracking-wide text-white/40 hover:text-white disabled:opacity-30"
+                disabled={line.locked}
+                title={
+                  line.locked ? 'Something arrived on this line: cancel it instead' : undefined
+                }
+                onClick={() => setLines((prev) => prev.filter((_, i) => i !== index))}
+              >
+                Remove
+              </button>
+            </div>
+          ))}
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className={buttonClass}
+              onClick={() =>
+                setLines((prev) => [...prev, { ...draftLine(undefined, ''), quantity: '' }])
+              }
+            >
+              Add item
+            </button>
+            {lowToAdd.length > 0 && (
+              <button
+                type="button"
+                className={buttonClass}
+                onClick={() =>
+                  setLines((prev) => [
+                    ...prev.filter((l) => l.itemId),
+                    ...lowToAdd.map((i) => draftLine(i, i.id)),
+                  ])
+                }
+                title="Every item at or below its re-order level"
+              >
+                Add {lowToAdd.length} low item{lowToAdd.length === 1 ? '' : 's'}
+                {vendor.trim() ? ` from ${vendor.trim()}` : ''}
+              </button>
+            )}
+          </div>
+        </fieldset>
+
+        <label className="block">
+          <span className={microLabel}>Note</span>
+          <textarea
+            value={note}
+            maxLength={ORDER_LIMITS.note}
+            onChange={(e) => setNote(e.target.value)}
+            rows={2}
+            className={`${compactInputClass} mt-1 w-full`}
+          />
+        </label>
+
+        {error && <ErrorBanner>{error}</ErrorBanner>}
+        <div className="flex items-center gap-2">
+          <button type="submit" className={goldButtonClass} disabled={busy || items === null}>
+            {busy ? 'Saving…' : order ? 'Save order' : 'Place order'}
+          </button>
+          <span className="text-xs text-white/50">
+            Nothing is added to stock until it is marked received.
+          </span>
+        </div>
+      </form>
+    </Modal>
+  );
+}

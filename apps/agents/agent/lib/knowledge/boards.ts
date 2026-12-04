@@ -19,6 +19,9 @@ export type ProposalKind =
   | 'goal_kpi.measure'
   | 'inventory.update'
   | 'inventory.create'
+  | 'inventory_order.create'
+  | 'inventory_order.update'
+  | 'inventory_order.receive'
   | 'schedule.review';
 
 export type PyreOp =
@@ -26,6 +29,7 @@ export type PyreOp =
   | 'board'
   | 'cards'
   | 'inventory'
+  | 'inventory_orders'
   | 'propose'
   | 'messages'
   | 'message'
@@ -65,8 +69,10 @@ export function areaOf(
   if (op === 'schedule_changes') return 'schedule_changes';
   if (SCHEDULE_READ_OPS.includes(op)) return 'schedule_read';
   if (op.startsWith('schedule_') || kind === 'schedule.review') return 'schedule';
-  if (op === 'inventory' || op === 'suggest_inventory') return 'inventory';
-  if (op === 'propose' && kind?.startsWith('inventory.')) return 'inventory';
+  if (op === 'inventory' || op === 'inventory_orders' || op === 'suggest_inventory') {
+    return 'inventory';
+  }
+  if (op === 'propose' && kind?.startsWith('inventory')) return 'inventory';
   return 'boards';
 }
 

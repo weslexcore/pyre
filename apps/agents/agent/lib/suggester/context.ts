@@ -8,7 +8,7 @@ import { utcToEastern } from '@pyre/schedule-core';
 import { getDb } from '../db';
 import { siteUrl } from '../knowledge/urls';
 import type { SuggestTarget } from '../role';
-import { inventoryForContext } from './inventory';
+import { inventoryForContext, openOrdersForContext } from './inventory';
 
 /** The board new work lands on when no other board fits: the Tasks board. */
 export const DEFAULT_BOARD_SLUG = 'goals';
@@ -109,7 +109,9 @@ function priorSummary(row: {
             ? `inventory count for ${String(payload.itemName ?? '')} (item ${String(payload.itemId ?? '')}): ${payload.change == null ? `${String(payload.inStock ?? '')} in stock` : `change of ${String(payload.change)}`}`
             : row.kind === 'inventory.create'
               ? `new inventory item "${String(payload.name ?? '')}"${payload.inStock == null ? '' : `, ${String(payload.inStock)} in stock`}`
-              : `edit to SOP ${String(payload.slug ?? '')}: ${String(payload.changeNote ?? '')}`;
+              : row.kind === 'inventory_order.receive'
+                ? `delivery of ${String(payload.quantity ?? '')} ${String(payload.itemName ?? '')} on ${String(payload.orderLabel ?? '')} (line ${String(payload.lineId ?? '')})`
+                : `edit to SOP ${String(payload.slug ?? '')}: ${String(payload.changeNote ?? '')}`;
   return {
     kind: row.kind,
     status: row.status,
@@ -132,7 +134,7 @@ export async function getSuggestionContext(source: Source) {
     return { found: false as const, error: 'The shift note no longer exists. Save an empty list.' };
   }
 
-  const [replies, roster, classification, prior, boards, columns, fields, inventory] =
+  const [replies, roster, classification, prior, boards, columns, fields, inventory, openOrders] =
     await Promise.all([
     db
       .from('shift_note_replies')
@@ -180,6 +182,7 @@ export async function getSuggestionContext(source: Source) {
       complete: false as const,
       note: 'The inventory could not be read here; find items with find_inventory_items.',
     })),
+    openOrdersForContext().catch(() => []),
   ]);
 
   const replyRows = (replies.data ?? []) as ReplyRow[];
@@ -230,6 +233,9 @@ export async function getSuggestionContext(source: Source) {
     // The whole active inventory (or a note to search it, when it is large):
     // a count is matched against this list, not guessed.
     inventory,
+    // Every line still to come on an open order: a delivery the note reports
+    // is marked in on its line (inventory_order.receive).
+    openOrders,
     defaultBoard: DEFAULT_BOARD_SLUG,
     boards: boardRows.map((board) => ({
       slug: board.slug,

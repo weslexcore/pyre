@@ -35,6 +35,12 @@ import { parseBoardCreate, parseCardCreate, parseCardPatch } from '@/lib/boards/
 import type { BoardColumnRow, BoardRow, GoalKpiRow, PyreAgentActionRow } from '@/lib/db';
 import { isUuid } from '@/lib/http/json';
 import { FIELD_LABELS, formatFieldValue } from '@/lib/inventory/changes';
+import {
+  INVENTORY_ORDERS_API,
+  INVENTORY_RECEIPTS_API,
+  orderHref,
+  orderLabel,
+} from '@/lib/inventory/orders';
 import { formatQuantity, normalizeFields } from '@/lib/inventory/rules';
 import {
   INVENTORY_API,
@@ -43,6 +49,7 @@ import {
   inventoryItemHref,
 } from '@/lib/inventory/types';
 import { cardHref } from '@/lib/suggestions/types';
+import { proposeOrderCreate, proposeOrderReceive, proposeOrderUpdate } from './orders';
 import { checkScheduleReview, replayScheduleReview, SCHEDULE_REVIEW_API } from './schedule';
 import type { ActionKind, ActionRequest, ActionView, ApplyStep } from './types';
 import { boardHref } from './workspace';
@@ -753,6 +760,9 @@ const PROPOSERS: Record<
   'goal_kpi.measure': proposeKpiMeasure,
   'inventory.update': proposeInventoryUpdate,
   'inventory.create': proposeInventoryCreate,
+  'inventory_order.create': proposeOrderCreate,
+  'inventory_order.update': proposeOrderUpdate,
+  'inventory_order.receive': proposeOrderReceive,
   'schedule.review': proposeScheduleReview,
 };
 
@@ -832,6 +842,9 @@ const ALLOWED_STEPS = new Set([
   'PATCH /api/admin/goal-kpis',
   `POST ${INVENTORY_API}`,
   `PATCH ${INVENTORY_API}`,
+  `POST ${INVENTORY_ORDERS_API}`,
+  `PATCH ${INVENTORY_ORDERS_API}`,
+  `POST ${INVENTORY_RECEIPTS_API}`,
   `POST ${SCHEDULE_REVIEW_API}`,
 ]);
 
@@ -933,6 +946,18 @@ export async function replayAction(
   } else if (row.kind === 'inventory.create' && item?.id) {
     label = item.name ?? label;
     href = inventoryItemHref(item.id);
+  } else if (row.kind === 'inventory_order.create') {
+    const order = head.body.order as
+      | { id?: string; vendor?: string | null; reference?: string | null; ordered_on?: string }
+      | undefined;
+    if (order?.id && order.ordered_on) {
+      label = orderLabel({
+        vendor: order.vendor ?? null,
+        reference: order.reference ?? null,
+        ordered_on: order.ordered_on,
+      });
+      href = orderHref(order.id);
+    }
   }
 
   const failed: string[] = [];
