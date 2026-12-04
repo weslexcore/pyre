@@ -41,8 +41,31 @@ fail() {
   failed=1
 }
 
+# Staging shares the production database, so its migrations reach production
+# before master. Copying one into master unchanged is then right even though
+# its stamp is older than master's newest; renaming it would make db push
+# apply it twice. Only a byte-identical copy is let through: the file passed
+# this check when it merged into staging, and the migration dry run
+# (migration-dry-run.yml) checks it against production's history.
+STAGING="${STAGING_REF:-origin/staging}"
+has_staging=0
+if git -C "$ROOT" rev-parse --verify --quiet "$STAGING^{commit}" >/dev/null; then
+  has_staging=1
+fi
+
+from_staging() {
+  [ "$has_staging" -eq 1 ] || return 1
+  local theirs
+  theirs="$(git -C "$ROOT" rev-parse --verify --quiet "$STAGING:$DIR/$1" 2>/dev/null)" || return 1
+  [ "$theirs" = "$(git -C "$ROOT" hash-object "$ROOT/$DIR/$1")" ]
+}
+
 while IFS= read -r file; do
   stamp="${file:0:14}"
+  if [[ "$file" =~ $NAME_RE ]] && from_staging "$file"; then
+    echo "✓ $file (identical to $STAGING, already applied through the shared database)"
+    continue
+  fi
   if ! [[ "$file" =~ $NAME_RE ]]; then
     echo "✗ $file: name must be YYYYMMDDHHmmss_lowercase_words.sql"
     failed=1
