@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { ShiftNoteAttachmentRow, ShiftNoteRow } from '@/lib/db';
 import { QuickShiftNote } from './QuickShiftNote';
-import { type CreatedShiftNote, createdNotice } from './ShiftNoteComposer';
+import { type CreatedShiftNote, createdNotice, ShiftNoteComposer } from './ShiftNoteComposer';
 
 function created(attached: number): CreatedShiftNote {
   return {
@@ -32,9 +32,17 @@ describe('QuickShiftNote', () => {
     expect(html).not.toContain('Shift date');
   });
 
+  it('draws the note field without form headings', () => {
+    const html = renderToStaticMarkup(<ShiftNoteComposer />);
+    expect(html).not.toContain('What&#x27;s worth noting');
+    expect(html).not.toContain('<h2');
+    expect(html).toContain('aria-label="Shift note"');
+  });
+
   it('offers text, a camera shot, and photo / video uploads', () => {
     const html = renderToStaticMarkup(<QuickShiftNote />);
-    expect(html).toContain('What&#x27;s worth noting');
+    expect(html).toContain('aria-label="Shift note"');
+    expect(html).toContain('placeholder="We used 20 towels today');
     expect(html).toContain('capture="environment"');
     expect(html).toContain('Add photos / video');
     expect(html).toMatch(/role="dialog"[^>]*aria-labelledby="([^"]+)"/);
