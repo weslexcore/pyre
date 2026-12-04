@@ -151,6 +151,7 @@ All database operations are managed through the Supabase workspace.
 - **Always create migrations with `yarn workspace @pyre/supabase new <description>`**, which stamps the file with the current UTC time. If a file must be named by hand, take the timestamp from `date -u +%Y%m%d%H%M%S`. Never invent, round (e.g. `120000`), or reuse a timestamp.
 - Migrations are applied to production on merge to master (`.github/workflows/supabase-migrations.yml`), and `supabase db push` refuses a migration older than one already applied. If master gains a newer migration before your PR merges, rename yours to the current time (`git mv`).
 - Check before pushing: `yarn workspace @pyre/supabase check:migrations` (the same check runs on every PR that touches migrations)
+- PRs that touch migrations also run `supabase db push --dry-run` against production (`.github/workflows/migration-dry-run.yml`, read-only role). It fails if production would refuse the push, including when production has migrations the branch lacks (staging shares the production database)
 - Always include RLS policies when creating tables
 - Use lowercase SQL with comprehensive comments
 - Generate TypeScript types: `yarn workspace @pyre/supabase gen:types`
