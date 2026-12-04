@@ -66,9 +66,11 @@ jobs:
             exit 1
           fi
 
+      # Pinned (bump together with migration-dry-run.yml): resolving "latest"
+      # calls the GitHub API, which rate-limited this deploy on 2026-12-04.
       - uses: supabase/setup-cli@v1
         with:
-          version: latest
+          version: 3.5.0
 
       # config.toml lives in apps/supabase/, and the CLI looks for
       # <workdir>/supabase/config.toml, so the workdir is apps/.

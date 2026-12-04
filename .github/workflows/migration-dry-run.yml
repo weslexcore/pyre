@@ -66,11 +66,13 @@ jobs:
             exit 1
           fi
 
-      # Same CLI version as supabase-migrations.yml, which does the real push.
+      # Same CLI version as supabase-migrations.yml, which does the real push;
+      # bump both together. Pinned because resolving "latest" calls the GitHub
+      # API, which rate-limited a deploy on 2026-12-04.
       - uses: supabase/setup-cli@v1
         if: ${{ github.event_name != 'pull_request' || steps.filter.outputs.supabase == 'true' }}
         with:
-          version: latest
+          version: 3.5.0
 
       # The PR is checked out as its merge with the base branch, so this is
       # exactly the set of migration files the push after merge would see.
