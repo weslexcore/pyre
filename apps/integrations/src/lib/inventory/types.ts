@@ -63,6 +63,12 @@ export interface InventoryRow {
    * for a count made by hand.
    */
   last_count_origin?: InventoryOrigin | null;
+  /**
+   * How many are still to come on open orders (lib/inventory/orders
+   * onOrderByItem). Worked out by GET/PATCH /api/admin/inventory, not a
+   * column; 0 or absent = nothing on order.
+   */
+  on_order?: number;
 }
 
 /** A shift note (or other record) a count was read from, to link back to. */
@@ -113,8 +119,11 @@ export interface FieldChange {
 export interface InventoryHistoryEntry {
   id: string;
   item_id: string;
-  /** add: created; edit: changed (a count included); import: from the first inventory. */
-  action: 'add' | 'edit' | 'import';
+  /**
+   * add: created; edit: changed (a count included); import: from the first
+   * inventory; receive: a delivery on an order came in (or was taken back).
+   */
+  action: 'add' | 'edit' | 'import' | 'receive';
   /** Each field that changed; {} for a count that found the same number. */
   changes: Partial<Record<keyof InventoryFields, FieldChange>>;
   /** Stock on hand after the change. */
@@ -123,6 +132,8 @@ export interface InventoryHistoryEntry {
   changed_at: string;
   /** The approved agent suggestion behind this change (a count read from a shift note), if any. */
   suggestion_id: string | null;
+  /** For a receive: the order the delivery was on. */
+  purchase_order_id?: string | null;
 }
 
 export interface InventoryHistoryResponse {

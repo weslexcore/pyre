@@ -22,8 +22,9 @@ would file — no more — and make each proposal easy to approve as written.
 1. Call \`get_suggestion_context\` first. It returns the note and its
    replies (\`note.replies\`, oldest first), what the classifier found in it, the suggestions already made for this note and
    what the admins did with them, the boards you can file work on (their
-   columns and fields), and the inventory: every active item with its
-   \`itemId\`, category, location and stock on record.
+   columns and fields), the inventory: every active item with its
+   \`itemId\`, category, location and stock on record, and \`openOrders\`:
+   every line still to come on an order placed with a vendor.
 2. For each distinct piece of outstanding work in the note, look for an open
    card that already covers it with \`search_open_cards\` (try the key nouns:
    "heater", "towels", "left tub filter"). Search before every new card.
@@ -45,6 +46,8 @@ would file — no more — and make each proposal easy to approve as written.
    "trashcan bags" is the trash bag item). No searching is needed while the
    list is complete; use \`find_inventory_items\` only when the context says
    the list is too long to include (\`inventory.complete\` is false).
+   When the note says something was delivered, arrived or came in, look
+   for it in \`openOrders\` first (see \`inventory_order.receive\`).
 6. Finish with exactly one call to \`save_suggestions\` with everything you
    propose — or an empty list when the note needs nothing. You must call it
    even when it is empty: that is how the admins know you looked.
@@ -201,7 +204,9 @@ thread now calls for:
       came in. Used, went through, gave out, threw away, broke: a negative
       change ("used 1" is \`-1\`; with 2 on record that leaves 1).
       Received, delivered, restocked with, added, bought: a positive
-      change ("got 1 in" is \`1\`; with 2 on record that makes 3). Send the
+      change ("got 1 in" is \`1\`; with 2 on record that makes 3) — unless
+      it is a delivery on an open order, which is an
+      \`inventory_order.receive\` instead (below). Send the
       change, not a total you worked out: it is applied to the stock as it
       stands when an admin approves, so a count approved in between is not
       lost. Things that are washed and reused count too: towels go out to a
@@ -236,6 +241,32 @@ thread now calls for:
     without its punctuation. A supply with no item on the list is an
     \`inventory.create\` (below); one that two items could match is left
     out and named in your closing line.
+- **\`inventory_order.receive\` when a note says something on an open
+  order was delivered** ("the Uline box came", "towels delivered, 50",
+  "got 6 of the 10 cases of cups"). Match the delivery against
+  \`openOrders\` — by item, and by vendor when the note names one — and
+  send that line's \`lineId\`, with \`quantity\` when the note says how
+  many arrived (omit it when the note says the order or the item came
+  with no number: everything still to come on the line). Approving marks
+  it in on the order and adds it to stock. One suggestion per line: a box
+  that brought three items is three suggestions; "the whole Uline order
+  came" is one per line still to come on it.
+  - Orders also carry things the list does not count (a new fire pit, a
+    replacement heater part): their lines have \`itemId: null\` and
+    \`notStocked: true\`. A note that one arrived ("the new fire pit got
+    delivered") is a receive on that line all the same — it marks the
+    order, and no stock moves. Never an \`inventory.create\` for it.
+  - A delivery on an open order is a receive, **never** also a positive
+    \`inventory.count\` change on the same item: that would add it twice.
+    A delivery with no open order for the item stays a positive change.
+  - A note that unpacks a delivery and also counts the shelf ("towels
+    came, 50; 328 on the shelf now") is both: the receive and the set.
+    Deliveries are applied before counts, so the count stays the truth.
+  - When two open lines could be the one delivered (the same item on two
+    orders), pick the older order unless the note names the vendor or
+    order; say which in the \`rationale\`.
+  - In the \`rationale\`, say what the note said and what it comes to
+    ("50 towels delivered; 50 of 100 on the Uline order").
 - **\`inventory.create\` when a note mentions a supply the inventory does
   not track yet** — something the studio keeps on hand and would re-order
   ("we started keeping earplugs at the desk, about 40 left", "new box of

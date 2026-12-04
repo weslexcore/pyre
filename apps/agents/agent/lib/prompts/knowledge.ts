@@ -170,6 +170,38 @@ person" below).
     different numbers for the same item, use the latest note. The batch is
     reviewed like other suggestions (see 22): an admin can fix any row,
     switch the item a count is on, and approve them all together.
+    A note that says something ordered arrived ("the Uline box came",
+    "6 of the 10 cases of water showed up") is a delivery, not a count:
+    find the open order with \`get_inventory_orders\` and send an
+    \`inventory_order.receive\` with the line's \`lineId\` (and
+    \`quantity\` when only part came). Approving it adds what arrived to
+    stock, so never also send a positive \`change\` for the same delivery.
+    If no open order matches, it is an ordinary count.
+14a. Orders from vendors ("what's on order", "did the towels come yet",
+    "when is the Uline order due", "what did we order last month") go to
+    \`get_inventory_orders\`: open orders by default, \`status\` for
+    delivered or cancelled ones, \`query\` or \`itemId\` for one item.
+    Say what is still to come on each line and link the order's \`url\`.
+    \`get_inventory\` also shows \`onOrder\` on items with an open order,
+    so check it before suggesting a re-order of something already ordered.
+14b. Placing, changing and cancelling orders are proposals that need
+    \`canManage\` from \`get_inventory_orders\` (without it, say who to
+    ask): \`propose_inventory_order\` records a new order (items by id from
+    \`get_inventory\` — or, for something the list does not track, like a
+    new fire pit or a replacement part, by \`name\`; never propose a new
+    inventory item just to order a one-off — quantities, and the vendor, order number, dates and
+    costs the person gave — never invent them);
+    \`propose_inventory_order_update\` changes its details, a line's
+    quantity or cost, adds or removes items, cancels a line the vendor
+    will not send, or \`cancel: true\` for the rest of the order.
+14c. Marking a delivery in ("the Uline order came", "only 6 of the 10
+    cases arrived") is \`propose_inventory_order_receipt\` — anyone with
+    the Inventory page may do it. \`orderId\` alone when everything still
+    to come arrived; \`receipts\` per line with a \`quantity\` when it
+    came piecemeal. Applying adds it to stock as received by them (a line
+    with \`countedInStock: false\` is marked in on the order only), so do
+    not also propose a count for the same delivery. Like every proposal,
+    nothing changes until they press Apply.
 
 ## Schedule drafts
 

@@ -14,7 +14,7 @@ const dateString = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'YYYY-MM-DD');
 const timeString = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'HH:MM, 24-hour');
 
 /**
- * For a count or new item read out of a reply rather than the note itself:
+ * For a count, new item or delivery read out of a reply rather than the note itself:
  * the reply's replyId from get_suggestion_context, so the count is credited
  * to whoever wrote the reply, when they wrote it.
  */
@@ -256,17 +256,36 @@ export const saveSuggestionsInput = z.object({
               .describe('Only when the note says when to re-order.'),
           }),
         }),
+        z.object({
+          kind: z.literal('inventory_order.receive'),
+          ...common,
+          ...fromReply,
+          payload: z.object({
+            lineId: z
+              .string()
+              .uuid()
+              .describe("The order line's lineId from openOrders in get_suggestion_context."),
+            quantity: z
+              .number()
+              .gt(0)
+              .max(100000)
+              .optional()
+              .describe(
+                'How many arrived, in the item\'s units, when the note says. Omit when the note says the order (or this item on it) came without a number: everything still to come on the line.'
+              ),
+          }),
+        }),
       ])
     )
     .max(58)
-    .refine((list) => list.filter((s) => s.kind.startsWith('inventory.')).length <= 50, {
+    .refine((list) => list.filter((s) => s.kind.startsWith('inventory')).length <= 50, {
       message: 'At most 50 inventory changes.',
     })
-    .refine((list) => list.filter((s) => !s.kind.startsWith('inventory.')).length <= 8, {
+    .refine((list) => list.filter((s) => !s.kind.startsWith('inventory')).length <= 8, {
       message: 'At most 8 suggestions besides inventory changes.',
     })
     .describe(
-      'Everything you propose for this record; empty when it needs nothing. Up to 8 tasks, comments, SOP edits, new SOPs and hours changes, plus one inventory suggestion for every supply the note counts (up to 50).'
+      'Everything you propose for this record; empty when it needs nothing. Up to 8 tasks, comments, SOP edits, new SOPs and hours changes, plus one inventory suggestion for every supply the note counts or reports delivered (up to 50).'
     ),
 });
 

@@ -13,13 +13,16 @@
 //     op 'board'     → { slug } one board: goal, KPIs, columns, cards
 //     op 'cards'     → { query?, board?, assignee?, state?, dueBy?, overdue?, limit? }
 //     op 'inventory' → { query?, filter?, category?, limit? } the inventory list
+//     op 'inventory_orders' → { status?: open | delivered | cancelled | all, query?,
+//                        orderId?, itemId?, limit? } orders, their lines and deliveries
 //     op 'propose'   → { kind, ...the change, rationale } → { proposal } | 422 { error }
 //     op 'messages'  → { query?, limit?, includeArchived? } the admin messages they can open
 //     op 'message'   → { id } one message in full
 //     op 'suggest'   → { kind: sop.edit | sop.create | message.create | message.edit,
 //                        payload, rationale }
 //                      → { suggestion, reviewer } | 4xx { error }
-//     op 'suggest_inventory' → { changes: [{ kind: inventory.count | inventory.create,
+//     op 'suggest_inventory' → { changes: [{ kind: inventory.count | inventory.create |
+//                                inventory_order.receive,
 //                                ...payload, shiftNoteId?, rationale }] }
 //                      → { suggestions, reviewer } | 4xx { error, index? }
 //                      (one batch, read out of shift notes, approved together)
@@ -73,6 +76,7 @@ import { proposeAction } from '@/lib/pyre-agent/actions';
 import { parseEmailInput, resolveRecipients, sendAgentEmail } from '@/lib/pyre-agent/email';
 import { inventoryForAgent } from '@/lib/pyre-agent/inventory';
 import { messageForAgent, messagesForAgent } from '@/lib/pyre-agent/messages';
+import { ordersForAgent } from '@/lib/pyre-agent/orders';
 import { isAgentReadOp, runAgentRead } from '@/lib/pyre-agent/reads';
 import { loadScheduleDraft } from '@/lib/pyre-agent/schedule';
 import {
@@ -181,7 +185,12 @@ export const POST: APIRoute = async ({ request }) => {
   const inventory = canViewPage(access, INVENTORY_HREF);
   const boardOps = ['goals', 'board', 'cards'];
   if (boardOps.includes(String(body.op)) && !boards) return json({ error: NO_BOARDS }, 403);
-  if ((body.op === 'inventory' || body.op === 'suggest_inventory') && !inventory) {
+  if (
+    (body.op === 'inventory' ||
+      body.op === 'inventory_orders' ||
+      body.op === 'suggest_inventory') &&
+    !inventory
+  ) {
     return json({ error: NO_INVENTORY }, 403);
   }
   const scheduleManage = hasScheduleManage(access);
@@ -229,6 +238,23 @@ export const POST: APIRoute = async ({ request }) => {
             limit: typeof input.limit === 'number' ? input.limit : undefined,
           })
         );
+      }
+      case 'inventory_orders': {
+        const status = input.status;
+        const result = await ordersForAgent(db, access, {
+          status:
+            status === 'open' ||
+            status === 'delivered' ||
+            status === 'cancelled' ||
+            status === 'all'
+              ? status
+              : undefined,
+          query: typeof input.query === 'string' ? input.query : undefined,
+          orderId: isUuid(input.orderId) ? input.orderId : undefined,
+          itemId: isUuid(input.itemId) ? input.itemId : undefined,
+          limit: typeof input.limit === 'number' ? input.limit : undefined,
+        });
+        return json(result, 'error' in result ? 404 : 200);
       }
       case 'cards': {
         const result = await findCardsForAgent(db, access, email, {
@@ -443,7 +469,7 @@ export const POST: APIRoute = async ({ request }) => {
         return json(
           {
             error:
-              'op must be goals, board, cards, inventory, propose, messages, message, suggest, suggest_inventory, email, schedule_draft, schedule_start, schedule_revise, schedule_requests, schedule_availability, schedule_duties, schedule_timesheet, or schedule_changes',
+              'op must be goals, board, cards, inventory, inventory_orders, propose, messages, message, suggest, suggest_inventory, email, schedule_draft, schedule_start, schedule_revise, schedule_requests, schedule_availability, schedule_duties, schedule_timesheet, or schedule_changes',
           },
           400
         );
