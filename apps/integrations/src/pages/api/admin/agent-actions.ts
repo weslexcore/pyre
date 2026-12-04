@@ -4,7 +4,8 @@
 // page grant (/admin/ask).
 //
 // Applying replays the stored request through the routes themselves
-// (board-cards, board-events, boards, goal-kpis, inventory, and
+// (board-cards, board-events, boards, goal-kpis, inventory, inventory orders
+// and their deliveries, and
 // schedule-proposals for a schedule draft review), handed this
 // request's own cookies — so the change is made by the person, under their
 // grants, with every rule, trail entry, and notification the page would give
@@ -39,6 +40,8 @@ import * as boardEvents from './board-events';
 import * as boards from './boards';
 import * as goalKpis from './goal-kpis';
 import * as inventory from './inventory';
+import * as inventoryOrderReceipts from './inventory-order-receipts';
+import * as inventoryOrders from './inventory-orders';
 import * as scheduleProposals from './schedule-proposals';
 
 export const prerender = false;
@@ -49,6 +52,8 @@ const ROUTES: Record<string, Partial<Record<'POST' | 'PATCH', APIRoute>>> = {
   '/api/admin/boards': { POST: boards.POST },
   '/api/admin/goal-kpis': { PATCH: goalKpis.PATCH },
   '/api/admin/inventory': { POST: inventory.POST, PATCH: inventory.PATCH },
+  '/api/admin/inventory-orders': { POST: inventoryOrders.POST, PATCH: inventoryOrders.PATCH },
+  '/api/admin/inventory-order-receipts': { POST: inventoryOrderReceipts.POST },
   '/api/admin/schedule-proposals': { POST: scheduleProposals.POST },
 };
 

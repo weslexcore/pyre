@@ -19,6 +19,8 @@ import {
   INVENTORY_ITEM_LIMITS,
   type InventoryCountPayload,
   type InventoryCreatePayload,
+  type InventoryReceivePayload,
+  type InventorySuggestionKind,
   parsePayload,
   type SuggestionResultLink,
   type SuggestionView,
@@ -29,18 +31,19 @@ import * as api from './client';
 import {
   InventoryItemPicker,
   QuantityInput,
+  ReceiveFields,
   recountOn,
   stockDelta,
   useInventoryOptions,
 } from './editors';
 
-type Draft = InventoryCountPayload | InventoryCreatePayload;
+type Draft = InventoryCountPayload | InventoryCreatePayload | InventoryReceivePayload;
 
 const cellLabel = 'font-mono text-[10px] uppercase tracking-wide';
 
 /** A row's stored payload in editor shape, or null when it can't be read as one. */
 function editable(s: SuggestionView): Draft | null {
-  const parsed = parsePayload(s.kind as 'inventory.count' | 'inventory.create', currentPayload(s));
+  const parsed = parsePayload(s.kind as InventorySuggestionKind, currentPayload(s));
   return parsed.ok ? parsed.value : null;
 }
 
@@ -119,7 +122,7 @@ export function InventoryBatch({
 
   const rowCheck = (s: SuggestionView) => {
     if (badText.has(s.id)) return { ok: false as const, error: 'Fix the number first' };
-    const parsed = parsePayload(s.kind as 'inventory.count' | 'inventory.create', drafts[s.id]);
+    const parsed = parsePayload(s.kind as InventorySuggestionKind, drafts[s.id]);
     return parsed.ok ? { ok: true as const, value: parsed.value } : parsed;
   };
 
@@ -203,9 +206,13 @@ export function InventoryBatch({
   // Every row of one run reads from the same note, so one credit line covers them.
   const credit = suggestions
     .map((s) => drafts[s.id])
-    .find((d): d is Draft => !!d?.countedBy && d.inStock !== null);
+    .find(
+      (d): d is InventoryCountPayload | InventoryCreatePayload =>
+        !!d && 'countedBy' in d && !!d.countedBy && d.inStock !== null
+    );
   const counts = suggestions.filter(isCount).length;
-  const additions = suggestions.length - counts;
+  const deliveries = suggestions.filter((s) => s.kind === 'inventory_order.receive').length;
+  const additions = suggestions.length - counts - deliveries;
 
   return (
     <div className="space-y-3 rounded border border-[var(--pyre-gold)]/25 bg-black/20 p-3">
@@ -216,6 +223,7 @@ export function InventoryBatch({
         </span>
         <span className="text-xs text-white/70">
           {[
+            deliveries > 0 && `${deliveries} deliver${deliveries === 1 ? 'y' : 'ies'}`,
             counts > 0 && `${counts} count${counts === 1 ? '' : 's'}`,
             additions > 0 && `${additions} new item${additions === 1 ? '' : 's'}`,
           ]
@@ -244,6 +252,14 @@ export function InventoryBatch({
                   <span className="font-mono text-[10px] text-[var(--pyre-red)]">
                     This suggestion’s saved form can’t be read; dismiss it.
                   </span>
+                ) : s.kind === 'inventory_order.receive' ? (
+                  <ReceiveFields
+                    id={`batch-${s.id}-received`}
+                    value={draft as InventoryReceivePayload}
+                    disabled={busy || applying}
+                    onChange={(next) => setDraft(s.id, next)}
+                    onValidity={(valid) => setValid(s.id, valid)}
+                  />
                 ) : isCount(s) ? (
                   <CountRow
                     id={s.id}
@@ -332,7 +348,9 @@ export function InventoryBatch({
               credit.countedAt ? `, on ${etStamp(credit.countedAt)}` : ''
             }, with a link back to where they were read.`
           : 'Counts link back to where they were read.'}
-        {additions > 0 && ' New items are added as yours.'} Unticked rows stay here for later.
+        {additions > 0 && ' New items are added as yours.'}
+        {deliveries > 0 && ' Deliveries are added to stock and marked in on their orders.'} Unticked
+        rows stay here for later.
       </p>
     </div>
   );

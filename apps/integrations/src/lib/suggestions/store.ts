@@ -7,6 +7,7 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { AgentSuggestionRow, AgentSuggestionRunRow, BoardCardRow } from '@/lib/db';
+import { orderHref, orderLabel } from '@/lib/inventory/orders';
 import { inventoryItemHref } from '@/lib/inventory/types';
 import { scheduleHref } from '@/lib/notifications/types';
 import { markDone } from './runs';
@@ -295,6 +296,7 @@ export async function resolveLinks(
   const sopIds = new Set<string>();
   const assignmentIds = new Set<string>();
   const itemIds = new Set<string>();
+  const orderIds = new Set<string>();
   const messageIds = new Set<string>();
   for (const row of rows) {
     if (row.target_type === 'admin_message' && row.target_id) messageIds.add(row.target_id);
@@ -304,6 +306,8 @@ export async function resolveLinks(
     if (row.target_type === 'sop' && row.target_id) sopIds.add(row.target_id);
     if (row.result_type === 'sop' && row.result_id) sopIds.add(row.result_id);
     if (row.target_type === 'inventory_item' && row.target_id) itemIds.add(row.target_id);
+    if (row.target_type === 'inventory_order' && row.target_id) orderIds.add(row.target_id);
+    if (row.result_type === 'inventory_order' && row.result_id) orderIds.add(row.result_id);
     if (row.result_type === 'board_card' && row.result_id) cardIds.add(row.result_id);
   }
 
@@ -394,6 +398,27 @@ export async function resolveLinks(
       : { label: 'Inventory item (deleted)', href: null };
   };
 
+  // A delivery on a line not on the list links to its order.
+  const orders = new Map<string, string>();
+  if (orderIds.size > 0) {
+    const { data } = await db
+      .from('inventory_purchase_orders')
+      .select('id, vendor, reference, ordered_on')
+      .in('id', [...orderIds]);
+    for (const o of (data ?? []) as {
+      id: string;
+      vendor: string | null;
+      reference: string | null;
+      ordered_on: string;
+    }[]) {
+      orders.set(o.id, orderLabel(o));
+    }
+  }
+  const orderLink = (id: string | null): SuggestionResultLink => {
+    const label = id ? orders.get(id) : undefined;
+    return id && label ? { label, href: orderHref(id) } : { label: 'Order (deleted)', href: null };
+  };
+
   // A message links to its thread (a draft, to its composer).
   const messages = new Map<string, { title: string; draft: boolean }>();
   if (messageIds.size > 0) {
@@ -434,6 +459,7 @@ export async function resolveLinks(
     if (row.target_type === 'sop') targets[row.id] = sopLink(row.target_id);
     if (row.target_type === 'shift_assignment') targets[row.id] = assignmentLink(row.target_id);
     if (row.target_type === 'inventory_item') targets[row.id] = itemLink(row.target_id);
+    if (row.target_type === 'inventory_order') targets[row.id] = orderLink(row.target_id);
     if (row.target_type === 'admin_message') targets[row.id] = messageLink(row.target_id);
     if (row.status !== 'approved' || !row.result_id) continue;
     if (row.result_type === 'board_card') results[row.id] = cardLink(row.result_id);
@@ -443,6 +469,7 @@ export async function resolveLinks(
     else if (row.result_type === 'shift_assignment')
       results[row.id] = assignmentLink(row.result_id);
     else if (row.result_type === 'inventory_item') results[row.id] = itemLink(row.result_id);
+    else if (row.result_type === 'inventory_order') results[row.id] = orderLink(row.result_id);
     else if (row.result_type === 'admin_message') results[row.id] = messageLink(row.result_id);
   }
   return { results, targets };

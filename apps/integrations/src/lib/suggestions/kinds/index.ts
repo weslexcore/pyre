@@ -7,6 +7,7 @@ import { boardCardCreate } from './board-card-create';
 import type { KindHandler } from './handler';
 import { inventoryCount } from './inventory-count';
 import { inventoryCreate } from './inventory-create';
+import { inventoryOrderReceive } from './inventory-order-receive';
 import { messageCreate } from './message-create';
 import { messageEdit } from './message-edit';
 import { shiftAssignmentUpdate } from './shift-assignment-update';
@@ -21,6 +22,7 @@ export const SUGGESTION_KIND_HANDLERS: { [K in SuggestionKind]: KindHandler<K> }
   'shift_assignment.update': shiftAssignmentUpdate,
   'inventory.count': inventoryCount,
   'inventory.create': inventoryCreate,
+  'inventory_order.receive': inventoryOrderReceive,
   'message.create': messageCreate,
   'message.edit': messageEdit,
 };
