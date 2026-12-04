@@ -15,6 +15,7 @@ import { LinkTextarea } from '@/components/admin/LinkTextarea';
 import { compactInputClass, compactSelectClass } from '@/components/admin/ui';
 import { etStamp } from '@/lib/client/format';
 import type { BoardFieldValue } from '@/lib/db';
+import { orderHref } from '@/lib/inventory/orders';
 import { formatQuantity, parseQuantity } from '@/lib/inventory/rules';
 import { inventoryItemHref } from '@/lib/inventory/types';
 import { ROLE_LABELS, SOP_ROLES } from '@/lib/sops/levels';
@@ -822,6 +823,91 @@ function InventoryCountEditor({
   );
 }
 
+/**
+ * A delivery read out of a note: how many arrived on one order line, next to
+ * what was ordered and what had come before. Approving adds it to the item's
+ * stock as received by the note's author, at the note's time.
+ */
+function InventoryReceiveEditor({
+  value,
+  onChange,
+  disabled,
+  idPrefix,
+  names,
+}: EditorProps<'inventory_order.receive'>) {
+  return (
+    <div className="space-y-2">
+      <ReceiveFields
+        id={`${idPrefix}-quantity`}
+        value={value}
+        disabled={disabled}
+        onChange={onChange}
+        onValidity={() => {}}
+      />
+      <span className={hintClass}>
+        {value.receivedBy
+          ? `Recorded as received by ${personName(value.receivedBy, names)}${
+              value.receivedAt ? ` on ${etStamp(value.receivedAt)}` : ''
+            }, with a link back to where it was read.`
+          : 'Recorded as a delivery read from the shift note.'}{' '}
+        Approving adds it to stock and moves the order along.
+      </span>
+    </div>
+  );
+}
+
+/** The delivery's line and quantity, shared by the editor and the inventory batch row. */
+export function ReceiveFields({
+  id,
+  value,
+  disabled,
+  onChange,
+  onValidity,
+}: {
+  id: string;
+  value: PayloadByKind['inventory_order.receive'];
+  disabled?: boolean;
+  onChange: (next: PayloadByKind['inventory_order.receive']) => void;
+  onValidity: (valid: boolean) => void;
+}) {
+  const left =
+    value.ordered !== null && value.receivedSoFar !== null
+      ? Math.max(value.ordered - value.receivedSoFar, 0)
+      : null;
+  return (
+    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+      <span className="font-mono text-[10px] uppercase tracking-wide text-sky-300/80">
+        Delivery
+      </span>
+      <a
+        href={orderHref(value.orderId)}
+        className="min-w-0 truncate text-sm text-[var(--pyre-creme)] underline decoration-white/20 hover:text-white"
+      >
+        {value.itemName || 'Order line'}
+        {value.orderLabel && <span className="text-white/50"> · {value.orderLabel}</span>}
+      </a>
+      <QuantityInput
+        id={id}
+        label="Arrived"
+        className="w-20"
+        value={value.quantity}
+        disabled={disabled}
+        onValidity={onValidity}
+        onChange={(next) => {
+          if (next !== null && next > 0) onChange({ ...value, quantity: next });
+          else onValidity(false);
+        }}
+      />
+      <span className="font-mono text-[10px] text-white/40">
+        {value.ordered !== null && `of ${formatQuantity(value.ordered)} ordered`}
+        {left !== null && value.receivedSoFar ? `, ${formatQuantity(left)} still to come` : ''}
+        {value.previousInStock !== null &&
+          ` · ${formatQuantity(value.previousInStock)} → ${formatQuantity(value.previousInStock + value.quantity)} in stock`}
+      </span>
+    </div>
+  );
+}
+
 /** An optional quantity box: keeps the text as typed, hands up the number (or null when empty). */
 export function QuantityInput({
   id,
@@ -1128,6 +1214,7 @@ export const SUGGESTION_EDITORS: {
   'shift_assignment.update': ShiftTimesEditor,
   'inventory.count': InventoryCountEditor,
   'inventory.create': InventoryCreateEditor,
+  'inventory_order.receive': InventoryReceiveEditor,
   'message.create': MessageCreateEditor,
   'message.edit': MessageEditEditor,
 };

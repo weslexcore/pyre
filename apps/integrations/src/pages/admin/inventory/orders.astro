@@ -1,0 +1,16 @@
+---
+// Inventory orders: what has been ordered from vendors, and marking it in
+// as it arrives (each delivery adds to stock). The /admin/inventory page
+// grant reaches this path through AdminLayout's prefix rule; the APIs
+// (/api/admin/inventory-orders, /api/admin/inventory-order-receipts) check
+// it, and inventory:manage for placing orders, on every request.
+import { InventoryOrders } from '@/components/admin/InventoryOrders';
+import AdminLayout from '@/layouts/AdminLayout.astro';
+---
+
+<AdminLayout
+  title="Inventory orders"
+  subtitle="What we've ordered, and what has arrived. Mark deliveries in as they come — they're added to stock."
+>
+  <InventoryOrders client:load />
+</AdminLayout>

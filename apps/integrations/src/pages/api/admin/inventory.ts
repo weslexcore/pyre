@@ -21,6 +21,7 @@ import { hasInventoryManage } from '@/components/admin/adminTools';
 import { beginDelete, beginMutation, beginRead, dbError, isUuid, json } from '@/lib/http/route';
 import { notifyIfLow } from '@/lib/inventory/alerts';
 import { recordChange, usageByItem } from '@/lib/inventory/history';
+import { onOrder } from '@/lib/inventory/order-store';
 import { normalizeFields } from '@/lib/inventory/rules';
 import { INVENTORY_HREF, type InventoryResponse, type InventoryRow } from '@/lib/inventory/types';
 import { getPeopleNames } from '@/lib/sops/people';
@@ -49,16 +50,18 @@ export const GET: APIRoute = async ({ cookies }) => {
   const rows = (data ?? []) as InventoryRow[];
   // Counts read out of shift notes by an approved suggestion link back to
   // the note; counts made here have no origin.
-  const [usage, origins] = await Promise.all([
+  const [usage, origins, ordered] = await Promise.all([
     usageByItem(db, new Date()),
     suggestionOrigins(
       db,
       rows.map((r) => r.last_count_suggestion_id).filter((id): id is string => !!id)
     ),
+    onOrder(db),
   ]);
   const items = rows.map((row) => ({
     ...numericRow(row),
     usage_per_day: usage.get(row.id) ?? null,
+    on_order: ordered.get(row.id) ?? 0,
     last_count_origin:
       (row.last_count_suggestion_id && origins[row.last_count_suggestion_id]) || null,
   }));
@@ -92,7 +95,10 @@ export const POST: APIRoute = async ({ cookies, request }) => {
   if (error) return dbError(error, DUPLICATE);
   const item = numericRow(data as InventoryRow);
   await recordChange(db, { action: 'add', before: null, after: item, email });
-  return json({ item: { ...item, usage_per_day: null, last_count_origin: null } }, 201);
+  return json(
+    { item: { ...item, usage_per_day: null, last_count_origin: null, on_order: 0 } },
+    201
+  );
 };
 
 export const PATCH: APIRoute = async ({ cookies, request, url }) => {
@@ -147,10 +153,11 @@ export const PATCH: APIRoute = async ({ cookies, request, url }) => {
   if ('in_stock' in changes || 'reorder_at' in changes) {
     await notifyIfLow(db, saved, before.in_stock, saved.in_stock, email);
   }
-  const usage = await usageByItem(db, new Date(), id);
+  const [usage, ordered] = await Promise.all([usageByItem(db, new Date(), id), onOrder(db, id)]);
   const item = {
     ...saved,
     usage_per_day: usage.get(id) ?? null,
+    on_order: ordered.get(id) ?? 0,
     // The stamp survives only an active/inactive flip; the list keeps showing
     // the note it had until the next read when it does.
     last_count_origin:

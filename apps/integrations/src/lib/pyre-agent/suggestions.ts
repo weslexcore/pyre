@@ -218,7 +218,11 @@ export function parseInventoryChanges(
         ? (entry as Record<string, unknown>)
         : null;
     if (!o || !isInventorySuggestionKind(o.kind)) {
-      return { ok: false, error: 'kind must be inventory.count or inventory.create', index };
+      return {
+        ok: false,
+        error: 'kind must be inventory.count, inventory.create or inventory_order.receive',
+        index,
+      };
     }
     const { kind, rationale, shiftNoteId, ...payload } = o;
     if (shiftNoteId !== undefined && shiftNoteId !== null && !isUuid(shiftNoteId)) {

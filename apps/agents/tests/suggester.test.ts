@@ -185,6 +185,34 @@ describe('save_suggestions input', () => {
   });
 });
 
+describe('save_suggestions inventory_order.receive', () => {
+  it('takes a delivery on an order line, with or without a number', () => {
+    for (const payload of [{ lineId: NOTE, quantity: 6 }, { lineId: NOTE }]) {
+      const parsed = saveSuggestionsInput.safeParse({
+        suggestions: [{ kind: 'inventory_order.receive', rationale: 'x', payload }],
+      });
+      expect(parsed.success).toBe(true);
+    }
+  });
+
+  it('refuses a delivery with no line or nothing arriving', () => {
+    for (const payload of [{ quantity: 6 }, { lineId: NOTE, quantity: 0 }]) {
+      const parsed = saveSuggestionsInput.safeParse({
+        suggestions: [{ kind: 'inventory_order.receive', rationale: 'x', payload }],
+      });
+      expect(parsed.success).toBe(false);
+    }
+  });
+
+  it('counts deliveries with the inventory changes, not the other kinds', () => {
+    const receipt = { kind: 'inventory_order.receive' as const, rationale: 'x', payload: { lineId: NOTE } };
+    expect(
+      saveSuggestionsInput.safeParse({ suggestions: Array.from({ length: 20 }, () => receipt) })
+        .success
+    ).toBe(true);
+  });
+});
+
 describe('save_suggestions inventory.create', () => {
   it('takes a new item by name, with whatever the note gives', () => {
     expect(
@@ -351,6 +379,13 @@ describe('suggester instructions', () => {
     expect(text).toContain('find_inventory_items');
     expect(text).toContain('inventory.count');
     expect(text).toMatch(/Never invent a number/);
+  });
+
+  it('mark deliveries in on their open order, never as a second stock change', () => {
+    const text = suggesterInstructionsFor('2026-09-25');
+    expect(text).toContain('openOrders');
+    expect(text).toContain('inventory_order.receive');
+    expect(text).toMatch(/never\*\* also a positive/);
   });
 
   it('propose a new item only for a supply the list does not track', () => {

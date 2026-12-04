@@ -508,6 +508,7 @@ export type AgentSuggestionKind =
   | 'shift_assignment.update'
   | 'inventory.count'
   | 'inventory.create'
+  | 'inventory_order.receive'
   | 'message.create'
   | 'message.edit';
 export type AgentSuggestionStatus =
@@ -554,6 +555,9 @@ export interface PyreAgentActionRow {
     | 'goal_kpi.measure'
     | 'inventory.update'
     | 'inventory.create'
+    | 'inventory_order.create'
+    | 'inventory_order.update'
+    | 'inventory_order.receive'
     | 'schedule.review';
   summary: string;
   details: string[];

@@ -69,6 +69,15 @@ export type InventoryChange =
       reorderAt?: number;
       shiftNoteId?: string;
       rationale: string;
+    }
+  | {
+      kind: 'inventory_order.receive';
+      /** The order line from get_inventory_orders. */
+      lineId: string;
+      /** How many arrived; omitted, everything still to come on the line. */
+      quantity?: number;
+      shiftNoteId?: string;
+      rationale: string;
     };
 
 /**

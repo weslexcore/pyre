@@ -7,7 +7,7 @@
 // the people the agent named (active staff only) or else the board's default
 // assignees, and the due date it gave or else one from their severity and
 // importance. Inventory
-// counts and new items leave credited to the source's author at the
+// counts, new items and deliveries leave credited to the source's author at the
 // source's time — or, for one Pyre Agent read out of a particular shift
 // note, to that note's author at its time.
 // Server-only.
@@ -319,6 +319,14 @@ export async function intakeSuggestions(
     if (kind === 'inventory.count' || kind === 'inventory.create') {
       payload = fillCountCredit(payload, credits?.[index] ?? source);
     }
+    if (kind === 'inventory_order.receive') {
+      const credit = credits?.[index] ?? source;
+      payload = {
+        ...payload,
+        receivedBy: credit?.author ?? null,
+        receivedAt: credit?.recordedAt ?? null,
+      };
+    }
 
     if (kind === 'inventory.create') {
       const name = typeof payload.name === 'string' ? payload.name.trim().toLowerCase() : '';
@@ -363,6 +371,17 @@ export async function intakeSuggestions(
     if (checked.ok && kind === 'inventory.count') {
       const counted = checked.payload as { itemId: string; inStock: number };
       projected.set(counted.itemId, counted.inStock);
+    }
+    // A delivery lands first (./inventory-order): a later change in the run
+    // is checked against the stock it leaves.
+    if (checked.ok && kind === 'inventory_order.receive') {
+      const delivery = checked.payload as {
+        itemId: string;
+        quantity: number;
+        previousInStock: number | null;
+      };
+      const base = projected.get(delivery.itemId) ?? delivery.previousInStock ?? 0;
+      projected.set(delivery.itemId, Math.round((base + delivery.quantity) * 100) / 100);
     }
     if (!checked.ok) {
       return {
