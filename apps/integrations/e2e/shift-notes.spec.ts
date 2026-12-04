@@ -44,7 +44,7 @@ test.describe('writing a note', () => {
     // The page's own composer; the header has a quick-note one too.
     const main = page.getByRole('main');
     await main
-      .getByLabel("What's worth noting")
+      .getByRole('textbox', { name: 'Shift note' })
       .fill(`Towels are low, @${STAFF_2.email} can you restock? ${tag}`);
     await main.getByRole('button', { name: 'Add note' }).click();
 
