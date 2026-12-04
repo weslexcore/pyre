@@ -1,5 +1,6 @@
-// The shift-note composer: pick the shift date, write what the next crew or
-// the admins should know, attach photos or video backing what you saw. A note
+// The shift-note composer: write what the next crew or the admins should
+// know (optionally starting from one of the admins' templates), attach photos
+// or video backing what you saw. A note is dated by when it is posted. A note
 // is shared with everyone who holds the page unless the writer ticks "only
 // admins can see this". Used
 // in two places — the top of /admin/shift-notes and the quick-add modal the
@@ -18,7 +19,6 @@
 // (lib/shift-notes/mentions). The holders are fetched the first time the
 // field is focused, since the header's composer sits on every admin page.
 
-import { todayEastern } from '@pyre/schedule-core';
 import { type Ref, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
 import { MentionTextarea } from '@/components/admin/MentionTextarea';
@@ -41,6 +41,11 @@ import {
   MAX_ATTACHMENTS_PER_NOTE,
 } from '@/lib/shift-notes/media';
 import { noteMentionPeople, SHIFT_NOTE_MENTION_PEOPLE_URL } from '@/lib/shift-notes/mentions';
+import {
+  applyTemplate,
+  SHIFT_NOTE_TEMPLATES_URL,
+  type ShiftNoteTemplateRow,
+} from '@/lib/shift-notes/templates';
 import { NOTE_BODY_MAX } from '@/lib/shift-notes/validate';
 import type { PeopleNames } from '@/lib/sops/names';
 
@@ -57,6 +62,9 @@ export interface CreatedShiftNote {
 
 /** Fired on `document` with a CreatedShiftNote detail after every new note. */
 export const SHIFT_NOTE_CREATED_EVENT = 'pyre:shift-note-created';
+
+/** Fired on `document` after an admin changes the templates, so open composers re-read them. */
+export const SHIFT_NOTE_TEMPLATES_CHANGED_EVENT = 'pyre:shift-note-templates-changed';
 
 /** One composer file and where its eager upload stands. */
 interface StagedFile {
@@ -129,7 +137,7 @@ export function createdNotice(created: CreatedShiftNote, sent: number): string {
   // upload swept mid-submit); the note itself is safe either way.
   const shortfall = sent - attached;
   return (
-    `Note added for ${formatDay(created.note.note_date)}.` +
+    'Note added.' +
     (attached > 0 ? ` ${attached} file${attached === 1 ? '' : 's'} attached.` : '') +
     (shortfall > 0
       ? ` ${shortfall} file${shortfall === 1 ? '' : 's'} could not be attached — please add ${shortfall === 1 ? 'it' : 'them'} again on the note.`
@@ -142,6 +150,7 @@ export function ShiftNoteComposer({
   onUploadingChange,
   textareaRef,
   heading = 'Add a shift note',
+  preloadTemplates = false,
 }: {
   /** After a note lands; `notice` is the summary line to show the writer. */
   onCreated?: (created: CreatedShiftNote, notice: string) => void;
@@ -151,11 +160,12 @@ export function ShiftNoteComposer({
   textareaRef?: Ref<HTMLTextAreaElement>;
   /** null when the host titles the form itself (the modal's own header). */
   heading?: string | null;
+  /** Read the templates on mount rather than on first focus (the page's own composer). */
+  preloadTemplates?: boolean;
 }) {
   const fieldId = useId();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [draftDate, setDraftDate] = useState(todayEastern);
   const [draftBody, setDraftBody] = useState('');
   const [adminOnly, setAdminOnly] = useState(false);
   const [staged, setStaged] = useState<StagedFile[]>([]);
@@ -171,6 +181,22 @@ export function ShiftNoteComposer({
     author_email: '',
     admin_only: adminOnly,
   });
+
+  // The admins' templates, read the same way: only once someone is about to
+  // write (the header's composer sits hidden on every admin page). Archived
+  // ones come back for admins (they manage them) but are never offered here.
+  const templateList = useCachedJson<{ templates: ShiftNoteTemplateRow[] }>(
+    wantsPeople || preloadTemplates ? SHIFT_NOTE_TEMPLATES_URL : null
+  );
+  const templates = (templateList.data?.templates ?? []).filter((t) => t.active);
+  const { reload: reloadTemplates } = templateList;
+  const readsTemplates = wantsPeople || preloadTemplates;
+  useEffect(() => {
+    if (!readsTemplates) return;
+    const onChanged = () => void reloadTemplates();
+    document.addEventListener(SHIFT_NOTE_TEMPLATES_CHANGED_EVENT, onChanged);
+    return () => document.removeEventListener(SHIFT_NOTE_TEMPLATES_CHANGED_EVENT, onChanged);
+  }, [readsTemplates, reloadTemplates]);
 
   // Mirror of `staged` that updates synchronously, so code that just awaited
   // something (submit, upload settle) reads current chips, not a stale render.
@@ -293,7 +319,7 @@ export function ShiftNoteComposer({
       const res = await fetch('/api/admin/shift-notes', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ noteDate: draftDate, body: draftBody, adminOnly, attachmentIds }),
+        body: JSON.stringify({ body: draftBody, adminOnly, attachmentIds }),
       });
       if (!res.ok) throw new Error(await readError(res));
       const created = (await res.json()) as CreatedShiftNote;
@@ -333,18 +359,29 @@ export function ShiftNoteComposer({
         <h2 className="font-mono text-xs uppercase tracking-wide text-white/60">{heading}</h2>
       )}
 
-      <div className="space-y-1.5">
-        <label htmlFor={`${fieldId}-date`} className={microLabelClass}>
-          Shift date
-        </label>
-        <input
-          id={`${fieldId}-date`}
-          type="date"
-          className={`${compactInputClass} block w-full py-2 sm:w-56`}
-          value={draftDate}
-          onChange={(e) => setDraftDate(e.target.value)}
-        />
-      </div>
+      {templates.length > 0 && (
+        <div className="space-y-1.5">
+          <label htmlFor={`${fieldId}-template`} className={microLabelClass}>
+            Start from a template
+          </label>
+          <select
+            id={`${fieldId}-template`}
+            className={`${compactInputClass} block w-full py-2 sm:w-72`}
+            value=""
+            onChange={(e) => {
+              const template = templates.find((t) => t.id === e.target.value);
+              if (template) setDraftBody((prev) => applyTemplate(prev, template));
+            }}
+          >
+            <option value="">Choose a template…</option>
+            {templates.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
 
       <div className="space-y-1.5">
         <label htmlFor={`${fieldId}-body`} className={microLabelClass}>
@@ -464,7 +501,7 @@ export function ShiftNoteComposer({
         <button
           type="button"
           className={`${goldButtonClass} w-full py-2.5 sm:w-auto sm:px-5`}
-          disabled={busy || !draftBody.trim() || !draftDate}
+          disabled={busy || !draftBody.trim()}
           onClick={() => void addNote()}
         >
           {waitingUploads ? 'Waiting for uploads…' : 'Add note'}

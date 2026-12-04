@@ -1,7 +1,7 @@
 // Shift notes (/admin/shift-notes). A composer on top (ShiftNoteComposer —
 // the same one the header's plus button opens in a modal) and the log below,
-// grouped by shift date, newest first, with the most recent entry for a day
-// at the top of that day. A note written from either composer lands in the
+// grouped by the day each note was posted (ET), newest first, with the most
+// recent entry for a day at the top of that day. A note written from either composer lands in the
 // log via SHIFT_NOTE_CREATED_EVENT, no reload needed.
 // Everyone on the roster writes notes; what the log holds depends on
 // who is reading it — an admin gets everyone's, everyone else only their own
@@ -11,6 +11,10 @@
 // removed from an existing note.
 // Clicking a photo or video opens it in the ShiftNoteViewer lightbox, which
 // steps through that note's media without leaving the page.
+//
+// Anyone who can see a note can react to it, and to the comments under it,
+// with an emoji (lib/shift-notes/reactions); admins also manage the
+// composer's templates here (ShiftNoteTemplates).
 //
 // Each note also carries a triage status — open, to do, resolved — that only
 // admins flip, so a request or piece of feedback gets tracked to completion,
@@ -46,6 +50,7 @@
 // agent look at it.
 // Nothing it proposes happens until an admin approves it, and every decision
 // lands in the note's history with a link to what it made.
+import { utcToEastern } from '@pyre/schedule-core';
 import { readStoredSignals, type SignalType } from '@pyre/signals-core';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { confirmAction } from '@/components/admin/ConfirmDialog';
@@ -55,7 +60,7 @@ import type { ClassificationView } from '@/lib/classify/view';
 import { readError } from '@/lib/client/api';
 import { primeJson, useCachedJson } from '@/lib/client/cachedJson';
 import { etStamp, etTime } from '@/lib/client/format';
-import { optimistic, tempId } from '@/lib/client/optimistic';
+import { isTempId, optimistic, tempId } from '@/lib/client/optimistic';
 import { useBroadcastTopic } from '@/lib/client/realtime';
 import type {
   ShiftNoteAttachmentRow,
@@ -80,6 +85,13 @@ import {
   MAX_ATTACHMENTS_PER_NOTE,
 } from '@/lib/shift-notes/media';
 import { noteMentionPeople, SHIFT_NOTE_MENTION_PEOPLE_URL } from '@/lib/shift-notes/mentions';
+import {
+  canReact,
+  groupReactions,
+  REACTION_EMOJI,
+  type ShiftNoteReactionRow,
+  toggleReaction,
+} from '@/lib/shift-notes/reactions';
 import { SHIFT_NOTES_TOPIC, shiftNotesViewerTopic } from '@/lib/shift-notes/realtime';
 import { threadMatches } from '@/lib/shift-notes/search';
 import { NOTE_BODY_MAX, REPLY_BODY_MAX } from '@/lib/shift-notes/validate';
@@ -96,6 +108,7 @@ import {
   textareaClass,
   uploadWithProgress,
 } from './ShiftNoteComposer';
+import { ShiftNoteTemplates } from './ShiftNoteTemplates';
 import { attachmentSrc, ShiftNoteViewer } from './ShiftNoteViewer';
 import {
   CHIP_CLASS,
@@ -119,6 +132,16 @@ const replyTextareaClass = `${compactInputClass} min-h-[60px] w-full`;
 const NOTE_MARKDOWN_CLASS =
   'mt-2 break-words [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_h2]:mt-3 [&_h2]:text-base [&_h3]:mt-3 [&_h3]:text-sm [&_h4]:mt-3 [&_h4]:text-sm [&_p]:my-2';
 const REPLY_MARKDOWN_CLASS = NOTE_MARKDOWN_CLASS.replace('mt-2 ', 'mt-1 ');
+
+/** The day a note was posted, on the studio's wall clock (YYYY-MM-DD). */
+function postedDay(note: Pick<ShiftNoteRow, 'created_at'>): string {
+  return utcToEastern(note.created_at).date;
+}
+
+/** Newest post first. */
+function newestFirst(a: ShiftNoteRow, b: ShiftNoteRow): number {
+  return b.created_at.localeCompare(a.created_at);
+}
 
 const STATUS_OPTIONS = SHIFT_NOTE_STATUSES.map((status) => ({
   value: status,
@@ -207,6 +230,7 @@ interface LogResponse {
   notes: ShiftNoteRow[];
   attachments?: Record<string, ShiftNoteAttachmentRow[]>;
   replies?: Record<string, ShiftNoteReplyRow[]>;
+  reactions?: Record<string, ShiftNoteReactionRow[]>;
   people?: PeopleNames;
   viewer?: Viewer;
   scope?: Scope;
@@ -245,6 +269,8 @@ export function ShiftNotes() {
   const [attachments, setAttachments] = useState<Record<string, ShiftNoteAttachmentRow[]>>({});
   // Each note's thread, in writing order (only the replies this viewer may see).
   const [replies, setReplies] = useState<Record<string, ShiftNoteReplyRow[]>>({});
+  // Emoji reactions per note: the note's own (reply_id null) and its comments'.
+  const [reactions, setReactions] = useState<Record<string, ShiftNoteReactionRow[]>>({});
   const [names, setNames] = useState<PeopleNames>({});
   // Which note's media is open in the lightbox, and which item within it.
   const [lightbox, setLightbox] = useState<{ noteId: string; index: number } | null>(null);
@@ -267,7 +293,6 @@ export function ShiftNotes() {
 
   // Inline edit (one note at a time).
   const [editId, setEditId] = useState<string | null>(null);
-  const [editDate, setEditDate] = useState('');
   const [editBody, setEditBody] = useState('');
 
   // Reply composer per note (draft text and, for admins, the private flag),
@@ -359,6 +384,7 @@ export function ShiftNotes() {
     resetSignals(logData.classifications);
     setAttachments(logData.attachments ?? {});
     setReplies(logData.replies ?? {});
+    setReactions(logData.reactions ?? {});
     setNames(logData.people ?? {});
     if (logData.viewer) setViewer(logData.viewer);
     if (logData.scope) setScope(logData.scope);
@@ -372,8 +398,8 @@ export function ShiftNotes() {
   useEffect(() => {
     const base = hydratedRef.current;
     if (!base) return;
-    primeJson(LOG_URL, { ...base, notes, attachments, replies, people: names });
-  }, [notes, attachments, replies, names]);
+    primeJson(LOG_URL, { ...base, notes, attachments, replies, reactions, people: names });
+  }, [notes, attachments, replies, reactions, names]);
 
   const loading = log.loading;
 
@@ -386,14 +412,10 @@ export function ShiftNotes() {
     target?.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }, [loading, notes]);
 
-  /** Insert `note` into local state at its date-sorted place. */
+  /** Insert `note` into local state at its place, newest post first. */
   const mergeNote = useCallback((note: ShiftNoteRow, people: PeopleNames) => {
     setNames((prev) => ({ ...prev, ...people }));
-    setNotes((prev) =>
-      [...prev.filter((n) => n.id !== note.id), note].sort(
-        (a, b) => b.note_date.localeCompare(a.note_date) || b.created_at.localeCompare(a.created_at)
-      )
-    );
+    setNotes((prev) => [...prev.filter((n) => n.id !== note.id), note].sort(newestFirst));
   }, []);
 
   // Every new note — from the composer above or the header's quick-add
@@ -525,12 +547,7 @@ export function ShiftNotes() {
       },
       {
         reconcile: (prev, data) =>
-          prev
-            .map((n) => (n.id === note.id ? data.note : n))
-            .sort(
-              (a, b) =>
-                b.note_date.localeCompare(a.note_date) || b.created_at.localeCompare(a.created_at)
-            ),
+          prev.map((n) => (n.id === note.id ? data.note : n)).sort(newestFirst),
         onError: (message) => setError(message || failure),
       }
     );
@@ -543,12 +560,7 @@ export function ShiftNotes() {
     // The editor closes at once; the card shows the new text while the
     // server reads it (its classifier chips refill when that lands).
     setEditId(null);
-    await patchNote(
-      note,
-      { note_date: editDate, body: editBody },
-      { noteDate: editDate, body: editBody },
-      'Failed to save the note'
-    );
+    await patchNote(note, { body: editBody }, { body: editBody }, 'Failed to save the note');
   };
 
   const deleteNote = async (note: ShiftNoteRow) => {
@@ -579,6 +591,10 @@ export function ShiftNotes() {
       return rest;
     });
     setReplies((prev) => {
+      const { [note.id]: _gone, ...rest } = prev;
+      return rest;
+    });
+    setReactions((prev) => {
       const { [note.id]: _gone, ...rest } = prev;
       return rest;
     });
@@ -770,6 +786,54 @@ export function ShiftNotes() {
       },
       { onError: (message) => setError(message || 'Failed to delete the reply') }
     );
+    // Its reactions went with it on the server (a cascade).
+    setReactions((prev) => ({
+      ...prev,
+      [reply.note_id]: (prev[reply.note_id] ?? []).filter((r) => r.reply_id !== reply.id),
+    }));
+  };
+
+  /**
+   * Press an emoji on a note (replyId null) or on one of its comments: the
+   * viewer's reaction goes on, or comes off if it was there. Drawn at once;
+   * the server's answer for that target replaces the guess.
+   */
+  const toggleReactionOn = async (noteId: string, replyId: string | null, emoji: string) => {
+    setError(null);
+    const sameTarget = (r: ShiftNoteReactionRow) => r.reply_id === replyId;
+    await optimistic(
+      setReactions,
+      (prev) => ({
+        ...prev,
+        [noteId]: toggleReaction(
+          prev[noteId] ?? [],
+          { noteId, replyId },
+          emoji,
+          viewer.email,
+          tempId,
+          new Date().toISOString()
+        ),
+      }),
+      async () => {
+        const data = await requestJson<{
+          reactions: ShiftNoteReactionRow[];
+          people: PeopleNames;
+        }>('/api/admin/shift-note-reactions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ noteId, replyId, emoji }),
+        });
+        setNames((names) => ({ ...names, ...data.people }));
+        return data;
+      },
+      {
+        reconcile: (prev, data) => ({
+          ...prev,
+          [noteId]: [...(prev[noteId] ?? []).filter((r) => !sameTarget(r)), ...data.reactions],
+        }),
+        onError: (message) => setError(message || 'Failed to react'),
+      }
+    );
   };
 
   // Author options for the filter, ordered by display name.
@@ -830,14 +894,14 @@ export function ShiftNotes() {
     []
   );
 
-  // note_date → that day's notes, in the server's order (dates desc, and
-  // newest-written first within a day).
+  // The day each note was posted (ET) → that day's notes, newest first.
   const byDay = useMemo(() => {
     const groups = new Map<string, ShiftNoteRow[]>();
     for (const note of visible) {
-      const group = groups.get(note.note_date);
+      const day = postedDay(note);
+      const group = groups.get(day);
       if (group) group.push(note);
-      else groups.set(note.note_date, [note]);
+      else groups.set(day, [note]);
     }
     return [...groups.entries()];
   }, [visible]);
@@ -853,12 +917,16 @@ export function ShiftNotes() {
     <div className="space-y-6">
       <section className="rounded border border-white/10 bg-white/5 p-5 sm:p-6">
         <ShiftNoteComposer
+          preloadTemplates
           onCreated={(_created, message) => {
             setError(null);
             setNotice(message);
           }}
         />
       </section>
+
+      {/* The composer's templates: admins write and arrange them here. */}
+      {viewer.isAdmin && <ShiftNoteTemplates />}
 
       {notice && (
         <p className="rounded border border-[var(--pyre-sage)]/40 bg-[var(--pyre-sage)]/10 px-3 py-2 text-sm text-[var(--pyre-sage)]">
@@ -1063,7 +1131,6 @@ export function ShiftNotes() {
                       className={buttonClass}
                       onClick={() => {
                         setEditId(note.id);
-                        setEditDate(note.note_date);
                         setEditBody(note.body);
                       }}
                     >
@@ -1081,15 +1148,6 @@ export function ShiftNotes() {
               </div>
               {editId === note.id ? (
                 <div className="mt-2 space-y-2">
-                  <label className="flex items-center gap-2 font-mono text-xs text-white/60">
-                    shift date
-                    <input
-                      type="date"
-                      className={compactInputClass}
-                      value={editDate}
-                      onChange={(e) => setEditDate(e.target.value)}
-                    />
-                  </label>
                   <MentionTextarea
                     className={textareaClass}
                     maxLength={NOTE_BODY_MAX}
@@ -1102,7 +1160,7 @@ export function ShiftNotes() {
                     <button
                       type="button"
                       className={goldButtonClass}
-                      disabled={!editBody.trim() || !editDate}
+                      disabled={!editBody.trim()}
                       onClick={() => void saveEdit()}
                     >
                       Save
@@ -1230,6 +1288,13 @@ export function ShiftNotes() {
                     )}
                   </div>
                 )}
+              <ReactionBar
+                groups={groupReactions(reactions[note.id] ?? [], null, viewer.email)}
+                names={names}
+                canReact={canReact(note, null, viewer)}
+                label="React to this note"
+                onToggle={(emoji) => void toggleReactionOn(note.id, null, emoji)}
+              />
               {viewer.isAdmin && (
                 <div id={`note-${note.id}-suggestions`} className="scroll-mt-20">
                   <SuggestionPanel
@@ -1358,6 +1423,14 @@ export function ShiftNotes() {
                             mentions={mentionNames}
                           />
                         )}
+                        <ReactionBar
+                          groups={groupReactions(reactions[note.id] ?? [], reply.id, viewer.email)}
+                          names={names}
+                          // A comment still being saved has no id the server knows yet.
+                          canReact={!isTempId(reply.id) && canReact(note, reply, viewer)}
+                          label="React to this reply"
+                          onToggle={(emoji) => void toggleReactionOn(note.id, reply.id, emoji)}
+                        />
                       </div>
                     )
                   )}
@@ -1509,6 +1582,90 @@ function EditDiff({ before, after }: { before: string; after: string }) {
         return <span key={key}>{segment.text}</span>;
       })}
     </p>
+  );
+}
+
+/**
+ * A note's or a comment's reactions: one chip per emoji with its count (who
+ * reacted on hover; pressed when the viewer is one of them — pressing it
+ * again takes theirs back), and a smiley that opens the palette. Draws
+ * nothing for a viewer who can't react to something nobody has reacted to.
+ */
+function ReactionBar({
+  groups,
+  names,
+  canReact,
+  label,
+  onToggle,
+}: {
+  groups: ReturnType<typeof groupReactions>;
+  names: PeopleNames;
+  canReact: boolean;
+  label: string;
+  onToggle: (emoji: string) => void;
+}) {
+  const [picking, setPicking] = useState(false);
+  if (groups.length === 0 && !canReact) return null;
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+      {groups.map((group) => {
+        const who = group.authors.map((email) => personName(email, names)).join(', ');
+        return (
+          <button
+            key={group.emoji}
+            type="button"
+            disabled={!canReact}
+            aria-pressed={group.mine}
+            aria-label={`${group.emoji} ${group.authors.length}: ${who}`}
+            title={who}
+            onClick={() => onToggle(group.emoji)}
+            className={`flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs ${
+              group.mine
+                ? 'border-[var(--pyre-gold)]/60 bg-[var(--pyre-gold)]/10 text-white'
+                : 'border-white/15 bg-white/5 text-white/70 hover:border-white/30'
+            }`}
+          >
+            <span aria-hidden="true">{group.emoji}</span>
+            <span className="font-mono text-[10px]">{group.authors.length}</span>
+          </button>
+        );
+      })}
+      {canReact && (
+        <span className="relative">
+          <button
+            type="button"
+            aria-label={label}
+            aria-expanded={picking}
+            title={label}
+            onClick={() => setPicking((p) => !p)}
+            className="flex h-6 items-center rounded-full border border-white/10 px-2 text-xs text-white/40 hover:border-white/30 hover:text-white"
+          >
+            <span aria-hidden="true">☺+</span>
+          </button>
+          {picking && (
+            <fieldset
+              aria-label="Pick a reaction"
+              className="absolute bottom-full left-0 z-10 m-0 mb-1 flex min-w-0 gap-0.5 rounded border border-white/15 bg-[#151515] p-1 shadow-lg"
+            >
+              {REACTION_EMOJI.map((emoji) => (
+                <button
+                  key={emoji}
+                  type="button"
+                  aria-label={`React with ${emoji}`}
+                  className="rounded px-1.5 py-1 text-base hover:bg-white/10"
+                  onClick={() => {
+                    setPicking(false);
+                    onToggle(emoji);
+                  }}
+                >
+                  {emoji}
+                </button>
+              ))}
+            </fieldset>
+          )}
+        </span>
+      )}
+    </div>
   );
 }
 

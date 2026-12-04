@@ -190,7 +190,8 @@ thread now calls for:
   see \`inventory.create\` below. Never invent a number.
   - Every item works the same way, in the item's own units (the list
     counts rolls, bottles, boxes, towels — whatever the item is called).
-    Read what the note says happened and send exactly one of:
+    Read what the note says happened and send one of these per thing that
+    happened to the item (usually one; see the last case for two):
     - **A set, \`inStock\`**, when the note says how many are on hand:
       "2 towels in stock", "three rolls left", "out of eucalyptus" (0).
       Send it even when it matches the stock on record — "2 in stock" with
@@ -207,8 +208,16 @@ thread now calls for:
       laundry service, so "52 towels used" is a change of \`-52\` — 52
       fewer ready for guests. A heading like "Towel count" does not make
       the number used the number on hand.
-    - Both in one note ("used 4, 10 left") is a set: the number on hand
-      is the newer fact.
+    - When the note says how many are left *after* using some ("used 4,
+      10 left"), that is one set: the number on hand is the newer fact.
+    - When the note gives a count or a delivery **and separately** a number
+      used, dirtied or thrown out on the same item — a count that does not
+      already take it off — send both, one suggestion each: the set (or the
+      positive change) and the negative change. "328 accepted towels, 10
+      backup … 54 dirty towels" is a set of \`328\` on the accepted towels,
+      a set of \`10\` on the backup towels, and a change of \`-54\` on the
+      accepted towels. Every increase is applied before any decrease, so
+      the 54 come off the 328 (→ 274); say so in the \`rationale\`.
     In the \`rationale\`, say what the note said and what it comes to
     against the list ("Used 52; 145 on record → 93", "2 in stock, same as
     the record; recounted"). If a change would take the stock below zero,
@@ -270,5 +279,5 @@ thread now calls for:
 
 /** The instructions for today: relative dates in a note are resolved against it. */
 export function suggesterInstructionsFor(today: string): string {
-  return `${SUGGESTER_INSTRUCTIONS}\n\nToday's date (America/New_York): ${today}.`;
+	return `${SUGGESTER_INSTRUCTIONS}\n\nToday's date (America/New_York): ${today}.`;
 }

@@ -11,6 +11,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { AgentSuggestionRow } from '@/lib/db';
 import { recordSuggestionDecision } from '@/lib/shift-notes/activity';
 import { rebaseSopEdit } from '@/lib/sops/sop-edit';
+import { inventoryPhase, orderInventoryChanges } from './inventory-order';
 import {
   type Applied,
   type ApplyContext,
@@ -180,15 +181,36 @@ export async function approveSuggestions(
   items: readonly { id: string; payload?: unknown }[],
   by: string
 ): Promise<BatchDecision[]> {
-  const out: BatchDecision[] = [];
-  for (const item of items) {
+  // Every inventory increase lands before any decrease (./inventory-order),
+  // whatever order the rows were ticked in; the answers keep the caller's order.
+  const { data: rows } = await db
+    .from('agent_suggestions')
+    .select('id, kind, payload, edited_payload')
+    .in(
+      'id',
+      items.map((i) => i.id)
+    );
+  const byId = new Map(
+    ((rows ?? []) as Pick<AgentSuggestionRow, 'id' | 'kind' | 'payload' | 'edited_payload'>[]).map(
+      (r) => [r.id, r]
+    )
+  );
+  const ordered = orderInventoryChanges(items, (item) => {
+    const row = byId.get(item.id);
+    return row ? inventoryPhase(row.kind, item.payload ?? currentPayload(row)) : 0;
+  });
+  const decisions = new Map<string, BatchDecision>();
+  for (const item of ordered) {
     const decided = await approveSuggestion(db, item.id, {
       ...(item.payload !== undefined ? { payload: item.payload } : {}),
       by,
     });
-    out.push({ id: item.id, ...decided });
+    decisions.set(item.id, { id: item.id, ...decided });
   }
-  return out;
+  return items.flatMap((item) => {
+    const decided = decisions.get(item.id);
+    return decided ? [decided] : [];
+  });
 }
 
 export async function dismissSuggestion(
