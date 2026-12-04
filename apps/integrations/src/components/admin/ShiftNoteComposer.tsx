@@ -20,6 +20,7 @@
 // field is focused, since the header's composer sits on every admin page.
 
 import { type Ref, useCallback, useEffect, useId, useRef, useState } from 'react';
+import { confirmAction } from '@/components/admin/ConfirmDialog';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
 import { MentionTextarea } from '@/components/admin/MentionTextarea';
 import {
@@ -42,9 +43,10 @@ import {
 } from '@/lib/shift-notes/media';
 import { noteMentionPeople, SHIFT_NOTE_MENTION_PEOPLE_URL } from '@/lib/shift-notes/mentions';
 import {
-  applyTemplate,
+  draftEdited,
   SHIFT_NOTE_TEMPLATES_URL,
   type ShiftNoteTemplateRow,
+  templateText,
 } from '@/lib/shift-notes/templates';
 import { NOTE_BODY_MAX } from '@/lib/shift-notes/validate';
 import type { PeopleNames } from '@/lib/sops/names';
@@ -149,7 +151,7 @@ export function ShiftNoteComposer({
   onCreated,
   onUploadingChange,
   textareaRef,
-  heading = 'Add a shift note',
+  heading = null,
   preloadTemplates = false,
 }: {
   /** After a note lands; `notice` is the summary line to show the writer. */
@@ -158,7 +160,7 @@ export function ShiftNoteComposer({
   onUploadingChange?: (uploading: boolean) => void;
   /** Lets a host focus the note field (the modal does on open). */
   textareaRef?: Ref<HTMLTextAreaElement>;
-  /** null when the host titles the form itself (the modal's own header). */
+  /** A title above the form; none by default (the form is just the note field). */
   heading?: string | null;
   /** Read the templates on mount rather than on first focus (the page's own composer). */
   preloadTemplates?: boolean;
@@ -189,6 +191,31 @@ export function ShiftNoteComposer({
     wantsPeople || preloadTemplates ? SHIFT_NOTE_TEMPLATES_URL : null
   );
   const templates = (templateList.data?.templates ?? []).filter((t) => t.active);
+  // The template the draft started from ('' for none). Switching swaps the
+  // draft for the new template's text; "No template" clears it.
+  const [templateId, setTemplateId] = useState('');
+  const chosenTemplate = templates.find((t) => t.id === templateId) ?? null;
+
+  const switchTemplate = async (nextId: string) => {
+    if (nextId === templateId) return;
+    const next = templates.find((t) => t.id === nextId) ?? null;
+    // Writing beyond the template's own text would be lost: ask first.
+    if (
+      draftEdited(draftBody, chosenTemplate) &&
+      !(await confirmAction({
+        title: next ? `Switch to “${next.name}”?` : 'Clear the note?',
+        body: next
+          ? 'What you’ve written will be replaced by this template.'
+          : 'What you’ve written will be cleared.',
+        confirmLabel: next ? 'Switch' : 'Clear',
+        danger: true,
+      }))
+    ) {
+      return;
+    }
+    setTemplateId(next ? next.id : '');
+    setDraftBody(templateText(next));
+  };
   const { reload: reloadTemplates } = templateList;
   const readsTemplates = wantsPeople || preloadTemplates;
   useEffect(() => {
@@ -324,6 +351,7 @@ export function ShiftNoteComposer({
       if (!res.ok) throw new Error(await readError(res));
       const created = (await res.json()) as CreatedShiftNote;
       setDraftBody('');
+      setTemplateId('');
       // Each note starts shared again; admins-only is a choice made per note.
       setAdminOnly(false);
       updateStaged(() => []);
@@ -362,18 +390,15 @@ export function ShiftNoteComposer({
       {templates.length > 0 && (
         <div className="space-y-1.5">
           <label htmlFor={`${fieldId}-template`} className={microLabelClass}>
-            Start from a template
+            Template
           </label>
           <select
             id={`${fieldId}-template`}
             className={`${compactInputClass} block w-full py-2 sm:w-72`}
-            value=""
-            onChange={(e) => {
-              const template = templates.find((t) => t.id === e.target.value);
-              if (template) setDraftBody((prev) => applyTemplate(prev, template));
-            }}
+            value={templateId}
+            onChange={(e) => void switchTemplate(e.target.value)}
           >
-            <option value="">Choose a template…</option>
+            <option value="">No template</option>
             {templates.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.name}
@@ -383,17 +408,14 @@ export function ShiftNoteComposer({
         </div>
       )}
 
-      <div className="space-y-1.5">
-        <label htmlFor={`${fieldId}-body`} className={microLabelClass}>
-          What's worth noting
-        </label>
+      <div>
         <MentionTextarea
           id={`${fieldId}-body`}
           ref={textareaRef}
-          aria-describedby={`${fieldId}-hint`}
+          aria-label="Shift note"
           rows={6}
           className={`${compactInputClass} block min-h-40 w-full px-3.5 py-3 text-base leading-relaxed sm:text-sm`}
-          placeholder="Cold plunge is warming up // running low on towels // @ to mention someone"
+          placeholder="We used 20 towels today // cold plunge is warming up // @ to mention someone"
           maxLength={NOTE_BODY_MAX}
           value={draftBody}
           onChange={setDraftBody}

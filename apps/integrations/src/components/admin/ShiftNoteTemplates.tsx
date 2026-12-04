@@ -182,8 +182,9 @@ export function ShiftNoteTemplates() {
       {open && (
         <div className="mt-3 space-y-3">
           <p className="text-xs text-white/50">
-            Starting text the composer offers under “Start from a template”. Picking one fills the
-            note; the writer completes it and posts it as usual.
+            Starting text the composer offers in its Template menu. Picking one fills the note;
+            picking another swaps it, and “No template” clears it. The writer completes it and posts
+            it as usual.
           </p>
           {(error ?? list.error) && <ErrorBanner>{error ?? list.error}</ErrorBanner>}
           {list.loading && <p className="font-mono text-xs text-white/40">Loading…</p>}
