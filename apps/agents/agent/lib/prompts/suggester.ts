@@ -251,6 +251,11 @@ thread now calls for:
   it in on the order and adds it to stock. One suggestion per line: a box
   that brought three items is three suggestions; "the whole Uline order
   came" is one per line still to come on it.
+  - Orders also carry things the list does not count (a new fire pit, a
+    replacement heater part): their lines have \`itemId: null\` and
+    \`notStocked: true\`. A note that one arrived ("the new fire pit got
+    delivered") is a receive on that line all the same — it marks the
+    order, and no stock moves. Never an \`inventory.create\` for it.
   - A delivery on an open order is a receive, **never** also a positive
     \`inventory.count\` change on the same item: that would add it twice.
     A delivery with no open order for the item stays a positive change.

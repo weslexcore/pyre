@@ -1228,7 +1228,7 @@ export default defineDynamic({
         }),
         propose_inventory_order: defineTool({
           description:
-            'Propose placing (recording) an order with a vendor, for people get_inventory_orders says canManage: the items (ids from get_inventory) and how many of each, and when the person gave them the vendor, order number, the date it was ordered and is expected, cost per unit and a note. The vendor defaults to the items\' shared vendor and the cost to each item\'s cost. Nothing is added to stock until the order is marked received. Check get_inventory_orders first so you do not record an order that is already there. Applied only when they press Apply.',
+            'Propose placing (recording) an order with a vendor, for people get_inventory_orders says canManage: the items (ids from get_inventory) and how many of each — or, for something the list does not track (a new fire pit, a replacement part), its name instead of an id: its delivery is then tracked on the order without touching stock — and when the person gave them the vendor, order number, the date it was ordered and is expected, cost per unit and a note. The vendor defaults to the items\' shared vendor and the cost to each item\'s cost. Nothing is added to stock until the order is marked received. Check get_inventory_orders first so you do not record an order that is already there. Applied only when they press Apply.',
           inputSchema: z.object({
             vendor: z.string().max(120).optional(),
             reference: z.string().max(200).optional().describe("The vendor's order number, an invoice number or a tracking link."),
@@ -1237,11 +1237,21 @@ export default defineDynamic({
             note: z.string().max(2000).optional(),
             lines: z
               .array(
-                z.object({
-                  itemId: z.string().uuid().describe('The item id from get_inventory.'),
-                  quantity: z.number().positive().max(100000).describe('How many were ordered.'),
-                  unitCostCents: z.number().int().min(0).optional().describe('Cost of one unit, in cents ($4.50 is 450).'),
-                })
+                z
+                  .object({
+                    itemId: z.string().uuid().optional().describe('The item id from get_inventory, for an item on the list.'),
+                    name: z
+                      .string()
+                      .min(1)
+                      .max(120)
+                      .optional()
+                      .describe('For something the list does not track (a new fire pit): what it is. Omit itemId.'),
+                    quantity: z.number().positive().max(100000).describe('How many were ordered.'),
+                    unitCostCents: z.number().int().min(0).optional().describe('Cost of one unit, in cents ($4.50 is 450).'),
+                  })
+                  .refine((l) => !!l.itemId !== !!l.name, {
+                    message: 'Give itemId for an item on the list, or name for something it does not track — not both.',
+                  })
               )
               .min(1)
               .max(100)
@@ -1254,7 +1264,7 @@ export default defineDynamic({
         }),
         propose_inventory_order_update: defineTool({
           description:
-            'Propose a change to an order, for people get_inventory_orders says canManage: its vendor, order number, dates or note; a line\'s quantity or cost; cancelling a line the vendor will not send (cancelled: true; false expects it again); adding items; removing a line nothing has arrived on; or cancel: true to cancel everything on the order still to come. Only what is given changes. Use lineId and orderId from get_inventory_orders. Applied only when they press Apply.',
+            'Propose a change to an order, for people get_inventory_orders says canManage: its vendor, order number, dates or note; a line\'s quantity or cost; cancelling a line the vendor will not send (cancelled: true; false expects it again); adding items (by id, or by name for something the list does not track); removing a line nothing has arrived on; or cancel: true to cancel everything on the order still to come. Only what is given changes. Use lineId and orderId from get_inventory_orders. Applied only when they press Apply.',
           inputSchema: z.object({
             orderId: z.string().uuid().describe('The order id from get_inventory_orders.'),
             vendor: z.string().max(120).nullable().optional(),
@@ -1276,11 +1286,16 @@ export default defineDynamic({
               .optional(),
             addLines: z
               .array(
-                z.object({
-                  itemId: z.string().uuid(),
-                  quantity: z.number().positive().max(100000),
-                  unitCostCents: z.number().int().min(0).optional(),
-                })
+                z
+                  .object({
+                    itemId: z.string().uuid().optional().describe('An item on the list.'),
+                    name: z.string().min(1).max(120).optional().describe('Something the list does not track; omit itemId.'),
+                    quantity: z.number().positive().max(100000),
+                    unitCostCents: z.number().int().min(0).optional(),
+                  })
+                  .refine((l) => !!l.itemId !== !!l.name, {
+                    message: 'Give itemId or name, not both.',
+                  })
               )
               .max(100)
               .optional(),
@@ -1293,7 +1308,7 @@ export default defineDynamic({
         }),
         propose_inventory_order_receipt: defineTool({
           description:
-            'Propose marking a delivery in, for anyone with the Inventory page: what the person says arrived on one order. Give orderId alone when the whole order came (everything still to come), or receipts — one per line that came, with how many (omit quantity for all of that line still to come) — when it came piecemeal. Applying adds each quantity to the item\'s stock, recorded as received by this person, and moves the order along. Use ids from get_inventory_orders. Applied only when they press Apply.',
+            'Propose marking a delivery in, for anyone with the Inventory page: what the person says arrived on one order. Give orderId alone when the whole order came (everything still to come), or receipts — one per line that came, with how many (omit quantity for all of that line still to come) — when it came piecemeal. Applying adds each quantity to the item\'s stock (lines not on the inventory list, like a new fire pit, are marked in on the order only), recorded as received by this person, and moves the order along. Use ids from get_inventory_orders. Applied only when they press Apply.',
           inputSchema: z.object({
             orderId: z.string().uuid().optional().describe('The order id from get_inventory_orders.'),
             receipts: z

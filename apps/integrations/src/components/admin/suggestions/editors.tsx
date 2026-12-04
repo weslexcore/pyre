@@ -901,8 +901,10 @@ export function ReceiveFields({
       <span className="font-mono text-[10px] text-white/40">
         {value.ordered !== null && `of ${formatQuantity(value.ordered)} ordered`}
         {left !== null && value.receivedSoFar ? `, ${formatQuantity(left)} still to come` : ''}
-        {value.previousInStock !== null &&
-          ` · ${formatQuantity(value.previousInStock)} → ${formatQuantity(value.previousInStock + value.quantity)} in stock`}
+        {value.itemId === null
+          ? ' · not on the inventory list, so no stock changes'
+          : value.previousInStock !== null &&
+            ` · ${formatQuantity(value.previousInStock)} → ${formatQuantity(value.previousInStock + value.quantity)} in stock`}
       </span>
     </div>
   );

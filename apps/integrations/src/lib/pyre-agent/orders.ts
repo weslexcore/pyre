@@ -91,6 +91,8 @@ function orderView(order: Order, people: PeopleNames) {
       lineId: line.id,
       itemId: line.item_id,
       item: line.item_name,
+      // Not an item on the list: deliveries are tracked on the order, not in stock.
+      ...(line.item_id ? {} : { countedInStock: false }),
       ordered: line.quantity,
       received: line.received_quantity,
       stillToCome: lineRemaining(line),
@@ -174,6 +176,16 @@ async function itemNames(
   );
 }
 
+/** The items on the list among new lines; the rest are named, not counted. */
+function listed(lines: { itemId: string | null }[]): string[] {
+  return lines.map((l) => l.itemId).filter((id): id is string => !!id);
+}
+
+/** Something the list does not count (a new fire pit): tracked on the order only. */
+function notListedDetail(name: string, quantity: number, cents: number | null): string {
+  return `${lineDetail(name, quantity, cents)} (not on the inventory list: tracked on the order, no stock)`;
+}
+
 function lineDetail(name: string, quantity: number, cents: number | null): string {
   return `${formatQuantity(quantity)} × ${name}${cents == null ? '' : ` at ${formatCents(cents)} each`}`;
 }
@@ -202,17 +214,15 @@ export async function proposeOrderCreate(
   if (!hasInventoryManage(access)) return fail(NEEDS_MANAGE);
   const parsed = parseOrderCreate(input);
   if (!parsed.ok) return fail(parsed.error);
-  const items = await itemNames(
-    db,
-    parsed.value.lines.map((l) => l.itemId)
-  );
-  const missing = parsed.value.lines.find((l) => !items.has(l.itemId));
+  const items = await itemNames(db, listed(parsed.value.lines));
+  const missing = parsed.value.lines.find((l) => l.itemId && !items.has(l.itemId));
   if (missing) return fail(`No inventory item ${missing.itemId}; use the ids from get_inventory`);
 
   const body: Record<string, unknown> = { lines: parsed.value.lines };
   for (const key of ORDER_FIELDS)
     if (parsed.value[key] !== undefined) body[key] = parsed.value[key];
   const details = parsed.value.lines.map((l) => {
+    if (!l.itemId) return notListedDetail(l.name ?? 'an item', l.quantity, l.unitCostCents);
     const item = items.get(l.itemId);
     return lineDetail(
       item?.name ?? 'an item',
@@ -311,11 +321,12 @@ export async function proposeOrderUpdate(
     details.push(`Remove ${line.item_name}`);
   }
   if (patch.addLines?.length) {
-    const items = await itemNames(
-      db,
-      patch.addLines.map((l) => l.itemId)
-    );
+    const items = await itemNames(db, listed(patch.addLines));
     for (const l of patch.addLines) {
+      if (!l.itemId) {
+        details.push(`Add ${notListedDetail(l.name ?? 'an item', l.quantity, l.unitCostCents)}`);
+        continue;
+      }
       const item = items.get(l.itemId);
       if (!item) return fail(`No inventory item ${l.itemId}; use the ids from get_inventory`);
       if (
@@ -401,8 +412,6 @@ export async function proposeOrderReceive(
       return fail(
         `Line ${r.lineId} is not on ${orderLabel(order)}; every line received at once must be on one order`
       );
-    if (!line.item_id)
-      return fail(`${line.item_name} is no longer on the inventory list, so it cannot be received`);
     if (line.cancelled)
       return fail(
         `${line.item_name} was cancelled on this order; un-cancel it first (propose_inventory_order_update)`
@@ -416,7 +425,12 @@ export async function proposeOrderReceive(
       `${line.item_name}: ${formatQuantity(quantity)} arrived (${formatQuantity(after)} of ${formatQuantity(line.quantity)} in)`
     );
   }
-  details.push('Added to stock as received by you, and marked in on the order');
+  const stocked = body.some((b) => order.lines.find((l) => l.id === b.lineId)?.item_id);
+  details.push(
+    stocked
+      ? 'Added to stock as received by you, and marked in on the order (anything not on the inventory list is marked in on the order only)'
+      : 'Marked in on the order as received by you (not on the inventory list, so no stock changes)'
+  );
   steps.push({ method: 'POST', path: INVENTORY_RECEIPTS_API, body: { receipts: body } });
   const allIn =
     body.length === order.lines.filter((l) => lineRemaining(l) > 0).length &&

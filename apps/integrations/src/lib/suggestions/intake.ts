@@ -376,12 +376,15 @@ export async function intakeSuggestions(
     // is checked against the stock it leaves.
     if (checked.ok && kind === 'inventory_order.receive') {
       const delivery = checked.payload as {
-        itemId: string;
+        itemId: string | null;
         quantity: number;
         previousInStock: number | null;
       };
-      const base = projected.get(delivery.itemId) ?? delivery.previousInStock ?? 0;
-      projected.set(delivery.itemId, Math.round((base + delivery.quantity) * 100) / 100);
+      // A line not on the list (a new fire pit) moves no stock.
+      if (delivery.itemId) {
+        const base = projected.get(delivery.itemId) ?? delivery.previousInStock ?? 0;
+        projected.set(delivery.itemId, Math.round((base + delivery.quantity) * 100) / 100);
+      }
     }
     if (!checked.ok) {
       return {

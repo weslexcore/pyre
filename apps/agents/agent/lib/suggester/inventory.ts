@@ -129,7 +129,7 @@ export async function openOrdersForContext() {
     quantity: number | string;
     received_quantity: number | string;
   }[])
-    .filter((l) => l.item_id && Number(l.received_quantity) < Number(l.quantity))
+    .filter((l) => Number(l.received_quantity) < Number(l.quantity))
     .slice(0, CONTEXT_ORDER_LINE_LIMIT)
     .map((l) => {
       const order = byOrder.get(l.order_id);
@@ -137,6 +137,8 @@ export async function openOrdersForContext() {
         lineId: l.id,
         itemId: l.item_id,
         item: l.item_name,
+        // Not an item on the list (a new fire pit): receiving it marks the order only.
+        ...(l.item_id ? {} : { notStocked: true }),
         ordered: Number(l.quantity),
         stillToCome: Number(l.quantity) - Number(l.received_quantity),
         order: [order?.vendor, order?.reference ? `#${order.reference}` : null]

@@ -5,7 +5,9 @@
 // except that the delivery is credited to the note's author at the time of
 // the note, and the receipt carries the suggestion, so a retried approval
 // finds it instead of adding the stock twice. The approving admin is the
-// suggestion's decider, not the one who unpacked it.
+// suggestion's decider, not the one who unpacked it. A line not on the
+// inventory list (a new fire pit) is marked received on the order and moves
+// no stock.
 
 import { loadLine, receiveLine } from '@/lib/inventory/order-store';
 import { lineRemaining, orderHref, orderLabel } from '@/lib/inventory/orders';
@@ -20,13 +22,6 @@ export const inventoryOrderReceive: KindHandler<'inventory_order.receive'> = {
     const found = await loadLine(db, payload.lineId);
     if (!found) return { ok: false, status: 404, error: `No order line ${payload.lineId}` };
     const { order, line } = found;
-    if (!line.item_id) {
-      return {
-        ok: false,
-        status: 422,
-        error: `${line.item_name} is no longer on the inventory list, so it cannot be received`,
-      };
-    }
     if (line.cancelled) {
       return {
         ok: false,
@@ -44,11 +39,10 @@ export const inventoryOrderReceive: KindHandler<'inventory_order.receive'> = {
         error: `All ${formatQuantity(line.quantity)} ${line.item_name} on ${orderLabel(order)} are already in; give how many more arrived, or count it instead`,
       };
     }
-    const { data } = await db
-      .from('inventory')
-      .select('in_stock')
-      .eq('id', line.item_id)
-      .maybeSingle();
+    // A line not on the list (a new fire pit) has no stock to show.
+    const { data } = line.item_id
+      ? await db.from('inventory').select('in_stock').eq('id', line.item_id).maybeSingle()
+      : { data: null };
     const value: InventoryReceivePayload = {
       ...payload,
       quantity,
@@ -60,7 +54,13 @@ export const inventoryOrderReceive: KindHandler<'inventory_order.receive'> = {
       receivedSoFar: line.received_quantity,
       previousInStock: data ? Number((data as { in_stock: unknown }).in_stock) : null,
     };
-    return { ok: true, payload: value, target: { type: 'inventory_item', id: line.item_id } };
+    return {
+      ok: true,
+      payload: value,
+      target: line.item_id
+        ? { type: 'inventory_item', id: line.item_id }
+        : { type: 'inventory_order', id: order.id },
+    };
   },
 
   async apply(db, payload, context) {
@@ -74,6 +74,14 @@ export const inventoryOrderReceive: KindHandler<'inventory_order.receive'> = {
       at,
       suggestionId: context.suggestion.id,
     });
+    if (received.item_id == null || received.stock_after == null) {
+      return {
+        resultType: 'inventory_order',
+        resultId: received.order_id,
+        label: `${received.item_name}: ${formatQuantity(payload.quantity)} received`,
+        href: orderHref(received.order_id),
+      };
+    }
     return {
       resultType: 'inventory_item',
       resultId: received.item_id,

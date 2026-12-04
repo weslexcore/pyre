@@ -594,6 +594,7 @@ export interface AgentSuggestionRow {
     | 'sop'
     | 'shift_assignment'
     | 'inventory_item'
+    | 'inventory_order'
     | 'admin_message'
     | null;
   target_id: string | null;
@@ -604,6 +605,7 @@ export interface AgentSuggestionRow {
     | 'sop_version'
     | 'shift_assignment'
     | 'inventory_item'
+    | 'inventory_order'
     | 'admin_message'
     | null;
   result_id: string | null;

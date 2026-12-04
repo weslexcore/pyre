@@ -187,7 +187,9 @@ person" below).
 14b. Placing, changing and cancelling orders are proposals that need
     \`canManage\` from \`get_inventory_orders\` (without it, say who to
     ask): \`propose_inventory_order\` records a new order (items by id from
-    \`get_inventory\`, quantities, and the vendor, order number, dates and
+    \`get_inventory\` — or, for something the list does not track, like a
+    new fire pit or a replacement part, by \`name\`; never propose a new
+    inventory item just to order a one-off — quantities, and the vendor, order number, dates and
     costs the person gave — never invent them);
     \`propose_inventory_order_update\` changes its details, a line's
     quantity or cost, adds or removes items, cancels a line the vendor
@@ -196,7 +198,8 @@ person" below).
     cases arrived") is \`propose_inventory_order_receipt\` — anyone with
     the Inventory page may do it. \`orderId\` alone when everything still
     to come arrived; \`receipts\` per line with a \`quantity\` when it
-    came piecemeal. Applying adds it to stock as received by them, so do
+    came piecemeal. Applying adds it to stock as received by them (a line
+    with \`countedInStock: false\` is marked in on the order only), so do
     not also propose a count for the same delivery. Like every proposal,
     nothing changes until they press Apply.
 
