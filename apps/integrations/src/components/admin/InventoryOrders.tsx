@@ -11,12 +11,7 @@
 // with that item on it (the inventory list's Order button).
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import {
-  buttonClass,
-  compactInputClass,
-  compactSelectClass,
-  goldButtonClass,
-} from '@/components/admin/ui';
+import { buttonClass, goldButtonClass } from '@/components/admin/ui';
 import { sendJson } from '@/lib/client/api';
 import { useCachedJson } from '@/lib/client/cachedJson';
 import { etStamp } from '@/lib/client/format';
@@ -73,6 +68,12 @@ const STATUS_CLASS: Record<OrderStatus, string> = {
 };
 
 const pillClass = 'rounded border px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wide';
+// Fields a phone can use: 16px text (iOS zooms the page into anything
+// smaller) and a taller tap target, back to the compact size from sm up.
+const fieldClass =
+  'rounded border border-white/10 bg-white/5 px-3 py-2.5 text-base text-[var(--pyre-creme)] placeholder-white/30 focus:border-white/30 focus:outline-none sm:py-1.5 sm:text-sm';
+const selectFieldClass =
+  'rounded border border-white/10 bg-white/5 px-2 py-2.5 text-base text-[var(--pyre-creme)] focus:border-white/30 focus:outline-none sm:py-1.5 sm:text-sm [&>option]:bg-[var(--pyre-black)]';
 const microLabel = 'font-mono text-[10px] uppercase tracking-wide text-white/50';
 
 function inView(order: Order, view: View): boolean {
@@ -96,6 +97,16 @@ function ymd(d: string): string {
     year: 'numeric',
     timeZone: 'UTC',
   });
+}
+
+/** Every vendor the list or a past order names, once each, A to Z. */
+function knownVendors(items: InventoryRow[], orders: Order[]): string[] {
+  const seen = new Map<string, string>();
+  for (const v of [...items.map((i) => i.vendor), ...orders.map((o) => o.vendor)]) {
+    const name = v?.trim();
+    if (name && !seen.has(name.toLowerCase())) seen.set(name.toLowerCase(), name);
+  }
+  return [...seen.values()].sort((a, b) => a.localeCompare(b));
 }
 
 /** ?order= / ?new= / ?item= from a link, read once and dropped. */
@@ -184,7 +195,7 @@ export function InventoryOrders() {
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search vendors, order numbers, items"
           aria-label="Search orders"
-          className={`${compactInputClass} w-full sm:w-64`}
+          className={`${fieldClass} w-full sm:w-64`}
         />
         {VIEWS.map((v) => (
           <Chip
@@ -244,6 +255,7 @@ export function InventoryOrders() {
           order={editing.order}
           seedItem={editing.seedItem}
           items={inventory.data?.items ?? null}
+          vendors={knownVendors(inventory.data?.items ?? [], data?.orders ?? [])}
           onClose={() => setEditing(null)}
           onSaved={(order, more) => {
             accept(order, more);
@@ -344,10 +356,10 @@ function OrderCard({
         highlighted ? 'border-[var(--pyre-gold)]/60' : 'border-white/10'
       }`}
     >
-      <div className="flex flex-wrap items-start gap-2">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="truncate text-base font-semibold text-[var(--pyre-creme)]">
+            <h2 className="break-words text-base font-semibold text-[var(--pyre-creme)]">
               {orderLabel(order)}
             </h2>
             <span className={`${pillClass} ${STATUS_CLASS[order.status]}`}>
@@ -378,7 +390,7 @@ function OrderCard({
             </p>
           )}
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2 sm:shrink-0 sm:justify-end">
           {open && waiting.length > 0 && (
             <button
               type="button"
@@ -475,71 +487,78 @@ function LineRow({
   };
 
   return (
-    <li className="space-y-1 px-2 py-2 sm:px-3">
-      <div className="flex flex-wrap items-center gap-2">
+    <li className="space-y-2 px-3 py-2.5">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
         <div className="min-w-0 flex-1">
-          {line.item_id ? (
-            <a
-              href={inventoryItemHref(line.item_id)}
-              className={`text-sm underline decoration-white/20 hover:text-white ${
-                state === 'cancelled' ? 'text-white/40 line-through' : 'text-[var(--pyre-creme)]'
-              }`}
-            >
-              {line.item_name}
-            </a>
-          ) : (
-            <span
-              className={`text-sm ${
-                state === 'cancelled' ? 'text-white/40 line-through' : 'text-[var(--pyre-creme)]'
-              }`}
-              title="Not on the inventory list: its delivery is tracked here, without stock"
-            >
-              {line.item_name}
-              <span className="ml-2 font-mono text-[10px] uppercase tracking-wide text-white/40">
+          <div className="flex flex-wrap items-baseline gap-x-2">
+            {line.item_id ? (
+              <a
+                href={inventoryItemHref(line.item_id)}
+                className={`break-words text-sm underline decoration-white/20 hover:text-white ${
+                  state === 'cancelled' ? 'text-white/40 line-through' : 'text-[var(--pyre-creme)]'
+                }`}
+              >
+                {line.item_name}
+              </a>
+            ) : (
+              <span
+                className={`break-words text-sm ${state === 'cancelled' ? 'text-white/40 line-through' : 'text-[var(--pyre-creme)]'}`}
+                title="Not on the inventory list: its delivery is tracked here, without stock"
+              >
+                {line.item_name}
+              </span>
+            )}
+            {!line.item_id && (
+              <span className="font-mono text-[10px] uppercase tracking-wide text-white/40">
                 not stocked
               </span>
-            </span>
-          )}
-          <span className="ml-2 font-mono text-xs text-white/50">
+            )}
+          </div>
+          <p className="mt-0.5 font-mono text-xs text-white/50">
             {formatQuantity(line.quantity)} ordered
             {line.unit_cost_cents != null && ` · ${formatCents(line.unit_cost_cents)} each`}
-          </span>
+            {' · '}
+            <span
+              className={
+                state === 'received'
+                  ? 'text-emerald-300'
+                  : state === 'partial'
+                    ? 'text-amber-300'
+                    : 'text-white/50'
+              }
+            >
+              {lineProgress(line)}
+            </span>
+          </p>
         </div>
-        <span
-          className={`font-mono text-xs ${
-            state === 'received'
-              ? 'text-emerald-300'
-              : state === 'partial'
-                ? 'text-amber-300'
-                : 'text-white/50'
-          }`}
-        >
-          {lineProgress(line)}
-        </span>
-        {remaining > 0 && !receiving && (
-          <button
-            type="button"
-            className={buttonClass}
-            disabled={busy}
-            onClick={() => {
-              setAmount(formatQuantity(remaining));
-              setBad(false);
-              setReceiving(true);
-            }}
-          >
-            Received
-          </button>
-        )}
-        {canManage && state !== 'received' && (
-          <button
-            type="button"
-            className="font-mono text-[10px] uppercase tracking-wide text-white/40 hover:text-white"
-            disabled={busy}
-            onClick={() => onCancel(!line.cancelled)}
-            title={line.cancelled ? 'Expect the rest again' : 'The rest will not come'}
-          >
-            {line.cancelled ? 'Un-cancel' : 'Cancel line'}
-          </button>
+        {((remaining > 0 && !receiving) || (canManage && state !== 'received')) && (
+          <div className="flex flex-wrap items-center gap-3 sm:shrink-0">
+            {remaining > 0 && !receiving && (
+              <button
+                type="button"
+                className={buttonClass}
+                disabled={busy}
+                onClick={() => {
+                  setAmount(formatQuantity(remaining));
+                  setBad(false);
+                  setReceiving(true);
+                }}
+              >
+                Received
+              </button>
+            )}
+            {canManage && state !== 'received' && (
+              <button
+                type="button"
+                className="py-1.5 font-mono text-[10px] uppercase tracking-wide text-white/40 hover:text-white"
+                disabled={busy}
+                onClick={() => onCancel(!line.cancelled)}
+                title={line.cancelled ? 'Expect the rest again' : 'The rest will not come'}
+              >
+                {line.cancelled ? 'Un-cancel' : 'Cancel line'}
+              </button>
+            )}
+          </div>
         )}
       </div>
       {receiving && (
@@ -562,10 +581,10 @@ function LineRow({
               setAmount(e.target.value);
               setBad(false);
             }}
-            className={`${compactInputClass} w-24`}
+            className={`${fieldClass} w-24`}
           />
           <button type="submit" className={goldButtonClass} disabled={busy}>
-            Add to stock
+            {line.item_id ? 'Add to stock' : 'Mark received'}
           </button>
           <button type="button" className={buttonClass} onClick={() => setReceiving(false)}>
             Never mind
@@ -582,7 +601,7 @@ function LineRow({
           {line.receipts.map((r) => (
             <li
               key={r.id}
-              className="flex flex-wrap items-center gap-2 font-mono text-[10px] text-white/50"
+              className="flex flex-wrap items-center gap-x-2 font-mono text-[10px] text-white/50"
             >
               <span>
                 +{formatQuantity(r.quantity)} received by {personName(r.received_by, people)},{' '}
@@ -591,7 +610,7 @@ function LineRow({
               </span>
               <button
                 type="button"
-                className="uppercase tracking-wide text-white/30 hover:text-white"
+                className="py-1 uppercase tracking-wide text-white/30 hover:text-white"
                 disabled={busy}
                 onClick={() => onUndo(r.id)}
               >
@@ -641,6 +660,14 @@ function draftLine(item: InventoryRow | undefined, itemId: string): DraftLine {
   };
 }
 
+/** A row nothing was picked or named on: skipped when saving, replaced when adding. */
+function isBlank(line: DraftLine): boolean {
+  return !line.id && (line.custom ? !line.name.trim() : !line.itemId);
+}
+
+/** The vendor picker's choice for typing in a vendor not seen before. */
+const NEW_VENDOR = '__new-vendor';
+
 /** A line to send: an item on the list, or something named that the list does not track. */
 function newLine(line: DraftLine, quantity: number, cost: number | null) {
   return line.custom
@@ -652,19 +679,34 @@ function OrderEditor({
   order,
   seedItem,
   items,
+  vendors,
   onClose,
   onSaved,
 }: {
   order: Order | null;
   seedItem: string | null;
   items: InventoryRow[] | null;
+  /** Vendors the list and past orders name, for the vendor picker. */
+  vendors: string[];
   onClose: () => void;
   onSaved: (order: Order, people: Record<string, string>) => void;
 }) {
   const id = useId();
-  const firstRef = useRef<HTMLInputElement>(null);
+  const firstRef = useRef<HTMLSelectElement>(null);
+  const newVendorRef = useRef<HTMLInputElement>(null);
   const byId = useMemo(() => new Map((items ?? []).map((i) => [i.id, i])), [items]);
   const [vendor, setVendor] = useState(order?.vendor ?? '');
+  // Typing a vendor the picker does not list yet.
+  const [typingVendor, setTypingVendor] = useState(false);
+  const vendorOptions = useMemo(() => {
+    const current = (order?.vendor ?? '').trim();
+    return current && !vendors.some((v) => v.toLowerCase() === current.toLowerCase())
+      ? [...vendors, current].sort((a, b) => a.localeCompare(b))
+      : vendors;
+  }, [vendors, order]);
+  useEffect(() => {
+    if (typingVendor) newVendorRef.current?.focus();
+  }, [typingVendor]);
   const [reference, setReference] = useState(order?.reference ?? '');
   const [orderedOn, setOrderedOn] = useState(order?.ordered_on ?? '');
   const [expectedOn, setExpectedOn] = useState(order?.expected_on ?? '');
@@ -715,13 +757,8 @@ function OrderEditor({
     setError(null);
     const parsed: { line: DraftLine; quantity: number; cost: number | null }[] = [];
     for (const line of lines) {
-      if (line.custom ? !line.name.trim() : !line.itemId) {
-        return setError(
-          line.custom
-            ? 'Name what was ordered on every line, or remove the empty one'
-            : 'Pick an item on every line, or remove the empty one'
-        );
-      }
+      // A row left empty is skipped, not an error.
+      if (isBlank(line)) continue;
       const quantity = parseQuantity(line.quantity);
       if (quantity == null || quantity <= 0) {
         const name = line.custom ? line.name.trim() : byId.get(line.itemId)?.name;
@@ -780,7 +817,7 @@ function OrderEditor({
       labelledBy={id}
       onClose={onClose}
       initialFocus={firstRef}
-      panelClassName={`${modalPanelClass} flex max-h-[90vh] w-full max-w-2xl flex-col overflow-y-auto p-5`}
+      panelClassName={`${modalPanelClass} flex max-h-[90vh] w-full max-w-2xl flex-col overflow-y-auto p-4 sm:p-5`}
     >
       <div className="mb-3 flex items-start justify-between gap-3">
         <h2 id={id} className="text-lg font-semibold text-[var(--pyre-creme)]">
@@ -798,29 +835,68 @@ function OrderEditor({
         }}
       >
         <div className="grid gap-2 sm:grid-cols-2">
-          <label className="block">
-            <span className={microLabel}>Vendor</span>
-            <input
-              ref={firstRef}
-              value={vendor}
-              maxLength={ORDER_LIMITS.vendor}
-              onChange={(e) => setVendor(e.target.value)}
-              className={`${compactInputClass} mt-1 w-full`}
-              list={`${id}-vendors`}
-            />
-            <datalist id={`${id}-vendors`}>
-              {[...new Set(active.map((i) => i.vendor).filter(Boolean))].map((v) => (
-                <option key={v} value={v ?? ''} />
-              ))}
-            </datalist>
-          </label>
+          <div className="block">
+            <label className={microLabel} htmlFor={`${id}-vendor`}>
+              Vendor
+            </label>
+            {typingVendor ? (
+              <div className="mt-1 flex items-center gap-2">
+                <input
+                  id={`${id}-vendor`}
+                  ref={newVendorRef}
+                  value={vendor}
+                  maxLength={ORDER_LIMITS.vendor}
+                  placeholder="New vendor's name"
+                  autoCapitalize="words"
+                  onChange={(e) => setVendor(e.target.value)}
+                  className={`${fieldClass} min-w-0 flex-1`}
+                />
+                {vendorOptions.length > 0 && (
+                  <button
+                    type="button"
+                    className="py-1.5 font-mono text-[10px] uppercase tracking-wide text-white/40 hover:text-white"
+                    onClick={() => {
+                      const known = vendorOptions.find(
+                        (v) => v.toLowerCase() === vendor.trim().toLowerCase()
+                      );
+                      setVendor(known ?? '');
+                      setTypingVendor(false);
+                    }}
+                  >
+                    Pick one
+                  </button>
+                )}
+              </div>
+            ) : (
+              <select
+                id={`${id}-vendor`}
+                ref={firstRef}
+                value={vendor}
+                onChange={(e) => {
+                  if (e.target.value === NEW_VENDOR) {
+                    setVendor('');
+                    setTypingVendor(true);
+                  } else setVendor(e.target.value);
+                }}
+                className={`${selectFieldClass} mt-1 w-full`}
+              >
+                <option value="">No vendor</option>
+                {vendorOptions.map((v) => (
+                  <option key={v} value={v}>
+                    {v}
+                  </option>
+                ))}
+                <option value={NEW_VENDOR}>New vendor…</option>
+              </select>
+            )}
+          </div>
           <label className="block">
             <span className={microLabel}>Order number or tracking link</span>
             <input
               value={reference}
               maxLength={ORDER_LIMITS.reference}
               onChange={(e) => setReference(e.target.value)}
-              className={`${compactInputClass} mt-1 w-full`}
+              className={`${fieldClass} mt-1 w-full`}
             />
           </label>
           <label className="block">
@@ -829,7 +905,7 @@ function OrderEditor({
               type="date"
               value={orderedOn}
               onChange={(e) => setOrderedOn(e.target.value)}
-              className={`${compactInputClass} mt-1 w-full`}
+              className={`${fieldClass} mt-1 w-full`}
               placeholder="today"
             />
           </label>
@@ -839,7 +915,7 @@ function OrderEditor({
               type="date"
               value={expectedOn}
               onChange={(e) => setExpectedOn(e.target.value)}
-              className={`${compactInputClass} mt-1 w-full`}
+              className={`${fieldClass} mt-1 w-full`}
             />
           </label>
         </div>
@@ -848,9 +924,12 @@ function OrderEditor({
           <legend className={`${microLabel} mb-1`}>Items</legend>
           {items === null && <p className="text-xs text-white/50">Loading the inventory…</p>}
           {lines.map((line, index) => (
-            <div key={line.id ?? `new-${index}`} className="flex flex-wrap items-center gap-2">
+            <div
+              key={line.id ?? `new-${index}`}
+              className="grid grid-cols-[1fr_1fr_auto] items-center gap-2 rounded border border-white/10 p-2 sm:flex sm:flex-wrap sm:border-0 sm:p-0"
+            >
               {line.custom ? (
-                <span className="flex min-w-0 flex-1 items-center gap-2">
+                <span className="col-span-3 flex min-w-0 items-center gap-2 sm:flex-1">
                   <input
                     aria-label="What was ordered"
                     placeholder="What was ordered (e.g. Fire pit)"
@@ -863,7 +942,7 @@ function OrderEditor({
                         : undefined
                     }
                     onChange={(e) => set(index, { name: e.target.value })}
-                    className={`${compactInputClass} min-w-0 flex-1`}
+                    className={`${fieldClass} min-w-0 flex-1`}
                   />
                   {!line.id && (
                     <button
@@ -893,7 +972,7 @@ function OrderEditor({
                         : {}),
                     });
                   }}
-                  className={`${compactSelectClass} min-w-0 flex-1`}
+                  className={`${selectFieldClass} col-span-3 min-w-0 sm:flex-1`}
                 >
                   <option value="">Pick an item…</option>
                   {line.locked && !byId.get(line.itemId) && (
@@ -912,25 +991,31 @@ function OrderEditor({
                   <option value={NOT_LISTED}>Something not on the list…</option>
                 </select>
               )}
-              <input
-                aria-label="Quantity"
-                inputMode="decimal"
-                placeholder="qty"
-                value={line.quantity}
-                onChange={(e) => set(index, { quantity: e.target.value })}
-                className={`${compactInputClass} w-20`}
-              />
-              <input
-                aria-label="Cost each"
-                inputMode="decimal"
-                placeholder="$ each"
-                value={line.cost}
-                onChange={(e) => set(index, { cost: e.target.value })}
-                className={`${compactInputClass} w-24`}
-              />
+              <label className="min-w-0 sm:contents">
+                <span className={`${microLabel} mb-1 block sm:hidden`}>Quantity</span>
+                <input
+                  aria-label="Quantity"
+                  inputMode="decimal"
+                  placeholder="qty"
+                  value={line.quantity}
+                  onChange={(e) => set(index, { quantity: e.target.value })}
+                  className={`${fieldClass} w-full sm:w-20`}
+                />
+              </label>
+              <label className="min-w-0 sm:contents">
+                <span className={`${microLabel} mb-1 block sm:hidden`}>Cost each</span>
+                <input
+                  aria-label="Cost each"
+                  inputMode="decimal"
+                  placeholder="$ each"
+                  value={line.cost}
+                  onChange={(e) => set(index, { cost: e.target.value })}
+                  className={`${fieldClass} w-full sm:w-24`}
+                />
+              </label>
               {line.custom ? (
                 <span
-                  className="font-mono text-[10px] text-white/40"
+                  className="hidden font-mono text-[10px] text-white/40 sm:inline"
                   title="Not on the inventory list: receiving it marks the order, and no stock changes"
                 >
                   not stocked
@@ -938,14 +1023,14 @@ function OrderEditor({
               ) : (
                 line.itemId &&
                 byId.get(line.itemId) && (
-                  <span className="font-mono text-[10px] text-white/40">
+                  <span className="hidden font-mono text-[10px] text-white/40 sm:inline">
                     {formatQuantity(byId.get(line.itemId)?.in_stock ?? 0)} in stock
                   </span>
                 )
               )}
               <button
                 type="button"
-                className="ml-auto font-mono text-[10px] uppercase tracking-wide text-white/40 hover:text-white disabled:opacity-30"
+                className="self-end px-1 py-2.5 font-mono text-[10px] uppercase tracking-wide text-white/40 hover:text-white disabled:opacity-30 sm:ml-auto"
                 disabled={line.locked}
                 title={
                   line.locked ? 'Something arrived on this line: cancel it instead' : undefined
@@ -961,7 +1046,10 @@ function OrderEditor({
               type="button"
               className={buttonClass}
               onClick={() =>
-                setLines((prev) => [...prev, { ...draftLine(undefined, ''), quantity: '' }])
+                setLines((prev) => [
+                  ...prev.filter((l) => !isBlank(l)),
+                  { ...draftLine(undefined, ''), quantity: '' },
+                ])
               }
             >
               Add item
@@ -972,7 +1060,7 @@ function OrderEditor({
               title="Something the inventory list does not count, like a new fire pit: its delivery is tracked on the order, without stock"
               onClick={() =>
                 setLines((prev) => [
-                  ...prev,
+                  ...prev.filter((l) => !isBlank(l)),
                   { ...draftLine(undefined, ''), custom: true, quantity: '1' },
                 ])
               }
@@ -985,7 +1073,7 @@ function OrderEditor({
                 className={buttonClass}
                 onClick={() =>
                   setLines((prev) => [
-                    ...prev.filter((l) => l.itemId || (l.custom && l.name.trim())),
+                    ...prev.filter((l) => !isBlank(l)),
                     ...lowToAdd.map((i) => draftLine(i, i.id)),
                   ])
                 }
@@ -1005,7 +1093,7 @@ function OrderEditor({
             maxLength={ORDER_LIMITS.note}
             onChange={(e) => setNote(e.target.value)}
             rows={2}
-            className={`${compactInputClass} mt-1 w-full`}
+            className={`${fieldClass} mt-1 w-full`}
           />
         </label>
 
