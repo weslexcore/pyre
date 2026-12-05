@@ -1,0 +1,20 @@
+---
+// Sub-nav shared by the /admin/inventory pages: the stock list and the
+// orders placed with vendors. Both sit under the one /admin/inventory page
+// grant, so everyone who reaches either page sees both tabs.
+import { INVENTORY_ORDERS_HREF } from '@/lib/inventory/orders';
+import { INVENTORY_HREF } from '@/lib/inventory/types';
+import SubNav from './SubNav.astro';
+
+interface Props {
+  current: string;
+}
+const { current } = Astro.props;
+
+const tabs = [
+  { href: INVENTORY_HREF, label: 'Inventory' },
+  { href: INVENTORY_ORDERS_HREF, label: 'Orders' },
+];
+---
+
+<SubNav tabs={tabs} current={current} />

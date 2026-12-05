@@ -41,7 +41,6 @@ import {
 } from '@/lib/inventory/rules';
 import {
   INVENTORY_API,
-  INVENTORY_HREF,
   type InventoryResponse,
   type InventoryRow,
   inventoryItemHref,
@@ -205,16 +204,10 @@ export function InventoryOrders() {
             onClick={() => setView(v.key)}
           />
         ))}
-        <a
-          href={INVENTORY_HREF}
-          className="font-mono text-xs uppercase tracking-wide text-white/60 underline decoration-white/20 hover:text-white sm:ml-auto"
-        >
-          Inventory list
-        </a>
         {canManage && (
           <button
             type="button"
-            className={goldButtonClass}
+            className={`${goldButtonClass} sm:ml-auto`}
             onClick={() => setEditing({ order: null, seedItem: null })}
           >
             New order
