@@ -451,9 +451,6 @@ export function InventoryList() {
           />
           Show all fields
         </label>
-        <a href={INVENTORY_ORDERS_HREF} className={buttonClass}>
-          Orders
-        </a>
         {canManage && (
           <button
             type="button"
