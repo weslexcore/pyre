@@ -5,12 +5,15 @@
 // (/api/admin/inventory-orders, /api/admin/inventory-order-receipts) check
 // it, and inventory:manage for placing orders, on every request.
 import { InventoryOrders } from '@/components/admin/InventoryOrders';
+import InventoryTabs from '@/components/admin/InventoryTabs.astro';
 import AdminLayout from '@/layouts/AdminLayout.astro';
+import { INVENTORY_ORDERS_HREF } from '@/lib/inventory/orders';
 ---
 
 <AdminLayout
   title="Inventory orders"
   subtitle="What we've ordered, and what has arrived. Mark deliveries in as they come — they're added to stock."
 >
+  <InventoryTabs current={INVENTORY_ORDERS_HREF} />
   <InventoryOrders client:load />
 </AdminLayout>
