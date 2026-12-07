@@ -10,6 +10,7 @@ import {
   type DutyAssignmentRow,
   HOURS_CHANGE_LOOKBACK_DAYS,
   paydaysBetween,
+  type ScheduleEvent,
   utcToEastern,
 } from '@pyre/schedule-core';
 import type { APIRoute } from 'astro';
@@ -37,6 +38,7 @@ import {
   type TimeOffRow,
 } from '@/lib/db';
 import { dbError, json } from '@/lib/http/route';
+import { loadScheduleEvents } from '@/lib/schedule/core-hours';
 import { getPaySchedule } from '@/lib/schedule/pay-schedule';
 import { getScheduleSettings, type ScheduleSettings } from '@/lib/schedule/settings';
 import { loadSwapCandidates, type SwapCandidate } from '@/lib/schedule/swap';
@@ -132,6 +134,12 @@ export interface ScheduleBoardPayload {
   settings: ScheduleSettings;
   /** Paydays from start through end (YYYY-MM-DD), per the admin's pay schedule. */
   paydays: string[];
+  /**
+   * One-off days from the opening hours (/admin/schedule/opening-hours) in
+   * range: extra open hours and closures, shown on each day's heading.
+   * Everyone sees them — a closure is news to the whole crew.
+   */
+  scheduleEvents: ScheduleEvent[];
   /**
    * Who does each off-shift duty (fill the carboys, weigh the propane) on the
    * days in range. Everyone sees them, like the shift crews. Days a duty runs
@@ -280,6 +288,13 @@ export const GET: APIRoute = async ({ cookies, url }) => {
   if (changesQuery && !canManage) {
     changesQuery = changesQuery.eq('staff_id', selfStaffId as string);
   }
+
+  // One-off open days and closures for the day headings. A failed read only
+  // leaves the badges off; the board itself still loads.
+  const scheduleEventsPromise = loadScheduleEvents(db, start, end).catch((error: unknown) => {
+    console.warn('[schedule-board] schedule events unavailable:', error);
+    return [] as ScheduleEvent[];
+  });
 
   const [
     assignmentsRes,
@@ -530,6 +545,7 @@ export const GET: APIRoute = async ({ cookies, url }) => {
     pendingRequestCount,
     settings,
     paydays: paySchedule ? paydaysBetween(paySchedule, start, end) : [],
+    scheduleEvents: await scheduleEventsPromise,
     dutyAssignments: (dutyRes.data ?? []) as DutyAssignmentRow[],
     neighborAssignments,
   };

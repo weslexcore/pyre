@@ -51,6 +51,7 @@ import {
   offShiftOccurrences,
   onCallPeople,
   pairedDutyFor,
+  type ScheduleEvent,
   SHIFT_LABEL_SUGGESTIONS,
   timeToMinutes,
   toggleDuty,
@@ -85,6 +86,7 @@ import { EmergencyChip, EmergencyToggle } from './EmergencyChip';
 import { readMyShiftsPref, writeMyShiftsPref } from './myShiftsPref';
 import { OffShiftDuties } from './OffShiftDuties';
 import { PayScheduleSettings } from './PayScheduleSettings';
+import { ClosureRow, eventsOn, partClosuresOn, ScheduleDayEvents } from './ScheduleDayEvents';
 import { WeekHoursSheet, WeekHoursSidebar, weekHoursRows } from './ScheduleWeekHours';
 import { StaffAvatar } from './StaffAvatar';
 import { StaffingRulesSettings } from './StaffingRulesSettings';
@@ -132,6 +134,8 @@ interface BoardData {
   isAdmin?: boolean;
   /** Paydays in the fetched range, per the admin's pay schedule. */
   paydays?: string[];
+  /** One-off open days and closures in range (the Opening Hours tab). */
+  scheduleEvents?: ScheduleEvent[];
   /** Who does each off-shift duty on the days in range. */
   dutyAssignments?: DutyAssignmentRow[];
   selfStaffId?: string | null;
@@ -2058,6 +2062,7 @@ export function ScheduleBoard() {
                           Payday
                         </span>
                       )}
+                      <ScheduleDayEvents events={eventsOn(data?.scheduleEvents, date)} />
                       {beyondHorizon && !dayConfirmed && (
                         <span
                           className="rounded bg-[var(--pyre-red)]/20 px-2 py-0.5 text-[10px] tracking-wide text-[var(--pyre-red)]"
@@ -2113,8 +2118,9 @@ export function ScheduleBoard() {
                     <p className="font-mono text-xs text-white/30">No shifts</p>
                   )}
 
-                  <div className="space-y-2">
-                    {shifts.map((shift) => {
+                  {/* Flex order puts a part-day closure between the shifts around it. */}
+                  <div className="flex flex-col gap-2">
+                    {shifts.map((shift, index) => {
                       const tone = coverageTone(shift);
                       const notes = formatShiftNotes(shift);
                       const requests = requestsByShift.get(shift.id) ?? [];
@@ -2140,6 +2146,7 @@ export function ScheduleBoard() {
                         <div
                           key={shift.id}
                           id={`shift-${shift.id}`}
+                          style={{ order: index * 2 + 1 }}
                           className={`rounded border ${toneBorder[tone]} ${shift.is_draft ? 'border-dashed' : ''} ${
                             selfWorks
                               ? 'border-l-4 border-l-[var(--pyre-gold)] bg-[var(--pyre-gold)]/[0.08]'
@@ -2398,6 +2405,17 @@ export function ScheduleBoard() {
                         </div>
                       );
                     })}
+                    {partClosuresOn(data?.scheduleEvents, date).map((closure) => (
+                      <ClosureRow
+                        key={closure.id}
+                        event={closure}
+                        // Ahead of the first shift that starts at or after it.
+                        order={
+                          shifts.filter((s) => s.starts_at.slice(0, 5) < (closure.startsAt ?? ''))
+                            .length * 2
+                        }
+                      />
+                    ))}
                   </div>
 
                   {calendarView && (
