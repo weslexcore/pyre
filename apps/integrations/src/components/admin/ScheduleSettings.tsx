@@ -1,13 +1,13 @@
 // The staff schedule's settings page (/admin/schedule/settings): everything
 // that sets the schedule up, in one place, grouped by what it shapes.
 //
+//   AI drafter       — the standing instructions every draft follows
 //   Hours & shifts   — the opening hours (weekly hours, shift slots, one-off
-//                      days), how many people a shift needs, when staff
-//                      arrive and leave, and how far ahead shifts are planned
+//                      days), payday, how many people a shift needs, when
+//                      staff arrive and leave, and the planning horizon: how
+//                      far ahead shifts are planned and how far they are locked
 //   Duties           — the jobs handed out on and off shift, and who is trained
 //   Employee actions — what staff may ask for themselves
-//   Locking & pay    — how far ahead the schedule is set in stone, and payday
-//   AI drafter       — the standing instructions every draft follows
 //
 // Schedule managers edit the opening hours and duties. The rest has always
 // been admin-only (each route checks requireAdmin); a manager who isn't an
@@ -44,11 +44,10 @@ interface Settings {
 }
 
 const SECTIONS = [
+  { id: 'ai-drafter', label: 'AI drafter' },
   { id: 'hours', label: 'Hours & shifts' },
   { id: 'duties', label: 'Duties' },
   { id: 'employee-actions', label: 'Employee actions' },
-  { id: 'locking-pay', label: 'Locking & pay' },
-  { id: 'ai-drafter', label: 'AI drafter' },
 ] as const;
 
 const headingClass = 'font-mono text-sm font-bold uppercase tracking-wide text-white/80';
@@ -145,15 +144,33 @@ export function ScheduleSettings({ isAdmin }: { isAdmin: boolean }) {
       {error && <ErrorBanner>{error}</ErrorBanner>}
 
       <Section
+        id="ai-drafter"
+        title="AI drafter"
+        description="What the scheduling agent follows every time it drafts a week."
+      >
+        {isAdmin ? (
+          <StandingInstructions />
+        ) : (
+          <AdminsOnly what="The drafter's standing instructions" />
+        )}
+      </Section>
+
+      <Section
         id="hours"
         title="Hours & shifts"
-        description="When you are open, the shifts that staff it, and how far ahead they are planned."
+        description="When you are open, the shifts that staff it, when pay lands, and how far ahead the schedule is planned and locked."
       >
         <div id="opening-hours" className="scroll-mt-24">
           <OpeningHours />
         </div>
         {isAdmin ? (
           <>
+            <Card
+              title="Payday"
+              description="When pay lands. Paydays show on the Week and Calendar views, and anyone can add them to their own calendar from the Subscribe panel on the Calendar tab."
+            >
+              <PayScheduleSettings onSaved={() => invalidateJson('/api/admin/schedule-board')} />
+            </Card>
             <Card
               title="People needed"
               description="How many people each shift needs, by rule. Rules are checked top to bottom and the first one that fits a shift sets its count; leave a condition empty to match anything. A shift slot's own count, or one set by hand on a shift, wins over the rules."
@@ -182,23 +199,33 @@ export function ScheduleSettings({ isAdmin }: { isAdmin: boolean }) {
               ))}
             </Card>
             <Card
-              title="How far ahead shifts are planned"
-              description="Shifts are created this many days ahead, from the opening hours and from Momence. The next sync (within the hour) uses a new value."
+              title="Planning ahead"
+              description="How far ahead shifts are created, and how much of that is set in stone. Shifts are created from the opening hours and from Momence; the next sync (within the hour) uses a new value. The locked stretch counts from each Monday: dates after it read as tentative on the board, the calendar, and Find a time, and stay out of subscribed calendar feeds until they lock or are confirmed by hand."
             >
               {adminSettings((s) => (
-                <DaysSetting
-                  label="Planned ahead"
-                  value={s.planningHorizonDays}
-                  min={MIN_PLANNING_HORIZON_DAYS}
-                  max={MAX_PLANNING_HORIZON_DAYS}
-                  disabled={busy}
-                  onSave={(days) => save({ key: 'planning_horizon_days', days })}
-                />
+                <div className="space-y-2">
+                  <DaysSetting
+                    label="Shifts planned ahead"
+                    value={s.planningHorizonDays}
+                    min={MIN_PLANNING_HORIZON_DAYS}
+                    max={MAX_PLANNING_HORIZON_DAYS}
+                    disabled={busy}
+                    onSave={(days) => save({ key: 'planning_horizon_days', days })}
+                  />
+                  <DaysSetting
+                    label="Set in stone, counted from the start of each week"
+                    value={s.confirmedHorizonDays}
+                    min={MIN_CONFIRMED_HORIZON_DAYS}
+                    max={MAX_CONFIRMED_HORIZON_DAYS}
+                    disabled={busy}
+                    onSave={(days) => save({ key: 'confirmed_horizon_days', days })}
+                  />
+                </div>
               ))}
             </Card>
           </>
         ) : (
-          <AdminsOnly what="People needed, shift hours, and how far ahead shifts are planned" />
+          <AdminsOnly what="Payday, people needed, shift hours, and planning ahead" />
         )}
       </Section>
 
@@ -247,52 +274,6 @@ export function ScheduleSettings({ isAdmin }: { isAdmin: boolean }) {
           </Card>
         ) : (
           <AdminsOnly what="Employee actions" />
-        )}
-      </Section>
-
-      <Section
-        id="locking-pay"
-        title="Locking & pay"
-        description="When the schedule stops changing, and when pay lands."
-      >
-        {isAdmin ? (
-          <>
-            <Card
-              title="Set in stone"
-              description="How far ahead the schedule is locked, counted from each Monday. Dates after that read as tentative on the board, the calendar, and Find a time, and stay out of subscribed calendar feeds until they lock or are confirmed by hand."
-            >
-              {adminSettings((s) => (
-                <DaysSetting
-                  label="Locked from each Monday"
-                  value={s.confirmedHorizonDays}
-                  min={MIN_CONFIRMED_HORIZON_DAYS}
-                  max={MAX_CONFIRMED_HORIZON_DAYS}
-                  disabled={busy}
-                  onSave={(days) => save({ key: 'confirmed_horizon_days', days })}
-                />
-              ))}
-            </Card>
-            <Card
-              title="Payday"
-              description="When pay lands. Paydays show on the Week and Calendar views, and anyone can add them to their own calendar from the Subscribe panel on the Calendar tab."
-            >
-              <PayScheduleSettings onSaved={() => invalidateJson('/api/admin/schedule-board')} />
-            </Card>
-          </>
-        ) : (
-          <AdminsOnly what="Locking and payday" />
-        )}
-      </Section>
-
-      <Section
-        id="ai-drafter"
-        title="AI drafter"
-        description="What the scheduling agent follows every time it drafts a week."
-      >
-        {isAdmin ? (
-          <StandingInstructions />
-        ) : (
-          <AdminsOnly what="The drafter's standing instructions" />
         )}
       </Section>
     </div>
