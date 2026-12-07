@@ -3,7 +3,7 @@
 // shift sync plans shifts from (expansion in @pyre/schedule-core core-hours.ts).
 // Server-only; the routes gate on the schedule's manage grant.
 
-import type { CoreHoursRule, ScheduleEvent } from '@pyre/schedule-core';
+import type { CoreHoursRule, ScheduleEvent, ShiftSlot } from '@pyre/schedule-core';
 import { shortTime } from '@pyre/schedule-core';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
@@ -95,6 +95,79 @@ export async function loadCoreHours(db: SupabaseClient): Promise<CoreHoursRule[]
       (a, b) =>
         ((a.dayOfWeek + 6) % 7) - ((b.dayOfWeek + 6) % 7) || a.opensAt.localeCompare(b.opensAt)
     );
+}
+
+export interface ShiftSlotRow {
+  id: string;
+  day_of_week: number;
+  label: string;
+  starts_at: string;
+  ends_at: string;
+  staff_needed: number;
+  notes: string | null;
+  starts_on: string | null;
+  ends_on: string | null;
+  shift_slot_staff?: Array<{ staff_id: string; position: number }>;
+}
+
+const SLOT_COLUMNS =
+  'id, day_of_week, label, starts_at, ends_at, staff_needed, notes, starts_on, ends_on, shift_slot_staff(staff_id, position)';
+
+export function shiftSlotFromRow(row: ShiftSlotRow): ShiftSlot {
+  return {
+    id: row.id,
+    dayOfWeek: row.day_of_week,
+    label: row.label,
+    startsAt: shortTime(row.starts_at) ?? row.starts_at,
+    endsAt: shortTime(row.ends_at) ?? row.ends_at,
+    staffNeeded: row.staff_needed,
+    notes: row.notes,
+    startsOn: row.starts_on,
+    endsOn: row.ends_on,
+    regularStaffIds: [...(row.shift_slot_staff ?? [])]
+      .sort((a, b) => a.position - b.position)
+      .map((r) => r.staff_id),
+  };
+}
+
+export function shiftSlotToRow(slot: Omit<ShiftSlot, 'id' | 'regularStaffIds'>) {
+  return {
+    day_of_week: slot.dayOfWeek,
+    label: slot.label,
+    starts_at: slot.startsAt,
+    ends_at: slot.endsAt,
+    staff_needed: slot.staffNeeded,
+    notes: slot.notes,
+    starts_on: slot.startsOn,
+    ends_on: slot.endsOn,
+  };
+}
+
+/** Every shift slot with its regulars, by weekday (Monday first) then start. */
+export async function loadShiftSlots(db: SupabaseClient): Promise<ShiftSlot[]> {
+  const { data, error } = await db.from('shift_slots').select(SLOT_COLUMNS);
+  if (error) throw new Error(`shift slots: ${error.message}`);
+  return ((data ?? []) as ShiftSlotRow[])
+    .map(shiftSlotFromRow)
+    .sort(
+      (a, b) =>
+        ((a.dayOfWeek + 6) % 7) - ((b.dayOfWeek + 6) % 7) || a.startsAt.localeCompare(b.startsAt)
+    );
+}
+
+/** Replace a slot's regulars with `staffIds`, in that order. */
+export async function saveSlotRegulars(
+  db: SupabaseClient,
+  slotId: string,
+  staffIds: string[]
+): Promise<string | null> {
+  const { error: deleteError } = await db.from('shift_slot_staff').delete().eq('slot_id', slotId);
+  if (deleteError) return deleteError.message;
+  if (staffIds.length === 0) return null;
+  const { error } = await db
+    .from('shift_slot_staff')
+    .insert(staffIds.map((staff_id, position) => ({ slot_id: slotId, staff_id, position })));
+  return error ? error.message : null;
 }
 
 /** The one-off events dated between `from` and `to` (inclusive), in date order. */

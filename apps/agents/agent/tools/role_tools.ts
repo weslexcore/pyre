@@ -734,7 +734,7 @@ export default defineDynamic({
         }),
         propose_opening_hours: defineTool({
           description:
-            "Propose changes to the opening hours, applied together when the person presses Apply; then the shifts are re-planned from them (staffed shifts are flagged, never moved). Each change is one of: setDay (replace a weekday's core hours with exactly these spans; spans [] closes that day; startsOn/endsOn make it a seasonal timetable beside the regular one), addHours (one more span on a weekday), removeHours (by id), addEvent (a dated open span with optional staffNeeded, or a closure, all day without times), updateEvent / removeEvent (by id). Times are 24-hour HH:MM when the doors open and close. Read get_opening_hours first. Only for people who manage the schedule.",
+            "Propose changes to the opening hours, applied together when the person presses Apply; then the shifts are re-planned from them (staffed shifts are flagged, never moved). Each change is one of: setDay (replace a weekday's core hours with exactly these spans; spans [] closes that day; startsOn/endsOn make it a seasonal timetable beside the regular one), addHours (one more span on a weekday), removeHours (by id), addEvent (a dated open span with optional staffNeeded, or a closure, all day without times), updateEvent / removeEvent (by id), addSlot (a shift slot on a weekday: the exact shift to run, with its name, start and end, people needed, and regulars — who usually works it — by name; a day with slots gets its shifts from them instead of from its hours), updateSlot / removeSlot (by id). Shifts run at most eight hours. Times are 24-hour HH:MM when the doors open and close. Read get_opening_hours first. Only for people who manage the schedule.",
           inputSchema: z.object({
             changes: z
               .array(
@@ -784,6 +784,40 @@ export default defineDynamic({
                     staffNeeded: z.number().int().min(0).max(20).nullable().optional(),
                   }),
                   z.object({ op: z.literal('removeEvent'), id: z.string().uuid() }),
+                  z.object({
+                    op: z.literal('addSlot'),
+                    day: z.string().max(12).describe('Weekday name.'),
+                    label: z.string().min(1).max(40).optional(),
+                    startsAt: z.string().max(5).optional().describe('24-hour HH:MM the shift starts.'),
+                    endsAt: z.string().max(5).optional(),
+                    staffNeeded: z.number().int().min(0).max(20).optional(),
+                    regulars: z
+                      .array(z.string().max(120))
+                      .max(12)
+                      .optional()
+                      .describe('Who usually works it, by name; replaces the list.'),
+                    notes: z.string().max(500).nullable().optional(),
+                    startsOn: dateString.nullable().optional(),
+                    endsOn: dateString.nullable().optional(),
+                  }),
+                  z.object({
+                    op: z.literal('updateSlot'),
+                    id: z.string().uuid(),
+                    day: z.string().max(12).optional(),
+                    label: z.string().min(1).max(40).optional(),
+                    startsAt: z.string().max(5).optional().describe('24-hour HH:MM the shift starts.'),
+                    endsAt: z.string().max(5).optional(),
+                    staffNeeded: z.number().int().min(0).max(20).optional(),
+                    regulars: z
+                      .array(z.string().max(120))
+                      .max(12)
+                      .optional()
+                      .describe('Who usually works it, by name; replaces the list.'),
+                    notes: z.string().max(500).nullable().optional(),
+                    startsOn: dateString.nullable().optional(),
+                    endsOn: dateString.nullable().optional(),
+                  }),
+                  z.object({ op: z.literal('removeSlot'), id: z.string().uuid() }),
                 ])
               )
               .min(1)

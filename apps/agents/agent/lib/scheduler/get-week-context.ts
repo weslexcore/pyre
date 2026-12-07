@@ -27,6 +27,7 @@ import {
   type ShiftDutyRow,
   sortCatalog,
   rollupHours,
+  slotIdOfRefs,
   type StaffRow,
   type ShiftAssignmentRow,
   type ShiftRequestRow,
@@ -190,6 +191,30 @@ export const getWeekContextTool = defineTool({
       leaveAfterMin: bufferMinutes.get('leave_after_min') ?? DEFAULT_LEAVE_AFTER_MIN,
     };
 
+    // The regulars of the shift slots behind this week's shifts.
+    const weekSlotIds = [
+      ...new Set(
+        weekShifts
+          .map((s) => slotIdOfRefs(s.momence_session_ids ?? []))
+          .filter((id): id is string => id !== null)
+      ),
+    ];
+    const regularsBySlot = new Map<string, string[]>();
+    if (weekSlotIds.length > 0) {
+      const { data, error } = await db
+        .from('shift_slot_staff')
+        .select('slot_id, staff_id, position')
+        .in('slot_id', weekSlotIds);
+      // A failed read drafts without regulars rather than failing the draft.
+      if (!error) {
+        for (const row of [...((data ?? []) as Array<{ slot_id: string; staff_id: string; position: number }>)].sort(
+          (a, b) => a.position - b.position
+        )) {
+          regularsBySlot.set(row.slot_id, [...(regularsBySlot.get(row.slot_id) ?? []), row.staff_id]);
+        }
+      }
+    }
+
     // Availability matrix: person × week shift.
     const shiftsOut = weekShifts.map((shift) => ({
       shiftId: shift.id,
@@ -202,6 +227,9 @@ export const getWeekContextTool = defineTool({
       staffNeeded: shift.staff_needed,
       notes: shift.notes,
       syncFlag: shift.sync_flag,
+      // Made from a shift slot: who usually works it (staff ids), first
+      // choice when free. Empty for shifts not made from a slot.
+      regulars: regularsBySlot.get(slotIdOfRefs(shift.momence_session_ids ?? []) ?? '') ?? [],
       // The duty keys done on this shift's day — the ones to hand out here.
       // A duty limited to other days (`duties[].days`) isn't in the list.
       dutyKeys: duties.filter((d) => dutyRunsOn(d, shift.shift_date)).map((d) => d.key),

@@ -5,7 +5,7 @@
 // new shifts straight away (a failed sync doesn't undo the change; the
 // hourly run picks it up).
 //
-//   GET → { coreHours, events (today on), planningHorizonDays, horizonEnd }
+//   GET → { coreHours, slots, roster, events (today on), planningHorizonDays, horizonEnd }
 //   POST { action, ... } →
 //     create-hours  { dayOfWeek, opensAt, closesAt, label?, startsOn?, endsOn?, notes? }
 //     update-hours  { id, ...same }
@@ -15,6 +15,10 @@
 //     create-event  { date, kind: open|closed, title, startsAt?, endsAt?, staffNeeded?, notes? }
 //     update-event  { id, ...same }
 //     delete-event  { id }
+//     create-slot   { dayOfWeek, label, startsAt, endsAt, staffNeeded?, regularStaffIds?,
+//                     notes?, startsOn?, endsOn? } — a shift slot (see shift_slots)
+//     update-slot   { id, ...same }
+//     delete-slot   { id }
 //   Any POST may carry skipSync: true (Pyre Agent sends it on all but the
 //   last call of a multi-step change).
 //
@@ -26,9 +30,12 @@ import {
   type CoreHoursRule,
   describeCoreHours,
   describeScheduleEvent,
+  describeShiftSlot,
   parseCoreHoursInput,
   parseDayOfWeek,
   parseScheduleEventInput,
+  parseShiftSlotInput,
+  type ShiftSlot,
   todayEastern,
 } from '@pyre/schedule-core';
 import type { APIRoute } from 'astro';
@@ -42,9 +49,14 @@ import {
   coreHoursToRow,
   loadCoreHours,
   loadScheduleEvents,
+  loadShiftSlots,
   type ScheduleEventRow,
+  type ShiftSlotRow,
+  saveSlotRegulars,
   scheduleEventFromRow,
   scheduleEventToRow,
+  shiftSlotFromRow,
+  shiftSlotToRow,
 } from '@/lib/schedule/core-hours';
 import { getScheduleSettings } from '@/lib/schedule/settings';
 import { type SyncShiftsSummary, syncShifts } from '@/lib/schedule/sync';
@@ -54,17 +66,38 @@ export const prerender = false;
 /** Most spans one weekday may hold. */
 const MAX_SPANS_PER_DAY = 6;
 
+/** The active roster as { id, name }, for the regulars picker and summaries. */
+async function loadRoster(): Promise<Array<{ id: string; name: string }>> {
+  const db = getDb();
+  if (!db) return [];
+  const { data, error } = await db
+    .from('staff')
+    .select('id, display_name')
+    .eq('active', true)
+    .order('display_name');
+  if (error) throw new Error(`roster: ${error.message}`);
+  return ((data ?? []) as Array<{ id: string; display_name: string }>).map((s) => ({
+    id: s.id,
+    name: s.display_name,
+  }));
+}
+
 async function state() {
   const db = getDb();
   if (!db) throw new Error('Storage unavailable');
   const today = todayEastern();
-  const [coreHours, events, settings] = await Promise.all([
+  const [coreHours, slots, roster, events, settings] = await Promise.all([
     loadCoreHours(db),
+    loadShiftSlots(db),
+    loadRoster(),
     loadScheduleEvents(db, today),
     getScheduleSettings(),
   ]);
   return {
     coreHours,
+    slots,
+    // Who can be picked as a slot's regulars: the active roster.
+    roster,
     events,
     planningHorizonDays: settings.planningHorizonDays,
     horizonEnd: addDays(today, settings.planningHorizonDays),
@@ -102,6 +135,22 @@ export const POST: APIRoute = async ({ cookies, request }) => {
     if (!isUuid(id)) return null;
     const { data } = await db.from('core_hours').select('*').eq('id', id).maybeSingle();
     return data ? coreHoursFromRow(data as CoreHoursRow) : null;
+  };
+  const fetchSlot = async (id: unknown) => {
+    if (!isUuid(id)) return null;
+    const { data } = await db
+      .from('shift_slots')
+      .select('*, shift_slot_staff(staff_id, position)')
+      .eq('id', id)
+      .maybeSingle();
+    return data ? shiftSlotFromRow(data as ShiftSlotRow) : null;
+  };
+  // Regulars must be people on the active roster.
+  const checkRegulars = async (slot: Omit<ShiftSlot, 'id'>) => {
+    const roster = await loadRoster();
+    const names = Object.fromEntries(roster.map((p) => [p.id, p.name]));
+    const unknown = slot.regularStaffIds.find((id) => !names[id]);
+    return unknown ? null : names;
   };
   const fetchEvent = async (id: unknown) => {
     if (!isUuid(id)) return null;
@@ -284,11 +333,57 @@ export const POST: APIRoute = async ({ cookies, request }) => {
       };
       break;
     }
+    case 'create-slot':
+    case 'update-slot': {
+      const before = action === 'update-slot' ? await fetchSlot(body.id) : null;
+      if (action === 'update-slot' && !before) {
+        return json({ error: 'That shift slot was not found' }, 404);
+      }
+      const fields = parseShiftSlotInput(before ? { ...before, ...body } : body);
+      if (typeof fields === 'string') return json({ error: fields }, 400);
+      const names = await checkRegulars(fields);
+      if (!names) return json({ error: 'Regulars must be people on the active roster' }, 400);
+      const write = before
+        ? db
+            .from('shift_slots')
+            .update({ ...shiftSlotToRow(fields), updated_by: email })
+            .eq('id', before.id)
+        : db
+            .from('shift_slots')
+            .insert({ ...shiftSlotToRow(fields), created_by: email, updated_by: email });
+      const { data, error } = await write.select('id').single();
+      if (error) return json({ error: error.message }, 500);
+      const id = (data as { id: string }).id;
+      const regularsError = await saveSlotRegulars(db, id, fields.regularStaffIds);
+      if (regularsError) return json({ error: regularsError }, 500);
+      const slot: ShiftSlot = { id, ...fields };
+      outcome = {
+        summary: before
+          ? `Changed shift slot ${describeShiftSlot(before, names)} to ${describeShiftSlot(slot, names)}`
+          : `Added shift slot ${describeShiftSlot(slot, names)}`,
+        details: before ? { before, after: slot } : { after: slot },
+        entityId: id,
+      };
+      break;
+    }
+    case 'delete-slot': {
+      const before = await fetchSlot(body.id);
+      if (!before) return json({ error: 'That shift slot was not found' }, 404);
+      const { error } = await db.from('shift_slots').delete().eq('id', before.id);
+      if (error) return json({ error: error.message }, 500);
+      const roster = await loadRoster();
+      outcome = {
+        summary: `Removed shift slot ${describeShiftSlot(before, Object.fromEntries(roster.map((p) => [p.id, p.name])))}`,
+        details: { before },
+        entityId: before.id,
+      };
+      break;
+    }
     default:
       return json(
         {
           error:
-            'action must be one of: create-hours, update-hours, delete-hours, replace-day, create-event, update-event, delete-event',
+            'action must be one of: create-hours, update-hours, delete-hours, replace-day, create-event, update-event, delete-event, create-slot, update-slot, delete-slot',
         },
         400
       );

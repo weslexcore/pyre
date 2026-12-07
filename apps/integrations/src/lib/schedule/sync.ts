@@ -20,11 +20,11 @@
 // carries — if that feed or the rules can't be read, existing counts stay put.
 
 import {
+  buildCoverageWindows,
   type CoverageEvent,
-  deriveCoverageWindows,
   expandOpenHours,
   minutesToTime,
-  notesForTitles,
+  notesForWindow,
   planShiftSync,
   type SyncShiftInput,
   staffNeededFor,
@@ -37,7 +37,7 @@ import { fetchAppointmentReservations, fetchHostSessions } from '@/lib/momence/h
 import { fetchMomenceEvents } from '@/lib/momence-events';
 import { assigneesOf, notifyShiftChange } from '@/lib/notifications/schedule';
 import { type ChangeActor, logScheduleChange, SYNC_ACTOR } from '@/lib/schedule/change-log';
-import { loadCoreHours, loadScheduleEvents } from '@/lib/schedule/core-hours';
+import { loadCoreHours, loadScheduleEvents, loadShiftSlots } from '@/lib/schedule/core-hours';
 import { getScheduleSettings } from '@/lib/schedule/settings';
 import { loadStaffingRules } from '@/lib/schedule/staffing-rules';
 
@@ -118,7 +118,7 @@ export async function syncShifts(
 
   // The opening hours must load: an empty read would cancel every shift they
   // created, so a failure here aborts the run (it throws).
-  const [sessions, appointments, tagFeed, staffingRules, coreHours, scheduleEvents] =
+  const [sessions, appointments, tagFeed, staffingRules, coreHours, scheduleEvents, shiftSlots] =
     await Promise.all([
       fetchHostSessions({ startAfter, startBefore }),
       fetchAppointmentReservations({ startAfter, startBefore }),
@@ -135,6 +135,7 @@ export async function syncShifts(
       loadStaffingRules(),
       loadCoreHours(db),
       loadScheduleEvents(db, rangeStart, rangeEnd),
+      loadShiftSlots(db),
     ]);
   const tagsById = new Map(
     (tagFeed ?? []).map((e) => [
@@ -169,7 +170,9 @@ export async function syncShifts(
   const openHours = expandOpenHours(coreHours, scheduleEvents, rangeStart, rangeEnd);
   events.push(...openHours);
 
-  const windows = deriveCoverageWindows(events);
+  // Days with shift slots get their shifts from the slots; every other day
+  // (and anything outside a slot) is padded from the sessions and hours.
+  const windows = buildCoverageWindows(events, shiftSlots, scheduleEvents, rangeStart, rangeEnd);
   for (const w of windows) {
     // A head count set on a one-off event outranks the rules.
     if (w.staffNeededOverride !== undefined) {
@@ -249,7 +252,7 @@ export async function syncShifts(
         staff_needed: w.staffNeeded,
         source: 'momence',
         momence_session_ids: w.sessionRefs,
-        notes: notesForTitles(w.titles),
+        notes: notesForWindow(w),
         sessions_start_at: w.sessionsStartMin === null ? null : minutesToTime(w.sessionsStartMin),
         sessions_end_at:
           w.sessionsEndMin === null ? null : minutesToTime(Math.min(w.sessionsEndMin, DAY_MIN - 1)),
@@ -272,6 +275,8 @@ export async function syncShifts(
         sessions_start_at: update.sessionsStartAt,
         sessions_end_at: update.sessionsEndAt,
         sync_flag: null,
+        // A shift slot renamed: its shifts follow.
+        ...(update.label !== undefined ? { label: update.label } : {}),
       })
       .eq('id', update.shiftId);
     if (error) throw new Error(error.message);

@@ -253,6 +253,12 @@ person" below).
     Hours are when the doors are open, not staff times: the shifts get the
     set-up lead before and the shutdown after on their own. Applying
     re-plans the shifts; staffed shifts are flagged, never moved.
+    Shift slots set a weekday's shifts exactly: "Thursday morning shift
+    6:30 to 12:30, needs 2, usually Sarah and Omar" is addSlot (label,
+    startsAt, endsAt, staffNeeded, regulars by name). Slot times are staff
+    times, not door times. A day with slots gets exactly its slots as
+    shifts. Regulars are only who usually works it; nobody is put on a
+    shift until a draft is confirmed.
 19b. A one-off shift that is not opening hours (a deep clean, a training, a
     maintenance morning) is \`propose_shifts\`; it adds the shift with
     nobody on it. To staff shifts, start or revise a draft (15, 16). Like

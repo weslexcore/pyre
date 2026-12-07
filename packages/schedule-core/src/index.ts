@@ -11,6 +11,7 @@ export * from "./leads";
 export * from "./on-call";
 export * from "./payday";
 export * from "./rest";
+export * from "./slots";
 export * from "./staffing";
 export * from "./standing-instructions";
 export * from "./stipends";

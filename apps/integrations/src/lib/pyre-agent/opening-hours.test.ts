@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkShiftCreate, replayAll } from './opening-hours';
+import { checkShiftCreate, replayAll, resolveRegulars } from './opening-hours';
 
 describe('checkShiftCreate', () => {
   it('turns each shift into the board route call', () => {
@@ -66,5 +66,28 @@ describe('replayAll', () => {
   it('fails when nothing went', async () => {
     const outcome = await replayAll([step], async () => ({ status: 403, body: { error: 'no' } }));
     expect(outcome).toEqual({ ok: false, error: 'no' });
+  });
+});
+
+describe('resolveRegulars', () => {
+  const roster = [
+    { id: 'a', name: 'Sarah Lee', email: 'sarah@example.com' },
+    { id: 'b', name: 'Sam Park', email: null },
+    { id: 'c', name: 'Sam Ortiz', email: null },
+  ];
+
+  it('takes full names, emails and unambiguous first names', () => {
+    expect(resolveRegulars(roster, ['Sarah', 'sam park', 'sarah@example.com'])).toEqual({
+      ok: true,
+      ids: ['a', 'b'],
+    });
+  });
+
+  it('refuses an ambiguous or unknown name', () => {
+    expect(resolveRegulars(roster, ['Sam'])).toEqual({
+      ok: false,
+      error: '"Sam" could be Sam Park or Sam Ortiz; use the full name',
+    });
+    expect(resolveRegulars(roster, ['Omar']).ok).toBe(false);
   });
 });

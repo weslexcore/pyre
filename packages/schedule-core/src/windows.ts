@@ -12,7 +12,7 @@ import { easternToUtc, utcToEastern } from './tz';
  * What a coverage event came from: a Momence session or private appointment,
  * a core hours span, or a one-off open event (core-hours.ts).
  */
-export type CoverageKind = 'session' | 'appointment' | 'hours' | 'event';
+export type CoverageKind = 'session' | 'appointment' | 'hours' | 'event' | 'slot';
 
 /** A shift's link back to what it covers (shifts.momence_session_ids). */
 export interface CoverageRef {
@@ -80,6 +80,10 @@ export interface CoverageWindow {
    * which outranks the staffing rules. Absent when none set one.
    */
   staffNeededOverride?: number;
+  /** Set when the window is a shift slot's (slots.ts): its times and label are the slot's. */
+  slotId?: string;
+  /** The slot's own notes, shown ahead of the sessions it covers. */
+  slotNotes?: string | null;
   /**
    * The first session's start, when the window opens for it (the lead before
    * the day's sessions). Null when the window opens at a split cut instead —
@@ -277,6 +281,17 @@ export function notesForTitles(titles: string[]): string | null {
   return joined ? joined.slice(0, NOTES_MAX_LENGTH) : null;
 }
 
+/**
+ * A window's shift notes: a slot's own notes ahead of the sessions it
+ * covers, or just the session titles for a padded window.
+ */
+export function notesForWindow(window: Pick<CoverageWindow, 'titles' | 'slotId' | 'slotNotes'>): string | null {
+  const titles = notesForTitles(window.titles);
+  if (!window.slotId) return titles;
+  const parts = [window.slotNotes?.trim() || null, titles].filter(Boolean);
+  return parts.length ? parts.join(' · ').slice(0, NOTES_MAX_LENGTH) : null;
+}
+
 /** Drop repeated titles from a notes string — rows written before dedup repeat them. */
 function collapseNotes(notes: string): string {
   const seen = new Set<string>();
@@ -370,6 +385,8 @@ export interface SyncShiftInput {
   staff_needed?: number;
   /** An admin set the head count by hand — staffing rules leave it alone. */
   staff_needed_manual?: boolean;
+  /** The board label, so a slot's renamed label reaches its shifts. */
+  label?: string;
 }
 
 export interface SyncPlan {
@@ -383,6 +400,8 @@ export interface SyncPlan {
     notes: string | null;
     sessionsStartAt: string | null;
     sessionsEndAt: string | null;
+    /** A slot window's label, when the slot was renamed. */
+    label?: string;
   }>;
   /**
    * Matched shifts whose window stands but whose session edges moved or were
@@ -443,18 +462,33 @@ export function planShiftSync(
     (s) => s.source === 'manual' && !s.is_draft && s.status === 'active'
   );
   const matchedShiftIds = new Set<string>();
+  const slotOf = (shift: SyncShiftInput) =>
+    shift.momence_session_ids.find((ref) => ref.type === 'slot')?.id ?? null;
 
-  for (const window of windows) {
+  // Slot windows first: a slot adopts the shift already covering its time
+  // (one the hours or Momence made before the slot existed) before a padded
+  // window can claim it.
+  const ordered = [...windows.filter((w) => w.slotId), ...windows.filter((w) => !w.slotId)];
+
+  for (const window of ordered) {
     const windowRefs = new Set(window.sessionRefs.map(refKey));
+    const windowSlot = window.sessionRefs.find((ref) => ref.type === 'slot')?.id ?? null;
+    // A slot's shift is only ever its own slot's (or an unslotted one it
+    // adopts); a padded window never takes a slot's shift, however they overlap.
     const sameDay = candidates.filter(
-      (s) => s.shift_date === window.date && !matchedShiftIds.has(s.id)
+      (s) =>
+        s.shift_date === window.date &&
+        !matchedShiftIds.has(s.id) &&
+        (slotOf(s) === null || slotOf(s) === windowSlot)
     );
 
-    let match =
+    const match =
       sameDay.find((s) => s.momence_session_ids.some((ref) => windowRefs.has(refKey(ref)))) ??
       sameDay.find(
         (s) =>
-          timeToMinutes(s.starts_at) < window.endMin && timeToMinutes(s.ends_at) > window.startMin
+          slotOf(s) === null &&
+          timeToMinutes(s.starts_at) < window.endMin &&
+          timeToMinutes(s.ends_at) > window.startMin
       );
 
     if (!match) {
@@ -471,7 +505,7 @@ export function planShiftSync(
     matchedShiftIds.add(match.id);
 
     if (
-      applyStaffing &&
+      (applyStaffing || window.staffNeededOverride !== undefined) &&
       match.staff_needed !== undefined &&
       !match.staff_needed_manual &&
       match.staff_needed !== window.staffNeeded
@@ -481,7 +515,9 @@ export function planShiftSync(
 
     const startsAt = minutesToTime(window.startMin);
     const endsAt = minutesToTime(window.endMin);
-    const notes = notesForTitles(window.titles);
+    const notes = notesForWindow(window);
+    // A slot's label follows the slot; padded windows keep whatever the shift is called.
+    const label = window.slotId && match.label !== undefined && match.label !== window.label ? window.label : undefined;
     const timesMatch =
       timeToMinutes(match.starts_at) === window.startMin &&
       timeToMinutes(match.ends_at) === window.endMin;
@@ -499,7 +535,7 @@ export function planShiftSync(
       sameTime(match.sessions_end_at, sessionsEndAt);
     const edges = { shiftId: match.id, sessionsStartAt, sessionsEndAt };
 
-    if (timesMatch && refsMatch && notesMatch) {
+    if (timesMatch && refsMatch && notesMatch && label === undefined) {
       if (match.sync_flag) plan.clearFlag.push(match.id);
       if (!edgesMatch) plan.edges.push(edges);
       continue;
@@ -519,6 +555,7 @@ export function planShiftSync(
       notes,
       sessionsStartAt,
       sessionsEndAt,
+      ...(label !== undefined ? { label } : {}),
     });
   }
 
@@ -531,7 +568,11 @@ export function planShiftSync(
       );
       plan.cancel.push({
         shiftId: shift.id,
-        reason: fromHours ? 'Opening hours removed' : 'Momence sessions removed',
+        reason: slotOf(shift)
+          ? 'Shift slot removed'
+          : fromHours
+            ? 'Opening hours removed'
+            : 'Momence sessions removed',
       });
     } else if (shift.sync_flag !== 'sessions_cancelled') {
       plan.flag.push({ shiftId: shift.id, flag: 'sessions_cancelled' });

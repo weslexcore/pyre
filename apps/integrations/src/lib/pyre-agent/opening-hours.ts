@@ -1,6 +1,6 @@
 // Pyre Agent and the opening hours, for someone who manages the schedule:
-// read the core hours and one-off days (with their ids), propose changing
-// them, and propose new shifts. Both proposals are pending Pyre Agent actions
+// read the core hours, shift slots and one-off days (with their ids), propose
+// changing them, and propose new shifts. Both proposals are pending Pyre Agent actions
 // like any other: nothing changes until the person presses Apply, which
 // replays the dashboard's own calls as them (/api/admin/opening-hours,
 // /api/admin/shifts), so the same checks, change log and sync run as if they
@@ -12,11 +12,14 @@ import {
   DOW_LABELS,
   describeCoreHours,
   describeScheduleEvent,
+  describeShiftSlot,
   formatClock,
   parseCoreHoursInput,
   parseDayOfWeek,
   parseScheduleEventInput,
+  parseShiftSlotInput,
   type ScheduleEvent,
+  type ShiftSlot,
   timeToMinutes,
   todayEastern,
 } from '@pyre/schedule-core';
@@ -24,6 +27,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   loadCoreHours,
   loadScheduleEvents,
+  loadShiftSlots,
   OPENING_HOURS_API,
   OPENING_HOURS_HREF,
 } from '@/lib/schedule/core-hours';
@@ -51,6 +55,51 @@ type Checked =
 
 const fail = (error: string): { ok: false; error: string } => ({ ok: false, error });
 
+interface RosterPerson {
+  id: string;
+  name: string;
+  email: string | null;
+}
+
+async function loadRoster(db: SupabaseClient): Promise<RosterPerson[]> {
+  const { data, error } = await db
+    .from('staff')
+    .select('id, display_name, email')
+    .eq('active', true)
+    .order('display_name');
+  if (error) throw new Error(`roster: ${error.message}`);
+  return ((data ?? []) as Array<{ id: string; display_name: string; email: string | null }>).map(
+    (p) => ({ id: p.id, name: p.display_name, email: p.email })
+  );
+}
+
+/** People by full name, email, or a first name only one person has → staff ids. */
+export function resolveRegulars(
+  roster: RosterPerson[],
+  names: unknown
+): { ok: true; ids: string[] } | { ok: false; error: string } {
+  if (!Array.isArray(names)) return fail('regulars must be a list of names');
+  const ids: string[] = [];
+  for (const raw of names) {
+    const name = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+    if (!name) continue;
+    const exact =
+      roster.find((p) => p.email?.toLowerCase() === name) ??
+      roster.find((p) => p.name.toLowerCase() === name);
+    const byFirst = roster.filter((p) => p.name.toLowerCase().split(/\s+/)[0] === name);
+    const person = exact ?? (byFirst.length === 1 ? byFirst[0] : null);
+    if (!person) {
+      return fail(
+        byFirst.length > 1
+          ? `"${String(raw)}" could be ${byFirst.map((p) => p.name).join(' or ')}; use the full name`
+          : `Nobody on the active roster is called "${String(raw)}"`
+      );
+    }
+    if (!ids.includes(person.id)) ids.push(person.id);
+  }
+  return { ok: true, ids };
+}
+
 /** The opening hours as the agent reads them: every core span and the one-off days ahead. */
 export async function openingHoursForAgent(
   db: SupabaseClient,
@@ -60,14 +109,17 @@ export async function openingHoursForAgent(
   const settings = await getScheduleSettings();
   const from = input.from && /^\d{4}-\d{2}-\d{2}$/.test(input.from) ? input.from : today;
   const to = input.to && /^\d{4}-\d{2}-\d{2}$/.test(input.to) ? input.to : addDays(from, 120);
-  const [coreHours, events] = await Promise.all([
+  const [coreHours, slots, roster, events] = await Promise.all([
     loadCoreHours(db),
+    loadShiftSlots(db),
+    loadRoster(db),
     loadScheduleEvents(db, from, to),
   ]);
+  const names = Object.fromEntries(roster.map((p) => [p.id, p.name]));
   return {
     url: OPENING_HOURS_HREF,
     explanation:
-      "Core hours are when the doors are open in a regular week; shifts are planned from them with set-up time before and shutdown after, merged with anything booked in Momence. Open events add hours on a date; closed events remove that day's core hours (all day without times) but never a Momence booking.",
+      "Core hours are when the doors are open in a regular week. A weekday with shift slots gets exactly those shifts (each slot's times, head count and regulars, the people who usually work it); a weekday without slots gets shifts padded from its hours with set-up time before and shutdown after. Anything booked in Momence outside them still gets a shift. Open events add hours on a date; closed events remove that day's core hours and the slots they mostly cover (all of them when all day), but never a Momence booking.",
     planningHorizonDays: settings.planningHorizonDays,
     shiftsPlannedThrough: addDays(today, settings.planningHorizonDays),
     week: [1, 2, 3, 4, 5, 6, 0].map((day) => ({
@@ -75,6 +127,9 @@ export async function openingHoursForAgent(
       hours: coreHours
         .filter((r) => r.dayOfWeek === day)
         .map((r) => ({ id: r.id, line: describeCoreHours(r) })),
+      shiftSlots: slots
+        .filter((s) => s.dayOfWeek === day)
+        .map((s) => ({ id: s.id, line: describeShiftSlot(s, names) })),
     })),
     events: events.map((e) => ({ id: e.id, line: describeScheduleEvent(e) })),
   };
@@ -94,6 +149,10 @@ function overlaps(spans: Array<{ opensAt: string; closesAt: string }>): boolean 
  *   { op: 'addEvent', date, kind, title, startsAt?, endsAt?, staffNeeded? }
  *   { op: 'updateEvent', id, ...fields to change }
  *   { op: 'removeEvent', id }
+ *   { op: 'addSlot', day, label, startsAt, endsAt, staffNeeded?, regulars?, notes?, startsOn?, endsOn? }
+ *   { op: 'updateSlot', id, ...fields to change }
+ *   { op: 'removeSlot', id }
+ * Regulars are named (full name, email, or an unambiguous first name).
  */
 export async function checkOpeningHoursChange(
   db: SupabaseClient,
@@ -106,11 +165,15 @@ export async function checkOpeningHoursChange(
   if (changes.length > MAX_CHANGES) return fail(`At most ${MAX_CHANGES} changes at once`);
 
   const today = todayEastern();
-  const [coreHours, events] = await Promise.all([
+  const [coreHours, events, slots, roster] = await Promise.all([
     loadCoreHours(db),
     loadScheduleEvents(db, addDays(today, -1)),
+    loadShiftSlots(db),
+    loadRoster(db),
   ]);
   const hoursById = new Map<string, CoreHoursRule>(coreHours.map((r) => [r.id, r]));
+  const slotsById = new Map<string, ShiftSlot>(slots.map((r) => [r.id, r]));
+  const names = Object.fromEntries(roster.map((p) => [p.id, p.name]));
   const eventsById = new Map<string, ScheduleEvent>(events.map((e) => [e.id, e]));
 
   const steps: ApplyStep[] = [];
@@ -241,9 +304,61 @@ export async function checkOpeningHoursChange(
         details.push(`Remove ${describeScheduleEvent(event)}`);
         break;
       }
+      case 'addSlot':
+      case 'updateSlot': {
+        const before =
+          change.op === 'updateSlot'
+            ? typeof change.id === 'string'
+              ? slotsById.get(change.id)
+              : undefined
+            : null;
+        if (change.op === 'updateSlot' && !before) {
+          return fail(`${where}: no shift slot with that id; read get_opening_hours again`);
+        }
+        let regularStaffIds = before?.regularStaffIds ?? [];
+        if (change.regulars !== undefined) {
+          const resolved = resolveRegulars(roster, change.regulars);
+          if (!resolved.ok) return fail(`${where}: ${resolved.error}`);
+          regularStaffIds = resolved.ids;
+        }
+        const { op: _op, id: _id, regulars: _regulars, day, ...rest } = change;
+        const parsed = parseShiftSlotInput({
+          ...(before ?? {}),
+          ...rest,
+          ...(day !== undefined ? { dayOfWeek: day } : {}),
+          regularStaffIds,
+        });
+        if (typeof parsed === 'string') return fail(`${where}: ${parsed}`);
+        const slot: ShiftSlot = { id: before?.id ?? '', ...parsed };
+        steps.push({
+          method: 'POST',
+          path: OPENING_HOURS_API,
+          body: before
+            ? { action: 'update-slot', id: before.id, ...parsed }
+            : { action: 'create-slot', ...parsed },
+        });
+        details.push(
+          before
+            ? `Change shift slot ${describeShiftSlot(before, names)} → ${describeShiftSlot(slot, names)}`
+            : `Add shift slot ${describeShiftSlot(slot, names)}`
+        );
+        break;
+      }
+      case 'removeSlot': {
+        const slot = typeof change.id === 'string' ? slotsById.get(change.id) : undefined;
+        if (!slot)
+          return fail(`${where}: no shift slot with that id; read get_opening_hours again`);
+        steps.push({
+          method: 'POST',
+          path: OPENING_HOURS_API,
+          body: { action: 'delete-slot', id: slot.id },
+        });
+        details.push(`Remove shift slot ${describeShiftSlot(slot, names)}`);
+        break;
+      }
       default:
         return fail(
-          `${where}: op must be setDay, addHours, removeHours, addEvent, updateEvent, or removeEvent`
+          `${where}: op must be setDay, addHours, removeHours, addEvent, updateEvent, removeEvent, addSlot, updateSlot, or removeSlot`
         );
     }
   }

@@ -4,6 +4,9 @@
 // the sync (api/admin/opening-hours), and the answer says what it did to the
 // board. Times are the hours the doors are open; the sync adds the set-up
 // lead before and the shutdown after, as it does for Momence sessions.
+// Each day can also hold shift slots: the exact shifts to run that day (time,
+// head count, the people who usually work it). A day with slots gets its
+// shifts from them instead of from padding its hours.
 
 import {
   type CoreHoursRule,
@@ -11,6 +14,8 @@ import {
   MAX_PLANNING_HORIZON_DAYS,
   MIN_PLANNING_HORIZON_DAYS,
   type ScheduleEvent,
+  type ShiftSlot,
+  timeToMinutes,
 } from '@pyre/schedule-core';
 import { useState } from 'react';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
@@ -34,8 +39,15 @@ interface SyncSummary {
   flagged: number;
 }
 
+interface RosterPerson {
+  id: string;
+  name: string;
+}
+
 interface HoursState {
   coreHours: CoreHoursRule[];
+  slots: ShiftSlot[];
+  roster: RosterPerson[];
   events: ScheduleEvent[];
   planningHorizonDays: number;
   horizonEnd: string;
@@ -96,6 +108,8 @@ export function OpeningHours() {
       if (res.coreHours && res.events) {
         setData({
           coreHours: res.coreHours,
+          slots: res.slots ?? data?.slots ?? [],
+          roster: res.roster ?? data?.roster ?? [],
           events: res.events,
           planningHorizonDays: res.planningHorizonDays ?? data?.planningHorizonDays ?? 56,
           horizonEnd: res.horizonEnd ?? data?.horizonEnd ?? '',
@@ -133,9 +147,10 @@ export function OpeningHours() {
             Core hours
           </h2>
           <p className="font-mono text-xs text-white/50">
-            When the doors are open in a regular week. Shifts are planned from these through{' '}
-            {fmtDate(data.horizonEnd)}, with set-up time before and shutdown after, alongside
-            anything booked in Momence.
+            When the doors are open in a regular week, and the shifts that staff each day. Shifts
+            are planned through {fmtDate(data.horizonEnd)}. A day with shift slots gets exactly
+            those shifts; a day without them gets shifts padded from its hours (set-up before,
+            shutdown after). Anything booked in Momence outside them still gets covered.
           </p>
         </div>
         <ul className="divide-y divide-white/5">
@@ -144,9 +159,19 @@ export function OpeningHours() {
               key={day}
               day={day}
               rules={data.coreHours.filter((r) => r.dayOfWeek === day)}
+              slots={(data.slots ?? []).filter((s) => s.dayOfWeek === day)}
+              roster={data.roster ?? []}
               busy={busy}
               onAdd={(fields) => post({ action: 'create-hours', dayOfWeek: day, ...fields })}
               onDelete={(id) => post({ action: 'delete-hours', id })}
+              onSaveSlot={(fields, id) =>
+                post(
+                  id
+                    ? { action: 'update-slot', id, ...fields }
+                    : { action: 'create-slot', dayOfWeek: day, ...fields }
+                )
+              }
+              onDeleteSlot={(id) => post({ action: 'delete-slot', id })}
             />
           ))}
         </ul>
@@ -217,16 +242,25 @@ export function OpeningHours() {
 function DayRow({
   day,
   rules,
+  slots,
+  roster,
   busy,
   onAdd,
   onDelete,
+  onSaveSlot,
+  onDeleteSlot,
 }: {
   day: number;
   rules: CoreHoursRule[];
+  slots: ShiftSlot[];
+  roster: RosterPerson[];
   busy: boolean;
   onAdd: (fields: Record<string, unknown>) => Promise<boolean>;
   onDelete: (id: string) => Promise<boolean>;
+  onSaveSlot: (fields: Record<string, unknown>, id?: string) => Promise<boolean>;
+  onDeleteSlot: (id: string) => Promise<boolean>;
 }) {
+  const [editingSlot, setEditingSlot] = useState<string | 'new' | null>(null);
   const [adding, setAdding] = useState(false);
   const [opensAt, setOpensAt] = useState('16:00');
   const [closesAt, setClosesAt] = useState('20:00');
@@ -281,7 +315,55 @@ function DayRow({
             Add hours
           </button>
         )}
+        {editingSlot === null && (
+          <button type="button" className={buttonClass} onClick={() => setEditingSlot('new')}>
+            Add shift slot
+          </button>
+        )}
       </div>
+      {(slots.length > 0 || editingSlot === 'new') && (
+        <ul className="space-y-1.5 sm:pl-26">
+          {slots.map((slot) =>
+            editingSlot === slot.id ? (
+              <li key={slot.id}>
+                <SlotEditor
+                  slot={slot}
+                  roster={roster}
+                  busy={busy}
+                  onCancel={() => setEditingSlot(null)}
+                  onSave={async (fields) => {
+                    const ok = await onSaveSlot(fields, slot.id);
+                    if (ok) setEditingSlot(null);
+                  }}
+                />
+              </li>
+            ) : (
+              <SlotRow
+                key={slot.id}
+                slot={slot}
+                roster={roster}
+                busy={busy}
+                onEdit={() => setEditingSlot(slot.id)}
+                onDelete={() => void onDeleteSlot(slot.id)}
+              />
+            )
+          )}
+          {editingSlot === 'new' && (
+            <li>
+              <SlotEditor
+                slot={null}
+                roster={roster}
+                busy={busy}
+                onCancel={() => setEditingSlot(null)}
+                onSave={async (fields) => {
+                  const ok = await onSaveSlot(fields);
+                  if (ok) setEditingSlot(null);
+                }}
+              />
+            </li>
+          )}
+        </ul>
+      )}
       {adding && (
         <div className="flex flex-wrap items-end gap-2 pl-0 sm:pl-26">
           <label>
@@ -525,5 +607,219 @@ function HorizonSetting({
         {message && <span className="font-mono text-xs text-white/60">{message}</span>}
       </div>
     </section>
+  );
+}
+
+function lengthLabel(startsAt: string, endsAt: string): string {
+  const minutes = timeToMinutes(endsAt) - timeToMinutes(startsAt);
+  if (minutes <= 0) return '';
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return m === 0 ? `${h}h` : `${h}h ${m}m`;
+}
+
+function slotBounds(slot: ShiftSlot): string | null {
+  if (slot.startsOn && slot.endsOn) return `${slot.startsOn} to ${slot.endsOn}`;
+  if (slot.startsOn) return `from ${slot.startsOn}`;
+  if (slot.endsOn) return `until ${slot.endsOn}`;
+  return null;
+}
+
+function SlotRow({
+  slot,
+  roster,
+  busy,
+  onEdit,
+  onDelete,
+}: {
+  slot: ShiftSlot;
+  roster: RosterPerson[];
+  busy: boolean;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
+  const names = slot.regularStaffIds.map(
+    (id) => roster.find((p) => p.id === id)?.name ?? 'Former staff'
+  );
+  return (
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded border border-[var(--pyre-gold)]/20 bg-[var(--pyre-gold)]/[0.04] px-3 py-2">
+      <span className="font-mono text-xs font-bold text-[var(--pyre-creme)]">{slot.label}</span>
+      <span className="font-mono text-xs text-white/70">
+        {formatClock(slot.startsAt)}–{formatClock(slot.endsAt)}
+        <span className="ml-1 text-white/40">({lengthLabel(slot.startsAt, slot.endsAt)})</span>
+      </span>
+      <span className="font-mono text-xs text-white/60">needs {slot.staffNeeded}</span>
+      <span className="font-mono text-xs text-white/60">
+        {names.length ? `usually ${names.join(', ')}` : 'no regulars'}
+      </span>
+      {slotBounds(slot) && (
+        <span className="font-mono text-xs text-white/40">({slotBounds(slot)})</span>
+      )}
+      {slot.notes && <span className="min-w-0 flex-1 text-xs text-white/50">{slot.notes}</span>}
+      <span className="ml-auto flex gap-1.5">
+        <button type="button" className={buttonClass} disabled={busy} onClick={onEdit}>
+          Edit
+        </button>
+        <button type="button" className={buttonClass} disabled={busy} onClick={onDelete}>
+          Remove
+        </button>
+      </span>
+    </li>
+  );
+}
+
+function SlotEditor({
+  slot,
+  roster,
+  busy,
+  onSave,
+  onCancel,
+}: {
+  slot: ShiftSlot | null;
+  roster: RosterPerson[];
+  busy: boolean;
+  onSave: (fields: Record<string, unknown>) => Promise<void>;
+  onCancel: () => void;
+}) {
+  const [label, setLabel] = useState(slot?.label ?? '');
+  const [startsAt, setStartsAt] = useState(slot?.startsAt ?? '14:30');
+  const [endsAt, setEndsAt] = useState(slot?.endsAt ?? '20:30');
+  const [staffNeeded, setStaffNeeded] = useState(String(slot?.staffNeeded ?? 2));
+  const [regulars, setRegulars] = useState<string[]>(slot?.regularStaffIds ?? []);
+  const [notes, setNotes] = useState(slot?.notes ?? '');
+  const [startsOn, setStartsOn] = useState(slot?.startsOn ?? '');
+  const [endsOn, setEndsOn] = useState(slot?.endsOn ?? '');
+
+  const toggle = (id: string) =>
+    setRegulars((list) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]));
+  const length = lengthLabel(startsAt, endsAt);
+
+  return (
+    <div className="space-y-2 rounded border border-white/10 bg-white/[0.03] p-3">
+      <div className="flex flex-wrap items-end gap-2">
+        <label>
+          <span className={microLabelClass}>Shift name</span>
+          <input
+            className={`${compactInputClass} w-36`}
+            maxLength={40}
+            placeholder="Morning"
+            value={label}
+            onChange={(e) => setLabel(e.target.value)}
+          />
+        </label>
+        <label>
+          <span className={microLabelClass}>Starts</span>
+          <input
+            type="time"
+            className={compactInputClass}
+            value={startsAt}
+            onChange={(e) => setStartsAt(e.target.value)}
+          />
+        </label>
+        <label>
+          <span className={microLabelClass}>Ends</span>
+          <input
+            type="time"
+            className={compactInputClass}
+            value={endsAt}
+            onChange={(e) => setEndsAt(e.target.value)}
+          />
+        </label>
+        <span className="pb-2 font-mono text-xs text-white/50">
+          {length || 'ends before it starts'}
+        </span>
+        <label>
+          <span className={microLabelClass}>People needed</span>
+          <input
+            type="number"
+            min={0}
+            max={20}
+            inputMode="numeric"
+            className={`${compactInputClass} w-20`}
+            value={staffNeeded}
+            onChange={(e) => setStaffNeeded(e.target.value)}
+          />
+        </label>
+        <label>
+          <span className={microLabelClass}>From (optional)</span>
+          <input
+            type="date"
+            className={compactInputClass}
+            value={startsOn}
+            onChange={(e) => setStartsOn(e.target.value)}
+          />
+        </label>
+        <label>
+          <span className={microLabelClass}>Until (optional)</span>
+          <input
+            type="date"
+            className={compactInputClass}
+            value={endsOn}
+            onChange={(e) => setEndsOn(e.target.value)}
+          />
+        </label>
+      </div>
+      <div>
+        <span className={microLabelClass}>Usually worked by</span>
+        <div className="mt-1 flex flex-wrap gap-1.5">
+          {roster.map((person) => {
+            const on = regulars.includes(person.id);
+            return (
+              <button
+                key={person.id}
+                type="button"
+                aria-pressed={on}
+                onClick={() => toggle(person.id)}
+                className={`rounded border px-2 py-1 font-mono text-xs transition-colors ${
+                  on
+                    ? 'border-[var(--pyre-gold)] bg-[var(--pyre-gold)]/15 text-[var(--pyre-gold)]'
+                    : 'border-white/10 bg-white/5 text-white/60 hover:border-white/30 hover:text-white'
+                }`}
+              >
+                {person.name}
+              </button>
+            );
+          })}
+        </div>
+        <p className="mt-1 font-mono text-[10px] text-white/40">
+          The AI drafter puts them on this shift first when they are free. Nobody is added
+          automatically.
+        </p>
+      </div>
+      <label className="block">
+        <span className={microLabelClass}>Notes (optional)</span>
+        <input
+          className={`${compactInputClass} w-full`}
+          maxLength={500}
+          placeholder="Opening crew: sauna on by 7, plunge check"
+          value={notes}
+          onChange={(e) => setNotes(e.target.value)}
+        />
+      </label>
+      <div className="flex gap-2">
+        <button
+          type="button"
+          className={goldButtonClass}
+          disabled={busy || !label.trim() || !length}
+          onClick={() =>
+            void onSave({
+              label: label.trim(),
+              startsAt,
+              endsAt,
+              staffNeeded: Number(staffNeeded),
+              regularStaffIds: regulars,
+              notes: notes.trim() || null,
+              startsOn: startsOn || null,
+              endsOn: endsOn || null,
+            })
+          }
+        >
+          Save slot
+        </button>
+        <button type="button" className={buttonClass} onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </div>
   );
 }
