@@ -1756,6 +1756,18 @@ export function ScheduleBoard() {
                     <h2 className="flex flex-wrap items-center gap-2 font-mono text-sm font-bold uppercase tracking-wide text-white/70">
                       {formatChipDate(date)}
                       <ScheduleDayEvents events={eventsOn(data?.scheduleEvents, date)} />
+                      <DayOnCall
+                        date={date}
+                        shifts={allShifts}
+                        staff={data?.staff ?? []}
+                        staffById={staffById}
+                        selfId={selfId}
+                        canManage={canManage}
+                        busy={busy}
+                        run={run}
+                        draftOnCall={draftOnCall}
+                        onCallDrift={onCallDrift}
+                      />
                       {beyondHorizon && !dayConfirmed && (
                         <span
                           className="rounded bg-[var(--pyre-red)]/20 px-2 py-0.5 text-[10px] tracking-wide text-[var(--pyre-red)]"
@@ -1901,56 +1913,6 @@ export function ScheduleBoard() {
                                   title="Still tentative — can change until the week locks"
                                 >
                                   ≈ tentative
-                                </span>
-                              )}
-                              {shift.status === 'active' &&
-                                !shift.is_draft &&
-                                (shift.on_call_staff_id ? (
-                                  <span
-                                    className={`rounded px-2 py-0.5 font-mono text-xs ${
-                                      shift.on_call_staff_id === selfId
-                                        ? 'bg-[var(--pyre-gold)]/20 text-[var(--pyre-gold)]'
-                                        : 'bg-white/10 text-white/70'
-                                    }`}
-                                    title={`On call for the whole day${shift.on_call_manual ? ' (picked by hand)' : ''}`}
-                                  >
-                                    {shift.on_call_staff_id === selfId
-                                      ? "you're on call"
-                                      : `on call: ${staffById.get(shift.on_call_staff_id)?.display_name ?? '?'}`}
-                                  </span>
-                                ) : (
-                                  canManage &&
-                                  shift.shift_date >= todayLocal() && (
-                                    <span
-                                      className="rounded bg-white/5 px-2 py-0.5 font-mono text-xs text-white/40"
-                                      title="Nobody is on call yet — use Auto on-call, or pick someone under Edit"
-                                    >
-                                      no on-call
-                                    </span>
-                                  )
-                                ))}
-                              {draftOnCall.has(shift.id) && (
-                                <span
-                                  className="rounded bg-[var(--pyre-blue)]/25 px-2 py-0.5 font-mono text-xs text-[var(--pyre-creme)]"
-                                  title="Who the AI draft would put on call. It takes effect when the draft is approved, worked out again from whatever was accepted."
-                                >
-                                  draft on call:{' '}
-                                  {draftOnCall.get(shift.id)?.staffId
-                                    ? (staffById.get(draftOnCall.get(shift.id)?.staffId ?? '')
-                                        ?.display_name ?? '?')
-                                    : 'nobody free'}
-                                </span>
-                              )}
-                              {onCallDrift.has(shift.id) && (
-                                <span
-                                  className="rounded bg-[var(--pyre-gold)]/20 px-2 py-0.5 font-mono text-xs text-[var(--pyre-gold)]"
-                                  title="Someone on call is working this day, so they should take it — run Auto on-call to update"
-                                >
-                                  on-call:{' '}
-                                  {(onCallDrift.get(shift.id) ?? [])
-                                    .map((id) => staffById.get(id)?.display_name ?? '?')
-                                    .join(' / ')}{' '}
-                                  is working
                                 </span>
                               )}
                               {noLead && (
@@ -3529,10 +3491,6 @@ function ShiftDetail({
         </div>
       )}
 
-      {canManage && editMode && shift.status === 'active' && !shift.is_draft && (
-        <OnCallPicker shift={shift} staff={data.staff} busy={busy} run={run} />
-      )}
-
       {canManage && editMode && candidates.length > 0 && shift.status === 'active' && (
         <div>
           <p className="mb-1.5 font-mono text-xs uppercase tracking-wide text-white/40">
@@ -3705,84 +3663,168 @@ function ShiftDetail({
   );
 }
 
+/** Every shift on a date, changed the same way (on-call is held per day). */
+const withDate =
+  (date: string, change: (shift: BoardShift) => BoardShift) =>
+  (board: BoardData): BoardData => ({
+    ...board,
+    shifts: board.shifts.map((shift) => (shift.shift_date === date ? change(shift) : shift)),
+  });
+
 /**
- * Who's on call for the shift's day, in edit mode — on-call covers the whole
- * day, so a change here applies to every shift that day. "Auto" hands the day
- * to the rule (what Auto on-call fills); a name or "Nobody" picks by hand,
- * which the auto action then leaves alone.
+ * Who's on call for a day, in the day's heading — on-call is held for the
+ * whole day, not shift by shift (it's stored on every live shift that day,
+ * which the route keeps in step). Everyone sees who it is; a schedule
+ * manager clicks it to pick: "Auto" hands the day to the rule (what Auto
+ * on-call fills), a name or "Nobody" picks by hand, which the auto action
+ * then leaves alone. The draft's on-call and a drift from the rule sit
+ * beside it.
  */
-function OnCallPicker({
-  shift,
+function DayOnCall({
+  date,
+  shifts,
   staff,
+  staffById,
+  selfId,
+  canManage,
   busy,
   run,
+  draftOnCall,
+  onCallDrift,
 }: {
-  shift: BoardShift;
+  date: string;
+  shifts: BoardShift[];
   staff: StaffRow[];
+  staffById: Map<string, StaffRow>;
+  selfId: string | null;
+  canManage: boolean;
   busy: boolean;
   run: BoardRun;
+  draftOnCall: Map<string, OnCallRecommendation>;
+  onCallDrift: Map<string, string[]>;
 }) {
+  const [picking, setPicking] = useState(false);
+  // Opening the picker puts the focus on it, so it can be read and closed by keyboard.
+  const selectRef = useRef<HTMLSelectElement>(null);
+  useEffect(() => {
+    if (picking) selectRef.current?.focus();
+  }, [picking]);
+  // The day's live shifts all carry the same on-call; any one speaks for the day.
+  const live = shifts.filter((s) => s.status === 'active' && !s.is_draft);
+  const day = live[0] ?? null;
+  const draft = shifts.map((s) => draftOnCall.get(s.id)).find(Boolean) ?? null;
+  const drift = live.map((s) => onCallDrift.get(s.id)).find(Boolean) ?? null;
+  if (!day && !draft) return null;
+
+  const onCall = day?.on_call_staff_id ?? null;
+  const nameOf = (id: string) => staffById.get(id)?.display_name ?? '?';
   const people = onCallPeople(staff);
-  const value = shift.on_call_manual ? (shift.on_call_staff_id ?? 'none') : 'auto';
-  const autoName =
-    !shift.on_call_manual && shift.on_call_staff_id
-      ? staff.find((s) => s.id === shift.on_call_staff_id)?.display_name
-      : null;
-  return (
-    <div className="flex flex-wrap items-center gap-2">
-      <label
-        htmlFor={`on-call-${shift.id}`}
-        className="font-mono text-xs uppercase tracking-wide text-white/40"
-      >
-        On call (all day)
-      </label>
-      <select
-        id={`on-call-${shift.id}`}
-        className={`${inputClass} w-auto`}
-        value={value}
-        disabled={busy}
-        onChange={(e) => {
-          const next = e.target.value;
-          void run(
-            () =>
-              api(
-                'PATCH',
-                '/api/admin/shift-on-call',
-                next === 'auto'
-                  ? { id: shift.id, auto: true }
-                  : { id: shift.id, staffId: next === 'none' ? null : next }
-              ),
-            // Back on auto, the rule's pick arrives with the reload.
-            withShift(shift.id, (s) => ({
+  const value = day?.on_call_manual ? (onCall ?? 'none') : 'auto';
+  const autoName = !day?.on_call_manual && onCall ? nameOf(onCall) : null;
+
+  const pick = (next: string) => {
+    if (!day) return;
+    setPicking(false);
+    void run(
+      () =>
+        api(
+          'PATCH',
+          '/api/admin/shift-on-call',
+          next === 'auto'
+            ? { id: day.id, auto: true }
+            : { id: day.id, staffId: next === 'none' ? null : next }
+        ),
+      // Back on auto, the rule's pick arrives with the reload.
+      withDate(date, (s) =>
+        s.status === 'active' && !s.is_draft
+          ? {
               ...s,
               on_call_manual: next !== 'auto',
               on_call_staff_id:
                 next === 'auto' ? s.on_call_staff_id : next === 'none' ? null : next,
-            }))
-          );
-        }}
-      >
-        <option value="auto">Auto{autoName ? ` (${autoName})` : ''}</option>
-        {people.map((p) => (
-          <option key={p.id} value={p.id}>
-            {p.display_name}
-          </option>
+            }
+          : s
+      )
+    );
+  };
+
+  const chipTone =
+    onCall && onCall === selfId
+      ? 'bg-[var(--pyre-gold)]/20 text-[var(--pyre-gold)]'
+      : onCall
+        ? 'bg-white/10 text-white/70'
+        : 'bg-white/5 text-white/40';
+  const chipText = onCall
+    ? onCall === selfId
+      ? "you're on call"
+      : `on call: ${nameOf(onCall)}`
+    : 'no on-call';
+  const showChip = Boolean(day) && (onCall || (canManage && date >= todayLocal()));
+
+  return (
+    <>
+      {showChip &&
+        (canManage && picking ? (
+          <select
+            aria-label={`Who's on call on ${date}`}
+            className="rounded border border-white/20 bg-[var(--pyre-black)] px-1.5 py-0.5 font-mono text-[10px] normal-case tracking-normal text-[var(--pyre-creme)]"
+            value={value}
+            disabled={busy}
+            ref={selectRef}
+            onBlur={() => setPicking(false)}
+            onChange={(e) => pick(e.target.value)}
+          >
+            <option value="auto">Auto{autoName ? ` (${autoName})` : ''}</option>
+            {people.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.display_name}
+              </option>
+            ))}
+            {/* A hand-picked person who has since lost the flag stays selectable
+                as the current value rather than silently reading as Auto. */}
+            {day?.on_call_manual && onCall && !people.some((p) => p.id === onCall) && (
+              <option value={onCall}>{nameOf(onCall)}</option>
+            )}
+            <option value="none">Nobody</option>
+          </select>
+        ) : canManage ? (
+          <button
+            type="button"
+            className={`rounded px-2 py-0.5 text-[10px] tracking-wide ${chipTone} hover:ring-1 hover:ring-white/30`}
+            title={`${onCall ? 'On call for the whole day' : 'Nobody is on call yet'}${
+              day?.on_call_manual ? ' (picked by hand)' : ''
+            } — click to choose`}
+            disabled={busy}
+            onClick={() => setPicking(true)}
+          >
+            {chipText}
+            {day?.on_call_manual ? ' ✎' : ''}
+          </button>
+        ) : (
+          <span
+            className={`rounded px-2 py-0.5 text-[10px] tracking-wide ${chipTone}`}
+            title="On call for the whole day"
+          >
+            {chipText}
+          </span>
         ))}
-        {/* A hand-picked person who has since lost the flag stays selectable
-            as the current value rather than silently reading as Auto. */}
-        {shift.on_call_manual &&
-          shift.on_call_staff_id &&
-          !people.some((p) => p.id === shift.on_call_staff_id) && (
-            <option value={shift.on_call_staff_id}>
-              {staff.find((s) => s.id === shift.on_call_staff_id)?.display_name ?? '?'}
-            </option>
-          )}
-        <option value="none">Nobody</option>
-      </select>
-      {shift.on_call_manual && (
-        <span className="font-mono text-[10px] text-white/40">picked by hand</span>
+      {draft && (
+        <span
+          className="rounded bg-[var(--pyre-blue)]/25 px-2 py-0.5 text-[10px] tracking-wide text-[var(--pyre-creme)]"
+          title="Who the AI draft would put on call. It takes effect when the draft is approved, worked out again from whatever was accepted."
+        >
+          draft on call: {draft.staffId ? nameOf(draft.staffId) : 'nobody free'}
+        </span>
       )}
-    </div>
+      {drift && (
+        <span
+          className="rounded bg-[var(--pyre-gold)]/20 px-2 py-0.5 text-[10px] tracking-wide text-[var(--pyre-gold)]"
+          title="Someone on call is working this day, so they should take it — run Auto on-call to update"
+        >
+          on-call: {drift.map(nameOf).join(' / ')} is working
+        </span>
+      )}
+    </>
   );
 }
 
