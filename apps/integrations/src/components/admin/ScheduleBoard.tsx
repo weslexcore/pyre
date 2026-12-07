@@ -1797,6 +1797,27 @@ export function ScheduleBoard() {
                           Confirm day
                         </button>
                       )}
+                      {/* Undo a hand confirmation. Only past the horizon: inside it the
+                          date alone sets the day in stone, so clearing would change nothing. */}
+                      {canManage &&
+                        calendarView &&
+                        beyondHorizon &&
+                        shifts.some((s) => s.confirmed_at) && (
+                          <button
+                            type="button"
+                            className={buttonClass}
+                            disabled={busy}
+                            title="Hand this day back to tentative: it can change again until the week locks, and stays out of subscribed calendars until then"
+                            onClick={() =>
+                              void setConfirmed(
+                                shifts.filter((s) => s.confirmed_at).map((s) => s.id),
+                                false
+                              )
+                            }
+                          >
+                            Back to tentative
+                          </button>
+                        )}
                       {canManage && calendarView && (
                         <button
                           type="button"
