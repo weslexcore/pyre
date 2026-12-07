@@ -707,6 +707,9 @@ function SlotEditor({
             onChange={(e) => setLabel(e.target.value)}
           />
         </label>
+      </div>
+      {/* The length sits in a fixed-width box so From and Until hold still as it changes. */}
+      <div className="flex flex-wrap items-end gap-2">
         <label>
           <span className={microLabelClass}>Starts</span>
           <input
@@ -725,21 +728,9 @@ function SlotEditor({
             onChange={(e) => setEndsAt(e.target.value)}
           />
         </label>
-        <span className="pb-2 font-mono text-xs text-white/50">
+        <span className="w-40 shrink-0 whitespace-nowrap pb-2 font-mono text-xs text-white/50">
           {length || 'ends before it starts'}
         </span>
-        <label>
-          <span className={microLabelClass}>People needed</span>
-          <input
-            type="number"
-            min={0}
-            max={20}
-            inputMode="numeric"
-            className={`${compactInputClass} w-20`}
-            value={staffNeeded}
-            onChange={(e) => setStaffNeeded(e.target.value)}
-          />
-        </label>
         <label>
           <span className={microLabelClass}>From (optional)</span>
           <input
@@ -759,6 +750,18 @@ function SlotEditor({
           />
         </label>
       </div>
+      <label className="block">
+        <span className={microLabelClass}>People needed</span>
+        <input
+          type="number"
+          min={0}
+          max={20}
+          inputMode="numeric"
+          className={`${compactInputClass} w-20`}
+          value={staffNeeded}
+          onChange={(e) => setStaffNeeded(e.target.value)}
+        />
+      </label>
       <div>
         <span className={microLabelClass}>Usually worked by</span>
         <div className="mt-1 flex flex-wrap gap-1.5">
