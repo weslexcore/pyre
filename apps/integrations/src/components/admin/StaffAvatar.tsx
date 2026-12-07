@@ -3,10 +3,14 @@
 // photo, colour and name come from the staff directory AdminLayout writes
 // into the page (lib/client/staffDirectory). Someone not on the roster
 // still gets a badge, coloured from their email.
+//
+// Where a page holds the staff row but not the email (the schedule board
+// hides emails from people who don't manage it), pass `staff` instead: the
+// badge is drawn from the row's own photo and colour.
 
 import { useState } from 'react';
 import { useStaffEntry } from '@/lib/client/staffDirectory';
-import { avatarColorFor, initialOf } from '@/lib/staff/avatar';
+import { avatarColorFor, avatarSrc, initialOf } from '@/lib/staff/avatar';
 
 export type AvatarSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl';
 
@@ -20,12 +24,15 @@ const SIZES: Record<AvatarSize, string> = {
 
 export function StaffAvatar({
   email,
+  staff,
   name,
   size = 'sm',
   ring = false,
   className = '',
 }: {
   email: string | null | undefined;
+  /** The person's staff row, for a badge without an email to look up. */
+  staff?: { id: string; avatar_path: string | null; avatar_color: string | null } | null;
   /** Shown when the directory has no name for them (or no email is known). */
   name?: string | null;
   size?: AvatarSize;
@@ -35,7 +42,8 @@ export function StaffAvatar({
 }) {
   const entry = useStaffEntry(email);
   const label = entry?.name || name?.trim() || email?.split('@')[0] || '';
-  const src = entry?.src ?? null;
+  const src = entry ? entry.src : staff ? avatarSrc(staff) : null;
+  const color = entry?.color ?? avatarColorFor(staff?.avatar_color, email ?? staff?.id ?? label);
   // A photo that fails to load (deleted, signed out) falls back to the initial.
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const showPhoto = src !== null && failedSrc !== src;
@@ -44,11 +52,7 @@ export function StaffAvatar({
     <span
       aria-hidden="true"
       title={label || undefined}
-      style={
-        showPhoto
-          ? undefined
-          : { backgroundColor: entry?.color ?? avatarColorFor(null, email ?? label) }
-      }
+      style={showPhoto ? undefined : { backgroundColor: color }}
       className={`inline-flex shrink-0 select-none items-center justify-center overflow-hidden rounded-full font-semibold leading-none text-white ${
         ring ? 'ring-2 ring-[var(--pyre-black)]' : ''
       } ${SIZES[size]} ${className}`}
