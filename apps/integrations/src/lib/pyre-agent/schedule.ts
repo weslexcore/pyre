@@ -138,7 +138,7 @@ export async function loadScheduleDraft(
       .eq('is_draft', true),
     db
       .from('shift_assignments')
-      .select('id, shift_id, staff_id, starts_at, ends_at, duties')
+      .select('id, shift_id, staff_id, starts_at, ends_at, duties, notes')
       .eq('proposal_id', proposal.id)
       .eq('is_draft', true),
     db
@@ -165,6 +165,7 @@ export async function loadScheduleDraft(
     starts_at: string;
     ends_at: string;
     duties: string[] | null;
+    notes: string | null;
   }[];
   const draftDuties = (duties ?? []) as {
     id: string;
@@ -216,7 +217,7 @@ export async function loadScheduleDraft(
       kind: 'assignment',
       date: shift?.shift_date ?? '',
       person,
-      line: `${shift ? `${fmtDay(shift.shift_date)} · ${shift.label}` : 'Unknown shift'} ${fmtTime(a.starts_at)}–${fmtTime(a.ends_at)} · ${person}${jobs.length ? ` (${jobs.join(', ')})` : ''}`,
+      line: `${shift ? `${fmtDay(shift.shift_date)} · ${shift.label}` : 'Unknown shift'} ${fmtTime(a.starts_at)}–${fmtTime(a.ends_at)} · ${person}${jobs.length ? ` (${jobs.join(', ')})` : ''}${a.notes ? ` · Note: ${a.notes}` : ''}`,
       ...(draftShiftIds.has(a.shift_id) ? { newShiftRef: `shift:${a.shift_id}` } : {}),
     });
   }

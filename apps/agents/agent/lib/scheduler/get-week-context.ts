@@ -364,6 +364,9 @@ export const getWeekContextTool = defineTool({
         // Jobs already spoken for on this shift, so a draft doesn't hand the
         // same one to two people.
         duties: a.duties,
+        // A note already left for this person here, so a draft doesn't
+        // repeat it on someone else.
+        note: a.notes ?? null,
       })),
       // Live assignments the day before and after the week, for the rest
       // rule: an evening close on the Sunday before rules out a Monday open,

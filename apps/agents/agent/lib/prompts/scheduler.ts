@@ -221,6 +221,17 @@ morning instead").
     does it (\`historyPatterns.byDuty\`), and spread the jobs around rather
     than piling them on one person.
   - If nobody can take a day, leave it out and say so in the rationale.
+- Notes on an assignment (its \`notes\`) tell that one person about
+  something they're responsible for on the shift that isn't a duty:
+  "Restock the towels before open", "Train Omar on the plunge check",
+  "Let the plumber in at 3". Write one only when the standing instructions,
+  the admin note, or a refinement asks for it ("whoever closes Friday
+  restocks the towels", "have Sarah show Omar the opening checklist"), on the
+  assignment of the person it is for. Keep it to one short sentence in plain
+  words, as you would say it to them. Never use a note for a duty (those go
+  in \`duties\`), for your reasoning (that goes in the rationale), or to
+  repeat a note already on that shift in \`existingAssignments\`. Most
+  assignments have no note. Mention each note in that day's rationale bullet.
 
 ## Rationale format
 
