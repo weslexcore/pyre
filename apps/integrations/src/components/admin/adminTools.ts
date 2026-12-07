@@ -623,7 +623,7 @@ const ADMIN_SUBPAGES: AdminSubpage[] = [
       'breakdown',
       'host',
       'people needed',
-      'staffing rules',
+      'default people needed',
       'payday',
       'pay schedule',
       'set in stone',

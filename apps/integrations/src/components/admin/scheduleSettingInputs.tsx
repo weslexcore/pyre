@@ -108,3 +108,56 @@ export function DaysSetting({
     </label>
   );
 }
+
+/**
+ * A head-count schedule setting: like DaysSetting, with its own unit word
+ * ("people") — saves on blur or Enter, snaps back when out of range.
+ */
+export function CountSetting({
+  label,
+  value,
+  min,
+  max,
+  disabled,
+  onSave,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  disabled: boolean;
+  onSave: (count: number) => Promise<string | null>;
+}) {
+  const [draft, setDraft] = useState(String(value));
+  useEffect(() => setDraft(String(value)), [value]);
+
+  const commit = () => {
+    const count = Number(draft);
+    if (!Number.isInteger(count) || count < min || count > max) {
+      setDraft(String(value));
+      return;
+    }
+    if (count !== value) void onSave(count);
+  };
+
+  return (
+    <label className="flex flex-wrap items-center gap-2 font-mono text-xs text-white/70">
+      <input
+        type="number"
+        min={min}
+        max={max}
+        step={1}
+        inputMode="numeric"
+        className={`${inputClass} w-20`}
+        value={draft}
+        disabled={disabled}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') e.currentTarget.blur();
+        }}
+      />
+      {draft === '1' ? 'person' : 'people'} — {label.toLowerCase()}
+    </label>
+  );
+}

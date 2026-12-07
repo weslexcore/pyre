@@ -2253,7 +2253,7 @@ function ShiftForm({
         <p className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-white/40">
           {shift.staff_needed_manual ? (
             <>
-              People needed was set by hand — the staffing rules leave it alone.
+              People needed was set by hand — the sync leaves it alone.
               <button
                 type="button"
                 className="underline hover:text-white"
@@ -2265,11 +2265,11 @@ function ShiftForm({
                   );
                 }}
               >
-                Use the rules again
+                Use the automatic count again
               </button>
             </>
           ) : (
-            'People needed comes from the staffing rules; changing it here keeps your number.'
+            'People needed comes from the shift slot or the default on the settings page; changing it here keeps your number.'
           )}
         </p>
       )}

@@ -15,20 +15,27 @@ import {
 import type { APIRoute } from 'astro';
 import { assertSameOrigin, requireAdmin } from '@/lib/auth/admin';
 import { json } from '@/lib/http/route';
+import { actorFromGate } from '@/lib/schedule/change-log';
 import {
   getScheduleSettings,
+  MAX_DEFAULT_STAFF_NEEDED,
+  parseSettingCount,
   parseSettingDays,
   parseSettingMinutes,
+  SCHEDULE_COUNT_SETTING_KEYS,
   SCHEDULE_DAY_SETTING_KEYS,
   SCHEDULE_MINUTE_SETTING_KEYS,
   SCHEDULE_SETTING_KEYS,
+  type ScheduleCountSettingKey,
   type ScheduleDaySettingKey,
   type ScheduleMinuteSettingKey,
   type ScheduleSettingKey,
+  setScheduleCountSetting,
   setScheduleDaySetting,
   setScheduleMinuteSetting,
   setScheduleSetting,
 } from '@/lib/schedule/settings';
+import { syncShifts } from '@/lib/schedule/sync';
 
 export const prerender = false;
 
@@ -89,11 +96,38 @@ export const POST: APIRoute = async ({ cookies, request }) => {
     return json({ settings: await getScheduleSettings() });
   }
 
+  if (typeof key === 'string' && (SCHEDULE_COUNT_SETTING_KEYS as readonly string[]).includes(key)) {
+    const count = parseSettingCount(body.count);
+    if (count === null) {
+      return json(
+        { error: `count must be a whole number from 0 to ${MAX_DEFAULT_STAFF_NEEDED}` },
+        400
+      );
+    }
+    const { error } = await setScheduleCountSetting(
+      key as ScheduleCountSettingKey,
+      count,
+      updatedBy
+    );
+    if (error) return json({ error }, 500);
+    // Re-plan straight away so the board's counts follow the new default.
+    let sync: { staffingUpdated: number } | { error: string };
+    try {
+      sync = {
+        staffingUpdated: (await syncShifts({ actor: actorFromGate(gate) })).staffingUpdated,
+      };
+    } catch (e) {
+      sync = { error: e instanceof Error ? e.message : 'Sync failed' };
+    }
+    return json({ settings: await getScheduleSettings(), sync });
+  }
+
   if (typeof key !== 'string' || !(SCHEDULE_SETTING_KEYS as readonly string[]).includes(key)) {
     const keys = [
       ...SCHEDULE_SETTING_KEYS,
       ...SCHEDULE_MINUTE_SETTING_KEYS,
       ...SCHEDULE_DAY_SETTING_KEYS,
+      ...SCHEDULE_COUNT_SETTING_KEYS,
     ];
     return json({ error: `key must be one of: ${keys.join(', ')}` }, 400);
   }

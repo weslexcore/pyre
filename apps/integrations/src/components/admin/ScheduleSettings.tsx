@@ -27,8 +27,7 @@ import { sendJson } from '@/lib/client/api';
 import { invalidateJson, useCachedJson } from '@/lib/client/cachedJson';
 import { OpeningHours } from './OpeningHours';
 import { ShiftDutiesManager } from './ShiftDutiesManager';
-import { StaffingRulesSettings } from './StaffingRulesSettings';
-import { DaysSetting, MinutesSetting } from './scheduleSettingInputs';
+import { CountSetting, DaysSetting, MinutesSetting } from './scheduleSettingInputs';
 
 const SETTINGS_URL = '/api/admin/schedule-settings';
 
@@ -40,6 +39,7 @@ interface Settings {
   leaveAfterMin: number;
   confirmedHorizonDays: number;
   planningHorizonDays: number;
+  defaultStaffNeeded: number;
 }
 
 const SECTIONS = [
@@ -166,9 +166,18 @@ export function ScheduleSettings({ isAdmin }: { isAdmin: boolean }) {
           <>
             <Card
               title="People needed"
-              description="How many people each shift needs, by rule. Rules are checked top to bottom and the first one that fits a shift sets its count; leave a condition empty to match anything. A shift slot's own count, or one set by hand on a shift, wins over the rules."
+              description="Shifts from a shift slot use the slot's own count, and extra open hours can set theirs. Every other shift (padded from a day's hours when it has no slots, or covering a Momence booking outside every slot) needs this many. A count changed by hand on a shift keeps it."
             >
-              <StaffingRulesSettings onSaved={() => invalidateJson('/api/admin/schedule-board')} />
+              {adminSettings((s) => (
+                <CountSetting
+                  label="On a shift without its own count"
+                  value={s.defaultStaffNeeded}
+                  min={0}
+                  max={20}
+                  disabled={busy}
+                  onSave={(count) => save({ key: 'default_staff_needed', count })}
+                />
+              ))}
             </Card>
             <Card
               title="Shift hours"
