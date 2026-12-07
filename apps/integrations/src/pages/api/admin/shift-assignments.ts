@@ -200,14 +200,18 @@ export const PATCH: APIRoute = async ({ cookies, request }) => {
       summary: `Updated ${await staffNameOf(db, assignment.staff_id)}'s assignment on ${shiftDescription(shift)}: ${summarizeDiff(diff)}`,
       details: diff,
     });
+    // Only a change to their hours is news for the person: duties and notes
+    // are shown on the board, the Monday email and their calendar, and
+    // re-arranging them (often a pill at a time) shouldn't fill the inbox.
     // A draft being edited is accepted below, and that notice says "added".
-    if (shift && !existing.is_draft) {
+    const hoursChanged = 'starts_at' in diff.after || 'ends_at' in diff.after;
+    if (shift && !existing.is_draft && hoursChanged) {
       await notifyAssignmentChange(db, {
         change: 'updated',
         shift,
         staffId: assignment.staff_id,
         assignment,
-        detail: noticeDetail(diff),
+        detail: hoursDetail(diff),
         actorEmail: actor.email,
       });
     }
@@ -345,19 +349,10 @@ export const DELETE: APIRoute = async ({ cookies, request, url }) => {
   return json({ ok: true });
 };
 
-/**
- * What the person's inbox notice says changed. A note reads as the note
- * itself ("Note: restock towels"); everything else as the change log has it.
- */
-function noticeDetail(diff: { before: Record<string, unknown>; after: Record<string, unknown> }) {
-  const { notes: noteAfter, ...afterRest } = diff.after;
-  const { notes: _noteBefore, ...beforeRest } = diff.before;
-  const parts: string[] = [];
-  if (Object.keys(afterRest).length > 0) {
-    parts.push(summarizeDiff({ before: beforeRest, after: afterRest }));
-  }
-  if ('notes' in diff.after) {
-    parts.push(typeof noteAfter === 'string' && noteAfter ? `Note: ${noteAfter}` : 'Note removed');
-  }
-  return parts.join('; ');
+/** What the person's inbox notice says changed: their hours only. */
+function hoursDetail(diff: { before: Record<string, unknown>; after: Record<string, unknown> }) {
+  const keys = ['starts_at', 'ends_at'].filter((key) => key in diff.after);
+  const pick = (row: Record<string, unknown>) =>
+    Object.fromEntries(keys.map((key) => [key, row[key]]));
+  return summarizeDiff({ before: pick(diff.before), after: pick(diff.after) });
 }
