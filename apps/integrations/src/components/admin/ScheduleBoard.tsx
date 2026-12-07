@@ -2717,17 +2717,6 @@ function ShiftDetail({
                       h{isSelf && ' · waiting for approval'}
                     </span>
                   )}
-                  {a.notes && (
-                    <span
-                      className="rounded bg-[var(--pyre-gold)]/10 px-1.5 py-0.5 text-xs text-[var(--pyre-creme)]"
-                      title={`A note for ${isSelf ? 'you' : 'them'} on this shift`}
-                    >
-                      <span className="font-mono text-[10px] uppercase tracking-wide text-[var(--pyre-gold)]">
-                        Note
-                      </span>{' '}
-                      {a.notes}
-                    </span>
-                  )}
                   <span className="ml-auto flex items-center gap-2">
                     {isSelf && !a.is_draft && canChangeHours && !hoursChange && (
                       <button
@@ -3154,6 +3143,18 @@ function ShiftDetail({
                       </span>
                     )}
                   </div>
+                )}
+                {/* The note sits under their duties: what else is theirs on this shift. */}
+                {a.notes && (
+                  <p
+                    className="mt-1 text-xs text-[var(--pyre-creme)]"
+                    title={`A note for ${isSelf ? 'you' : 'them'} on this shift`}
+                  >
+                    <span className="mr-1.5 rounded bg-[var(--pyre-gold)]/10 px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wide text-[var(--pyre-gold)]">
+                      Note
+                    </span>
+                    {a.notes}
+                  </p>
                 )}
                 {editing && (
                   <AssignmentEditor
