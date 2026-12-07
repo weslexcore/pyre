@@ -778,10 +778,10 @@ export function ScheduleBoard() {
   // live). Only shifts whose on-call the draft would change are listed;
   // approving the draft re-plans the week from what actually lands.
   const draftOnCall = useMemo(() => {
-    const map = new Map<string, OnCallRecommendation>();
+    const map = new Map<string, OnCallRecommendation & { proposalId: string }>();
     for (const p of data?.proposals ?? []) {
       if (p.status !== 'draft') continue;
-      for (const r of proposalOnCall(p)) map.set(r.shiftId, r);
+      for (const r of proposalOnCall(p)) map.set(r.shiftId, { ...r, proposalId: p.id });
     }
     return map;
   }, [data]);
@@ -3700,7 +3700,7 @@ function DayOnCall({
   canManage: boolean;
   busy: boolean;
   run: BoardRun;
-  draftOnCall: Map<string, OnCallRecommendation>;
+  draftOnCall: Map<string, OnCallRecommendation & { proposalId: string }>;
   onCallDrift: Map<string, string[]>;
 }) {
   const [picking, setPicking] = useState(false);
@@ -3745,6 +3745,46 @@ function DayOnCall({
             }
           : s
       )
+    );
+  };
+
+  // ✓ and ✗ both settle the day by hand — the draft's pick, or the current
+  // one — so approving the draft later doesn't re-run the rule over it, and
+  // the suggestion leaves the board.
+  const decideDraft = (staffId: string | null) => {
+    if (!day || !draft) return;
+    const shiftIds = shifts
+      .filter((s) => draftOnCall.get(s.id)?.proposalId === draft.proposalId)
+      .map((s) => s.id);
+    void run(
+      async () => {
+        const picked = await api('PATCH', '/api/admin/shift-on-call', { id: day.id, staffId });
+        if (picked.error) return picked;
+        return api('POST', '/api/admin/schedule-proposals', {
+          action: 'dismiss-on-call',
+          proposalId: draft.proposalId,
+          shiftIds,
+        });
+      },
+      (board) =>
+        withDate(date, (s) =>
+          s.status === 'active' && !s.is_draft
+            ? { ...s, on_call_manual: true, on_call_staff_id: staffId }
+            : s
+        )({
+          ...board,
+          proposals: (board.proposals ?? []).map((p) =>
+            p.id === draft.proposalId
+              ? {
+                  ...p,
+                  summary: {
+                    ...(p.summary ?? {}),
+                    onCall: proposalOnCall(p).filter((r) => !shiftIds.includes(r.shiftId)),
+                  },
+                }
+              : p
+          ),
+        })
     );
   };
 
@@ -3809,11 +3849,39 @@ function DayOnCall({
           </span>
         ))}
       {draft && (
-        <span
-          className="rounded bg-[var(--pyre-blue)]/25 px-2 py-0.5 text-[10px] tracking-wide text-[var(--pyre-creme)]"
-          title="Who the AI draft would put on call. It takes effect when the draft is approved, worked out again from whatever was accepted."
-        >
-          draft on call: {draft.staffId ? nameOf(draft.staffId) : 'nobody free'}
+        <span className="inline-flex items-center gap-1">
+          <span
+            className="rounded bg-[var(--pyre-blue)]/25 px-2 py-0.5 text-[10px] tracking-wide text-[var(--pyre-creme)]"
+            title="Who the AI draft would put on call. It takes effect when the draft is approved, worked out again from whatever was accepted — or settle it now with ✓ or ✗."
+          >
+            draft on call: {draft.staffId ? nameOf(draft.staffId) : 'nobody free'}
+          </span>
+          {/* Deciding needs a live shift that day to hold the pick; a day of
+              draft-only shifts is settled when the draft is approved. */}
+          {canManage && day && (
+            <>
+              <button
+                type="button"
+                className="rounded border border-[var(--pyre-sage)]/50 px-1.5 text-[10px] text-[var(--pyre-sage)] hover:bg-[var(--pyre-sage)]/20 disabled:opacity-40"
+                title={`Accept: ${draft.staffId ? nameOf(draft.staffId) : 'nobody'} on call for the whole day`}
+                aria-label={`Accept the draft's on-call for ${date}`}
+                disabled={busy}
+                onClick={() => decideDraft(draft.staffId)}
+              >
+                ✓
+              </button>
+              <button
+                type="button"
+                className="rounded border border-[var(--pyre-red)]/50 px-1.5 text-[10px] text-[var(--pyre-red)] hover:bg-[var(--pyre-red)]/20 disabled:opacity-40"
+                title={`Reject: keep ${onCall ? nameOf(onCall) : 'nobody'} on call, even when the draft is approved`}
+                aria-label={`Reject the draft's on-call for ${date}`}
+                disabled={busy}
+                onClick={() => decideDraft(onCall)}
+              >
+                ✗
+              </button>
+            </>
+          )}
         </span>
       )}
       {drift && (
