@@ -1,0 +1,22 @@
+---
+// Opening Hours: the regular week of core hours and the one-off open days and
+// closures the shift sync plans shifts from, so the board can run weeks past
+// what Momence has scheduled. Only for people who schedule; everyone else is
+// sent to the board (UX; /api/admin/opening-hours re-checks
+// requireScheduleManage on every request).
+import { hasScheduleManage } from '@/components/admin/adminTools';
+import { OpeningHours } from '@/components/admin/OpeningHours';
+import ScheduleTabs from '@/components/admin/ScheduleTabs.astro';
+import AdminLayout from '@/layouts/AdminLayout.astro';
+
+const access = Astro.locals.adminAccess ?? null;
+if (!access || !hasScheduleManage(access)) return Astro.redirect('/admin/schedule');
+---
+
+<AdminLayout
+  title="Opening Hours"
+  subtitle="When the doors are open. Shifts are planned from these hours, with set-up before and shutdown after, alongside anything booked in Momence."
+>
+  <ScheduleTabs current="/admin/schedule/opening-hours" />
+  <OpeningHours client:load />
+</AdminLayout>

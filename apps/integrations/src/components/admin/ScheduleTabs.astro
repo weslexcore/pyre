@@ -30,6 +30,8 @@ const tabs = [
   // The duty list is readable by anyone on the schedule, but only worth a tab
   // for the people who assign (and edit) duties.
   ...(canManage ? [{ href: '/admin/schedule/duties', label: 'Duties' }] : []),
+  // The opening hours shifts are planned from: only for the people who schedule.
+  ...(canManage ? [{ href: '/admin/schedule/opening-hours', label: 'Opening Hours' }] : []),
   // Each its own grant: insights aggregates everyone's pay, and the change
   // log names who did what across the whole team.
   ...(access && hasScheduleInsights(access)

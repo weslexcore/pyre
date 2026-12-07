@@ -53,8 +53,11 @@ import {
   getTimesheet,
 } from '../lib/knowledge/schedule-reads';
 import {
+  getOpeningHours,
   getScheduleDraft,
+  proposeOpeningHours,
   proposeScheduleReview,
+  proposeShifts,
   reviseScheduleDraft,
   startScheduleDraft,
 } from '../lib/knowledge/schedule-drafts';
@@ -715,6 +718,102 @@ export default defineDynamic({
           }),
           execute(input, ctx) {
             return reviseScheduleDraft(scopeOf(ctx), ctx.session?.id ?? null, input);
+          },
+        }),
+        get_opening_hours: defineTool({
+          description:
+            'The opening hours the staff schedule is planned from (/admin/schedule/opening-hours): the core hours of a regular week, day by day, and the one-off days ahead (extra open hours, closures), each with its id, plus how far ahead shifts are planned. Times are when the doors are open; shifts add set-up before and shutdown after. Read it before proposing a change. Only for people who manage the schedule.',
+          inputSchema: z.object({
+            from: dateString.optional().describe('First date of one-off days to list; default today.'),
+            to: dateString.optional().describe('Last date; default four months on.'),
+          }),
+          execute(input, ctx) {
+            return getOpeningHours(scopeOf(ctx), input);
+          },
+        }),
+        propose_opening_hours: defineTool({
+          description:
+            "Propose changes to the opening hours, applied together when the person presses Apply; then the shifts are re-planned from them (staffed shifts are flagged, never moved). Each change is one of: setDay (replace a weekday's core hours with exactly these spans; spans [] closes that day; startsOn/endsOn make it a seasonal timetable beside the regular one), addHours (one more span on a weekday), removeHours (by id), addEvent (a dated open span with optional staffNeeded, or a closure, all day without times), updateEvent / removeEvent (by id). Times are 24-hour HH:MM when the doors open and close. Read get_opening_hours first. Only for people who manage the schedule.",
+          inputSchema: z.object({
+            changes: z
+              .array(
+                z.discriminatedUnion('op', [
+                  z.object({
+                    op: z.literal('setDay'),
+                    day: z.string().max(12).describe('Weekday name, e.g. "Wednesday".'),
+                    spans: z
+                      .array(
+                        z.object({
+                          opensAt: z.string().max(5),
+                          closesAt: z.string().max(5),
+                          label: z.string().max(80).optional(),
+                        })
+                      )
+                      .max(6),
+                    startsOn: dateString.optional(),
+                    endsOn: dateString.optional(),
+                  }),
+                  z.object({
+                    op: z.literal('addHours'),
+                    day: z.string().max(12),
+                    opensAt: z.string().max(5),
+                    closesAt: z.string().max(5),
+                    label: z.string().max(80).optional(),
+                    startsOn: dateString.optional(),
+                    endsOn: dateString.optional(),
+                  }),
+                  z.object({ op: z.literal('removeHours'), id: z.string().uuid() }),
+                  z.object({
+                    op: z.literal('addEvent'),
+                    date: dateString,
+                    kind: z.enum(['open', 'closed']),
+                    title: z.string().min(1).max(120),
+                    startsAt: z.string().max(5).optional(),
+                    endsAt: z.string().max(5).optional(),
+                    staffNeeded: z.number().int().min(0).max(20).optional(),
+                    notes: z.string().max(500).optional(),
+                  }),
+                  z.object({
+                    op: z.literal('updateEvent'),
+                    id: z.string().uuid(),
+                    date: dateString.optional(),
+                    title: z.string().min(1).max(120).optional(),
+                    startsAt: z.string().max(5).nullable().optional(),
+                    endsAt: z.string().max(5).nullable().optional(),
+                    staffNeeded: z.number().int().min(0).max(20).nullable().optional(),
+                  }),
+                  z.object({ op: z.literal('removeEvent'), id: z.string().uuid() }),
+                ])
+              )
+              .min(1)
+              .max(30),
+            rationale: z.string().max(600).describe('One line on what this changes, for the person deciding.'),
+          }),
+          execute(input, ctx) {
+            return proposeOpeningHours(scopeOf(ctx), ctx.session?.id ?? null, input);
+          },
+        }),
+        propose_shifts: defineTool({
+          description:
+            "Propose adding one-off shifts to the staff schedule (/admin/schedule) that are not opening hours: a deep clean, a training, a maintenance morning. Each is added with nobody on it, as the board's Add shift does, and the sync never moves it; staff it with a draft. Shifts run at most eight hours. Applied only when the person presses Apply. Only for people who manage the schedule.",
+          inputSchema: z.object({
+            shifts: z
+              .array(
+                z.object({
+                  date: dateString,
+                  label: z.string().min(1).max(40).describe('e.g. "Deep clean", "Training".'),
+                  startsAt: z.string().max(5).describe('24-hour HH:MM.'),
+                  endsAt: z.string().max(5),
+                  staffNeeded: z.number().int().min(0).max(20).optional().describe('Default 2.'),
+                  notes: z.string().max(500).optional(),
+                })
+              )
+              .min(1)
+              .max(30),
+            rationale: z.string().max(600).describe('One line on why, for the person deciding.'),
+          }),
+          execute(input, ctx) {
+            return proposeShifts(scopeOf(ctx), ctx.session?.id ?? null, input);
           },
         }),
         propose_schedule_review: defineTool({

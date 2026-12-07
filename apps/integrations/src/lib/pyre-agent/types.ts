@@ -18,6 +18,8 @@ export const ACTION_KINDS = [
   'inventory_order.update',
   'inventory_order.receive',
   'schedule.review',
+  'opening_hours.change',
+  'schedule_shift.create',
 ] as const;
 export type ActionKind = (typeof ACTION_KINDS)[number];
 
@@ -37,7 +39,11 @@ export const INVENTORY_ACTION_KINDS: readonly ActionKind[] = [
   'inventory_order.receive',
 ];
 /** Confirming or dropping parts of a schedule draft; needs the schedule's manage grant. */
-export const SCHEDULE_ACTION_KINDS: readonly ActionKind[] = ['schedule.review'];
+export const SCHEDULE_ACTION_KINDS: readonly ActionKind[] = [
+  'schedule.review',
+  'opening_hours.change',
+  'schedule_shift.create',
+];
 
 export type ActionStatus = 'pending' | 'applying' | 'applied' | 'dismissed';
 
@@ -53,6 +59,8 @@ export const ACTION_KIND_LABELS: Record<ActionKind, string> = {
   'inventory_order.update': 'Order change',
   'inventory_order.receive': 'Delivery',
   'schedule.review': 'Schedule draft',
+  'opening_hours.change': 'Opening hours',
+  'schedule_shift.create': 'New shifts',
 };
 
 /**

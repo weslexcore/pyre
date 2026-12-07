@@ -7,8 +7,10 @@
 
 import {
   MAX_CONFIRMED_HORIZON_DAYS,
+  MAX_PLANNING_HORIZON_DAYS,
   MAX_SHIFT_BUFFER_MIN,
   MIN_CONFIRMED_HORIZON_DAYS,
+  MIN_PLANNING_HORIZON_DAYS,
 } from '@pyre/schedule-core';
 import type { APIRoute } from 'astro';
 import { assertSameOrigin, requireAdmin } from '@/lib/auth/admin';
@@ -74,14 +76,13 @@ export const POST: APIRoute = async ({ cookies, request }) => {
   }
 
   if (typeof key === 'string' && (SCHEDULE_DAY_SETTING_KEYS as readonly string[]).includes(key)) {
-    const days = parseSettingDays(body.days);
+    const days = parseSettingDays(key as ScheduleDaySettingKey, body.days);
     if (days === null) {
-      return json(
-        {
-          error: `days must be a whole number from ${MIN_CONFIRMED_HORIZON_DAYS} to ${MAX_CONFIRMED_HORIZON_DAYS}`,
-        },
-        400
-      );
+      const [lo, hi] =
+        key === 'planning_horizon_days'
+          ? [MIN_PLANNING_HORIZON_DAYS, MAX_PLANNING_HORIZON_DAYS]
+          : [MIN_CONFIRMED_HORIZON_DAYS, MAX_CONFIRMED_HORIZON_DAYS];
+      return json({ error: `days must be a whole number from ${lo} to ${hi}` }, 400);
     }
     const { error } = await setScheduleDaySetting(key as ScheduleDaySettingKey, days, updatedBy);
     if (error) return json({ error }, 500);

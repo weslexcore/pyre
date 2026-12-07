@@ -8,9 +8,22 @@ import { minutesToTime, timeToMinutes } from './availability';
 import { addDays } from './hours';
 import { easternToUtc, utcToEastern } from './tz';
 
+/**
+ * What a coverage event came from: a Momence session or private appointment,
+ * a core hours span, or a one-off open event (core-hours.ts).
+ */
+export type CoverageKind = 'session' | 'appointment' | 'hours' | 'event';
+
+/** A shift's link back to what it covers (shifts.momence_session_ids). */
+export interface CoverageRef {
+  type: CoverageKind;
+  /** Momence ids are numbers; core hours and event occurrences are text. */
+  id: number | string;
+}
+
 export interface CoverageEvent {
-  kind: 'session' | 'appointment';
-  id: number;
+  kind: CoverageKind;
+  id: number | string;
   title: string;
   /** Local ET wall-clock (converted from Momence UTC before this layer). */
   date: string;
@@ -18,6 +31,8 @@ export interface CoverageEvent {
   endMin: number;
   /** Momence tags on the session (staffing rules can match on them). */
   tags?: string[];
+  /** A head count set on the event itself (a one-off event's), over the staffing rules. */
+  staffNeeded?: number;
 }
 
 export interface WindowOptions {
@@ -59,7 +74,12 @@ export interface CoverageWindow {
   endMin: number;
   label: string;
   staffNeeded: number;
-  sessionRefs: Array<{ type: 'session' | 'appointment'; id: number }>;
+  sessionRefs: CoverageRef[];
+  /**
+   * The highest head count set on a covered event itself (one-off events),
+   * which outranks the staffing rules. Absent when none set one.
+   */
+  staffNeededOverride?: number;
   /**
    * The first session's start, when the window opens for it (the lead before
    * the day's sessions). Null when the window opens at a split cut instead —
@@ -93,6 +113,12 @@ export function labelForWindow(startMin: number, endMin: number): string {
   if (startHour < 10) return endMin - startMin > 6 * 60 ? 'Day' : 'Morning';
   if (startHour < 13.5) return 'Afternoon';
   return 'Evening';
+}
+
+/** Carry an event's own head count onto its window (the highest wins). */
+function applyOverride(window: CoverageWindow, event: CoverageEvent): void {
+  if (event.staffNeeded === undefined) return;
+  window.staffNeededOverride = Math.max(window.staffNeededOverride ?? 0, event.staffNeeded);
 }
 
 /**
@@ -141,6 +167,7 @@ export function deriveCoverageWindows(
           if (!current.tags?.includes(tag)) current.tags?.push(tag);
         }
         eventsOf.get(current)?.push(event);
+        applyOverride(current, event);
       } else {
         current = {
           date,
@@ -154,6 +181,7 @@ export function deriveCoverageWindows(
           titles: [event.title],
           tags: [...new Set(event.tags ?? [])],
         };
+        applyOverride(current, event);
         currentPaddedEnd = paddedEnd;
         currentSessionsEnd = event.endMin;
         dayWindows.push(current);
@@ -205,6 +233,7 @@ export function splitLongWindow(
     ...edges,
     titles: [...new Set(own.map((e) => e.title))],
     tags: [...new Set(own.flatMap((e) => e.tags ?? []))],
+    ...overrideOf(own),
   });
   const first = events.filter((e) => e.startMin < splitMin);
   const second = events.filter((e) => e.startMin >= splitMin);
@@ -226,6 +255,11 @@ export function splitLongWindow(
       maxShiftMin
     ),
   ];
+}
+
+function overrideOf(events: CoverageEvent[]): { staffNeededOverride?: number } {
+  const counts = events.flatMap((e) => (e.staffNeeded === undefined ? [] : [e.staffNeeded]));
+  return counts.length ? { staffNeededOverride: Math.max(...counts) } : {};
 }
 
 /** The shifts.notes column's cap. */
@@ -321,7 +355,7 @@ export interface SyncShiftInput {
   starts_at: string;
   ends_at: string;
   source: 'momence' | 'manual';
-  momence_session_ids: Array<{ type: string; id: number }>;
+  momence_session_ids: Array<{ type: string; id: number | string }>;
   sync_locked: boolean;
   status: 'active' | 'cancelled';
   sync_flag: 'sessions_cancelled' | 'times_changed' | null;
@@ -370,7 +404,7 @@ export interface SyncPlan {
   staffing: Array<{ shiftId: string; staffNeeded: number }>;
 }
 
-const refKey = (ref: { type: string; id: number }) => `${ref.type}:${ref.id}`;
+const refKey = (ref: { type: string; id: number | string }) => `${ref.type}:${ref.id}`;
 
 // Midnight as 23:59, like the window columns — minutesToTime would wrap it to 00:00.
 const minutesOrNull = (min: number | null) =>
@@ -492,7 +526,13 @@ export function planShiftSync(
   for (const shift of candidates) {
     if (matchedShiftIds.has(shift.id) || shift.status === 'cancelled') continue;
     if (shift.assignmentCount === 0 && !shift.sync_locked) {
-      plan.cancel.push({ shiftId: shift.id, reason: 'Momence sessions removed' });
+      const fromHours = shift.momence_session_ids.some(
+        (ref) => ref.type === 'hours' || ref.type === 'event'
+      );
+      plan.cancel.push({
+        shiftId: shift.id,
+        reason: fromHours ? 'Opening hours removed' : 'Momence sessions removed',
+      });
     } else if (shift.sync_flag !== 'sessions_cancelled') {
       plan.flag.push({ shiftId: shift.id, flag: 'sessions_cancelled' });
     }

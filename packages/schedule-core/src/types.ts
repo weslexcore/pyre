@@ -110,7 +110,7 @@ export interface ShiftRow {
 	 */
 	staff_needed_manual?: boolean;
 	source: "momence" | "manual";
-	momence_session_ids: Array<{ type: string; id: number }>;
+	momence_session_ids: Array<{ type: string; id: number | string }>;
 	sync_locked: boolean;
 	notes: string | null;
 	status: "active" | "cancelled";

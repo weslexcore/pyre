@@ -27,7 +27,9 @@ export type ChangeEntityType =
   /** Who is trained on a duty (staff_duty_training). */
   | 'duty_training'
   /** A teammate's offer to swap shifts with someone who asked for a sub. */
-  | 'swap_offer';
+  | 'swap_offer'
+  /** The core hours and one-off open days/closures (/admin/schedule/opening-hours). */
+  | 'opening_hours';
 
 export type ChangeAction =
   | 'create'
@@ -69,7 +71,7 @@ export function actorFromGate(gate: AdminGate): ChangeActor {
 }
 
 export const AGENT_ACTOR: ChangeActor = { kind: 'agent', email: null, label: 'Scheduling agent' };
-export const SYNC_ACTOR: ChangeActor = { kind: 'system', email: null, label: 'Momence sync' };
+export const SYNC_ACTOR: ChangeActor = { kind: 'system', email: null, label: 'Shift sync' };
 
 export async function logScheduleChange(
   db: SupabaseClient,

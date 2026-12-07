@@ -13,7 +13,9 @@ import {
   CONFIRMED_HORIZON_DAYS,
   DEFAULT_ARRIVE_BEFORE_MIN,
   DEFAULT_LEAVE_AFTER_MIN,
+  DEFAULT_PLANNING_HORIZON_DAYS,
   isValidConfirmedHorizonDays,
+  isValidPlanningHorizonDays,
   MAX_SHIFT_BUFFER_MIN,
   type ShiftBufferSettings,
 } from '@pyre/schedule-core';
@@ -26,8 +28,14 @@ export type ScheduleSettingKey = (typeof SCHEDULE_SETTING_KEYS)[number];
 export const SCHEDULE_MINUTE_SETTING_KEYS = ['arrive_before_min', 'leave_after_min'] as const;
 export type ScheduleMinuteSettingKey = (typeof SCHEDULE_MINUTE_SETTING_KEYS)[number];
 
-/** The day-count settings: how far ahead each Monday locks the schedule. */
-export const SCHEDULE_DAY_SETTING_KEYS = ['confirmed_horizon_days'] as const;
+/**
+ * The day-count settings: how far ahead each Monday locks the schedule, and
+ * how far ahead the sync plans shifts from Momence and the opening hours.
+ */
+export const SCHEDULE_DAY_SETTING_KEYS = [
+  'confirmed_horizon_days',
+  'planning_horizon_days',
+] as const;
 export type ScheduleDaySettingKey = (typeof SCHEDULE_DAY_SETTING_KEYS)[number];
 
 export interface ScheduleSettings extends ShiftBufferSettings {
@@ -39,6 +47,8 @@ export interface ScheduleSettings extends ShiftBufferSettings {
   hoursChangesEnabled: boolean;
   /** Days from each Monday the schedule is set in stone; later dates are tentative. */
   confirmedHorizonDays: number;
+  /** Days ahead the shift sync creates shifts (Momence and opening hours). */
+  planningHorizonDays: number;
 }
 
 interface SettingRow {
@@ -86,6 +96,7 @@ export async function getScheduleSettings(): Promise<ScheduleSettings> {
     arriveBeforeMin: rows.arrive_before_min?.minutes ?? DEFAULT_ARRIVE_BEFORE_MIN,
     leaveAfterMin: rows.leave_after_min?.minutes ?? DEFAULT_LEAVE_AFTER_MIN,
     confirmedHorizonDays: rows.confirmed_horizon_days?.days ?? CONFIRMED_HORIZON_DAYS,
+    planningHorizonDays: rows.planning_horizon_days?.days ?? DEFAULT_PLANNING_HORIZON_DAYS,
   };
 }
 
@@ -110,8 +121,9 @@ export function parseSettingMinutes(value: unknown): number | null {
     : null;
 }
 
-/** A day setting's value if it's a whole number of days in range, else null. */
-export function parseSettingDays(value: unknown): number | null {
+/** A day setting's value if it's a whole number of days in that setting's range, else null. */
+export function parseSettingDays(key: ScheduleDaySettingKey, value: unknown): number | null {
+  if (key === 'planning_horizon_days') return isValidPlanningHorizonDays(value) ? value : null;
   return isValidConfirmedHorizonDays(value) ? value : null;
 }
 
@@ -154,8 +166,8 @@ export async function setScheduleMinuteSetting(
 }
 
 /**
- * Save a day setting. Purely a display boundary — moving it re-labels which
- * dates read as set in stone vs tentative; no shift data changes.
+ * Save a day setting. The commitment horizon is purely a display boundary;
+ * the planning horizon takes effect on the next sync run.
  */
 export async function setScheduleDaySetting(
   key: ScheduleDaySettingKey,

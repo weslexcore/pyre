@@ -558,7 +558,9 @@ export interface PyreAgentActionRow {
     | 'inventory_order.create'
     | 'inventory_order.update'
     | 'inventory_order.receive'
-    | 'schedule.review';
+    | 'schedule.review'
+    | 'opening_hours.change'
+    | 'schedule_shift.create';
   summary: string;
   details: string[];
   rationale: string;

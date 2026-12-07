@@ -1166,6 +1166,7 @@ export const CHANGE_ENTITY_TYPES: ChangeEntityType[] = [
   'duty_assignment',
   'duty_training',
   'swap_offer',
+  'opening_hours',
 ];
 
 export interface ChangesInput {
