@@ -103,11 +103,50 @@ describe('buildCoverageWindows', () => {
     expect(notesForWindow(windows[1])).toBe('Yoga');
   });
 
-  it('still covers a session outside every slot with a padded window', () => {
+  it('covers a session outside every slot with a padded window that stops at the slot', () => {
     const windows = buildCoverageWindows([session(3, '21:00', '22:00', 'Late')], [morning, evening], [], THU, THU);
     expect(windows).toHaveLength(3);
-    expect(windows[2]).toMatchObject({ startMin: min('19:30'), endMin: min('22:30'), titles: ['Late'] });
+    // Padding would start it at 19:30, inside the evening slot; it starts when the slot ends.
+    expect(windows[2]).toMatchObject({
+      startMin: min('20:30'),
+      endMin: min('22:30'),
+      titles: ['Late'],
+      sessionsStartMin: null,
+      sessionsEndMin: min('22:00'),
+    });
     expect(windows[2].slotId).toBeUndefined();
+  });
+
+  it('puts a session crossing a slot edge on the slot instead of a second shift', () => {
+    const windows = buildCoverageWindows(
+      [session(5, '20:00', '21:00', 'Sunset'), session(6, '12:00', '15:00', 'Midday')],
+      [morning, evening],
+      [],
+      THU,
+      THU
+    );
+    expect(windows.map((w) => w.label)).toEqual(['Morning', 'Evening']);
+    expect(windows[1].sessionRefs).toContainEqual({ type: 'session', id: 5 });
+    // 12:00–15:00 overlaps the morning by 30 minutes and the evening by 30: the first wins the tie.
+    expect(windows[0].sessionRefs).toContainEqual({ type: 'session', id: 6 });
+  });
+
+  it('never leaves a padded shift overlapping a slot shift', () => {
+    const windows = buildCoverageWindows(
+      [session(7, '13:00', '13:45', 'Gap'), session(8, '21:30', '22:00')],
+      [morning, evening],
+      [],
+      THU,
+      THU
+    );
+    const slotWindows = windows.filter((w) => w.slotId);
+    for (const w of windows.filter((x) => !x.slotId)) {
+      for (const s of slotWindows) expect(w.endMin <= s.startMin || w.startMin >= s.endMin).toBe(true);
+    }
+    expect(windows.find((w) => w.titles.includes('Gap'))).toMatchObject({
+      startMin: min('12:30'),
+      endMin: min('14:30'),
+    });
   });
 
   it('leaves days without slots to the padded windows', () => {
@@ -175,6 +214,25 @@ describe('planShiftSync with slots', () => {
   it('flags rather than cancels a staffed slot shift whose slot was removed', () => {
     const slotShift = shift({ momence_session_ids: [{ type: 'slot', id: `e@${THU}` }], assignmentCount: 2 });
     expect(planShiftSync([], [slotShift]).flag).toEqual([{ shiftId: 's1', flag: 'sessions_cancelled' }]);
+  });
+
+  it('turns two Momence shifts under one slot into the slot shift, cancelling the other', () => {
+    const day = slot({ id: 'd', label: 'Day', startsAt: '09:00', endsAt: '17:00' });
+    const windows = buildCoverageWindows(
+      [session(1, '10:00', '11:00'), session(2, '15:00', '16:00')],
+      [day],
+      [],
+      THU,
+      THU
+    );
+    const old = [
+      shift({ id: 'a', starts_at: '08:30', ends_at: '11:30', momence_session_ids: [{ type: 'session', id: 1 }] }),
+      shift({ id: 'b', starts_at: '13:30', ends_at: '16:30', momence_session_ids: [{ type: 'session', id: 2 }] }),
+    ];
+    const plan = planShiftSync(windows, old);
+    expect(plan.create).toEqual([]);
+    expect(plan.update.map((u) => [u.shiftId, u.startsAt, u.endsAt, u.label])).toEqual([['a', '09:00', '17:00', 'Day']]);
+    expect(plan.cancel).toEqual([{ shiftId: 'b', reason: 'Covered by the Day shift slot' }]);
   });
 
   it('reads the slot id back off a shift', () => {

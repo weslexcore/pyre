@@ -559,20 +559,34 @@ export function planShiftSync(
     });
   }
 
-  // Shifts whose sessions all disappeared (deleted or cancelled in Momence).
+  // The slot shift each session now sits on, so a shift whose sessions moved
+  // onto a slot says so rather than reading as a Momence cancellation.
+  const slotLabelByRef = new Map<string, string>();
+  for (const window of windows) {
+    if (!window.slotId) continue;
+    for (const ref of window.sessionRefs) slotLabelByRef.set(refKey(ref), window.label);
+  }
+
+  // Shifts whose sessions all disappeared (deleted or cancelled in Momence),
+  // or now sit on a shift slot's shift.
   for (const shift of candidates) {
     if (matchedShiftIds.has(shift.id) || shift.status === 'cancelled') continue;
     if (shift.assignmentCount === 0 && !shift.sync_locked) {
       const fromHours = shift.momence_session_ids.some(
         (ref) => ref.type === 'hours' || ref.type === 'event'
       );
+      const coveredBy = shift.momence_session_ids
+        .map((ref) => slotLabelByRef.get(refKey(ref)))
+        .find(Boolean);
       plan.cancel.push({
         shiftId: shift.id,
-        reason: slotOf(shift)
-          ? 'Shift slot removed'
-          : fromHours
-            ? 'Opening hours removed'
-            : 'Momence sessions removed',
+        reason: coveredBy
+          ? `Covered by the ${coveredBy} shift slot`
+          : slotOf(shift)
+            ? 'Shift slot removed'
+            : fromHours
+              ? 'Opening hours removed'
+              : 'Momence sessions removed',
       });
     } else if (shift.sync_flag !== 'sessions_cancelled') {
       plan.flag.push({ shiftId: shift.id, flag: 'sessions_cancelled' });

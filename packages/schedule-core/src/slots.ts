@@ -15,6 +15,7 @@ import {
   type CoverageEvent,
   type CoverageWindow,
   DEFAULT_WINDOW_OPTIONS,
+  labelForWindow,
   deriveCoverageWindows,
   MAX_SHIFT_MIN,
   type WindowOptions,
@@ -114,9 +115,23 @@ export function buildCoverageWindows(
       continue;
     }
     if (event.kind === 'hours') continue;
-    const home = daySlots.find(
-      (s) => timeToMinutes(s.startsAt) <= event.startMin && event.endMin <= timeToMinutes(s.endsAt)
-    );
+    // Any overlap puts a session on the slot (the one it overlaps most): the
+    // slot is that time's shift, and a second padded shift on top of it is
+    // a duplicate, not extra cover.
+    let home: ShiftSlot | null = null;
+    let best = 0;
+    for (const s of daySlots) {
+      const overlap = overlapMin(
+        event.startMin,
+        event.endMin,
+        timeToMinutes(s.startsAt),
+        timeToMinutes(s.endsAt)
+      );
+      if (overlap > best) {
+        best = overlap;
+        home = s;
+      }
+    }
     if (!home) {
       loose.push(event);
       continue;
@@ -152,9 +167,62 @@ export function buildCoverageWindows(
     }
   }
 
-  return [...slotWindows, ...deriveCoverageWindows(loose, options)].sort(
+  // A session outside every slot still gets a padded shift, but the padding
+  // stops at a slot's edge: the slot's crew is already there.
+  const padded = deriveCoverageWindows(loose, options).flatMap((window) => {
+    const daySlots = slotsByDate.get(window.date);
+    return daySlots ? clipAroundSlots(window, daySlots, loose) : [window];
+  });
+
+  return [...slotWindows, ...padded].sort(
     (a, b) => a.date.localeCompare(b.date) || a.startMin - b.startMin
   );
+}
+
+/**
+ * Cut a padded window around the slots on its day. Each remaining piece keeps
+ * the sessions that overlap it, and a piece with none is dropped. A cut edge
+ * is nobody's arrival or departure, so its session edge clears.
+ */
+function clipAroundSlots(
+  window: CoverageWindow,
+  daySlots: ShiftSlot[],
+  events: CoverageEvent[]
+): CoverageWindow[] {
+  let pieces = [{ startMin: window.startMin, endMin: window.endMin }];
+  for (const slot of daySlots) {
+    const s = timeToMinutes(slot.startsAt);
+    const e = timeToMinutes(slot.endsAt);
+    pieces = pieces.flatMap((p) => {
+      if (e <= p.startMin || s >= p.endMin) return [p];
+      return [
+        ...(s > p.startMin ? [{ startMin: p.startMin, endMin: s }] : []),
+        ...(e < p.endMin ? [{ startMin: e, endMin: p.endMin }] : []),
+      ];
+    });
+  }
+  if (pieces.length === 1 && pieces[0].startMin === window.startMin && pieces[0].endMin === window.endMin) {
+    return [window];
+  }
+  const refKeys = new Set(window.sessionRefs.map((r) => `${r.type}:${r.id}`));
+  const own = events.filter((e) => e.date === window.date && refKeys.has(`${e.kind}:${e.id}`));
+  const out: CoverageWindow[] = [];
+  for (const piece of pieces) {
+    const inside = own.filter((e) => overlapMin(e.startMin, e.endMin, piece.startMin, piece.endMin) > 0);
+    if (inside.length === 0) continue;
+    out.push({
+      ...window,
+      startMin: piece.startMin,
+      endMin: piece.endMin,
+      label: labelForWindow(piece.startMin, piece.endMin),
+      sessionRefs: inside.map((e) => ({ type: e.kind, id: e.id })),
+      sessionsStartMin: piece.startMin === window.startMin ? window.sessionsStartMin : null,
+      sessionsEndMin: piece.endMin === window.endMin ? window.sessionsEndMin : null,
+      titles: [...new Set(inside.map((e) => e.title))],
+      tags: [...new Set(inside.flatMap((e) => e.tags ?? []))],
+    });
+  }
+  return out;
 }
 
 /** A slot from an API body (camelCase), or the error to show. */
