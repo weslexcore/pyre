@@ -285,7 +285,7 @@ export default defineDynamic({
         }),
         get_shifts: defineTool({
           description:
-            'The staff schedule (/admin/schedule) for a date window: shifts with date, times, and the crew on each (names, roles, hours), plus the asking staff member\'s own hours by week, their pending shift requests, and open sub requests anyone may claim. Default is their own shifts over the next four weeks; pass an earlier window for past shifts ("how many hours did I work last week"), and who: "everyone" for the whole board ("who is on Saturday", "are there open shifts"). Times are Eastern. Available only when the staff member holds the Schedule page.',
+            'The staff schedule (/admin/schedule) for a date window: shifts with date, times, and the crew on each (names, roles, hours, and any note left for that person on the shift), plus the asking staff member\'s own hours by week, their pending shift requests, and open sub requests anyone may claim. Default is their own shifts over the next four weeks; pass an earlier window for past shifts ("how many hours did I work last week"), and who: "everyone" for the whole board ("who is on Saturday", "are there open shifts"). Times are Eastern. Available only when the staff member holds the Schedule page.',
           inputSchema: z.object({
             from: dateString.optional().describe('Earliest shift date, inclusive (default today).'),
             to: dateString

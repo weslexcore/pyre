@@ -133,6 +133,7 @@ export function buildPersonalEvents(args: {
         // not only when it is.
         formatDuties(dutyCatalog, mine.duties) &&
           `Duties: ${formatDuties(dutyCatalog, mine.duties)}`,
+        mine.notes ? `Note for you: ${mine.notes}` : null,
         coworkers.length > 0
           ? `With: ${coworkers.join(', ')}`
           : 'You are on your own for this one.',

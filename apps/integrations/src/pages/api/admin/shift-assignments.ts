@@ -207,7 +207,7 @@ export const PATCH: APIRoute = async ({ cookies, request }) => {
         shift,
         staffId: assignment.staff_id,
         assignment,
-        detail: summarizeDiff(diff),
+        detail: noticeDetail(diff),
         actorEmail: actor.email,
       });
     }
@@ -344,3 +344,20 @@ export const DELETE: APIRoute = async ({ cookies, request, url }) => {
 
   return json({ ok: true });
 };
+
+/**
+ * What the person's inbox notice says changed. A note reads as the note
+ * itself ("Note: restock towels"); everything else as the change log has it.
+ */
+function noticeDetail(diff: { before: Record<string, unknown>; after: Record<string, unknown> }) {
+  const { notes: noteAfter, ...afterRest } = diff.after;
+  const { notes: _noteBefore, ...beforeRest } = diff.before;
+  const parts: string[] = [];
+  if (Object.keys(afterRest).length > 0) {
+    parts.push(summarizeDiff({ before: beforeRest, after: afterRest }));
+  }
+  if ('notes' in diff.after) {
+    parts.push(typeof noteAfter === 'string' && noteAfter ? `Note: ${noteAfter}` : 'Note removed');
+  }
+  return parts.join('; ');
+}

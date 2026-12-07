@@ -2717,7 +2717,17 @@ function ShiftDetail({
                       h{isSelf && ' · waiting for approval'}
                     </span>
                   )}
-                  {a.notes && <span className="font-mono text-xs text-white/40">{a.notes}</span>}
+                  {a.notes && (
+                    <span
+                      className="rounded bg-[var(--pyre-gold)]/10 px-1.5 py-0.5 text-xs text-[var(--pyre-creme)]"
+                      title={`A note for ${isSelf ? 'you' : 'them'} on this shift`}
+                    >
+                      <span className="font-mono text-[10px] uppercase tracking-wide text-[var(--pyre-gold)]">
+                        Note
+                      </span>{' '}
+                      {a.notes}
+                    </span>
+                  )}
                   <span className="ml-auto flex items-center gap-2">
                     {isSelf && !a.is_draft && canChangeHours && !hoursChange && (
                       <button
@@ -3157,6 +3167,7 @@ function ShiftDetail({
                           starts_at: toTime(fields.startsAt),
                           ends_at: toTime(fields.endsAt),
                           duties: fields.duties,
+                          notes: fields.notes.trim() || null,
                         }))
                       )
                     }
@@ -3816,6 +3827,11 @@ type AssignmentFields = {
   startsAt: string;
   endsAt: string;
   duties: AssignmentDuty[];
+  /**
+   * A note for this person on this shift — something they're responsible
+   * for that isn't a duty ("restock towels", "meet the plumber at 3").
+   */
+  notes: string;
 };
 
 /** How long the editor waits after the last change before saving — long
@@ -3824,7 +3840,7 @@ type AssignmentFields = {
 const ASSIGNMENT_AUTOSAVE_MS = 800;
 
 const assignmentFieldsKey = (f: AssignmentFields) =>
-  JSON.stringify([f.startsAt, f.endsAt, [...f.duties].sort()]);
+  JSON.stringify([f.startsAt, f.endsAt, [...f.duties].sort(), f.notes.trim()]);
 
 type AutosaveStatus =
   | { state: 'idle' | 'pending' | 'saving' | 'saved' }
@@ -3858,6 +3874,7 @@ function AssignmentEditor({
   const [duties, setDuties] = useState<AssignmentDuty[]>(() =>
     normalizeDuties(dutyCatalog, assignment.duties)
   );
+  const [notes, setNotes] = useState(assignment.notes ?? '');
   const mismatches = mismatchedDutyPairs(dutyCatalog, duties);
   // A duty that requires training is only for the people trained on it —
   // one they already hold stays, so it can be seen and taken off.
@@ -3882,6 +3899,7 @@ function AssignmentEditor({
       startsAt: hhmm(assignment.starts_at),
       endsAt: hhmm(assignment.ends_at),
       duties: normalizeDuties(dutyCatalog, assignment.duties),
+      notes: assignment.notes ?? '',
     })
   );
   // The change waiting out the debounce, flushed if the editor unmounts first.
@@ -3902,7 +3920,7 @@ function AssignmentEditor({
   }, []);
 
   useEffect(() => {
-    const fields = { startsAt, endsAt, duties };
+    const fields = { startsAt, endsAt, duties, notes };
     if (assignmentFieldsKey(fields) === savedKeyRef.current) {
       pendingRef.current = null;
       setStatus((s) => (s.state === 'pending' || s.state === 'invalid' ? { state: 'idle' } : s));
@@ -3917,7 +3935,7 @@ function AssignmentEditor({
     setStatus({ state: 'pending' });
     const timer = setTimeout(() => void save(fields), ASSIGNMENT_AUTOSAVE_MS);
     return () => clearTimeout(timer);
-  }, [startsAt, endsAt, duties, save]);
+  }, [startsAt, endsAt, duties, notes, save]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -3982,6 +4000,19 @@ function AssignmentEditor({
           ))}
         </div>
       ))}
+      <label className="block">
+        <span className="font-mono text-[10px] uppercase tracking-wide text-white/40">
+          Note for them on this shift
+        </span>
+        <input
+          className={`${inputClass} mt-1 w-full`}
+          maxLength={500}
+          placeholder="Something they're responsible for that isn't a duty, e.g. restock towels"
+          value={notes}
+          onChange={(e) => setNotes(e.target.value)}
+          aria-label="Note for this person on this shift"
+        />
+      </label>
       <p
         className={`font-mono text-[10px] ${
           status.state === 'error' || status.state === 'invalid'
