@@ -261,6 +261,8 @@ export async function syncShifts(
         sync_flag: null,
         // A shift slot renamed: its shifts follow.
         ...(update.label !== undefined ? { label: update.label } : {}),
+        // Its window is back after the sync cancelled it.
+        ...(update.revive ? { status: 'active' } : {}),
       })
       .eq('id', update.shiftId);
     if (error) throw new Error(error.message);

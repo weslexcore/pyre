@@ -256,3 +256,171 @@ describe('parseShiftSlotInput', () => {
     );
   });
 });
+
+describe('never double-cover', () => {
+  const base = {
+    shift_date: THU,
+    source: 'momence' as const,
+    sync_locked: false,
+    status: 'active' as const,
+    sync_flag: null,
+    is_draft: false,
+    assignmentCount: 0,
+    notes: null,
+    sessions_start_at: null,
+    sessions_end_at: null,
+    staff_needed: 2,
+  };
+  // A slot ending at 4pm, and a Momence session just after it: its padded
+  // window is trimmed to start at 4pm, ending 5:30pm.
+  const morning = slot({ id: 'm', label: 'Day', startsAt: '10:00', endsAt: '16:00' });
+  const windows = () =>
+    buildCoverageWindows([session(1, '16:00', '17:00')], [morning], [], THU, THU);
+
+  it('does not create a shift inside one that stays on the board', () => {
+    expect(windows().map((w) => [w.label, w.startMin, w.endMin])).toContainEqual([
+      'Evening',
+      min('16:00'),
+      min('17:30'),
+    ]);
+    // An existing 11:30–5:30 shift from another slot already covers 4–5:30.
+    const wide = {
+      ...base,
+      id: 'wide',
+      starts_at: '11:30',
+      ends_at: '17:30',
+      momence_session_ids: [{ type: 'slot', id: `other@${THU}` }],
+      assignmentCount: 2,
+      label: 'Wide',
+    };
+    const plan = planShiftSync(windows(), [wide]);
+    expect(plan.create.map((w) => w.label)).toEqual(['Day']);
+  });
+
+  it('still creates it when the covering shift is being cancelled this run', () => {
+    const doomed = {
+      ...base,
+      id: 'doomed',
+      starts_at: '11:30',
+      ends_at: '17:30',
+      momence_session_ids: [{ type: 'slot', id: `gone@${THU}` }],
+      label: 'Old',
+    };
+    const plan = planShiftSync(windows(), [doomed]);
+    expect(plan.cancel.map((c) => c.shiftId)).toEqual(['doomed']);
+    expect(plan.create.map((w) => [w.startMin, w.endMin])).toContainEqual([min('16:00'), min('17:30')]);
+  });
+
+  it('still creates it when an existing shift only grazes it', () => {
+    const grazing = {
+      ...base,
+      id: 'graze',
+      starts_at: '12:00',
+      ends_at: '16:30',
+      source: 'manual' as const,
+      momence_session_ids: [],
+      label: 'Manual',
+    };
+    // 30 of 90 minutes overlap: less than half — but a manual overlap suppresses as before.
+    const plan = planShiftSync(windows(), [{ ...grazing, source: 'momence', momence_session_ids: [{ type: 'slot', id: `x@${THU}` }], assignmentCount: 1 }]);
+    expect(plan.create.map((w) => [w.startMin, w.endMin])).toContainEqual([min('16:00'), min('17:30')]);
+  });
+});
+
+describe('reviving shifts the sync cancelled', () => {
+  const cancelledEvening = {
+    id: 'old',
+    shift_date: THU,
+    starts_at: '14:30',
+    ends_at: '20:30',
+    source: 'momence' as const,
+    momence_session_ids: [{ type: 'hours', id: `h@${THU}#0` }],
+    sync_locked: false,
+    status: 'cancelled' as const,
+    sync_flag: null,
+    is_draft: false,
+    assignmentCount: 0,
+    notes: 'Opening hours removed',
+    sessions_start_at: null,
+    sessions_end_at: null,
+    staff_needed: 2,
+    label: 'Evening',
+  };
+  const evening = slot({ id: 'e', label: 'Evening', startsAt: '14:30', endsAt: '20:30' });
+
+  it('brings back a cancelled shift a new slot takes over', () => {
+    const plan = planShiftSync(buildCoverageWindows([], [evening], [], THU, THU), [cancelledEvening]);
+    expect(plan.create).toEqual([]);
+    expect(plan.update).toEqual([expect.objectContaining({ shiftId: 'old', revive: true })]);
+  });
+
+  it('revives even when nothing else about the shift changed', () => {
+    const already = {
+      ...cancelledEvening,
+      momence_session_ids: [{ type: 'slot', id: `e@${THU}` }],
+      notes: null,
+    };
+    const plan = planShiftSync(buildCoverageWindows([], [evening], [], THU, THU), [already]);
+    expect(plan.update).toEqual([expect.objectContaining({ shiftId: 'old', revive: true })]);
+  });
+
+  it('leaves a shift cancelled by hand alone', () => {
+    const plan = planShiftSync(buildCoverageWindows([], [evening], [], THU, THU), [
+      { ...cancelledEvening, sync_locked: true },
+    ]);
+    expect(plan.update).toEqual([]);
+  });
+
+  it('prefers the live shift over a cancelled one at the same time', () => {
+    const live = { ...cancelledEvening, id: 'live', status: 'active' as const, notes: null };
+    const plan = planShiftSync(buildCoverageWindows([], [evening], [], THU, THU), [cancelledEvening, live]);
+    expect(plan.update.map((u) => u.shiftId)).toEqual(['live']);
+    expect(plan.update[0].revive).toBeUndefined();
+  });
+});
+
+describe('clearing a duplicate already on the board', () => {
+  const shiftBase = {
+    shift_date: THU,
+    source: 'momence' as const,
+    sync_locked: false,
+    status: 'active' as const,
+    sync_flag: null,
+    is_draft: false,
+    notes: null,
+    sessions_start_at: null,
+    sessions_end_at: null,
+    staff_needed: 2,
+  };
+  const day = slot({ id: 'm', label: 'Day', startsAt: '10:00', endsAt: '16:00' });
+  const windows = () => buildCoverageWindows([session(1, '16:00', '17:00')], [day], [], THU, THU);
+  const wide = {
+    ...shiftBase,
+    id: 'wide',
+    starts_at: '11:30',
+    ends_at: '17:30',
+    momence_session_ids: [{ type: 'slot', id: `other@${THU}` }],
+    assignmentCount: 2,
+    label: 'Wide',
+  };
+  const dup = {
+    ...shiftBase,
+    id: 'dup',
+    starts_at: '16:00',
+    ends_at: '17:30',
+    momence_session_ids: [{ type: 'session', id: 1 }],
+    assignmentCount: 0,
+    label: 'Evening',
+  };
+
+  it('cancels the unstaffed 4–5:30 shift inside the 11:30–5:30 one', () => {
+    const plan = planShiftSync(windows(), [wide, dup]);
+    expect(plan.cancel).toContainEqual({ shiftId: 'dup', reason: 'Already covered by another shift' });
+    expect(plan.update.map((u) => u.shiftId)).not.toContain('dup');
+  });
+
+  it('keeps it when someone is on it', () => {
+    const plan = planShiftSync(windows(), [wide, { ...dup, assignmentCount: 1 }]);
+    expect(plan.cancel.map((c) => c.shiftId)).not.toContain('dup');
+  });
+});
