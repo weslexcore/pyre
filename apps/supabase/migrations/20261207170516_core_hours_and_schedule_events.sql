@@ -124,7 +124,8 @@ alter table public.schedule_changes
       entity_type in (
         'shift', 'assignment', 'time_off', 'proposal', 'sync', 'request',
         'sub_request', 'agent_instructions', 'staff_prefs',
-        'duty_assignment', 'duty_training', 'swap_offer', 'opening_hours'
+        'duty_assignment', 'duty_training', 'swap_offer', 'pay_period',
+        'opening_hours'
       )
     );
 
