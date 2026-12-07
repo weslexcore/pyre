@@ -22,6 +22,7 @@ import { requirePage } from '@/lib/auth/admin';
 import {
   getDb,
   type HoursChangeRequestRow,
+  type PayPeriodPaidRow,
   redactCalendarToken,
   type ScheduleDraftMessageRow,
   type ScheduleProposalRow,
@@ -57,6 +58,10 @@ export interface ScheduleBoardPayload {
   stipends: StaffStipendRow[];
   /** Per-week overrides for the shipped stipends. */
   stipendOverrides: StipendOverrideRow[];
+  /** Pay periods overlapping the range that were marked paid on the timesheet. */
+  paidPayPeriods: PayPeriodPaidRow[];
+  /** Admins and schedule:timesheet holders tick pay periods off as paid. */
+  canMarkPaid: boolean;
   /** Open draft proposals covering the range; only with includeDrafts=1, manage-side only. */
   proposals?: ScheduleProposalRow[];
   /** Conversation threads for the returned proposals, keyed by their agent sessions. */
@@ -184,34 +189,43 @@ export const GET: APIRoute = async ({ cookies, url }) => {
     .order('starts_at');
   if (!includeDrafts) shiftsQuery = shiftsQuery.eq('is_draft', false);
 
-  const [staffRes, shiftsRes, timeOffRes, stipendsRes, overridesRes, dutyRes] = await Promise.all([
-    db.from('staff').select('*').order('display_name'),
-    shiftsQuery,
-    db.from('time_off').select('*').order('created_at'),
-    db.from('staff_stipends').select('*').order('created_at'),
-    db.from('stipend_overrides').select('*').order('week_start'),
-    includeDrafts
-      ? db
-          .from('duty_assignments')
-          .select('*')
-          .gte('duty_date', start)
-          .lte('duty_date', end)
-          .order('duty_date')
-      : db
-          .from('duty_assignments')
-          .select('*')
-          .gte('duty_date', start)
-          .lte('duty_date', end)
-          .eq('is_draft', false)
-          .order('duty_date'),
-  ]);
+  const [staffRes, shiftsRes, timeOffRes, stipendsRes, overridesRes, dutyRes, paidRes] =
+    await Promise.all([
+      db.from('staff').select('*').order('display_name'),
+      shiftsQuery,
+      db.from('time_off').select('*').order('created_at'),
+      db.from('staff_stipends').select('*').order('created_at'),
+      db.from('stipend_overrides').select('*').order('week_start'),
+      includeDrafts
+        ? db
+            .from('duty_assignments')
+            .select('*')
+            .gte('duty_date', start)
+            .lte('duty_date', end)
+            .order('duty_date')
+        : db
+            .from('duty_assignments')
+            .select('*')
+            .gte('duty_date', start)
+            .lte('duty_date', end)
+            .eq('is_draft', false)
+            .order('duty_date'),
+      // A period starts at most 13 days before the range's first day.
+      db
+        .from('pay_periods_paid')
+        .select('*')
+        .gte('period_start', addDays(start, -13))
+        .lte('period_start', end)
+        .order('period_start'),
+    ]);
   const firstError =
     staffRes.error ??
     shiftsRes.error ??
     timeOffRes.error ??
     stipendsRes.error ??
     overridesRes.error ??
-    dutyRes.error;
+    dutyRes.error ??
+    paidRes.error;
   if (firstError) return dbError(firstError);
 
   const shifts = (shiftsRes.data ?? []) as Array<ShiftRow & { assignments: ShiftAssignmentRow[] }>;
@@ -499,6 +513,8 @@ export const GET: APIRoute = async ({ cookies, url }) => {
     stipendOverrides: ((overridesRes.data ?? []) as StipendOverrideRow[]).filter((o) =>
       stipendIds.has(o.stipend_id)
     ),
+    paidPayPeriods: (paidRes.data ?? []) as PayPeriodPaidRow[],
+    canMarkPaid: gate.access.isAdmin || canViewPay,
     canManage,
     canViewAllHours,
     canViewPay,

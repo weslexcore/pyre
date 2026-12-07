@@ -28,6 +28,8 @@ export type ChangeEntityType =
   | 'duty_training'
   /** A teammate's offer to swap shifts with someone who asked for a sub. */
   | 'swap_offer'
+  /** A bi-weekly pay period ticked paid (or unpaid) on the timesheet. */
+  | 'pay_period'
   /** The core hours and one-off open days/closures (/admin/schedule/opening-hours). */
   | 'opening_hours';
 
