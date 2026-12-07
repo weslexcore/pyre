@@ -30,19 +30,50 @@ export interface CoreHoursRule {
   notes: string | null;
 }
 
-export type ScheduleEventKind = 'open' | 'closed';
+/**
+ * open adds hours that day; closed takes core hours (and the slots it mostly
+ * covers) away; label only marks the day on the schedule ("Payday").
+ */
+export type ScheduleEventKind = 'open' | 'closed' | 'label';
+
+/** The palette a special day can be drawn in (schedule_events.color). */
+export const SCHEDULE_EVENT_COLORS = ['gold', 'sage', 'red', 'blue', 'purple', 'gray'] as const;
+export type ScheduleEventColor = (typeof SCHEDULE_EVENT_COLORS)[number];
+
+export const REPEAT_UNITS = ['week', 'month', 'year'] as const;
+export type RepeatUnit = (typeof REPEAT_UNITS)[number];
+
+/** What a repeat landing on a weekend or bank holiday does (as paydays always have). */
+export type BusinessDayRule = 'before' | 'after' | 'none';
+
+/** How a special day repeats from its date (repeats.ts expands it). */
+export interface EventRepeat {
+  unit: RepeatUnit;
+  /** Every this many weeks / months / years. */
+  every: number;
+  /** Monthly only: days of the month, 31 = the last day; empty = the start date's day. */
+  daysOfMonth: number[];
+  /** Last date it can land on (inclusive); null = no end. */
+  until: string | null;
+  businessDayRule: BusinessDayRule;
+}
 
 export interface ScheduleEvent {
   id: string;
+  /** The day it happens; for a repeating one, the first day (or, expanded, each day). */
   date: string;
   kind: ScheduleEventKind;
-  /** Both null = all day (closures only). */
+  /** Both null = all day (closures and labels only). */
   startsAt: string | null;
   endsAt: string | null;
   title: string;
   /** 'open' events only: head count over the staffing rules. */
   staffNeeded: number | null;
   notes: string | null;
+  /** Null = the kind's own color (gold open, red closed, gray label). */
+  color?: ScheduleEventColor | null;
+  /** Null = this date only. */
+  repeat?: EventRepeat | null;
 }
 
 /** What a core hours span is called in shift notes when it has no label. */
@@ -190,15 +221,51 @@ export function describeCoreHours(rule: CoreHoursRule): string {
   return `${DOW_LABELS[rule.dayOfWeek]} ${formatClock(rule.opensAt)}–${formatClock(rule.closesAt)}${label}${bounds}`;
 }
 
+const MONTH_NAMES = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+];
+
+function ordinal(n: number): string {
+  if (n >= 31) return 'last day';
+  const suffix = n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th';
+  return `${n}${suffix}`;
+}
+
+/** "every 2 weeks from 2026-12-11", "monthly on the 15th and last day", "yearly on Dec 25". */
+export function describeRepeat(event: Pick<ScheduleEvent, 'date' | 'repeat'>): string | null {
+  const r = event.repeat;
+  if (!r) return null;
+  const every = (unit: string) => (r.every === 1 ? `every ${unit}` : `every ${r.every} ${unit}s`);
+  let text: string;
+  if (r.unit === 'week') {
+    text = `${every('week')} from ${event.date}`;
+  } else if (r.unit === 'month') {
+    const days = r.daysOfMonth.length ? r.daysOfMonth : [Number(event.date.slice(8))];
+    const on = `on the ${days.map(ordinal).join(' and ')}`;
+    text = r.every === 1 ? `monthly ${on}` : `${every('month')} ${on}`;
+  } else {
+    const on = `on ${MONTH_NAMES[Number(event.date.slice(5, 7)) - 1]} ${Number(event.date.slice(8))}`;
+    text = r.every === 1 ? `yearly ${on}` : `${every('year')} ${on}`;
+  }
+  if (r.businessDayRule !== 'none') {
+    text += `, moved to the business day ${r.businessDayRule} a weekend or bank holiday`;
+  }
+  if (r.until) text += `, until ${r.until}`;
+  return text;
+}
+
 export function describeScheduleEvent(event: ScheduleEvent): string {
   const when =
     event.startsAt && event.endsAt
       ? `${formatClock(event.startsAt)}–${formatClock(event.endsAt)}`
       : 'all day';
-  const verb = event.kind === 'open' ? 'Open' : 'Closed';
+  const verb = event.kind === 'open' ? 'Open' : event.kind === 'closed' ? 'Closed' : 'Label';
   const staff =
     event.kind === 'open' && event.staffNeeded !== null ? `, needs ${event.staffNeeded}` : '';
-  return `${event.date} ${verb} ${when}: ${event.title}${staff}`;
+  const repeat = describeRepeat(event);
+  return repeat
+    ? `${verb} ${when}: ${event.title}${staff} (repeats ${repeat})`
+    : `${event.date} ${verb} ${when}: ${event.title}${staff}`;
 }
 
 // --- Parsing (shared by the API routes and the agent proposals) ---
@@ -266,7 +333,9 @@ export function parseScheduleEventInput(raw: unknown): Omit<ScheduleEvent, 'id'>
   const date = optionalDate(body.date, 'date');
   if (date instanceof Error || date === null) return 'date must be a YYYY-MM-DD date';
   const kind = body.kind;
-  if (kind !== 'open' && kind !== 'closed') return "kind must be 'open' or 'closed'";
+  if (kind !== 'open' && kind !== 'closed' && kind !== 'label') {
+    return "kind must be 'open', 'closed' or 'label'";
+  }
   const title = str(body.title);
   if (!title) return 'title is required';
   if (title.length > 120) return 'title must be 120 characters or fewer';
@@ -287,12 +356,57 @@ export function parseScheduleEventInput(raw: unknown): Omit<ScheduleEvent, 'id'>
   if (body.staffNeeded !== undefined && body.staffNeeded !== null && body.staffNeeded !== '') {
     const n = Number(body.staffNeeded);
     if (!Number.isInteger(n) || n < 0 || n > 20) return 'staffNeeded must be a whole number from 0 to 20';
-    if (kind === 'closed') return 'A closure has no staffNeeded';
+    if (kind !== 'open') return 'Only extra open hours have staffNeeded';
     staffNeeded = n;
   }
   const notes = optionalText(body.notes, 'notes', 500);
   if (notes instanceof Error) return notes.message;
-  return { date, kind, startsAt, endsAt, title, staffNeeded, notes };
+  let color: ScheduleEventColor | null = null;
+  if (body.color !== undefined && body.color !== null && body.color !== '') {
+    if (!(SCHEDULE_EVENT_COLORS as readonly unknown[]).includes(body.color)) {
+      return `color must be one of ${SCHEDULE_EVENT_COLORS.join(', ')}`;
+    }
+    color = body.color as ScheduleEventColor;
+  }
+  const repeat = parseRepeat(body.repeat, date);
+  if (typeof repeat === 'string') return repeat;
+  return { date, kind, startsAt, endsAt, title, staffNeeded, notes, color, repeat };
+}
+
+/** A repeat from an API body: null / absent for none, else { unit, every?, daysOfMonth?, until?, businessDayRule? }. */
+function parseRepeat(raw: unknown, date: string): EventRepeat | null | string {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== 'object') return 'repeat must be an object or null';
+  const r = raw as Record<string, unknown>;
+  if (!(REPEAT_UNITS as readonly unknown[]).includes(r.unit)) {
+    return `repeat.unit must be one of ${REPEAT_UNITS.join(', ')}`;
+  }
+  const every = r.every === undefined ? 1 : Number(r.every);
+  if (!Number.isInteger(every) || every < 1 || every > 12) {
+    return 'repeat.every must be a whole number from 1 to 12';
+  }
+  let daysOfMonth: number[] = [];
+  if (r.daysOfMonth !== undefined && r.daysOfMonth !== null) {
+    if (
+      !Array.isArray(r.daysOfMonth) ||
+      r.daysOfMonth.length > 4 ||
+      !r.daysOfMonth.every((d) => Number.isInteger(d) && d >= 1 && d <= 31)
+    ) {
+      return 'repeat.daysOfMonth must be up to 4 days from 1 to 31 (31 = the last day)';
+    }
+    if (r.unit !== 'month' && r.daysOfMonth.length > 0) {
+      return 'repeat.daysOfMonth only applies to a monthly repeat';
+    }
+    daysOfMonth = [...new Set(r.daysOfMonth as number[])].sort((a, b) => a - b);
+  }
+  const until = optionalDate(r.until, 'repeat.until');
+  if (until instanceof Error) return until.message;
+  if (until && until < date) return 'repeat.until must be on or after the date';
+  const rule = r.businessDayRule ?? 'none';
+  if (rule !== 'before' && rule !== 'after' && rule !== 'none') {
+    return "repeat.businessDayRule must be 'before', 'after' or 'none'";
+  }
+  return { unit: r.unit as RepeatUnit, every, daysOfMonth, until, businessDayRule: rule };
 }
 
 /** HH:MM:SS from the DB to HH:MM. */

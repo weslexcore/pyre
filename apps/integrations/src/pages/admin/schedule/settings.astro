@@ -16,7 +16,7 @@ if (!access || !hasScheduleManage(access)) return Astro.redirect('/admin/schedul
 
 <AdminLayout
   title="Schedule Settings"
-  subtitle="Everything that sets up the staff schedule: opening hours and shifts, duties, what employees can do, locking and pay, and the AI drafter."
+  subtitle="Everything that sets up the staff schedule: the AI drafter, opening hours and shifts, special days like closures and Payday, planning ahead, duties, and what employees can do."
 >
   <ScheduleTabs current="/admin/schedule/settings" />
   <ScheduleSettings client:load isAdmin={access.isAdmin} />

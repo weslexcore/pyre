@@ -9,13 +9,14 @@
 // is no staffId parameter, so this can't be pointed at anyone else.
 
 import { randomBytes } from 'node:crypto';
+import { todayEastern } from '@pyre/schedule-core';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { APIRoute } from 'astro';
 import { hasScheduleManage } from '@/components/admin/adminTools';
 import { assertSameOrigin, requirePage } from '@/lib/auth/admin';
 import { getDb, type StaffRow } from '@/lib/db';
 import { dbError, json } from '@/lib/http/route';
-import { getPaySchedule } from '@/lib/schedule/pay-schedule';
+import { loadScheduleEvents } from '@/lib/schedule/core-hours';
 
 export const prerender = false;
 
@@ -52,7 +53,8 @@ async function urlsFor(request: Request, person: StaffRow, token: string): Promi
     teamWebcalUrl: canManage ? webcal(teamUrl) : null,
     canManage,
     paydays: person.calendar_payday,
-    paydaysAvailable: (await getPaySchedule())?.enabled ?? false,
+    // Offered once there is a label to send (Payday, an inventory count).
+    paydaysAvailable: await hasUpcomingLabels(),
   };
 }
 
@@ -154,3 +156,14 @@ export const POST: APIRoute = async ({ cookies, request }) => {
 
   return json(await urlsFor(request, person, token));
 };
+
+/** Whether any schedule label is still to come (one-off or repeating). */
+async function hasUpcomingLabels(): Promise<boolean> {
+  const db = getDb();
+  if (!db) return false;
+  try {
+    return (await loadScheduleEvents(db, todayEastern())).some((e) => e.kind === 'label');
+  } catch {
+    return false;
+  }
+}

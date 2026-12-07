@@ -2,8 +2,8 @@
 // that sets the schedule up, in one place, grouped by what it shapes.
 //
 //   AI drafter       — the standing instructions every draft follows
-//   Hours & shifts   — the opening hours (weekly hours, shift slots, one-off
-//                      days), payday, how many people a shift needs, when
+//   Hours & shifts   — the opening hours (weekly hours, shift slots, special
+//                      days like closures and Payday), how many people a shift needs, when
 //                      staff arrive and leave, and the planning horizon: how
 //                      far ahead shifts are planned and how far they are locked
 //   Duties           — the jobs handed out on and off shift, and who is trained
@@ -26,7 +26,6 @@ import { buttonClass, cardClass, inputClass } from '@/components/admin/ui';
 import { sendJson } from '@/lib/client/api';
 import { invalidateJson, useCachedJson } from '@/lib/client/cachedJson';
 import { OpeningHours } from './OpeningHours';
-import { PayScheduleSettings } from './PayScheduleSettings';
 import { ShiftDutiesManager } from './ShiftDutiesManager';
 import { StaffingRulesSettings } from './StaffingRulesSettings';
 import { DaysSetting, MinutesSetting } from './scheduleSettingInputs';
@@ -158,19 +157,13 @@ export function ScheduleSettings({ isAdmin }: { isAdmin: boolean }) {
       <Section
         id="hours"
         title="Hours & shifts"
-        description="When you are open, the shifts that staff it, when pay lands, and how far ahead the schedule is planned and locked."
+        description="When you are open, the shifts that staff it, special days like closures and Payday, and how far ahead the schedule is planned and locked."
       >
         <div id="opening-hours" className="scroll-mt-24">
           <OpeningHours />
         </div>
         {isAdmin ? (
           <>
-            <Card
-              title="Payday"
-              description="When pay lands. Paydays show on the Week and Calendar views, and anyone can add them to their own calendar from the Subscribe panel on the Calendar tab."
-            >
-              <PayScheduleSettings onSaved={() => invalidateJson('/api/admin/schedule-board')} />
-            </Card>
             <Card
               title="People needed"
               description="How many people each shift needs, by rule. Rules are checked top to bottom and the first one that fits a shift sets its count; leave a condition empty to match anything. A shift slot's own count, or one set by hand on a shift, wins over the rules."
@@ -225,7 +218,7 @@ export function ScheduleSettings({ isAdmin }: { isAdmin: boolean }) {
             </Card>
           </>
         ) : (
-          <AdminsOnly what="Payday, people needed, shift hours, and planning ahead" />
+          <AdminsOnly what="People needed, shift hours, and planning ahead" />
         )}
       </Section>
 

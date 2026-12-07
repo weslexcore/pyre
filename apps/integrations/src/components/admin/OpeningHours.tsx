@@ -10,10 +10,15 @@
 
 import {
   type CoreHoursRule,
+  describeRepeat,
   formatClock,
+  nextOccurrence,
+  SCHEDULE_EVENT_COLORS,
   type ScheduleEvent,
+  type ScheduleEventColor,
   type ShiftSlot,
   timeToMinutes,
+  todayEastern,
 } from '@pyre/schedule-core';
 import { useState } from 'react';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
@@ -27,6 +32,7 @@ import {
 } from '@/components/admin/ui';
 import { sendJson } from '@/lib/client/api';
 import { invalidateJson, useCachedJson } from '@/lib/client/cachedJson';
+import { EVENT_COLOR_CLASSES, eventColor } from './ScheduleDayEvents';
 
 const API = '/api/admin/opening-hours';
 
@@ -178,52 +184,63 @@ export function OpeningHours() {
       <section className={`${cardClass} space-y-3`}>
         <div>
           <h2 className="font-mono text-sm font-bold uppercase tracking-wide text-white/80">
-            One-off days
+            Special days
           </h2>
           <p className="font-mono text-xs text-white/50">
-            Extra open hours on a date (a private event, a holiday opening), or a closure that takes
-            that day's core hours away. A closure never cancels a Momence booking.
+            Days that differ from the regular week, once or on repeat: extra open hours (a private
+            event, a holiday opening), a closure that takes that day's hours and slots away, or a
+            label that just marks the day on the schedule (Payday, an inventory count). A closure
+            never cancels a Momence booking.
           </p>
         </div>
         {data.events.length === 0 ? (
           <p className="font-mono text-xs text-white/40">Nothing coming up.</p>
         ) : (
           <ul className="divide-y divide-white/5">
-            {data.events.map((event) => (
-              <li key={event.id} className="flex flex-wrap items-center gap-2 py-2">
-                <span className="w-28 font-mono text-xs text-white/70">{fmtDate(event.date)}</span>
-                <span
-                  className={`rounded px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wide ${
-                    event.kind === 'open'
-                      ? 'bg-[var(--pyre-gold)]/15 text-[var(--pyre-gold)]'
-                      : 'bg-white/10 text-white/60'
-                  }`}
-                >
-                  {event.kind === 'open' ? 'Open' : 'Closed'}
-                </span>
-                <span className="font-mono text-xs text-white/70">
-                  {event.startsAt && event.endsAt
-                    ? `${formatClock(event.startsAt)}–${formatClock(event.endsAt)}`
-                    : 'All day'}
-                </span>
-                <span className="min-w-0 flex-1 text-sm text-[var(--pyre-creme)]">
-                  {event.title}
-                  {event.staffNeeded !== null && (
-                    <span className="ml-2 font-mono text-xs text-white/50">
-                      needs {event.staffNeeded}
-                    </span>
-                  )}
-                </span>
-                <button
-                  type="button"
-                  className={buttonClass}
-                  disabled={busy}
-                  onClick={() => void post({ action: 'delete-event', id: event.id })}
-                >
-                  Remove
-                </button>
-              </li>
-            ))}
+            {data.events.map((event) => {
+              const repeat = describeRepeat(event);
+              const next = repeat ? nextOccurrence(event, todayEastern()) : null;
+              return (
+                <li key={event.id} className="flex flex-wrap items-center gap-2 py-2">
+                  <span className="w-28 font-mono text-xs text-white/70">
+                    {repeat ? (next ? `Next ${fmtDate(next)}` : 'Ended') : fmtDate(event.date)}
+                  </span>
+                  <span
+                    className={`rounded px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wide ${
+                      EVENT_COLOR_CLASSES[eventColor(event)]
+                    }`}
+                  >
+                    {event.kind === 'open' ? 'Open' : event.kind === 'closed' ? 'Closed' : 'Label'}
+                  </span>
+                  <span className="font-mono text-xs text-white/70">
+                    {event.startsAt && event.endsAt
+                      ? `${formatClock(event.startsAt)}–${formatClock(event.endsAt)}`
+                      : 'All day'}
+                  </span>
+                  <span className="min-w-0 flex-1 text-sm text-[var(--pyre-creme)]">
+                    {event.title}
+                    {event.staffNeeded !== null && (
+                      <span className="ml-2 font-mono text-xs text-white/50">
+                        needs {event.staffNeeded}
+                      </span>
+                    )}
+                    {repeat && (
+                      <span className="block font-mono text-xs text-white/50">
+                        Repeats {repeat}
+                      </span>
+                    )}
+                  </span>
+                  <button
+                    type="button"
+                    className={buttonClass}
+                    disabled={busy}
+                    onClick={() => void post({ action: 'delete-event', id: event.id })}
+                  >
+                    Remove
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         )}
         <EventForm busy={busy} onAdd={(fields) => post({ action: 'create-event', ...fields })} />
@@ -422,6 +439,18 @@ function DayRow({
   );
 }
 
+const COLOR_LABELS: Record<ScheduleEventColor, string> = {
+  gold: 'Gold',
+  sage: 'Green',
+  red: 'Red',
+  blue: 'Blue',
+  purple: 'Purple',
+  gray: 'Gray',
+};
+
+type Kind = 'open' | 'closed' | 'label';
+type Repeat = 'none' | 'week' | 'month' | 'year';
+
 function EventForm({
   busy,
   onAdd,
@@ -430,15 +459,26 @@ function EventForm({
   onAdd: (fields: Record<string, unknown>) => Promise<boolean>;
 }) {
   const [date, setDate] = useState('');
-  const [kind, setKind] = useState<'open' | 'closed'>('closed');
+  const [kind, setKind] = useState<Kind>('closed');
   const [allDay, setAllDay] = useState(true);
   const [startsAt, setStartsAt] = useState('18:00');
   const [endsAt, setEndsAt] = useState('22:00');
   const [title, setTitle] = useState('');
   const [staffNeeded, setStaffNeeded] = useState('');
+  const [color, setColor] = useState<ScheduleEventColor | null>(null);
+  const [repeat, setRepeat] = useState<Repeat>('none');
+  const [every, setEvery] = useState('1');
+  const [daysOfMonth, setDaysOfMonth] = useState('');
+  const [until, setUntil] = useState('');
+  const [businessDayRule, setBusinessDayRule] = useState<'none' | 'before' | 'after'>('none');
 
   const timed = kind === 'open' || !allDay;
+  const shownColor = color ?? eventColor({ kind, color: null });
   const submit = async () => {
+    const days = daysOfMonth
+      .split(/[,\s]+/)
+      .map((d) => (d.toLowerCase() === 'last' ? 31 : Number(d)))
+      .filter((d) => Number.isInteger(d) && d > 0);
     const ok = await onAdd({
       date,
       kind,
@@ -446,6 +486,17 @@ function EventForm({
       startsAt: timed ? startsAt : null,
       endsAt: timed ? endsAt : null,
       staffNeeded: kind === 'open' && staffNeeded !== '' ? Number(staffNeeded) : null,
+      color,
+      repeat:
+        repeat === 'none'
+          ? null
+          : {
+              unit: repeat,
+              every: Number(every) || 1,
+              daysOfMonth: repeat === 'month' ? days : [],
+              until: until || null,
+              businessDayRule,
+            },
     });
     if (ok) {
       setTitle('');
@@ -454,88 +505,180 @@ function EventForm({
   };
 
   return (
-    <div className="flex flex-wrap items-end gap-2 border-t border-white/10 pt-3">
-      <label>
-        <span className={microLabelClass}>Date</span>
-        <input
-          type="date"
-          className={compactInputClass}
-          value={date}
-          onChange={(e) => setDate(e.target.value)}
-        />
-      </label>
-      <label>
-        <span className={microLabelClass}>Kind</span>
-        <select
-          className={compactSelectClass}
-          value={kind}
-          onChange={(e) => setKind(e.target.value as 'open' | 'closed')}
-        >
-          <option value="closed">Closed</option>
-          <option value="open">Open (extra hours)</option>
-        </select>
-      </label>
-      {kind === 'closed' && (
-        <label className="flex items-center gap-1.5 pb-2 font-mono text-xs text-white/70">
-          <input type="checkbox" checked={allDay} onChange={(e) => setAllDay(e.target.checked)} />
-          All day
-        </label>
-      )}
-      {timed && (
-        <>
-          <label>
-            <span className={microLabelClass}>From</span>
-            <input
-              type="time"
-              className={compactInputClass}
-              value={startsAt}
-              onChange={(e) => setStartsAt(e.target.value)}
-            />
-          </label>
-          <label>
-            <span className={microLabelClass}>To</span>
-            <input
-              type="time"
-              className={compactInputClass}
-              value={endsAt}
-              onChange={(e) => setEndsAt(e.target.value)}
-            />
-          </label>
-        </>
-      )}
-      <label className="min-w-40 flex-1">
-        <span className={microLabelClass}>What</span>
-        <input
-          className={`${compactInputClass} w-full`}
-          maxLength={120}
-          placeholder={kind === 'open' ? 'Private event' : 'Christmas Day'}
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-        />
-      </label>
-      {kind === 'open' && (
+    <div className="space-y-2 border-t border-white/10 pt-3">
+      <div className="flex flex-wrap items-end gap-2">
         <label>
-          <span className={microLabelClass}>People needed</span>
+          <span className={microLabelClass}>{repeat === 'none' ? 'Date' : 'Starts'}</span>
           <input
-            type="number"
-            min={0}
-            max={20}
-            inputMode="numeric"
-            className={`${compactInputClass} w-20`}
-            placeholder="Rules"
-            value={staffNeeded}
-            onChange={(e) => setStaffNeeded(e.target.value)}
+            type="date"
+            className={compactInputClass}
+            value={date}
+            onChange={(e) => setDate(e.target.value)}
           />
         </label>
-      )}
-      <button
-        type="button"
-        className={goldButtonClass}
-        disabled={busy || !date || !title.trim()}
-        onClick={() => void submit()}
-      >
-        Add
-      </button>
+        <label>
+          <span className={microLabelClass}>Kind</span>
+          <select
+            className={compactSelectClass}
+            value={kind}
+            onChange={(e) => setKind(e.target.value as Kind)}
+          >
+            <option value="closed">Closed</option>
+            <option value="open">Open (extra hours)</option>
+            <option value="label">Label (marks the day)</option>
+          </select>
+        </label>
+        <label className="min-w-40 flex-1">
+          <span className={microLabelClass}>What</span>
+          <input
+            className={`${compactInputClass} w-full`}
+            maxLength={120}
+            placeholder={
+              kind === 'open' ? 'Private event' : kind === 'label' ? 'Payday' : 'Christmas Day'
+            }
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+          />
+        </label>
+        {kind === 'open' && (
+          <label>
+            <span className={microLabelClass}>People needed</span>
+            <input
+              type="number"
+              min={0}
+              max={20}
+              inputMode="numeric"
+              className={`${compactInputClass} w-20`}
+              placeholder="Rules"
+              value={staffNeeded}
+              onChange={(e) => setStaffNeeded(e.target.value)}
+            />
+          </label>
+        )}
+      </div>
+
+      <div className="flex flex-wrap items-end gap-2">
+        {kind !== 'open' && (
+          <label className="flex items-center gap-1.5 pb-2 font-mono text-xs text-white/70">
+            <input type="checkbox" checked={allDay} onChange={(e) => setAllDay(e.target.checked)} />
+            All day
+          </label>
+        )}
+        {timed && (
+          <>
+            <label>
+              <span className={microLabelClass}>From</span>
+              <input
+                type="time"
+                className={compactInputClass}
+                value={startsAt}
+                onChange={(e) => setStartsAt(e.target.value)}
+              />
+            </label>
+            <label>
+              <span className={microLabelClass}>To</span>
+              <input
+                type="time"
+                className={compactInputClass}
+                value={endsAt}
+                onChange={(e) => setEndsAt(e.target.value)}
+              />
+            </label>
+          </>
+        )}
+      </div>
+
+      <div className="flex flex-wrap items-end gap-2">
+        <label>
+          <span className={microLabelClass}>Repeats</span>
+          <select
+            className={compactSelectClass}
+            value={repeat}
+            onChange={(e) => setRepeat(e.target.value as Repeat)}
+          >
+            <option value="none">Does not repeat</option>
+            <option value="week">Weekly</option>
+            <option value="month">Monthly</option>
+            <option value="year">Yearly</option>
+          </select>
+        </label>
+        {repeat !== 'none' && (
+          <>
+            <label>
+              <span className={microLabelClass}>Every</span>
+              <span className="flex items-center gap-1.5">
+                <input
+                  type="number"
+                  min={1}
+                  max={12}
+                  inputMode="numeric"
+                  className={`${compactInputClass} w-16`}
+                  value={every}
+                  onChange={(e) => setEvery(e.target.value)}
+                />
+                <span className="font-mono text-xs text-white/60">{repeat}(s)</span>
+              </span>
+            </label>
+            {repeat === 'month' && (
+              <label>
+                <span className={microLabelClass}>On days (e.g. 15, last)</span>
+                <input
+                  className={`${compactInputClass} w-32`}
+                  placeholder="Start date's day"
+                  value={daysOfMonth}
+                  onChange={(e) => setDaysOfMonth(e.target.value)}
+                />
+              </label>
+            )}
+            <label>
+              <span className={microLabelClass}>On a weekend or bank holiday</span>
+              <select
+                className={compactSelectClass}
+                value={businessDayRule}
+                onChange={(e) => setBusinessDayRule(e.target.value as 'none' | 'before' | 'after')}
+              >
+                <option value="none">Keep the day</option>
+                <option value="before">Business day before</option>
+                <option value="after">Business day after</option>
+              </select>
+            </label>
+            <label>
+              <span className={microLabelClass}>Until (optional)</span>
+              <input
+                type="date"
+                className={compactInputClass}
+                value={until}
+                onChange={(e) => setUntil(e.target.value)}
+              />
+            </label>
+          </>
+        )}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <span className={microLabelClass}>Color</span>
+        {SCHEDULE_EVENT_COLORS.map((c) => (
+          <button
+            key={c}
+            type="button"
+            aria-pressed={shownColor === c}
+            onClick={() => setColor(c)}
+            className={`rounded px-2 py-1 font-mono text-[10px] uppercase tracking-wide ${
+              EVENT_COLOR_CLASSES[c]
+            } ${shownColor === c ? 'ring-2 ring-white/60' : 'opacity-60 hover:opacity-100'}`}
+          >
+            {COLOR_LABELS[c]}
+          </button>
+        ))}
+        <button
+          type="button"
+          className={`${goldButtonClass} ml-auto`}
+          disabled={busy || !date || !title.trim()}
+          onClick={() => void submit()}
+        >
+          Add
+        </button>
+      </div>
     </div>
   );
 }

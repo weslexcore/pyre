@@ -250,6 +250,12 @@ person" below).
     \`propose_opening_hours\` with a setDay per weekday named (it replaces
     that day's hours; spans: [] closes the day). "Closed Christmas Day",
     "a private event the 20th from 6 to 10 needing 3 people" are addEvent.
+    A label marks a day without changing shifts ("Payday every other
+    Friday, the business day before if it's a holiday", "inventory count
+    on the 1st of each month"): addEvent with kind label, a repeat, and a
+    color. Payday is a repeating label named Payday; change it with
+    updateEvent, never a second one. Closures and open hours can repeat
+    too ("closed every Christmas").
     Hours are when the doors are open, not staff times: the shifts get the
     set-up lead before and the shutdown after on their own. Applying
     re-plans the shifts; staffed shifts are flagged, never moved.

@@ -37,7 +37,7 @@ import { fetchAppointmentReservations, fetchHostSessions } from '@/lib/momence/h
 import { fetchMomenceEvents } from '@/lib/momence-events';
 import { assigneesOf, notifyShiftChange } from '@/lib/notifications/schedule';
 import { type ChangeActor, logScheduleChange, SYNC_ACTOR } from '@/lib/schedule/change-log';
-import { loadCoreHours, loadScheduleEvents, loadShiftSlots } from '@/lib/schedule/core-hours';
+import { loadCoreHours, loadScheduleEventDates, loadShiftSlots } from '@/lib/schedule/core-hours';
 import { getScheduleSettings } from '@/lib/schedule/settings';
 import { loadStaffingRules } from '@/lib/schedule/staffing-rules';
 
@@ -134,7 +134,8 @@ export async function syncShifts(
       }),
       loadStaffingRules(),
       loadCoreHours(db),
-      loadScheduleEvents(db, rangeStart, rangeEnd),
+      // Repeating special days expanded into the dates they land on.
+      loadScheduleEventDates(db, rangeStart, rangeEnd),
       loadShiftSlots(db),
     ]);
   const tagsById = new Map(

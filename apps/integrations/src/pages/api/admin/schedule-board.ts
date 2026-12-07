@@ -9,7 +9,6 @@ import {
   addDays,
   type DutyAssignmentRow,
   HOURS_CHANGE_LOOKBACK_DAYS,
-  paydaysBetween,
   type ScheduleEvent,
   utcToEastern,
 } from '@pyre/schedule-core';
@@ -38,8 +37,7 @@ import {
   type TimeOffRow,
 } from '@/lib/db';
 import { dbError, json } from '@/lib/http/route';
-import { loadScheduleEvents } from '@/lib/schedule/core-hours';
-import { getPaySchedule } from '@/lib/schedule/pay-schedule';
+import { loadScheduleEventDates } from '@/lib/schedule/core-hours';
 import { getScheduleSettings, type ScheduleSettings } from '@/lib/schedule/settings';
 import { loadSwapCandidates, type SwapCandidate } from '@/lib/schedule/swap';
 
@@ -132,11 +130,9 @@ export interface ScheduleBoardPayload {
   pendingRequestCount: number;
   /** The admin toggles for the employee-facing actions. */
   settings: ScheduleSettings;
-  /** Paydays from start through end (YYYY-MM-DD), per the admin's pay schedule. */
-  paydays: string[];
   /**
-   * One-off days from the opening hours (/admin/schedule/opening-hours) in
-   * range: extra open hours and closures, shown on each day's heading.
+   * Special days in range, one entry per date (repeats expanded): extra open
+   * hours, closures, and labels like Payday, shown on each day's heading.
    * Everyone sees them — a closure is news to the whole crew.
    */
   scheduleEvents: ScheduleEvent[];
@@ -291,7 +287,7 @@ export const GET: APIRoute = async ({ cookies, url }) => {
 
   // One-off open days and closures for the day headings. A failed read only
   // leaves the badges off; the board itself still loads.
-  const scheduleEventsPromise = loadScheduleEvents(db, start, end).catch((error: unknown) => {
+  const scheduleEventsPromise = loadScheduleEventDates(db, start, end).catch((error: unknown) => {
     console.warn('[schedule-board] schedule events unavailable:', error);
     return [] as ScheduleEvent[];
   });
@@ -303,7 +299,6 @@ export const GET: APIRoute = async ({ cookies, url }) => {
     changesRes,
     counts,
     subsRes,
-    paySchedule,
     settings,
     proposalsRes,
   ] = await Promise.all([
@@ -348,7 +343,6 @@ export const GET: APIRoute = async ({ cookies, url }) => {
           .in('shift_id', shiftIds)
           .order('created_at')
       : none,
-    getPaySchedule(),
     getScheduleSettings(),
     includeDrafts
       ? db
@@ -544,7 +538,6 @@ export const GET: APIRoute = async ({ cookies, url }) => {
     swapCandidates,
     pendingRequestCount,
     settings,
-    paydays: paySchedule ? paydaysBetween(paySchedule, start, end) : [],
     scheduleEvents: await scheduleEventsPromise,
     dutyAssignments: (dutyRes.data ?? []) as DutyAssignmentRow[],
     neighborAssignments,

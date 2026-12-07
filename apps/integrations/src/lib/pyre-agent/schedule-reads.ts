@@ -42,7 +42,6 @@ import {
   dutyLabel,
   type HoursChangeRequestRow,
   offShiftOccurrences,
-  paydaysBetween,
   rollupHours,
   type ShiftAssignmentRow,
   type ShiftRequestRow,
@@ -65,8 +64,8 @@ import {
 } from '@/components/admin/adminTools';
 import { normalizeEmail } from '@/lib/email/address';
 import type { ChangeEntityType, ScheduleChangeRow } from '@/lib/schedule/change-log';
+import { loadScheduleEventDates } from '@/lib/schedule/core-hours';
 import { loadDutyCatalog, loadDutyTrainingRows } from '@/lib/schedule/duties';
-import { getPaySchedule } from '@/lib/schedule/pay-schedule';
 
 export const SCHEDULE_HREF = '/admin/schedule';
 export const TIMESHEET_HREF = '/admin/schedule/timesheet';
@@ -1091,7 +1090,7 @@ export async function scheduleTimesheetForAgent(
   // Whole Monday–Sunday weeks, like the timesheet.
   const window = { from: weekStartOf(raw.from), to: addDays(weekStartOf(raw.to), 6) };
 
-  const [shiftsRes, stipendsRes, overridesRes, paySchedule] = await Promise.all([
+  const [shiftsRes, stipendsRes, overridesRes, specialDays] = await Promise.all([
     db
       .from('shifts')
       .select('id, shift_date')
@@ -1101,7 +1100,8 @@ export async function scheduleTimesheetForAgent(
       .eq('status', 'active'),
     db.from('staff_stipends').select('*'),
     db.from('stipend_overrides').select('*'),
-    getPaySchedule(),
+    // Paydays are the Payday label's dates (the schedule settings' special days).
+    loadScheduleEventDates(db, window.from, addDays(window.to, 28)).catch(() => []),
   ]);
   for (const res of [shiftsRes, stipendsRes, overridesRes]) {
     if (res.error) throw new Error(res.error.message);
@@ -1146,7 +1146,9 @@ export async function scheduleTimesheetForAgent(
       window,
       person.ids
     ),
-    paydays: paySchedule ? paydaysBetween(paySchedule, window.from, addDays(window.to, 28)) : [],
+    paydays: specialDays
+      .filter((e) => e.kind === 'label' && /pay\s*day/i.test(e.title))
+      .map((e) => e.date),
     url: TIMESHEET_HREF,
   };
 }

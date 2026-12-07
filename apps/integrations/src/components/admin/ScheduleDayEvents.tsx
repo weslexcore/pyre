@@ -1,9 +1,10 @@
-// One-off days from the opening hours (/admin/schedule/opening-hours) on a
-// schedule day's heading: a closure ("Closed · Christmas Day", or the hours
-// it covers) or extra open hours ("Open 6–10pm · Private event"). Used by the
-// Week board and the month Calendar, beside the Payday badge.
+// Special days (the settings page's one-off and repeating days) on a schedule
+// day's heading: a closure ("Closed · Christmas Day", or the hours it
+// covers), extra open hours ("Open 6–10pm · Private event"), or a label
+// ("Payday", "Staff meeting 2pm–3pm") in its own color. Used by the Week
+// board and the month Calendar.
 
-import { formatClock, type ScheduleEvent } from '@pyre/schedule-core';
+import { formatClock, type ScheduleEvent, type ScheduleEventColor } from '@pyre/schedule-core';
 
 function when(event: ScheduleEvent): string | null {
   return event.startsAt && event.endsAt
@@ -11,17 +12,30 @@ function when(event: ScheduleEvent): string | null {
     : null;
 }
 
-/** What the badge says: "Closed", "Closed 12–4pm", "Open 6–10pm". */
+/** What the badge says: "Closed", "Closed 12–4pm", "Open 6–10pm", or a label's own name. */
 export function dayEventLabel(event: ScheduleEvent): string {
-  const verb = event.kind === 'closed' ? 'Closed' : 'Open';
   const hours = when(event);
+  if (event.kind === 'label') return hours ? `${event.title} ${hours}` : event.title;
+  const verb = event.kind === 'closed' ? 'Closed' : 'Open';
   return hours ? `${verb} ${hours}` : verb;
 }
 
-const tone = (event: ScheduleEvent) =>
-  event.kind === 'closed'
-    ? 'bg-[var(--pyre-red)]/20 text-[var(--pyre-red)]'
-    : 'bg-[var(--pyre-gold)]/15 text-[var(--pyre-gold)]';
+/** Badge classes per color, written out whole so Tailwind keeps them. */
+export const EVENT_COLOR_CLASSES: Record<ScheduleEventColor, string> = {
+  gold: 'bg-[var(--pyre-gold)]/15 text-[var(--pyre-gold)]',
+  sage: 'bg-[var(--pyre-sage)]/15 text-[var(--pyre-sage)]',
+  red: 'bg-[var(--pyre-red)]/20 text-[var(--pyre-red)]',
+  blue: 'bg-sky-400/15 text-sky-300',
+  purple: 'bg-violet-400/15 text-violet-300',
+  gray: 'bg-white/10 text-white/70',
+};
+
+/** The color a special day is drawn in: its own, or its kind's. */
+export function eventColor(event: Pick<ScheduleEvent, 'kind' | 'color'>): ScheduleEventColor {
+  return event.color ?? (event.kind === 'closed' ? 'red' : event.kind === 'open' ? 'gold' : 'gray');
+}
+
+const tone = (event: ScheduleEvent) => EVENT_COLOR_CLASSES[eventColor(event)];
 
 export function ScheduleDayEvents({
   events,
@@ -42,20 +56,24 @@ export function ScheduleDayEvents({
               ? `rounded-sm px-1 text-[9px] font-bold uppercase tracking-wide ${tone(event)}`
               : `rounded px-2 py-0.5 text-[10px] tracking-wide ${tone(event)}`
           }
-          title={`${dayEventLabel(event)}: ${event.title}${event.notes ? ` (${event.notes})` : ''}`}
+          title={`${event.kind === 'label' ? dayEventLabel(event) : `${dayEventLabel(event)}: ${event.title}`}${event.notes ? ` (${event.notes})` : ''}`}
         >
-          {compact ? dayEventLabel(event) : `${dayEventLabel(event)} · ${event.title}`}
+          {compact || event.kind === 'label'
+            ? dayEventLabel(event)
+            : `${dayEventLabel(event)} · ${event.title}`}
         </span>
       ))}
     </>
   );
 }
 
-/** The events on one date, closures first. */
+const KIND_ORDER = { closed: 0, open: 1, label: 2 } as const;
+
+/** The events on one date: closures, then open hours, then labels. */
 export function eventsOn(events: ScheduleEvent[] | undefined, date: string): ScheduleEvent[] {
   return (events ?? [])
     .filter((e) => e.date === date)
-    .sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'closed' ? -1 : 1));
+    .sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind]);
 }
 
 /** The closures on a date that cover only part of it (an all-day one is the heading's badge). */

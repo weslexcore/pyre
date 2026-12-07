@@ -734,7 +734,7 @@ export default defineDynamic({
         }),
         propose_opening_hours: defineTool({
           description:
-            "Propose changes to the opening hours, applied together when the person presses Apply; then the shifts are re-planned from them (staffed shifts are flagged, never moved). Each change is one of: setDay (replace a weekday's core hours with exactly these spans; spans [] closes that day; startsOn/endsOn make it a seasonal timetable beside the regular one), addHours (one more span on a weekday), removeHours (by id), addEvent (a dated open span with optional staffNeeded, or a closure, all day without times), updateEvent / removeEvent (by id), addSlot (a shift slot on a weekday: the exact shift to run, with its name, start and end, people needed, and regulars — who usually works it — by name; a day with slots gets its shifts from them instead of from its hours), updateSlot / removeSlot (by id). Shifts run at most eight hours. Times are 24-hour HH:MM when the doors open and close. Read get_opening_hours first. Only for people who manage the schedule.",
+            "Propose changes to the opening hours, applied together when the person presses Apply; then the shifts are re-planned from them (staffed shifts are flagged, never moved). Each change is one of: setDay (replace a weekday's core hours with exactly these spans; spans [] closes that day; startsOn/endsOn make it a seasonal timetable beside the regular one), addHours (one more span on a weekday), removeHours (by id), addEvent (a special day: kind open = extra hours with optional staffNeeded, closed = a closure, all day without times, label = a colored marker on the schedule that changes no shifts, like Payday; any of them can repeat weekly, monthly or yearly), updateEvent / removeEvent (by id), addSlot (a shift slot on a weekday: the exact shift to run, with its name, start and end, people needed, and regulars — who usually works it — by name; a day with slots gets its shifts from them instead of from its hours), updateSlot / removeSlot (by id). Shifts run at most eight hours. Times are 24-hour HH:MM when the doors open and close. Read get_opening_hours first. Only for people who manage the schedule.",
           inputSchema: z.object({
             changes: z
               .array(
@@ -766,13 +766,36 @@ export default defineDynamic({
                   z.object({ op: z.literal('removeHours'), id: z.string().uuid() }),
                   z.object({
                     op: z.literal('addEvent'),
-                    date: dateString,
-                    kind: z.enum(['open', 'closed']),
+                    date: dateString.describe('The day, or the first day of a repeat.'),
+                    kind: z.enum(['open', 'closed', 'label']),
                     title: z.string().min(1).max(120),
                     startsAt: z.string().max(5).optional(),
                     endsAt: z.string().max(5).optional(),
                     staffNeeded: z.number().int().min(0).max(20).optional(),
                     notes: z.string().max(500).optional(),
+                    color: z
+                      .enum(['gold', 'sage', 'red', 'blue', 'purple', 'gray'])
+                      .nullable()
+                      .optional()
+                      .describe('How the board draws it; sage is green. Omit for the kind\'s own color.'),
+                    repeat: z
+                      .object({
+                        unit: z.enum(['week', 'month', 'year']),
+                        every: z.number().int().min(1).max(12).optional().describe('Default 1.'),
+                        daysOfMonth: z
+                          .array(z.number().int().min(1).max(31))
+                          .max(4)
+                          .optional()
+                          .describe('Monthly only; 31 = the last day. Default: the date\'s day.'),
+                        until: dateString.nullable().optional(),
+                        businessDayRule: z
+                          .enum(['before', 'after', 'none'])
+                          .optional()
+                          .describe('A date on a weekend or bank holiday moves to the business day before or after. Paydays use before.'),
+                      })
+                      .nullable()
+                      .optional()
+                      .describe('Repeat from the date; null or omitted = that date only.'),
                   }),
                   z.object({
                     op: z.literal('updateEvent'),
@@ -782,6 +805,29 @@ export default defineDynamic({
                     startsAt: z.string().max(5).nullable().optional(),
                     endsAt: z.string().max(5).nullable().optional(),
                     staffNeeded: z.number().int().min(0).max(20).nullable().optional(),
+                    color: z
+                      .enum(['gold', 'sage', 'red', 'blue', 'purple', 'gray'])
+                      .nullable()
+                      .optional()
+                      .describe('How the board draws it; sage is green. Omit for the kind\'s own color.'),
+                    repeat: z
+                      .object({
+                        unit: z.enum(['week', 'month', 'year']),
+                        every: z.number().int().min(1).max(12).optional().describe('Default 1.'),
+                        daysOfMonth: z
+                          .array(z.number().int().min(1).max(31))
+                          .max(4)
+                          .optional()
+                          .describe('Monthly only; 31 = the last day. Default: the date\'s day.'),
+                        until: dateString.nullable().optional(),
+                        businessDayRule: z
+                          .enum(['before', 'after', 'none'])
+                          .optional()
+                          .describe('A date on a weekend or bank holiday moves to the business day before or after. Paydays use before.'),
+                      })
+                      .nullable()
+                      .optional()
+                      .describe('Repeat from the date; null or omitted = that date only.'),
                   }),
                   z.object({ op: z.literal('removeEvent'), id: z.string().uuid() }),
                   z.object({

@@ -10,6 +10,7 @@ export * from "./labels";
 export * from "./leads";
 export * from "./on-call";
 export * from "./payday";
+export * from "./repeats";
 export * from "./rest";
 export * from "./slots";
 export * from "./staffing";

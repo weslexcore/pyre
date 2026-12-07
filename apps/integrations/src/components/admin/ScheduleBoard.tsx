@@ -126,8 +126,6 @@ interface BoardData {
   canViewSops?: boolean;
   /** Admins additionally see the employee-action toggles. */
   isAdmin?: boolean;
-  /** Paydays in the fetched range, per the admin's pay schedule. */
-  paydays?: string[];
   /** One-off open days and closures in range (the Opening Hours tab). */
   scheduleEvents?: ScheduleEvent[];
   /** Who does each off-shift duty on the days in range. */
@@ -645,10 +643,8 @@ export function ScheduleBoard() {
 
   const canManage = data?.canManage ?? false;
   const canViewSops = data?.canViewSops ?? false;
-  const isAdmin = data?.isAdmin ?? false;
   const selfId = data?.selfStaffId ?? null;
   const settings = data?.settings ?? DEFAULT_SETTINGS;
-  const paydays = useMemo(() => new Set(data?.paydays ?? []), [data]);
   // Off-shift duties (fill the carboys Monday): the days each is done in the
   // range, and who has them.
   const dutyCatalog = useDutyCatalog();
@@ -1766,14 +1762,6 @@ export function ScheduleBoard() {
                   <div className="mb-2 flex items-center justify-between gap-2">
                     <h2 className="flex flex-wrap items-center gap-2 font-mono text-sm font-bold uppercase tracking-wide text-white/70">
                       {formatChipDate(date)}
-                      {paydays.has(date) && (
-                        <span
-                          className="rounded bg-[var(--pyre-sage)]/15 px-2 py-0.5 text-[10px] tracking-wide text-[var(--pyre-sage)]"
-                          title="Pay lands today"
-                        >
-                          Payday
-                        </span>
-                      )}
                       <ScheduleDayEvents events={eventsOn(data?.scheduleEvents, date)} />
                       {beyondHorizon && !dayConfirmed && (
                         <span
@@ -2677,7 +2665,12 @@ function ShiftDetail({
                   <span
                     className={`inline-flex items-center gap-2 ${isSelf ? selfNameClass : 'font-medium'}`}
                   >
-                    <StaffAvatar email={person?.email} name={person?.display_name} size="md" />
+                    <StaffAvatar
+                      email={person?.email}
+                      staff={person}
+                      name={person?.display_name}
+                      size="md"
+                    />
                     {person?.display_name ?? '?'}
                   </span>
                   <span className="font-mono text-xs text-white/60">
@@ -3622,6 +3615,7 @@ function ShiftDetail({
                 >
                   <StaffAvatar
                     email={s.email}
+                    staff={s}
                     name={s.display_name}
                     size="xs"
                     className="mr-1.5 align-middle"

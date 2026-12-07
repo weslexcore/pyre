@@ -266,7 +266,8 @@ export async function checkOpeningHoursChange(
       case 'addEvent': {
         const parsed = parseScheduleEventInput(change);
         if (typeof parsed === 'string') return fail(`${where}: ${parsed}`);
-        if (parsed.date < today) return fail(`${where}: ${parsed.date} is in the past`);
+        if (!parsed.repeat && parsed.date < today)
+          return fail(`${where}: ${parsed.date} is in the past`);
         steps.push({
           method: 'POST',
           path: OPENING_HOURS_API,
