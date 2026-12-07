@@ -102,6 +102,8 @@ export function OpeningHours() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // The special day open for editing in place, if any.
+  const [editingEvent, setEditingEvent] = useState<string | null>(null);
 
   const post = async (body: Record<string, unknown>): Promise<boolean> => {
     setBusy(true);
@@ -198,6 +200,22 @@ export function OpeningHours() {
         ) : (
           <ul className="divide-y divide-white/5">
             {data.events.map((event) => {
+              if (editingEvent === event.id) {
+                return (
+                  <li key={event.id} className="py-2">
+                    <EventForm
+                      event={event}
+                      busy={busy}
+                      onCancel={() => setEditingEvent(null)}
+                      onSave={async (fields) => {
+                        const ok = await post({ action: 'update-event', id: event.id, ...fields });
+                        if (ok) setEditingEvent(null);
+                        return ok;
+                      }}
+                    />
+                  </li>
+                );
+              }
               const repeat = describeRepeat(event);
               const next = repeat ? nextOccurrence(event, todayEastern()) : null;
               return (
@@ -230,20 +248,32 @@ export function OpeningHours() {
                       </span>
                     )}
                   </span>
-                  <button
-                    type="button"
-                    className={buttonClass}
-                    disabled={busy}
-                    onClick={() => void post({ action: 'delete-event', id: event.id })}
-                  >
-                    Remove
-                  </button>
+                  <span className="flex gap-1.5">
+                    <button
+                      type="button"
+                      className={buttonClass}
+                      disabled={busy}
+                      onClick={() => setEditingEvent(event.id)}
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      className={buttonClass}
+                      disabled={busy}
+                      onClick={() => void post({ action: 'delete-event', id: event.id })}
+                    >
+                      Remove
+                    </button>
+                  </span>
                 </li>
               );
             })}
           </ul>
         )}
-        <EventForm busy={busy} onAdd={(fields) => post({ action: 'create-event', ...fields })} />
+        <div className="border-t border-white/10 pt-3">
+          <EventForm busy={busy} onSave={(fields) => post({ action: 'create-event', ...fields })} />
+        </div>
       </section>
     </div>
   );
@@ -451,26 +481,39 @@ const COLOR_LABELS: Record<ScheduleEventColor, string> = {
 type Kind = 'open' | 'closed' | 'label';
 type Repeat = 'none' | 'week' | 'month' | 'year';
 
+/** The add form, or, given `event`, the same form editing that special day in place. */
 function EventForm({
+  event,
   busy,
-  onAdd,
+  onSave,
+  onCancel,
 }: {
+  event?: ScheduleEvent;
   busy: boolean;
-  onAdd: (fields: Record<string, unknown>) => Promise<boolean>;
+  onSave: (fields: Record<string, unknown>) => Promise<boolean>;
+  onCancel?: () => void;
 }) {
-  const [date, setDate] = useState('');
-  const [kind, setKind] = useState<Kind>('closed');
-  const [allDay, setAllDay] = useState(true);
-  const [startsAt, setStartsAt] = useState('18:00');
-  const [endsAt, setEndsAt] = useState('22:00');
-  const [title, setTitle] = useState('');
-  const [staffNeeded, setStaffNeeded] = useState('');
-  const [color, setColor] = useState<ScheduleEventColor | null>(null);
-  const [repeat, setRepeat] = useState<Repeat>('none');
-  const [every, setEvery] = useState('1');
-  const [daysOfMonth, setDaysOfMonth] = useState('');
-  const [until, setUntil] = useState('');
-  const [businessDayRule, setBusinessDayRule] = useState<'none' | 'before' | 'after'>('none');
+  const r = event?.repeat ?? null;
+  const [date, setDate] = useState(event?.date ?? '');
+  const [kind, setKind] = useState<Kind>(event?.kind ?? 'closed');
+  const [allDay, setAllDay] = useState(event ? event.startsAt === null : true);
+  const [startsAt, setStartsAt] = useState(event?.startsAt ?? '18:00');
+  const [endsAt, setEndsAt] = useState(event?.endsAt ?? '22:00');
+  const [title, setTitle] = useState(event?.title ?? '');
+  const [staffNeeded, setStaffNeeded] = useState(
+    event?.staffNeeded !== null && event?.staffNeeded !== undefined ? String(event.staffNeeded) : ''
+  );
+  const [notes, setNotes] = useState(event?.notes ?? '');
+  const [color, setColor] = useState<ScheduleEventColor | null>(event?.color ?? null);
+  const [repeat, setRepeat] = useState<Repeat>(r?.unit ?? 'none');
+  const [every, setEvery] = useState(String(r?.every ?? 1));
+  const [daysOfMonth, setDaysOfMonth] = useState(
+    (r?.daysOfMonth ?? []).map((d) => (d >= 31 ? 'last' : String(d))).join(', ')
+  );
+  const [until, setUntil] = useState(r?.until ?? '');
+  const [businessDayRule, setBusinessDayRule] = useState<'none' | 'before' | 'after'>(
+    r?.businessDayRule ?? 'none'
+  );
 
   const timed = kind === 'open' || !allDay;
   const shownColor = color ?? eventColor({ kind, color: null });
@@ -479,10 +522,11 @@ function EventForm({
       .split(/[,\s]+/)
       .map((d) => (d.toLowerCase() === 'last' ? 31 : Number(d)))
       .filter((d) => Number.isInteger(d) && d > 0);
-    const ok = await onAdd({
+    const ok = await onSave({
       date,
       kind,
       title,
+      notes: notes.trim() || null,
       startsAt: timed ? startsAt : null,
       endsAt: timed ? endsAt : null,
       staffNeeded: kind === 'open' && staffNeeded !== '' ? Number(staffNeeded) : null,
@@ -498,14 +542,19 @@ function EventForm({
               businessDayRule,
             },
     });
-    if (ok) {
+    if (ok && !event) {
       setTitle('');
       setStaffNeeded('');
+      setNotes('');
     }
   };
 
   return (
-    <div className="space-y-2 border-t border-white/10 pt-3">
+    <div
+      className={
+        event ? 'space-y-2 rounded border border-white/10 bg-white/[0.03] p-3' : 'space-y-2'
+      }
+    >
       <div className="flex flex-wrap items-end gap-2">
         <label>
           <span className={microLabelClass}>{repeat === 'none' ? 'Date' : 'Starts'}</span>
@@ -587,6 +636,17 @@ function EventForm({
           </>
         )}
       </div>
+
+      <label className="block">
+        <span className={microLabelClass}>Notes (optional)</span>
+        <input
+          className={`${compactInputClass} w-full`}
+          maxLength={500}
+          placeholder="Shown on hover on the schedule"
+          value={notes}
+          onChange={(e) => setNotes(e.target.value)}
+        />
+      </label>
 
       <div className="flex flex-wrap items-end gap-2">
         <label>
@@ -670,14 +730,21 @@ function EventForm({
             {COLOR_LABELS[c]}
           </button>
         ))}
-        <button
-          type="button"
-          className={`${goldButtonClass} ml-auto`}
-          disabled={busy || !date || !title.trim()}
-          onClick={() => void submit()}
-        >
-          Add
-        </button>
+        <span className="ml-auto flex gap-2">
+          {onCancel && (
+            <button type="button" className={buttonClass} onClick={onCancel}>
+              Cancel
+            </button>
+          )}
+          <button
+            type="button"
+            className={goldButtonClass}
+            disabled={busy || !date || !title.trim()}
+            onClick={() => void submit()}
+          >
+            {event ? 'Save' : 'Add'}
+          </button>
+        </span>
       </div>
     </div>
   );
