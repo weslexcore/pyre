@@ -1438,13 +1438,6 @@ export function ScheduleBoard() {
 
           {canManage && (
             <span className="flex flex-wrap gap-2 sm:ml-auto">
-              <a
-                className={buttonClass}
-                href="/admin/schedule/settings"
-                title="Opening hours, shift slots, duties, employee actions, locking, payday and the AI drafter"
-              >
-                ⚙ Settings
-              </a>
               <button
                 type="button"
                 className={buttonClass}
