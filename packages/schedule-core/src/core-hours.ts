@@ -413,3 +413,31 @@ function parseRepeat(raw: unknown, date: string): EventRepeat | null | string {
 export function shortTime(value: string | null): string | null {
   return value === null ? null : minutesToTime(timeToMinutes(value));
 }
+
+/**
+ * Momence sessions and private appointments that start during a closure,
+ * keyed `kind:id`, with the closure's title: the venue is shut then, so
+ * they get no shift ("Closed from 5pm for the staff party" overrides a
+ * Momence event at 6). A booking that starts before the closure keeps its
+ * cover. Core hours are cut by closures in expandOpenHours; one-off open
+ * days are the admins' own and always stand.
+ */
+export function closedMomenceEvents(
+  events: CoverageEvent[],
+  scheduleEvents: ScheduleEvent[]
+): Map<string, string> {
+  const closures = scheduleEvents.filter((e) => e.kind === 'closed');
+  const out = new Map<string, string>();
+  for (const event of events) {
+    if (event.kind !== 'session' && event.kind !== 'appointment') continue;
+    const closure = closures.find(
+      (c) =>
+        c.date === event.date &&
+        (c.startsAt === null ||
+          c.endsAt === null ||
+          (timeToMinutes(c.startsAt) <= event.startMin && event.startMin < timeToMinutes(c.endsAt)))
+    );
+    if (closure) out.set(`${event.kind}:${event.id}`, closure.title);
+  }
+  return out;
+}

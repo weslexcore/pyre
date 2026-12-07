@@ -13,6 +13,10 @@
 // to be replaced, or weather-cancelled, and nobody should be silently
 // unassigned because of it.
 //
+// Closures override Momence: a session or private appointment that starts
+// during a closed span (a one-off closed day, or part of one) gets no shift,
+// and a shift already made for it is cancelled (flagged, if staffed).
+//
 // Head counts: a shift slot's own count, or a one-off open day's; anything
 // else gets the admins' default (default_staff_needed on the schedule
 // settings page). New shifts are created with it, and tracked shifts are
@@ -21,6 +25,7 @@
 import {
   buildCoverageWindows,
   type CoverageEvent,
+  closedMomenceEvents,
   expandOpenHours,
   minutesToTime,
   notesForWindow,
@@ -48,6 +53,8 @@ export interface SyncShiftsSummary {
   events: number;
   /** Of those, open spans from the core hours and one-off events. */
   openHours: number;
+  /** Momence bookings left uncovered because they start during a closure. */
+  closedBookings: number;
   windows: number;
   created: number;
   updated: number;
@@ -138,6 +145,15 @@ export async function syncShifts(
     if (event) events.push(event);
   }
 
+  // A closure overrides Momence: a booking that starts while the venue is
+  // closed (the staff party from 5pm) gets no shift.
+  const closed = closedMomenceEvents(events, scheduleEvents);
+  if (closed.size > 0) {
+    const open = events.filter((e) => !closed.has(`${e.kind}:${e.id}`));
+    events.length = 0;
+    events.push(...open);
+  }
+
   const openHours = expandOpenHours(coreHours, scheduleEvents, rangeStart, rangeEnd);
   events.push(...openHours);
 
@@ -184,6 +200,14 @@ export async function syncShifts(
   const notesById = new Map((shiftRows ?? []).map((s) => [s.id, s.notes as string | null]));
 
   const plan = planShiftSync(windows, existing);
+  // A shift cancelled because its bookings fall in a closure says so.
+  const refsById = new Map(existing.map((s) => [s.id, s.momence_session_ids]));
+  for (const cancel of plan.cancel) {
+    const closure = (refsById.get(cancel.shiftId) ?? [])
+      .map((ref) => closed.get(`${ref.type}:${ref.id}`))
+      .find(Boolean);
+    if (closure) cancel.reason = `Closed: ${closure}`;
+  }
 
   const summary: SyncShiftsSummary = {
     dryRun,
@@ -191,6 +215,7 @@ export async function syncShifts(
     lookbackDays,
     events: events.length,
     openHours: openHours.length,
+    closedBookings: closed.size,
     windows: windows.length,
     created: plan.create.length,
     updated: plan.update.length,

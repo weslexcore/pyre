@@ -119,7 +119,7 @@ export async function openingHoursForAgent(
   return {
     url: OPENING_HOURS_HREF,
     explanation:
-      "Core hours are when the doors are open in a regular week. A weekday with shift slots gets exactly those shifts (each slot's times, head count and regulars, the people who usually work it); a weekday without slots gets shifts padded from its hours with set-up time before and shutdown after. Anything booked in Momence outside them still gets a shift. Open events add hours on a date; closed events remove that day's core hours and the slots they mostly cover (all of them when all day), but never a Momence booking.",
+      "Core hours are when the doors are open in a regular week. A weekday with shift slots gets exactly those shifts (each slot's times, head count and regulars, the people who usually work it); a weekday without slots gets shifts padded from its hours with set-up time before and shutdown after. Anything booked in Momence outside them still gets a shift. Open events add hours on a date; closed events remove that day's core hours and the slots they mostly cover (all of them when all day), and override Momence: a Momence booking that starts during a closure gets no shift.",
     planningHorizonDays: settings.planningHorizonDays,
     shiftsPlannedThrough: addDays(today, settings.planningHorizonDays),
     week: [1, 2, 3, 4, 5, 6, 0].map((day) => ({

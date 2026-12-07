@@ -255,7 +255,9 @@ person" below).
     on the 1st of each month"): addEvent with kind label, a repeat, and a
     color. Payday is a repeating label named Payday; change it with
     updateEvent, never a second one. Closures and open hours can repeat
-    too ("closed every Christmas").
+    too ("closed every Christmas"). A closure overrides Momence: anything
+    booked to start while closed gets no shift, so remind the person to
+    cancel it in Momence too.
     Hours are when the doors are open, not staff times: the shifts get the
     set-up lead before and the shutdown after on their own. Applying
     re-plans the shifts; staffed shifts are flagged, never moved.

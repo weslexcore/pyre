@@ -192,7 +192,8 @@ export function OpeningHours() {
             Days that differ from the regular week, once or on repeat: extra open hours (a private
             event, a holiday opening), a closure that takes that day's hours and slots away, or a
             label that just marks the day on the schedule (Payday, an inventory count). A closure
-            never cancels a Momence booking.
+            also overrides Momence: anything booked to start while you're closed gets no shift
+            (cancel it in Momence too).
           </p>
         </div>
         {data.events.length === 0 ? (

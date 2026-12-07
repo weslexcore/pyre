@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { timeToMinutes } from '../src/availability';
 import {
   type CoreHoursRule,
+  closedMomenceEvents,
   describeCoreHours,
   expandOpenHours,
   parseCoreHoursInput,
@@ -196,5 +197,40 @@ describe('parsing', () => {
 
   it('describes a rule', () => {
     expect(describeCoreHours(rule({ dayOfWeek: 4, opensAt: '08:00', closesAt: '12:00' }))).toBe('Thu 8am–12pm');
+  });
+});
+
+describe('closedMomenceEvents', () => {
+  const session = (id: number, start: string, end: string, kind: 'session' | 'appointment' = 'session') => ({
+    kind,
+    id,
+    title: 'Momence',
+    date: '2026-12-20',
+    startMin: min(start),
+    endMin: min(end),
+  });
+
+  it('drops Momence bookings that start during a closure, keeping ones that start before it', () => {
+    const party = event({ date: '2026-12-20', startsAt: '17:00', endsAt: '23:59', title: 'Staff party' });
+    const closed = closedMomenceEvents(
+      [
+        session(1, '18:00', '20:00'),
+        session(2, '16:00', '18:00'),
+        session(3, '19:00', '20:00', 'appointment'),
+        { ...session(4, '18:00', '20:00'), date: '2026-12-21' },
+      ],
+      [party]
+    );
+    expect([...closed.entries()]).toEqual([
+      ['session:1', 'Staff party'],
+      ['appointment:3', 'Staff party'],
+    ]);
+  });
+
+  it('drops every booking on an all-day closure, and ignores labels and open days', () => {
+    const allDay = event({ date: '2026-12-20', title: 'Holiday' });
+    const label = event({ id: 'l', date: '2026-12-20', kind: 'label', title: 'Payday' });
+    expect(closedMomenceEvents([session(1, '09:00', '10:00')], [allDay]).size).toBe(1);
+    expect(closedMomenceEvents([session(1, '09:00', '10:00')], [label]).size).toBe(0);
   });
 });
