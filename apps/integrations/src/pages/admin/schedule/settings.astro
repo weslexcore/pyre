@@ -1,0 +1,23 @@
+---
+// Schedule settings: everything that sets the staff schedule up, on one page
+// — opening hours and shift slots, people needed, shift hours, how far ahead
+// shifts are planned, duties, employee actions, locking, payday, and the AI
+// drafter's standing instructions. For people who schedule; everyone else is
+// sent to the board. Each section's route re-checks its own grant (schedule
+// manage, or admin for the settings that have always been admin-only).
+import { hasScheduleManage } from '@/components/admin/adminTools';
+import { ScheduleSettings } from '@/components/admin/ScheduleSettings';
+import ScheduleTabs from '@/components/admin/ScheduleTabs.astro';
+import AdminLayout from '@/layouts/AdminLayout.astro';
+
+const access = Astro.locals.adminAccess ?? null;
+if (!access || !hasScheduleManage(access)) return Astro.redirect('/admin/schedule');
+---
+
+<AdminLayout
+  title="Schedule Settings"
+  subtitle="Everything that sets up the staff schedule: opening hours and shifts, duties, what employees can do, locking and pay, and the AI drafter."
+>
+  <ScheduleTabs current="/admin/schedule/settings" />
+  <ScheduleSettings client:load isAdmin={access.isAdmin} />
+</AdminLayout>

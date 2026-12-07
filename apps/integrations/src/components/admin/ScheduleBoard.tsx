@@ -39,10 +39,6 @@ import {
   isTentativeShift,
   isTrainedFor,
   lastConfirmedDate,
-  MAX_CONFIRMED_HORIZON_DAYS,
-  MAX_SHIFT_BUFFER_MIN,
-  MAX_STANDING_INSTRUCTIONS_LENGTH,
-  MIN_CONFIRMED_HORIZON_DAYS,
   minutesToTime,
   mismatchedDutyPairs,
   missingShiftLead,
@@ -85,11 +81,9 @@ import type { SwapCandidate } from '@/lib/schedule/swap';
 import { EmergencyChip, EmergencyToggle } from './EmergencyChip';
 import { readMyShiftsPref, writeMyShiftsPref } from './myShiftsPref';
 import { OffShiftDuties } from './OffShiftDuties';
-import { PayScheduleSettings } from './PayScheduleSettings';
 import { ClosureRow, eventsOn, partClosuresOn, ScheduleDayEvents } from './ScheduleDayEvents';
 import { WeekHoursSheet, WeekHoursSidebar, weekHoursRows } from './ScheduleWeekHours';
 import { StaffAvatar } from './StaffAvatar';
-import { StaffingRulesSettings } from './StaffingRulesSettings';
 import { StaffMultiSelect } from './StaffMultiSelect';
 import { filterChipClass, pillClass, toolbarCaptionClass } from './scheduleUi';
 
@@ -559,14 +553,10 @@ export function ScheduleBoard() {
   const [staffFilter, setStaffFilter] = useState<ReadonlySet<string>>(new Set());
   // Admin-only panel with the employee-action toggles and the drafting
   // agent's standing instructions.
-  const [showSettings, setShowSettings] = useState(false);
   // The standing instructions the AI drafter carries into every run, fetched
   // the first time the panel opens (they're admin-only, and most board loads
   // never need them). `saved` is what the server has; `draft` is the
   // textarea, so the Save button knows whether there is anything to save.
-  const [standingSaved, setStandingSaved] = useState<string | null>(null);
-  const [standingDraft, setStandingDraft] = useState('');
-  const [standingBusy, setStandingBusy] = useState(false);
 
   // The commitment horizon (admin setting, two weeks by default). Taken
   // from each payload as it lands (below), so the Set view's range follows a
@@ -679,51 +669,6 @@ export function ScheduleBoard() {
   }, [data]);
   const pendingRequestCount = data?.pendingRequestCount ?? 0;
 
-  // Pull the standing instructions once, when an admin first opens the panel.
-  // A failure leaves them unloaded rather than erroring the board — the
-  // textarea stays disabled and the next open retries.
-  useEffect(() => {
-    if (!showSettings || !isAdmin || standingSaved !== null) return;
-    let cancelled = false;
-    void (async () => {
-      try {
-        const res = await fetch('/api/admin/schedule-instructions');
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const body = (await res.json()) as { instructions: { content: string } };
-        if (cancelled) return;
-        setStandingSaved(body.instructions.content);
-        setStandingDraft(body.instructions.content);
-      } catch (e) {
-        if (!cancelled) setError(e instanceof Error ? e.message : 'Failed to load instructions');
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [showSettings, isAdmin, standingSaved]);
-
-  // Saved on its own rather than through `run` — the standing instructions
-  // don't change anything on the board, so there's nothing to reload.
-  const saveStandingInstructions = async () => {
-    setStandingBusy(true);
-    setError(null);
-    try {
-      const res = await fetch('/api/admin/schedule-instructions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ content: standingDraft }),
-      });
-      const body = (await res.json()) as { instructions?: { content: string }; error?: string };
-      if (!res.ok || !body.instructions) throw new Error(body.error ?? `HTTP ${res.status}`);
-      // The server sanitises, so echo its version back into the textarea.
-      setStandingSaved(body.instructions.content);
-      setStandingDraft(body.instructions.content);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to save instructions');
-    } finally {
-      setStandingBusy(false);
-    }
-  };
   // Week, month and set lay days out as a calendar; the uncovered and
   // requests views are filtered work lists, so the calendar-only controls
   // hide there. The To draft view is a week list, not a calendar either.
@@ -1497,16 +1442,13 @@ export function ScheduleBoard() {
 
           {canManage && (
             <span className="flex flex-wrap gap-2 sm:ml-auto">
-              {isAdmin && (
-                <button
-                  type="button"
-                  className={buttonClass}
-                  title="Employee action settings"
-                  onClick={() => setShowSettings(!showSettings)}
-                >
-                  ⚙ Settings
-                </button>
-              )}
+              <a
+                className={buttonClass}
+                href="/admin/schedule/settings"
+                title="Opening hours, shift slots, duties, employee actions, locking, payday and the AI drafter"
+              >
+                ⚙ Settings
+              </a>
               <button
                 type="button"
                 className={buttonClass}
@@ -1724,236 +1666,6 @@ export function ScheduleBoard() {
               {draftingRun.withNote ? ' with your note' : ''} — proposals will appear here (usually
               under a minute)…
             </p>
-          )}
-
-          {isAdmin && showSettings && (
-            <section className="space-y-2 rounded-lg border border-white/10 bg-white/[0.03] p-3">
-              <p className="font-mono text-xs font-bold uppercase tracking-wide text-white/40">
-                Employee actions
-              </p>
-              <label className="flex items-center gap-2 font-mono text-xs text-white/70">
-                <input
-                  type="checkbox"
-                  checked={settings.shiftRequestsEnabled}
-                  disabled={busy}
-                  onChange={(e) =>
-                    void run(
-                      () =>
-                        api('POST', '/api/admin/schedule-settings', {
-                          key: 'shift_requests',
-                          enabled: e.target.checked,
-                        }),
-                      (board) => ({
-                        ...board,
-                        settings: {
-                          ...(board.settings ?? DEFAULT_SETTINGS),
-                          shiftRequestsEnabled: e.target.checked,
-                        },
-                      })
-                    )
-                  }
-                />
-                Employees can request open shifts (a manager approves before they're assigned)
-              </label>
-              <label className="flex items-center gap-2 font-mono text-xs text-white/70">
-                <input
-                  type="checkbox"
-                  checked={settings.subRequestsEnabled}
-                  disabled={busy}
-                  onChange={(e) =>
-                    void run(
-                      () =>
-                        api('POST', '/api/admin/schedule-settings', {
-                          key: 'sub_requests',
-                          enabled: e.target.checked,
-                        }),
-                      (board) => ({
-                        ...board,
-                        settings: {
-                          ...(board.settings ?? DEFAULT_SETTINGS),
-                          subRequestsEnabled: e.target.checked,
-                        },
-                      })
-                    )
-                  }
-                />
-                Employees can request a sub (logs time off, emails the admins, and emails everyone
-                available a one-click link to take the shift)
-              </label>
-              <label className="flex items-center gap-2 font-mono text-xs text-white/70">
-                <input
-                  type="checkbox"
-                  checked={settings.hoursChangesEnabled}
-                  disabled={busy}
-                  onChange={(e) =>
-                    void run(
-                      () =>
-                        api('POST', '/api/admin/schedule-settings', {
-                          key: 'hours_changes',
-                          enabled: e.target.checked,
-                        }),
-                      (board) => ({
-                        ...board,
-                        settings: {
-                          ...(board.settings ?? DEFAULT_SETTINGS),
-                          hoursChangesEnabled: e.target.checked,
-                        },
-                      })
-                    )
-                  }
-                />
-                Employees can change their own arrive and leave times on a shift (a manager approves
-                before the schedule changes)
-              </label>
-
-              <div className="space-y-2 border-t border-white/10 pt-3">
-                <p className="font-mono text-xs font-bold uppercase tracking-wide text-white/40">
-                  Shift hours
-                </p>
-                <p className="font-mono text-xs text-white/50">
-                  When someone added to a shift starts and finishes by default, counted from the
-                  shift's first and last session (manual shifts use their own start and end).
-                </p>
-                <MinutesSetting
-                  label="Arrive before the first session"
-                  value={settings.arriveBeforeMin}
-                  disabled={busy}
-                  onSave={(minutes) =>
-                    run(() =>
-                      api('POST', '/api/admin/schedule-settings', {
-                        key: 'arrive_before_min',
-                        minutes,
-                      })
-                    )
-                  }
-                />
-                <MinutesSetting
-                  label="Leave after the last session"
-                  value={settings.leaveAfterMin}
-                  disabled={busy}
-                  onSave={(minutes) =>
-                    run(() =>
-                      api('POST', '/api/admin/schedule-settings', {
-                        key: 'leave_after_min',
-                        minutes,
-                      })
-                    )
-                  }
-                />
-              </div>
-
-              <div className="space-y-2 border-t border-white/10 pt-3">
-                <p className="font-mono text-xs font-bold uppercase tracking-wide text-white/40">
-                  People needed
-                </p>
-                <p className="font-mono text-xs text-white/50">
-                  How many people each shift needs, by rule. Rules are checked top to bottom and the
-                  first one that fits a shift sets its count; leave a condition empty to match
-                  anything. Applies to shifts synced from Momence, except ones whose count was set
-                  by hand on the shift.
-                </p>
-                <StaffingRulesSettings
-                  onSaved={() => {
-                    invalidateJson('/api/admin/schedule-board');
-                    void load();
-                  }}
-                />
-              </div>
-
-              <div className="space-y-2 border-t border-white/10 pt-3">
-                <p className="font-mono text-xs font-bold uppercase tracking-wide text-white/40">
-                  Set in stone
-                </p>
-                <p className="font-mono text-xs text-white/50">
-                  How far ahead the schedule is locked, counted from each Monday. Dates after that
-                  read as tentative on the board, the calendar, and Find a time, and stay out of
-                  subscribed calendar feeds until they lock or are confirmed by hand.
-                </p>
-                <DaysSetting
-                  label="Locked from each Monday"
-                  value={settings.confirmedHorizonDays}
-                  min={MIN_CONFIRMED_HORIZON_DAYS}
-                  max={MAX_CONFIRMED_HORIZON_DAYS}
-                  disabled={busy}
-                  onSave={(days) =>
-                    run(() =>
-                      api('POST', '/api/admin/schedule-settings', {
-                        key: 'confirmed_horizon_days',
-                        days,
-                      })
-                    )
-                  }
-                />
-              </div>
-
-              <div className="space-y-2 border-t border-white/10 pt-3">
-                <p className="font-mono text-xs font-bold uppercase tracking-wide text-white/40">
-                  Payday
-                </p>
-                <p className="font-mono text-xs text-white/50">
-                  When pay lands. Paydays show on the Week and Calendar views, and anyone can add
-                  them to their own calendar from the Subscribe panel on the Calendar tab.
-                </p>
-                <PayScheduleSettings
-                  onSaved={() => {
-                    invalidateJson('/api/admin/schedule-board');
-                    void load();
-                  }}
-                />
-              </div>
-
-              <div className="space-y-2 border-t border-white/10 pt-3">
-                <p className="font-mono text-xs font-bold uppercase tracking-wide text-white/40">
-                  Standing instructions for the AI drafter
-                </p>
-                <p className="font-mono text-xs text-white/50">
-                  The requirements that hold every week — they go into every draft the agent makes.
-                </p>
-                <textarea
-                  id="standing-instructions"
-                  rows={6}
-                  maxLength={MAX_STANDING_INSTRUCTIONS_LENGTH}
-                  disabled={standingSaved === null || standingBusy}
-                  className={inputClass}
-                  placeholder={
-                    standingSaved === null
-                      ? 'Loading…'
-                      : 'e.g. Wes never works Sundays. Saturday evenings always need two full-shift people plus a setup. Trainees are never the only lead on a shift.'
-                  }
-                  value={standingDraft}
-                  onChange={(e) => setStandingDraft(e.target.value)}
-                />
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    className={buttonClass}
-                    onClick={() => void saveStandingInstructions()}
-                    disabled={
-                      standingSaved === null || standingBusy || standingDraft === standingSaved
-                    }
-                  >
-                    {standingBusy ? 'Saving…' : 'Save instructions'}
-                  </button>
-                  {standingSaved !== null && standingDraft !== standingSaved && (
-                    <button
-                      type="button"
-                      className={buttonClass}
-                      onClick={() => setStandingDraft(standingSaved)}
-                      disabled={standingBusy}
-                    >
-                      Discard changes
-                    </button>
-                  )}
-                  <span className="font-mono text-xs text-white/40">
-                    {standingSaved !== null && standingDraft === standingSaved
-                      ? standingSaved
-                        ? 'Saved — every draft from here on uses these.'
-                        : 'None set — drafts use the agent’s built-in rules only.'
-                      : `${MAX_STANDING_INSTRUCTIONS_LENGTH - standingDraft.length} characters left`}
-                  </span>
-                </div>
-              </div>
-            </section>
           )}
 
           {visibleProposals.map((p) => (
@@ -4072,109 +3784,6 @@ function OnCallPicker({
         <span className="font-mono text-[10px] text-white/40">picked by hand</span>
       )}
     </div>
-  );
-}
-
-/**
- * One minute-count schedule setting: a number field that saves when it loses
- * focus or on Enter, and snaps back to the saved value if what's typed isn't
- * a whole number of minutes in range.
- */
-function MinutesSetting({
-  label,
-  value,
-  disabled,
-  onSave,
-}: {
-  label: string;
-  value: number;
-  disabled: boolean;
-  onSave: (minutes: number) => Promise<string | null>;
-}) {
-  const [draft, setDraft] = useState(String(value));
-  useEffect(() => setDraft(String(value)), [value]);
-
-  const commit = () => {
-    const minutes = Number(draft);
-    if (!Number.isInteger(minutes) || minutes < 0 || minutes > MAX_SHIFT_BUFFER_MIN) {
-      setDraft(String(value));
-      return;
-    }
-    if (minutes !== value) void onSave(minutes);
-  };
-
-  return (
-    <label className="flex flex-wrap items-center gap-2 font-mono text-xs text-white/70">
-      <input
-        type="number"
-        min={0}
-        max={MAX_SHIFT_BUFFER_MIN}
-        step={5}
-        inputMode="numeric"
-        className={`${inputClass} w-20`}
-        value={draft}
-        disabled={disabled}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') e.currentTarget.blur();
-        }}
-      />
-      minutes — {label.toLowerCase()}
-    </label>
-  );
-}
-
-/**
- * One day-count schedule setting: like MinutesSetting — saves on blur or
- * Enter, snaps back if what's typed isn't a whole number of days in range.
- */
-function DaysSetting({
-  label,
-  value,
-  min,
-  max,
-  disabled,
-  onSave,
-}: {
-  label: string;
-  value: number;
-  min: number;
-  max: number;
-  disabled: boolean;
-  onSave: (days: number) => Promise<string | null>;
-}) {
-  const [draft, setDraft] = useState(String(value));
-  useEffect(() => setDraft(String(value)), [value]);
-
-  const commit = () => {
-    const days = Number(draft);
-    if (!Number.isInteger(days) || days < min || days > max) {
-      setDraft(String(value));
-      return;
-    }
-    if (days !== value) void onSave(days);
-  };
-
-  return (
-    <label className="flex flex-wrap items-center gap-2 font-mono text-xs text-white/70">
-      <input
-        type="number"
-        min={min}
-        max={max}
-        step={1}
-        inputMode="numeric"
-        className={`${inputClass} w-20`}
-        value={draft}
-        disabled={disabled}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') e.currentTarget.blur();
-        }}
-      />
-      days — {label.toLowerCase()}
-    </label>
   );
 }
 

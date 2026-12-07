@@ -723,7 +723,7 @@ export default defineDynamic({
         }),
         get_opening_hours: defineTool({
           description:
-            'The opening hours the staff schedule is planned from (/admin/schedule/opening-hours): the core hours of a regular week, day by day, and the one-off days ahead (extra open hours, closures), each with its id, plus how far ahead shifts are planned. Times are when the doors are open; shifts add set-up before and shutdown after. Read it before proposing a change. Only for people who manage the schedule.',
+            'The opening hours the staff schedule is planned from (/admin/schedule/settings, Hours & shifts): the core hours of a regular week, day by day, and the one-off days ahead (extra open hours, closures), each with its id, plus how far ahead shifts are planned. Times are when the doors are open; shifts add set-up before and shutdown after. Read it before proposing a change. Only for people who manage the schedule.',
           inputSchema: z.object({
             from: dateString.optional().describe('First date of one-off days to list; default today.'),
             to: dateString.optional().describe('Last date; default four months on.'),

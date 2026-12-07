@@ -1,4 +1,4 @@
-// The Opening hours tab (/admin/schedule/opening-hours): the regular week of
+// The opening hours on the schedule settings page (/admin/schedule/settings): the regular week of
 // core hours and the one-off open days and closures the shift sync plans
 // shifts from, weeks past what Momence has on its calendar. Every change runs
 // the sync (api/admin/opening-hours), and the answer says what it did to the
@@ -11,8 +11,6 @@
 import {
   type CoreHoursRule,
   formatClock,
-  MAX_PLANNING_HORIZON_DAYS,
-  MIN_PLANNING_HORIZON_DAYS,
   type ScheduleEvent,
   type ShiftSlot,
   timeToMinutes,
@@ -230,11 +228,6 @@ export function OpeningHours() {
         )}
         <EventForm busy={busy} onAdd={(fields) => post({ action: 'create-event', ...fields })} />
       </section>
-
-      <HorizonSetting
-        value={data.planningHorizonDays}
-        onSaved={(days, horizonEnd) => setData({ ...data, planningHorizonDays: days, horizonEnd })}
-      />
     </div>
   );
 }
@@ -544,69 +537,6 @@ function EventForm({
         Add
       </button>
     </div>
-  );
-}
-
-function HorizonSetting({
-  value,
-  onSaved,
-}: {
-  value: number;
-  onSaved: (days: number, horizonEnd: string) => void;
-}) {
-  const [days, setDays] = useState(String(value));
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-
-  const save = async () => {
-    setBusy(true);
-    setMessage(null);
-    try {
-      await sendJson('/api/admin/schedule-settings', 'POST', {
-        key: 'planning_horizon_days',
-        days: Number(days),
-      });
-      const fresh = await sendJson<HoursState>(API, 'GET');
-      onSaved(fresh.planningHorizonDays, fresh.horizonEnd);
-      setMessage('Saved. The next sync (within the hour) plans that far ahead.');
-    } catch (e) {
-      setMessage(e instanceof Error ? e.message : 'Could not save');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <section className={`${cardClass} space-y-2`}>
-      <h2 className="font-mono text-sm font-bold uppercase tracking-wide text-white/80">
-        How far ahead
-      </h2>
-      <p className="font-mono text-xs text-white/50">
-        How many days ahead shifts are planned, from the core hours and from Momence. Admins only.
-      </p>
-      <div className="flex flex-wrap items-center gap-2">
-        <input
-          type="number"
-          min={MIN_PLANNING_HORIZON_DAYS}
-          max={MAX_PLANNING_HORIZON_DAYS}
-          inputMode="numeric"
-          aria-label="Days ahead to plan shifts"
-          className={`${compactInputClass} w-20`}
-          value={days}
-          onChange={(e) => setDays(e.target.value)}
-        />
-        <span className="font-mono text-xs text-white/60">days</span>
-        <button
-          type="button"
-          className={goldButtonClass}
-          disabled={busy || Number(days) === value}
-          onClick={() => void save()}
-        >
-          Save
-        </button>
-        {message && <span className="font-mono text-xs text-white/60">{message}</span>}
-      </div>
-    </section>
   );
 }
 

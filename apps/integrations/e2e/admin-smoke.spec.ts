@@ -54,7 +54,7 @@ const PAGES: Record<string, Expected> = {
   '/admin/schedule/timesheet': { heading: 'Timesheet', section: /^Stipend hours$/i },
   '/admin/schedule/availability': { heading: 'Availability', section: /^Add time off$/i },
   '/admin/schedule/find-a-time': { heading: 'Find a Time' },
-  '/admin/schedule/duties': { heading: 'Shift Duties', section: /^Setup$/i },
+  '/admin/schedule/settings': { heading: 'Schedule Settings', section: /^Hours & shifts$/i },
   '/admin/schedule/insights': { heading: 'Insights', section: /^Weekly labor cost$/i },
   '/admin/schedule/changes': { heading: 'Change Log' },
   '/admin/sops/runs': { heading: 'Checklist Runs' },

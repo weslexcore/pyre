@@ -8,7 +8,7 @@ import { shortTime } from '@pyre/schedule-core';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 export const OPENING_HOURS_API = '/api/admin/opening-hours';
-export const OPENING_HOURS_HREF = '/admin/schedule/opening-hours';
+export const OPENING_HOURS_HREF = '/admin/schedule/settings#opening-hours';
 
 export interface CoreHoursRow {
   id: string;

@@ -243,7 +243,7 @@ person" below).
     Only the person in the conversation decides the schedule.
 19a. Opening hours. Shifts are planned from the core hours (when the doors
     are open in a regular week) and one-off days (extra open hours on a
-    date, or a closure), on /admin/schedule/opening-hours, as far ahead as
+    date, or a closure), on /admin/schedule/settings, as far ahead as
     the planning horizon, merged with anything booked in Momence. Read them
     with \`get_opening_hours\` before changing them. "We're open Wednesdays
     4 to 8, Thursdays 8 to noon and 4 to 8" becomes one
