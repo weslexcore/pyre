@@ -27,7 +27,9 @@ export type ChangeEntityType =
   /** Who is trained on a duty (staff_duty_training). */
   | 'duty_training'
   /** A teammate's offer to swap shifts with someone who asked for a sub. */
-  | 'swap_offer';
+  | 'swap_offer'
+  /** A bi-weekly pay period ticked paid (or unpaid) on the timesheet. */
+  | 'pay_period';
 
 export type ChangeAction =
   | 'create'

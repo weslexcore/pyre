@@ -2,13 +2,15 @@
 // PUT {periodStart, paid}: paid=true records who ticked it and when;
 // paid=false removes the row. Admins and schedule:timesheet holders only —
 // the same people who see everyone's pay. CSRF-guarded like stipends.ts.
+// Every tick and untick lands in the schedule change log with who did it.
 
-import { payPeriodStartOf } from '@pyre/schedule-core';
+import { addDays, payPeriodStartOf } from '@pyre/schedule-core';
 import type { APIRoute } from 'astro';
 import { hasScheduleTimesheet } from '@/components/admin/adminTools';
 import { requireAccess } from '@/lib/auth/admin';
 import { getDb, type PayPeriodPaidRow } from '@/lib/db';
 import { dbError, gateMutation, json, readJsonBody, sessionEmail } from '@/lib/http/route';
+import { actorFromGate, logScheduleChange } from '@/lib/schedule/change-log';
 
 export const prerender = false;
 
@@ -31,9 +33,27 @@ export const PUT: APIRoute = async ({ cookies, request }) => {
   const db = getDb();
   if (!db) return json({ error: 'Storage unavailable' }, 503);
 
+  const period = `${periodStart} – ${addDays(periodStart, 13)}`;
+
   if (!body.paid) {
-    const { error } = await db.from('pay_periods_paid').delete().eq('period_start', periodStart);
+    const { data: removed, error } = await db
+      .from('pay_periods_paid')
+      .delete()
+      .eq('period_start', periodStart)
+      .select('*');
     if (error) return dbError(error);
+    // Only a real change is logged: unticking an unpaid period is a no-op.
+    const was = (removed ?? [])[0] as PayPeriodPaidRow | undefined;
+    if (was) {
+      await logScheduleChange(db, {
+        actor: actorFromGate(gate),
+        entityType: 'pay_period',
+        entityId: null,
+        action: 'update',
+        summary: `Pay period ${period} marked unpaid`,
+        details: { periodStart, paid: false, wasPaidBy: was.paid_by, wasPaidAt: was.paid_at },
+      });
+    }
     return json({ ok: true, paid: null });
   }
 
@@ -47,7 +67,17 @@ export const PUT: APIRoute = async ({ cookies, request }) => {
     .select('*')
     .maybeSingle();
   if (error) return dbError(error);
-  if (data) return json({ ok: true, paid: data as PayPeriodPaidRow });
+  if (data) {
+    await logScheduleChange(db, {
+      actor: actorFromGate(gate),
+      entityType: 'pay_period',
+      entityId: null,
+      action: 'update',
+      summary: `Pay period ${period} marked paid`,
+      details: { periodStart, paid: true },
+    });
+    return json({ ok: true, paid: data as PayPeriodPaidRow });
+  }
   const { data: existing, error: readError } = await db
     .from('pay_periods_paid')
     .select('*')

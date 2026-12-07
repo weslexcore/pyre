@@ -29,6 +29,7 @@ const ENTITY_TYPES: ChangeEntityType[] = [
   'duty_assignment',
   'duty_training',
   'swap_offer',
+  'pay_period',
 ];
 
 export const GET: APIRoute = async ({ cookies, url }) => {

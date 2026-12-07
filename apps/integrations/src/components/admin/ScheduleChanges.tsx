@@ -21,6 +21,7 @@ const FILTERS: Array<{ value: string; label: string }> = [
   { value: 'staff_prefs', label: 'Shift preferences' },
   { value: 'duty_assignment', label: 'Off-shift duties' },
   { value: 'duty_training', label: 'Duty training' },
+  { value: 'pay_period', label: 'Pay periods' },
   { value: 'sync', label: 'Momence sync' },
 ];
 
@@ -37,6 +38,7 @@ const ENTITY_LABEL: Record<ScheduleChangeRow['entity_type'], string> = {
   duty_assignment: 'Off-shift duty',
   duty_training: 'Duty training',
   swap_offer: 'Swap offer',
+  pay_period: 'Pay period',
 };
 
 const ACTOR_TINT: Record<ScheduleChangeRow['actor_kind'], string> = {

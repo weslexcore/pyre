@@ -377,7 +377,7 @@ export default defineDynamic({
         }),
         get_schedule_changes: defineTool({
           description:
-            'The schedule change log (/admin/schedule/changes), newest first: who changed what and when — shifts, assignments, time off, requests and their decisions, sub requests and swaps, drafts approved or discarded, duty assignments and training, preference edits, the standing instructions, and the Momence sync. For "who moved my shift", "when was Saturday changed", "what did the sync do this morning". Only for people with change-log access.',
+            'The schedule change log (/admin/schedule/changes), newest first: who changed what and when — shifts, assignments, time off, requests and their decisions, sub requests and swaps, drafts approved or discarded, duty assignments and training, preference edits, pay periods marked paid, the standing instructions, and the Momence sync. For "who moved my shift", "when was Saturday changed", "what did the sync do this morning". Only for people with change-log access.',
           inputSchema: z.object({
             entityType: z
               .enum([
@@ -393,6 +393,7 @@ export default defineDynamic({
                 'duty_assignment',
                 'duty_training',
                 'swap_offer',
+                'pay_period',
               ])
               .optional()
               .describe('Only one kind of change.'),

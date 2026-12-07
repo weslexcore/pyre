@@ -1,6 +1,7 @@
 // Timesheet: hours are grouped by pay period by default, and whoever runs
 // payroll ticks a period off as paid. The tick survives a reload; staff
-// without the timesheet grant can't set it.
+// without the timesheet grant can't set it. Both ticks land in the schedule
+// change log under whoever made them.
 
 import { DESKTOP_ONLY_TAG } from '@pyre/e2e-utils';
 import { addDays, payPeriodStartOf } from '@pyre/schedule-core';
@@ -65,7 +66,30 @@ test('a pay period can be marked paid', { tag: DESKTOP_ONLY_TAG }, async ({
       .select('period_start', { count: 'exact', head: true })
       .eq('period_start', periodStart);
     expect(count).toBe(0);
+
+    const { data: log, error: logError } = await db
+      .from('schedule_changes')
+      .select('actor_email, summary')
+      .eq('entity_type', 'pay_period')
+      .like('summary', `Pay period ${periodStart} %`)
+      .order('created_at');
+    expect(logError).toBeNull();
+    expect(log).toEqual([
+      {
+        actor_email: ADMIN.email,
+        summary: `Pay period ${periodStart} – ${periodEnd} marked paid`,
+      },
+      {
+        actor_email: ADMIN.email,
+        summary: `Pay period ${periodStart} – ${periodEnd} marked unpaid`,
+      },
+    ]);
   } finally {
     await db.from('pay_periods_paid').delete().eq('period_start', periodStart);
+    await db
+      .from('schedule_changes')
+      .delete()
+      .eq('entity_type', 'pay_period')
+      .like('summary', `Pay period ${periodStart} %`);
   }
 });
