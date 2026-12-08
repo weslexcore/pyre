@@ -134,3 +134,62 @@ test.describe('when the integrations service is down', () => {
     expect(await upstreamRequests(UPSTREAM, (body) => body.email === email)).toHaveLength(2);
   });
 });
+
+test.describe('when the request never gets an answer', () => {
+  test.use({ consoleAllowlist: allowConsole(/Failed to load resource/) });
+
+  test('says so, starts over with a fresh token, and a retry goes through', async ({
+    page,
+  }, testInfo) => {
+    const email = uniqueEmail(testInfo, 'perk-offline');
+    // The first submit is cut off in the network; the server may still have
+    // spent its token, so the form must not send that token again.
+    await page.route('**/api/member-perk', (route) => route.abort('failed'), { times: 1 });
+    await page.goto('/perks');
+    await fill(page, { partner: 'embody', email });
+    await page.evaluate(() => {
+      const win = window as unknown as {
+        turnstile: { reset: (id?: string) => void };
+        __resets: (string | undefined)[];
+      };
+      const reset = win.turnstile.reset;
+      win.__resets = [];
+      win.turnstile.reset = (id) => {
+        win.__resets.push(id);
+        reset(id);
+      };
+    });
+    await submitButton(page).click();
+
+    await expect(error(page)).toHaveText('Something went wrong. Please try again.');
+    const resets = await page.evaluate(
+      () => (window as unknown as { __resets: (string | undefined)[] }).__resets
+    );
+    // This form's own widget, by id, not whichever widget Turnstile picks.
+    expect(resets).toEqual([expect.any(String)]);
+
+    await submitButton(page).click();
+    await expect(success(page)).toBeVisible();
+    expect(await upstreamRequests(UPSTREAM, (body) => body.email === email)).toHaveLength(1);
+  });
+});
+
+test.describe('when the security check script fails to load', () => {
+  test.use({ consoleAllowlist: allowConsole(/Failed to load resource/) });
+
+  test('says so, and loads it again on the next try', async ({ page }, testInfo) => {
+    const email = uniqueEmail(testInfo, 'perk-noscript');
+    await page.route('https://challenges.cloudflare.com/turnstile/**', (route) => route.abort(), {
+      times: 1,
+    });
+    await page.goto('/perks');
+    await form(page).scrollIntoViewIfNeeded();
+    await expect(error(page)).toHaveText('Security check could not load. Please try again.');
+
+    // Focusing the form asks again; this time the (fake) script loads.
+    await fill(page, { partner: 'bft', email });
+    await submitButton(page).click();
+    await expect(success(page)).toBeVisible();
+    expect(await upstreamRequests(UPSTREAM, (body) => body.email === email)).toHaveLength(1);
+  });
+});

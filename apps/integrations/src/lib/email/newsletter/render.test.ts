@@ -65,6 +65,34 @@ describe('newsletterProblems', () => {
     expect(problems[0]).toContain("can't go in");
   });
 
+  it('keeps fields out of addresses written in Markdown text', () => {
+    const texts = [
+      'Hi {{firstName|there}}, [see you](https://pyresauna.com/?n={{firstName|x}}).',
+      '![photo](https://example.com/{{firstName|x}}.jpg)',
+      'Visit <https://pyresauna.com/?n={{firstName|x}}>',
+      'Visit https://pyresauna.com/?n={{firstName|x}} today',
+      '[see you][1]\n\n[1]: https://pyresauna.com/?n={{firstName|x}}',
+    ];
+    for (const text of texts) {
+      for (const block of [
+        { type: 'paragraph' as const, text },
+        { type: 'signoff' as const, text },
+        { type: 'list' as const, items: [text] },
+      ]) {
+        const problems = newsletterProblems(content({ blocks: [block] }));
+        expect(problems.join(' '), `${block.type}: ${text}`).toContain("can't go in");
+      }
+    }
+    // The name in a link's text is fine.
+    expect(
+      newsletterProblems(
+        content({
+          blocks: [{ type: 'paragraph', text: '[Hi {{firstName|there}}](https://pyresauna.com)' }],
+        })
+      )
+    ).toEqual([]);
+  });
+
   it('refuses an empty newsletter, a missing subject and unknown fields', () => {
     expect(newsletterProblems(content({ blocks: [] }))).toEqual([
       'The newsletter has no content yet.',
@@ -177,5 +205,14 @@ describe('personalize', () => {
     }).html;
     expect(html).toContain('&lt;b&gt;Jo&lt;/b&gt; and &lt;b&gt;Jo&lt;/b&gt;');
     expect(html).not.toContain('<b>Jo</b>');
+  });
+
+  it('survives a name that looks like a placeholder', async () => {
+    const template = await renderNewsletter(content(), 'newsletter-2026-12');
+    for (const firstName of ['{{{first_name|x}}}', '{{{first_name|', '{{{UNSUBSCRIBE_URL}}}']) {
+      const copy = personalize(template, { firstName, unsubscribeUrl: 'https://u' });
+      expect(copy.html).not.toContain('{{{');
+      expect(copy.text).not.toContain('{{{');
+    }
   });
 });

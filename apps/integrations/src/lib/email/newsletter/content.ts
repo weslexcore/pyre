@@ -20,6 +20,33 @@ const TOKEN_RE = /\{\{\s*([a-zA-Z]+)\s*(?:\|([^}]*))?\}\}/g;
 
 type Located = { where: string; text: string; isAddress?: boolean };
 
+// Link and image addresses written inside Markdown text: [x](url) and
+// ![x](url), reference definitions ([x]: url), <autolinks>, and bare URLs
+// (GFM links those too). A field in any of them would end up in an href.
+const MARKDOWN_ADDRESS_RES = [
+  /\]\(\s*<?([^\s)>]+)/g,
+  /^\s{0,3}\[[^\]]+\]:\s*<?(\S+?)>?(?:\s|$)/gm,
+  /<((?:https?:\/\/|mailto:)[^\s>]+)>/g,
+  /((?:https?:\/\/|www\.)[^\s<)\]]+)/g,
+];
+
+/** Every address Markdown text links to, so fields in them can be refused. */
+function markdownAddresses(text: string): string[] {
+  return MARKDOWN_ADDRESS_RES.flatMap((re) => [...text.matchAll(re)].map((m) => m[1]));
+}
+
+/** A run of Markdown text: the text itself, and each address it links to. */
+function markdownParts(where: string, text: string): Located[] {
+  return [
+    { where, text },
+    ...markdownAddresses(text).map((address) => ({
+      where: `${where} link`,
+      text: address,
+      isAddress: true,
+    })),
+  ];
+}
+
 function locate(content: BlockContent): Located[] {
   const out: Located[] = [
     { where: 'the subject', text: content.subject },
@@ -29,12 +56,14 @@ function locate(content: BlockContent): Located[] {
     const where = `block ${i + 1} (${block.type})`;
     switch (block.type) {
       case 'heading':
-      case 'paragraph':
-      case 'signoff':
         out.push({ where, text: block.text });
         break;
+      case 'paragraph':
+      case 'signoff':
+        out.push(...markdownParts(where, block.text));
+        break;
       case 'list':
-        for (const item of block.items) out.push({ where, text: item });
+        for (const item of block.items) out.push(...markdownParts(where, item));
         break;
       case 'button':
         out.push({ where, text: block.label });
@@ -115,9 +144,14 @@ const escapeHtml = (s: string) =>
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#x27;');
 
-/** A name as it may appear in an email: one line, trimmed, not absurdly long. */
+/**
+ * A name as it may appear in an email: one line, trimmed, not absurdly long,
+ * and without braces. Names come from Momence, where anyone can type
+ * anything; one carrying a placeholder ({{{first_name|…) would survive the
+ * fill, and personalize() would refuse that person's whole batch.
+ */
 export function cleanFirstName(name: string | null | undefined): string | undefined {
-  const clean = (name ?? '').replace(/\s+/g, ' ').trim().slice(0, 40);
+  const clean = (name ?? '').replace(/[{}]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40);
   return clean || undefined;
 }
 

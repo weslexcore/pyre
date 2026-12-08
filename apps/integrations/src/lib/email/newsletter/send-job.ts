@@ -261,7 +261,17 @@ async function sendBatch(
       return { error: 'No UNSUBSCRIBE_SECRET/CRON_SECRET to sign unsubscribe links' };
     recipients.push({ email: t.email, firstName: t.first_name, unsubscribeUrl });
   }
-  const copies = buildBatch(template, recipients, { from, campaign: row.campaign });
+  // personalize() refuses a copy with a placeholder left in it. Report that on
+  // the issue (last_error) rather than throwing out of the whole run, which
+  // would stop every other due issue too.
+  let copies: ReturnType<typeof buildBatch>;
+  try {
+    copies = buildBatch(template, recipients, { from, campaign: row.campaign });
+  } catch (error) {
+    return {
+      error: `Could not personalize a batch: ${error instanceof Error ? error.message : String(error)}`,
+    };
+  }
 
   // Claim every copy first. ignoreDuplicates returns only the rows it
   // inserted, so anyone missing from the answer already has this issue.

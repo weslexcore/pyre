@@ -15,9 +15,11 @@ export function loadTurnstileScript(): Promise<void> {
   pending = new Promise<void>((resolve, reject) => {
     const settle = () => (ready() ? resolve() : reject(new Error('Turnstile unavailable')));
     const existing = document.querySelector<HTMLScriptElement>('script[data-turnstile-loader]');
-    if (existing) {
+    // A tag that failed to load stays failed, so drop it and try a new one:
+    // a flaky network or a blocker turned off shouldn't need a page reload.
+    if (existing?.dataset.turnstileError === 'true') existing.remove();
+    else if (existing) {
       if (existing.dataset.turnstileLoaded === 'true') return settle();
-      if (existing.dataset.turnstileError === 'true') return reject(new Error('Turnstile failed'));
       existing.addEventListener('load', settle, { once: true });
       existing.addEventListener('error', () => reject(new Error('Turnstile failed')), {
         once: true,

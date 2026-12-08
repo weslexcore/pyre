@@ -83,6 +83,8 @@ const labelClass = 'block font-mono-bold text-xs uppercase tracking-wide mb-1.5 
 </div>
 
 <script>
+  import { loadTurnstileScript } from '../lib/turnstile-loader';
+
   (() => {
     interface TurnstileApi {
       render(
@@ -102,45 +104,6 @@ const labelClass = 'block font-mono-bold text-xs uppercase tracking-wide mb-1.5 
     const w = window as unknown as Window & { turnstile?: TurnstileApi };
 
     const widgetIds = new Map<HTMLElement, string>();
-    let turnstileScriptPromise: Promise<void> | null = null;
-
-    function loadTurnstileScript(): Promise<void> {
-      if (typeof w.turnstile !== 'undefined') return Promise.resolve();
-      if (turnstileScriptPromise) return turnstileScriptPromise;
-
-      turnstileScriptPromise = new Promise<void>((resolve, reject) => {
-        const existing = document.querySelector<HTMLScriptElement>('script[data-turnstile-loader]');
-        const target = existing ?? document.createElement('script');
-        if (!existing) {
-          target.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
-          target.async = true;
-          target.defer = true;
-          target.dataset.turnstileLoader = 'true';
-        } else if (existing.dataset.turnstileLoaded === 'true') {
-          if (typeof w.turnstile !== 'undefined') resolve();
-          else reject(new Error('Turnstile loaded but unavailable'));
-          return;
-        } else if (existing.dataset.turnstileError === 'true') {
-          reject(new Error('Turnstile failed to load'));
-          return;
-        }
-        target.addEventListener('load', () => {
-          target.dataset.turnstileLoaded = 'true';
-          if (typeof w.turnstile !== 'undefined') resolve();
-          else reject(new Error('Turnstile loaded but unavailable'));
-        }, { once: true });
-        target.addEventListener('error', () => {
-          target.dataset.turnstileError = 'true';
-          reject(new Error('Turnstile failed to load'));
-        }, { once: true });
-        if (!existing) document.head.appendChild(target);
-      }).catch((error) => {
-        turnstileScriptPromise = null;
-        throw error;
-      });
-
-      return turnstileScriptPromise;
-    }
 
     function initMemberPerkForms() {
       const forms = document.querySelectorAll<HTMLFormElement>('[data-member-perk-form]');
@@ -201,8 +164,21 @@ const labelClass = 'block font-mono-bold text-xs uppercase tracking-wide mb-1.5 
           loadTurnstileScript()
             .then(initTurnstile)
             .catch(() => {
+              // Let the next focus or submit try loading it again.
+              turnstileRequested = false;
               if (errorEl) errorEl.textContent = 'Security check could not load. Please try again.';
             });
+        }
+
+        // A token is good for one verification, and the request may have
+        // reached the server even when its answer didn't reach us, so every
+        // failed submit starts the next one with a fresh token.
+        function resetTurnstile() {
+          turnstileToken = '';
+          if (typeof w.turnstile === 'undefined' || !turnstileContainer) return;
+          const widgetId = widgetIds.get(turnstileContainer);
+          if (!widgetId) return;
+          try { w.turnstile.reset(widgetId); } catch {}
         }
 
         const observer = new IntersectionObserver(
@@ -295,13 +271,13 @@ const labelClass = 'block font-mono-bold text-xs uppercase tracking-wide mb-1.5 
               errorEl.textContent =
                 result.error || form.getAttribute('data-error-message') || 'Something went wrong.';
               resetButton();
-              if (typeof w.turnstile !== 'undefined') w.turnstile.reset();
-              turnstileToken = '';
+              resetTurnstile();
             }
           } catch {
             errorEl.textContent =
               form.getAttribute('data-error-message') || 'Something went wrong. Please try again.';
             resetButton();
+            resetTurnstile();
           }
         });
       });
