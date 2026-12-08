@@ -314,7 +314,7 @@ export function NewsletterEditor({ newsletterId }: { newsletterId: string }) {
       {actionError && <ErrorBanner>{actionError}</ErrorBanner>}
       {issue.lastError && issue.status === 'sending' && (
         <ErrorBanner>
-          The last send attempt stopped: {issue.lastError} It will try again on the next hourly run.
+          The last send attempt stopped: {issue.lastError} It will try again within the hour.
         </ErrorBanner>
       )}
 

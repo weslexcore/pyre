@@ -1,12 +1,13 @@
 // Approve a newsletter for sending (admins only). With `sendAfter` it waits
 // for that time; without, it starts now: the first batches go out inside
-// this request, and the hourly cron tick carries on with anything left.
+// this request, and continuation runs queued on QStash send the rest within
+// a minute or two (lib/email/newsletter/continue.ts).
 
 import type { APIRoute } from 'astro';
 import { getEmailGate } from '@/lib/email/dev-mode';
 import { approveSend, getIssue } from '@/lib/email/newsletter/admin';
 import { NEWSLETTER_TEMPLATE } from '@/lib/email/newsletter/batch';
-import { runNewsletterSends } from '@/lib/email/newsletter/send-job';
+import { sendNewsletters } from '@/lib/email/newsletter/continue';
 import { beginMutation, isUuid, json } from '@/lib/http/route';
 
 export const prerender = false;
@@ -44,7 +45,7 @@ export const POST: APIRoute = async ({ cookies, params, request }) => {
   if (sendAfter) return json({ issue: approved.issue });
 
   const deadline = started + INLINE_BUDGET_MS;
-  const run = await runNewsletterSends(
+  const run = await sendNewsletters(
     { dryRun: false, timeRemainingMs: () => deadline - Date.now() },
     { onlyId: params.id }
   ).catch((e: unknown) => ({ error: e instanceof Error ? e.message : String(e) }));

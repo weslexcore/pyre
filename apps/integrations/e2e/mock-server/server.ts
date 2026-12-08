@@ -83,6 +83,8 @@ function resendProblem(headers: MockRequest['headers'], email: unknown): MockRes
 }
 
 let emailId = 0;
+/** `batch-fail-once` addresses whose batch has already failed once. */
+const failedOnce = new Set<string>();
 
 await runMockServer({
   port: MOCK_PORT,
@@ -123,6 +125,15 @@ await runMockServer({
         for (const email of body) {
           const problem = resendProblem(headers, email);
           if (problem) return problem;
+        }
+        // A batch with a `batch-fail-once` address in it fails outright the
+        // first time (a Resend outage mid-send); the same batch then succeeds.
+        const marker = body
+          .flatMap((email) => [(email as { to?: unknown }).to].flat())
+          .find((to): to is string => typeof to === 'string' && to.includes('batch-fail-once'));
+        if (marker && !failedOnce.has(marker)) {
+          failedOnce.add(marker);
+          return { status: 500, json: { name: 'application_error', message: 'E2E outage' } };
         }
         return { json: { data: body.map(() => ({ id: `e2e-email-${++emailId}` })) } };
       },

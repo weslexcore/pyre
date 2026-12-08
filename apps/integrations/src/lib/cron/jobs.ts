@@ -160,16 +160,15 @@ export const CRON_JOBS: CronJob[] = [
     },
   },
   {
-    // The newsletter: an issue an admin approved goes out in batches of 100
-    // (lib/email/newsletter/send-job.ts). Last in the list: a big list can
-    // outlast the tick's shared budget, and the send carries on next tick from
-    // where it stopped. Each copy's send_key keeps a resumed send from mailing
-    // anyone twice.
+    // The newsletter: starts a scheduled issue once it's due, and is the
+    // backstop for any send whose chain of continuations stopped
+    // (lib/email/newsletter/continue.ts). A send runs its own continuations
+    // as soon as a run's time is up, so it doesn't wait for the next tick.
+    // Last in the list: it takes whatever time the tick has left. Each copy's
+    // send_key keeps a resumed send from mailing anyone twice.
     name: 'newsletter-send',
     run: async (ctx) => {
-      const summary = await (await import('@/lib/email/newsletter/send-job')).runNewsletterSends(
-        ctx
-      );
+      const summary = await (await import('@/lib/email/newsletter/continue')).sendNewsletters(ctx);
       return summary as unknown as Record<string, unknown>;
     },
   },

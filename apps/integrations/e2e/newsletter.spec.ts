@@ -141,6 +141,88 @@ test.describe('newsletter send', { tag: DESKTOP_ONLY_TAG }, () => {
     expect(await batchedTo(nameless, campaign)).toHaveLength(1);
   });
 
+  test('a big list goes out in parallel batches, and one Resend fails is retried without repeats', async ({
+    request,
+    db,
+  }, testInfo) => {
+    // More than one round of parallel batches, with one address whose batch
+    // Resend fails the first time (the mock's batch-fail-once).
+    const local = uniqueEmail(testInfo, 'bulk').split('@')[0];
+    const emails = Array.from(
+      { length: 450 },
+      (_, i) => `${local}-${String(i).padStart(3, '0')}@e2e.test`
+    );
+    const marker = `${local}-250-batch-fail-once@e2e.test`;
+    emails.push(marker);
+    await db
+      .from('newsletter_subscribers')
+      .insert(emails.map((email) => ({ email, lists: ['newsletter'], source: 'e2e' })))
+      .throwOnError();
+
+    const campaign = `newsletter-e2e-bulk-${Date.now()}`;
+    const { data: issue } = await db
+      .from('newsletters')
+      .insert({ campaign, content, status: 'sending', created_by: 'e2e' })
+      .select('id')
+      .single()
+      .throwOnError();
+    const id = (issue as { id: string }).id;
+
+    type Run = {
+      issues: { id: string; finished: boolean; error?: string }[];
+      continued: { queued: boolean; reason?: string };
+    };
+    const tick = async (): Promise<Run> => {
+      const response = await request.get('/api/cron/tick?job=newsletter-send', {
+        headers: { authorization: `Bearer ${SECRETS.cron}` },
+        timeout: 60_000,
+      });
+      expect(response.status(), await response.text()).toBe(200);
+      return ((await response.json()) as { jobs: Record<string, Run> }).jobs['newsletter-send'];
+    };
+
+    // The failed batch stops the run, after the rest of its round went out.
+    const first = await tick();
+    expect(first.issues).toContainEqual(
+      expect.objectContaining({ id, finished: false, error: expect.stringMatching(/E2E outage/) })
+    );
+    // It made progress, so it would chain straight on; E2E has no QStash.
+    expect(first.continued).toEqual({ queued: false, reason: 'no-qstash' });
+
+    // The next run retries from the failed batch and finishes.
+    const second = await tick();
+    expect(second.issues).toContainEqual(expect.objectContaining({ id, finished: true }));
+
+    // Everyone has exactly one copy: count every batch request but the one
+    // that failed.
+    const batches = (await upstreamRequests('POST', '/resend/emails/batch')).map(
+      (r) => r.body as BatchEmail[]
+    );
+    const failed = batches.findIndex((b) => b.some((e) => [e.to].flat().includes(marker)));
+    const delivered = new Map<string, number>();
+    batches.forEach((batch, i) => {
+      if (i === failed) return;
+      for (const e of batch) {
+        if (!e.tags?.some((t) => t.name === 'campaign' && t.value === campaign)) continue;
+        for (const to of [e.to].flat()) delivered.set(to, (delivered.get(to) ?? 0) + 1);
+      }
+    });
+    for (const email of emails) expect(delivered.get(email), email).toBe(1);
+
+    // And the counts match the send log: nobody counted twice across the retry.
+    const { count: logged } = await db
+      .from('email_sends')
+      .select('id', { count: 'exact', head: true })
+      .like('send_key', `newsletter:${id}:%`)
+      .eq('status', 'sent');
+    const { data: done } = await db
+      .from('newsletters')
+      .select('status, sent_count')
+      .eq('id', id)
+      .single();
+    expect(done).toMatchObject({ status: 'sent', sent_count: logged });
+  });
+
   test('a draft or a scheduled issue is not sent yet', async ({ request, db }, testInfo) => {
     const email = uniqueEmail(testInfo, 'not-yet');
     await db.from('newsletter_subscribers').insert({ email, source: 'e2e' }).throwOnError();

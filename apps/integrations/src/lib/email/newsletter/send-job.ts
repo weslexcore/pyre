@@ -1,3 +1,4 @@
+import { getRedis } from '@pyre/webhook-core';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { CreateBatchSuccessResponse, Resend } from 'resend';
 import type { CronJobContext } from '@/lib/cron/jobs';
@@ -18,9 +19,14 @@ import {
 import { NewsletterContentError, renderNewsletter } from './render';
 
 // Sends approved newsletters (status 'sending', due by send_after) one email
-// per person, through Resend's batch endpoint, 100 at a time. Runs on every
-// cron tick; a list too big for one tick carries on next tick from
-// cursor_email.
+// per person, through Resend's batch endpoint: 100 to a call, several calls at
+// once. A run that stops with people left (one function's time is up) carries
+// on from cursor_email in the next run, which ./continue.ts queues straight
+// away; the hourly cron tick is only the backstop.
+//
+// One run at a time: a Redis lock keeps the tick, "send now" and a
+// continuation from sending the same issue side by side, which would race on
+// the cursor and the counts (never on who gets mail: see below).
 //
 // No one gets an issue twice: each copy is claimed in email_sends (send_key
 // newsletter:{id}:{email}, unique) before it goes out, and a batch carries an
@@ -40,6 +46,22 @@ import { NewsletterContentError, renderNewsletter } from './render';
 const RESERVE_MS = 10_000;
 /** Issues handled per run; more than one is due only when someone queues several. */
 const MAX_ISSUES = 5;
+/**
+ * Batch calls in flight at once. Each round reads this many batches' worth of
+ * the list and sends them together, so a round costs about one Resend call's
+ * time instead of four.
+ */
+export const PARALLEL_BATCHES = 4;
+/**
+ * Resend calls start at least this far apart: 5 a second, half of Resend's
+ * team-wide limit of 10, so booking confirmations and journey emails sent
+ * during a newsletter never hit a 429.
+ */
+export const NEWSLETTER_CALL_INTERVAL_MS = 200;
+
+const LOCK_KEY = 'newsletter:send-lock';
+/** Longer than the function can run (60s), so a crashed run's lock lapses on its own. */
+const LOCK_TTL_SECONDS = 75;
 
 interface NewsletterRow {
   id: string;
@@ -73,6 +95,28 @@ export interface NewsletterSendSummary {
   issues: IssueSummary[];
 }
 
+/**
+ * Holds the send lock for one run. Without Redis there is no lock (local dev,
+ * E2E): the send_keys still keep anyone from getting an issue twice.
+ */
+async function acquireSendLock(): Promise<{ release(): Promise<void> } | null> {
+  const redis = getRedis();
+  if (!redis) return { release: async () => {} };
+  const token = crypto.randomUUID();
+  const claimed = await redis.set(LOCK_KEY, token, { nx: true, ex: LOCK_TTL_SECONDS });
+  if (claimed === null) return null;
+  return {
+    release: async () => {
+      try {
+        // Only our own lock: one that lapsed may since belong to another run.
+        if ((await redis.get<string>(LOCK_KEY)) === token) await redis.del(LOCK_KEY);
+      } catch (error) {
+        console.warn('[Newsletter] Could not release the send lock', error);
+      }
+    },
+  };
+}
+
 export async function runNewsletterSends(
   ctx: CronJobContext,
   /** Only this issue: the admin's "send now", which starts it without waiting for the tick. */
@@ -100,20 +144,28 @@ export async function runNewsletterSends(
   const gate = await getEmailGate();
   if (!gate.isLive(NEWSLETTER_TEMPLATE)) return { ...summary, skipped: 'template-not-live' };
 
-  const suppressed = await loadSuppressedEmails(db);
-  // || not ??: a blanked variable is an empty string.
-  const from =
-    import.meta.env.NEWSLETTER_FROM ||
-    process.env.NEWSLETTER_FROM ||
-    import.meta.env.RESEND_FROM ||
-    'Pyre <hello@pyresauna.com>';
-  const pace = createPacer();
+  // A dry run writes nothing, so it needs no lock and never waits on one.
+  const lock = ctx.dryRun ? { release: async () => {} } : await acquireSendLock();
+  if (!lock) return { ...summary, skipped: 'already-sending' };
 
-  for (const row of due) {
-    if (ctx.timeRemainingMs() < RESERVE_MS) break;
-    summary.issues.push(await sendIssue(row, { db, resend, pace, suppressed, from, ctx }));
+  try {
+    const suppressed = await loadSuppressedEmails(db);
+    // || not ??: a blanked variable is an empty string.
+    const from =
+      import.meta.env.NEWSLETTER_FROM ||
+      process.env.NEWSLETTER_FROM ||
+      import.meta.env.RESEND_FROM ||
+      'Pyre <hello@pyresauna.com>';
+    const pace = createPacer(NEWSLETTER_CALL_INTERVAL_MS);
+
+    for (const row of due) {
+      if (ctx.timeRemainingMs() < RESERVE_MS) break;
+      summary.issues.push(await sendIssue(row, { db, resend, pace, suppressed, from, ctx }));
+    }
+    return summary;
+  } finally {
+    await lock.release();
   }
-  return summary;
 }
 
 interface SendDeps {
@@ -177,13 +229,14 @@ async function sendIssue(row: NewsletterRow, deps: SendDeps): Promise<IssueSumma
     failed: row.failed_count,
   };
 
+  const round = BATCH_SIZE * PARALLEL_BATCHES;
   while (ctx.timeRemainingMs() >= RESERVE_MS) {
     let query = db
       .from('newsletter_subscribers')
       .select('email, first_name')
       .contains('lists', [row.list])
       .order('email')
-      .limit(BATCH_SIZE);
+      .limit(round);
     if (cursor) query = query.gt('email', cursor);
     const { data: page, error } = await query;
     if (error) return stop(`Could not read the mailing list: ${error.message}`);
@@ -192,23 +245,51 @@ async function sendIssue(row: NewsletterRow, deps: SendDeps): Promise<IssueSumma
       break;
     }
 
-    const targets = page.filter((p) => !deps.suppressed.has(p.email));
-    issue.suppressed += page.length - targets.length;
+    // The round's batches, in list order, each sent in its own call.
+    const chunks: (typeof page)[] = [];
+    for (let i = 0; i < page.length; i += BATCH_SIZE) chunks.push(page.slice(i, i + BATCH_SIZE));
+    const targetsOf = (chunk: typeof page) => chunk.filter((p) => !deps.suppressed.has(p.email));
 
     if (ctx.dryRun) {
-      issue.wouldSend = (issue.wouldSend ?? 0) + targets.length;
-    } else if (targets.length > 0) {
-      const outcome = await sendBatch(row, template, targets, deps);
-      if ('error' in outcome) return stop(outcome.error);
-      issue.sent += outcome.sent;
-      issue.failed += outcome.failed;
-      issue.alreadySent += outcome.alreadySent;
-    }
+      for (const chunk of chunks) {
+        const targets = targetsOf(chunk);
+        issue.suppressed += chunk.length - targets.length;
+        issue.wouldSend = (issue.wouldSend ?? 0) + targets.length;
+      }
+      cursor = page[page.length - 1].email;
+    } else {
+      const outcomes = await Promise.all(
+        chunks.map((chunk) => {
+          const targets = targetsOf(chunk);
+          return targets.length > 0
+            ? sendBatch(row, template, targets, deps)
+            : Promise.resolve<BatchOutcome>({ sent: 0, failed: 0, alreadySent: 0 });
+        })
+      );
 
-    cursor = page[page.length - 1].email;
-    if (!ctx.dryRun) {
-      // Progress is saved after every batch, and only while the issue is still
-      // sending: an admin who cancels mid-send stops it at the next batch.
+      // The cursor only passes batches that all went out, up to the first that
+      // failed: that one is retried next run. A later batch that did go out
+      // is claimed, so the retry finds those people already sent. Copies are
+      // counted once, when they go out; suppressed people when the cursor
+      // passes them, since a retry reads them again.
+      let failure: string | undefined;
+      outcomes.forEach((outcome, i) => {
+        if ('error' in outcome) {
+          failure ??= outcome.error;
+          return;
+        }
+        issue.sent += outcome.sent;
+        issue.failed += outcome.failed;
+        issue.alreadySent += outcome.alreadySent;
+        if (failure === undefined) {
+          const chunk = chunks[i];
+          issue.suppressed += chunk.length - targetsOf(chunk).length;
+          cursor = chunk[chunk.length - 1].email;
+        }
+      });
+
+      // Progress is saved after every round, and only while the issue is
+      // still sending: an admin who cancels mid-send stops it at the next one.
       const { data: still, error: saveError } = await db
         .from('newsletters')
         .update({
@@ -223,9 +304,10 @@ async function sendIssue(row: NewsletterRow, deps: SendDeps): Promise<IssueSumma
         .select('id');
       if (saveError) return stop(`Could not save progress: ${saveError.message}`);
       if (!still || still.length === 0) return { ...issue, error: 'cancelled' };
+      if (failure !== undefined) return stop(failure);
     }
 
-    if (page.length < BATCH_SIZE) {
+    if (page.length < round) {
       issue.finished = true;
       break;
     }

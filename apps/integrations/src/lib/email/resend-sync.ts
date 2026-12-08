@@ -5,7 +5,12 @@ import type { Contact, Resend } from 'resend';
 // scripts/import-mailchimp-audience.mts, so it takes its clients as arguments
 // and never reads import.meta.env.
 
-/** Resend's default team rate limit is 2 requests per second; stay under it. */
+/**
+ * The default spacing for background Resend calls (the Mailchimp import's
+ * contact reads): under 2 a second. Resend's limit is 10 requests a second for
+ * the whole team, shared with every live send, so bulk work stays well below
+ * it. The newsletter send sets its own (NEWSLETTER_CALL_INTERVAL_MS).
+ */
 export const RESEND_MIN_INTERVAL_MS = 550;
 
 export type Pacer = () => Promise<void>;
