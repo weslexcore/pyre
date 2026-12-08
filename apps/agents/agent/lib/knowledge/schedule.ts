@@ -110,6 +110,8 @@ export interface ShapedShift {
     name: string;
     /** The jobs they hold on the shift; empty when none were assigned. */
     duties: ShiftAssignmentRow['duties'];
+    /** A note for this person on this shift (something beyond their duties); null when none. */
+    note: string | null;
     startsAt: string;
     endsAt: string;
     hours: number;
@@ -150,6 +152,7 @@ export function shapeShifts(
         .map((a) => ({
           name: nameOf.get(a.staff_id) ?? 'Unknown',
           duties: a.duties,
+          note: a.notes ?? null,
           startsAt: clock(a.starts_at),
           endsAt: clock(a.ends_at),
           hours: round1(assignmentHours(a.starts_at, a.ends_at)),

@@ -40,7 +40,13 @@ function readDirectory(): Directory {
 }
 
 function current(): Directory {
-  directory ??= readDirectory();
+  if (directory) return directory;
+  // Not in the DOM yet (an island hydrating while the page still parses):
+  // answer empty without caching it, so the next read finds the real one.
+  if (typeof document === 'undefined' || !document.getElementById(STAFF_DIRECTORY_ELEMENT_ID)) {
+    return EMPTY;
+  }
+  directory = readDirectory();
   return directory;
 }
 
@@ -53,6 +59,14 @@ if (typeof document !== 'undefined') {
     directory = null;
     notify();
   });
+  // Belt and braces for a first load: once the whole page has parsed, any
+  // badge drawn before the directory existed picks it up.
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => {
+      directory = null;
+      notify();
+    });
+  }
 }
 
 function subscribe(listener: () => void): () => void {

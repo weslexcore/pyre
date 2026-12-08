@@ -3,6 +3,9 @@
 //   discard      — reject the whole batch (draft rows deleted)
 //   accept-item  — one draft shift/assignment/off-shift duty goes live
 //   reject-item  — one draft shift/assignment/off-shift duty is deleted
+//   dismiss-on-call { proposalId, shiftIds } — drop the draft's on-call
+//                  suggestion for those shifts (the board's ✓ / ✗ on a day's
+//                  "draft on call", after it has set that day's on-call by hand)
 // Accepting an assignment on a still-draft shift accepts that shift too (a
 // live assignment must never point at an invisible shift). When a proposal
 // has no draft rows left after an item action, it auto-resolves to approved.
@@ -264,6 +267,46 @@ export const POST: APIRoute = async ({ cookies, request }) => {
     // Auto-resolve the proposal when nothing is left to review (the accept
     // path already did this inside acceptDraftRow).
     if (!accepted && row.proposal_id) await resolveProposalIfDone(db, row.proposal_id);
+    return json({ ok: true });
+  }
+
+  if (action === 'dismiss-on-call') {
+    const proposalId = body.proposalId;
+    const shiftIds = body.shiftIds;
+    if (typeof proposalId !== 'string' || !proposalId) {
+      return json({ error: 'proposalId is required' }, 400);
+    }
+    if (!Array.isArray(shiftIds) || !shiftIds.every((id) => typeof id === 'string')) {
+      return json({ error: 'shiftIds must be a list of shift ids' }, 400);
+    }
+    const { data: proposal, error: fetchError } = await db
+      .from('schedule_proposals')
+      .select('id, status, summary')
+      .eq('id', proposalId)
+      .maybeSingle();
+    if (fetchError) return dbError(fetchError);
+    if (!proposal) return json({ error: 'Proposal not found' }, 404);
+    if (proposal.status !== 'draft') return json({ error: 'That draft is no longer open' }, 409);
+    const summary = (proposal.summary ?? {}) as Record<string, unknown>;
+    const onCall = Array.isArray(summary.onCall) ? summary.onCall : [];
+    const drop = new Set(shiftIds as string[]);
+    const { error } = await db
+      .from('schedule_proposals')
+      .update({
+        summary: {
+          ...summary,
+          onCall: onCall.filter(
+            (r) =>
+              !(
+                r &&
+                typeof r === 'object' &&
+                drop.has(String((r as { shiftId?: unknown }).shiftId))
+              )
+          ),
+        },
+      })
+      .eq('id', proposalId);
+    if (error) return dbError(error);
     return json({ ok: true });
   }
 

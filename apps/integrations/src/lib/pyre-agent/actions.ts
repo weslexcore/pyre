@@ -48,7 +48,9 @@ import {
   type InventoryRow,
   inventoryItemHref,
 } from '@/lib/inventory/types';
+import { OPENING_HOURS_API } from '@/lib/schedule/core-hours';
 import { cardHref } from '@/lib/suggestions/types';
+import { checkOpeningHoursChange, checkShiftCreate, replayAll, SHIFTS_API } from './opening-hours';
 import { proposeOrderCreate, proposeOrderReceive, proposeOrderUpdate } from './orders';
 import { checkScheduleReview, replayScheduleReview, SCHEDULE_REVIEW_API } from './schedule';
 import type { ActionKind, ActionRequest, ActionView, ApplyStep } from './types';
@@ -764,7 +766,37 @@ const PROPOSERS: Record<
   'inventory_order.update': proposeOrderUpdate,
   'inventory_order.receive': proposeOrderReceive,
   'schedule.review': proposeScheduleReview,
+  'opening_hours.change': proposeOpeningHoursChange,
+  'schedule_shift.create': proposeShiftCreate,
 };
+
+/** Change the core hours or one-off days the shifts are planned from (lib/pyre-agent/opening-hours). */
+async function proposeOpeningHoursChange(
+  db: SupabaseClient,
+  access: PageAccess,
+  input: Record<string, unknown>
+): Promise<Checked> {
+  if (!hasScheduleManage(access)) {
+    return fail('This person cannot manage the schedule, so they cannot change the opening hours');
+  }
+  const checked = await checkOpeningHoursChange(db, input);
+  if (!checked.ok) return checked;
+  return { ok: true, proposal: { kind: 'opening_hours.change', ...checked.proposal } };
+}
+
+/** Add shifts to the board by hand (lib/pyre-agent/opening-hours). */
+async function proposeShiftCreate(
+  _db: SupabaseClient,
+  access: PageAccess,
+  input: Record<string, unknown>
+): Promise<Checked> {
+  if (!hasScheduleManage(access)) {
+    return fail('This person cannot manage the schedule, so they cannot add shifts');
+  }
+  const checked = checkShiftCreate(input);
+  if (!checked.ok) return checked;
+  return { ok: true, proposal: { kind: 'schedule_shift.create', ...checked.proposal } };
+}
 
 /** Confirm or drop parts of a week's open schedule draft (lib/pyre-agent/schedule). */
 async function proposeScheduleReview(
@@ -846,6 +878,8 @@ const ALLOWED_STEPS = new Set([
   `PATCH ${INVENTORY_ORDERS_API}`,
   `POST ${INVENTORY_RECEIPTS_API}`,
   `POST ${SCHEDULE_REVIEW_API}`,
+  `POST ${OPENING_HOURS_API}`,
+  `POST ${SHIFTS_API}`,
 ]);
 
 function isQuery(value: unknown): value is Record<string, string> | undefined {
@@ -918,6 +952,26 @@ export async function replayAction(
       warning:
         outcome.failed > 0
           ? `${outcome.failed} of ${outcome.total} could not be applied (already decided on the board, or no longer in the draft)`
+          : null,
+    };
+  }
+
+  // Opening hours and new shifts: every call runs, and the result says how
+  // many did not go. Each kind may only replay its own route.
+  if (row.kind === 'opening_hours.change' || row.kind === 'schedule_shift.create') {
+    const path = row.kind === 'opening_hours.change' ? OPENING_HOURS_API : SHIFTS_API;
+    if (!request.steps.every((s) => s.path === path && s.method === 'POST')) {
+      return fail('This proposal is malformed and cannot be applied');
+    }
+    const outcome = await replayAll(request.steps, run);
+    if (!outcome.ok) return outcome;
+    return {
+      ok: true,
+      label: request.target?.label ?? row.summary,
+      href: request.target?.href ?? null,
+      warning:
+        outcome.failed > 0
+          ? `${outcome.failed} of ${outcome.total} could not be applied (${outcome.firstError})`
           : null,
     };
   }

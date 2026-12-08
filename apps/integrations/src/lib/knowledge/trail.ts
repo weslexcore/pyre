@@ -49,6 +49,9 @@ export const TOOL_LABELS: Record<string, string> = {
   draft_schedule: 'Started a schedule draft',
   revise_schedule_draft: 'Asked for draft changes',
   propose_schedule_review: 'Proposed a draft confirmation',
+  get_opening_hours: 'Read the opening hours',
+  propose_opening_hours: 'Proposed an opening hours change',
+  propose_shifts: 'Proposed new shifts',
 };
 
 /** The same tools, present tense, for the line shown while one runs. */
@@ -72,6 +75,9 @@ export const TOOL_ACTIVITY_LABELS: Record<string, string> = {
   draft_schedule: 'Starting a schedule draft',
   revise_schedule_draft: 'Asking for draft changes',
   propose_schedule_review: 'Preparing a draft confirmation',
+  get_opening_hours: 'Reading the opening hours',
+  propose_opening_hours: 'Preparing an opening hours change',
+  propose_shifts: 'Preparing new shifts',
 };
 
 /** A tool's output as one string for the trail, cut to the cap with a marker. */

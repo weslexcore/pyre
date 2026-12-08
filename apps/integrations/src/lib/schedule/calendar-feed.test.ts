@@ -9,7 +9,7 @@ import { generateIcsCalendar } from '@/lib/calendar/ics';
 import type { ShiftAssignmentRow, StaffRow } from '@/lib/db';
 import {
   buildDutyEvents,
-  buildPaydayEvents,
+  buildLabelEvents,
   buildPersonalEvents,
   buildTeamEvents,
   type ShiftWithAssignments,
@@ -239,13 +239,34 @@ describe('buildTeamEvents', () => {
   });
 });
 
-describe('buildPaydayEvents', () => {
-  const events = buildPaydayEvents({ paydays: ['2026-10-26', '2026-11-09'], origin: ORIGIN });
+describe('buildLabelEvents', () => {
+  const label = { id: 'pay', title: 'Payday', startsAt: null, endsAt: null, notes: null };
+  const events = buildLabelEvents({
+    labels: [
+      { ...label, date: '2026-10-26' },
+      { ...label, date: '2026-11-09' },
+      {
+        ...label,
+        id: 'meet',
+        title: 'Staff meeting',
+        date: '2026-11-10',
+        startsAt: '14:00',
+        endsAt: '15:00',
+      },
+    ],
+    origin: ORIGIN,
+  });
 
-  it('makes one all-day event per payday, keyed on the date', () => {
+  it('makes one all-day event per date a label lands on, keyed on the label and date', () => {
     expect(events.map((e) => [e.uid, e.date, e.allDay, e.summary])).toEqual([
-      ['pyre-payday-2026-10-26@pyresauna.com', '2026-10-26', true, 'Pyre — Payday'],
-      ['pyre-payday-2026-11-09@pyresauna.com', '2026-11-09', true, 'Pyre — Payday'],
+      ['pyre-label-pay-2026-10-26@pyresauna.com', '2026-10-26', true, 'Pyre — Payday'],
+      ['pyre-label-pay-2026-11-09@pyresauna.com', '2026-11-09', true, 'Pyre — Payday'],
+      [
+        'pyre-label-meet-2026-11-10@pyresauna.com',
+        '2026-11-10',
+        true,
+        'Pyre — Staff meeting 2pm–3pm',
+      ],
     ]);
   });
 

@@ -20,7 +20,6 @@ import {
   addDays,
   type DutyAssignmentRow,
   lastConfirmedDate,
-  paydaysBetween,
   todayEastern,
 } from '@pyre/schedule-core';
 import type { APIRoute } from 'astro';
@@ -29,13 +28,13 @@ import { generateIcsCalendar } from '@/lib/calendar/ics';
 import { getDb, type ShiftAssignmentRow, type StaffRow } from '@/lib/db';
 import {
   buildDutyEvents,
-  buildPaydayEvents,
+  buildLabelEvents,
   buildPersonalEvents,
   buildTeamEvents,
   type ShiftWithAssignments,
 } from '@/lib/schedule/calendar-feed';
+import { loadScheduleEventDates } from '@/lib/schedule/core-hours';
 import { loadDutyCatalog } from '@/lib/schedule/duties';
-import { getPaySchedule } from '@/lib/schedule/pay-schedule';
 import { getConfirmedHorizonDays } from '@/lib/schedule/settings';
 
 export const prerender = false;
@@ -44,10 +43,11 @@ export const prerender = false;
 const PAST_DAYS = 60;
 
 /**
- * How far ahead paydays run. Unlike shifts they don't wait for the week to
- * lock — the pay schedule is the commitment — so they go out half a year.
+ * How far ahead schedule labels (Payday) run. Unlike shifts they don't wait
+ * for the week to lock — a repeating label is the commitment — so they go
+ * out half a year.
  */
-const PAYDAY_DAYS_AHEAD = 183;
+const LABEL_DAYS_AHEAD = 183;
 
 function text(body: string, status: number): Response {
   return new Response(body, {
@@ -141,11 +141,14 @@ export const GET: APIRoute = async ({ request, url }) => {
   const staffById = new Map(((allStaffRes.data ?? []) as StaffRow[]).map((s) => [s.id, s]));
   const origin = new URL(request.url).origin;
 
-  // Paydays only ride in the personal feed, and only for people who asked.
-  const paySchedule = !wantsTeam && person.calendar_payday ? await getPaySchedule() : null;
-  const paydays = paySchedule
-    ? paydaysBetween(paySchedule, start, addDays(today, PAYDAY_DAYS_AHEAD))
-    : [];
+  // Schedule labels (Payday and the like) only ride in the personal feed,
+  // and only for people who asked. A failed read leaves them out.
+  const labels =
+    !wantsTeam && person.calendar_payday
+      ? (
+          await loadScheduleEventDates(db, start, addDays(today, LABEL_DAYS_AHEAD)).catch(() => [])
+        ).filter((e) => e.kind === 'label')
+      : [];
 
   const dutyCatalog = await loadDutyCatalog(db);
   const ics = generateIcsCalendar({
@@ -166,7 +169,7 @@ export const GET: APIRoute = async ({ request, url }) => {
             dutyCatalog,
             origin,
           }),
-          ...buildPaydayEvents({ paydays, origin }),
+          ...buildLabelEvents({ labels, origin }),
         ],
   });
 

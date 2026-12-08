@@ -53,8 +53,11 @@ import {
   getTimesheet,
 } from '../lib/knowledge/schedule-reads';
 import {
+  getOpeningHours,
   getScheduleDraft,
+  proposeOpeningHours,
   proposeScheduleReview,
+  proposeShifts,
   reviseScheduleDraft,
   startScheduleDraft,
 } from '../lib/knowledge/schedule-drafts';
@@ -282,7 +285,7 @@ export default defineDynamic({
         }),
         get_shifts: defineTool({
           description:
-            'The staff schedule (/admin/schedule) for a date window: shifts with date, times, and the crew on each (names, roles, hours), plus the asking staff member\'s own hours by week, their pending shift requests, and open sub requests anyone may claim. Default is their own shifts over the next four weeks; pass an earlier window for past shifts ("how many hours did I work last week"), and who: "everyone" for the whole board ("who is on Saturday", "are there open shifts"). Times are Eastern. Available only when the staff member holds the Schedule page.',
+            'The staff schedule (/admin/schedule) for a date window: shifts with date, times, and the crew on each (names, roles, hours, and any note left for that person on the shift), plus the asking staff member\'s own hours by week, their pending shift requests, and open sub requests anyone may claim. Default is their own shifts over the next four weeks; pass an earlier window for past shifts ("how many hours did I work last week"), and who: "everyone" for the whole board ("who is on Saturday", "are there open shifts"). Times are Eastern. Available only when the staff member holds the Schedule page.',
           inputSchema: z.object({
             from: dateString.optional().describe('Earliest shift date, inclusive (default today).'),
             to: dateString
@@ -377,7 +380,7 @@ export default defineDynamic({
         }),
         get_schedule_changes: defineTool({
           description:
-            'The schedule change log (/admin/schedule/changes), newest first: who changed what and when — shifts, assignments, time off, requests and their decisions, sub requests and swaps, drafts approved or discarded, duty assignments and training, preference edits, the standing instructions, and the Momence sync. For "who moved my shift", "when was Saturday changed", "what did the sync do this morning". Only for people with change-log access.',
+            'The schedule change log (/admin/schedule/changes), newest first: who changed what and when — shifts, assignments, time off, requests and their decisions, sub requests and swaps, drafts approved or discarded, duty assignments and training, preference edits, pay periods marked paid, the standing instructions, and the Momence sync. For "who moved my shift", "when was Saturday changed", "what did the sync do this morning". Only for people with change-log access.',
           inputSchema: z.object({
             entityType: z
               .enum([
@@ -393,6 +396,7 @@ export default defineDynamic({
                 'duty_assignment',
                 'duty_training',
                 'swap_offer',
+                'pay_period',
               ])
               .optional()
               .describe('Only one kind of change.'),
@@ -715,6 +719,182 @@ export default defineDynamic({
           }),
           execute(input, ctx) {
             return reviseScheduleDraft(scopeOf(ctx), ctx.session?.id ?? null, input);
+          },
+        }),
+        get_opening_hours: defineTool({
+          description:
+            'The opening hours the staff schedule is planned from (/admin/schedule/settings, Hours & shifts): the core hours of a regular week, day by day, and the one-off days ahead (extra open hours, closures), each with its id, plus how far ahead shifts are planned. Times are when the doors are open; shifts add set-up before and shutdown after. Read it before proposing a change. Only for people who manage the schedule.',
+          inputSchema: z.object({
+            from: dateString.optional().describe('First date of one-off days to list; default today.'),
+            to: dateString.optional().describe('Last date; default four months on.'),
+          }),
+          execute(input, ctx) {
+            return getOpeningHours(scopeOf(ctx), input);
+          },
+        }),
+        propose_opening_hours: defineTool({
+          description:
+            "Propose changes to the opening hours, applied together when the person presses Apply; then the shifts are re-planned from them (staffed shifts are flagged, never moved). Each change is one of: setDay (replace a weekday's core hours with exactly these spans; spans [] closes that day; startsOn/endsOn make it a seasonal timetable beside the regular one), addHours (one more span on a weekday), removeHours (by id), addEvent (a special day: kind open = extra hours with optional staffNeeded, closed = a closure, all day without times, label = a colored marker on the schedule that changes no shifts, like Payday; any of them can repeat weekly, monthly or yearly), updateEvent / removeEvent (by id), addSlot (a shift slot on a weekday: the exact shift to run, with its name, start and end, people needed, and regulars — who usually works it — by name; a day with slots gets its shifts from them instead of from its hours), updateSlot / removeSlot (by id). Shifts run at most eight hours. Times are 24-hour HH:MM when the doors open and close. Read get_opening_hours first. Only for people who manage the schedule.",
+          inputSchema: z.object({
+            changes: z
+              .array(
+                z.discriminatedUnion('op', [
+                  z.object({
+                    op: z.literal('setDay'),
+                    day: z.string().max(12).describe('Weekday name, e.g. "Wednesday".'),
+                    spans: z
+                      .array(
+                        z.object({
+                          opensAt: z.string().max(5),
+                          closesAt: z.string().max(5),
+                          label: z.string().max(80).optional(),
+                        })
+                      )
+                      .max(6),
+                    startsOn: dateString.optional(),
+                    endsOn: dateString.optional(),
+                  }),
+                  z.object({
+                    op: z.literal('addHours'),
+                    day: z.string().max(12),
+                    opensAt: z.string().max(5),
+                    closesAt: z.string().max(5),
+                    label: z.string().max(80).optional(),
+                    startsOn: dateString.optional(),
+                    endsOn: dateString.optional(),
+                  }),
+                  z.object({ op: z.literal('removeHours'), id: z.string().uuid() }),
+                  z.object({
+                    op: z.literal('addEvent'),
+                    date: dateString.describe('The day, or the first day of a repeat.'),
+                    kind: z.enum(['open', 'closed', 'label']),
+                    title: z.string().min(1).max(120),
+                    startsAt: z.string().max(5).optional(),
+                    endsAt: z.string().max(5).optional(),
+                    staffNeeded: z.number().int().min(0).max(20).optional(),
+                    notes: z.string().max(500).optional(),
+                    color: z
+                      .enum(['gold', 'sage', 'red', 'blue', 'purple', 'gray'])
+                      .nullable()
+                      .optional()
+                      .describe('How the board draws it; sage is green. Omit for the kind\'s own color.'),
+                    repeat: z
+                      .object({
+                        unit: z.enum(['week', 'month', 'year']),
+                        every: z.number().int().min(1).max(12).optional().describe('Default 1.'),
+                        daysOfMonth: z
+                          .array(z.number().int().min(1).max(31))
+                          .max(4)
+                          .optional()
+                          .describe('Monthly only; 31 = the last day. Default: the date\'s day.'),
+                        until: dateString.nullable().optional(),
+                        businessDayRule: z
+                          .enum(['before', 'after', 'none'])
+                          .optional()
+                          .describe('A date on a weekend or bank holiday moves to the business day before or after. Paydays use before.'),
+                      })
+                      .nullable()
+                      .optional()
+                      .describe('Repeat from the date; null or omitted = that date only.'),
+                  }),
+                  z.object({
+                    op: z.literal('updateEvent'),
+                    id: z.string().uuid(),
+                    date: dateString.optional(),
+                    title: z.string().min(1).max(120).optional(),
+                    startsAt: z.string().max(5).nullable().optional(),
+                    endsAt: z.string().max(5).nullable().optional(),
+                    staffNeeded: z.number().int().min(0).max(20).nullable().optional(),
+                    color: z
+                      .enum(['gold', 'sage', 'red', 'blue', 'purple', 'gray'])
+                      .nullable()
+                      .optional()
+                      .describe('How the board draws it; sage is green. Omit for the kind\'s own color.'),
+                    repeat: z
+                      .object({
+                        unit: z.enum(['week', 'month', 'year']),
+                        every: z.number().int().min(1).max(12).optional().describe('Default 1.'),
+                        daysOfMonth: z
+                          .array(z.number().int().min(1).max(31))
+                          .max(4)
+                          .optional()
+                          .describe('Monthly only; 31 = the last day. Default: the date\'s day.'),
+                        until: dateString.nullable().optional(),
+                        businessDayRule: z
+                          .enum(['before', 'after', 'none'])
+                          .optional()
+                          .describe('A date on a weekend or bank holiday moves to the business day before or after. Paydays use before.'),
+                      })
+                      .nullable()
+                      .optional()
+                      .describe('Repeat from the date; null or omitted = that date only.'),
+                  }),
+                  z.object({ op: z.literal('removeEvent'), id: z.string().uuid() }),
+                  z.object({
+                    op: z.literal('addSlot'),
+                    day: z.string().max(12).describe('Weekday name.'),
+                    label: z.string().min(1).max(40).optional(),
+                    startsAt: z.string().max(5).optional().describe('24-hour HH:MM the shift starts.'),
+                    endsAt: z.string().max(5).optional(),
+                    staffNeeded: z.number().int().min(0).max(20).optional(),
+                    regulars: z
+                      .array(z.string().max(120))
+                      .max(12)
+                      .optional()
+                      .describe('Who usually works it, by name; replaces the list.'),
+                    notes: z.string().max(500).nullable().optional(),
+                    startsOn: dateString.nullable().optional(),
+                    endsOn: dateString.nullable().optional(),
+                  }),
+                  z.object({
+                    op: z.literal('updateSlot'),
+                    id: z.string().uuid(),
+                    day: z.string().max(12).optional(),
+                    label: z.string().min(1).max(40).optional(),
+                    startsAt: z.string().max(5).optional().describe('24-hour HH:MM the shift starts.'),
+                    endsAt: z.string().max(5).optional(),
+                    staffNeeded: z.number().int().min(0).max(20).optional(),
+                    regulars: z
+                      .array(z.string().max(120))
+                      .max(12)
+                      .optional()
+                      .describe('Who usually works it, by name; replaces the list.'),
+                    notes: z.string().max(500).nullable().optional(),
+                    startsOn: dateString.nullable().optional(),
+                    endsOn: dateString.nullable().optional(),
+                  }),
+                  z.object({ op: z.literal('removeSlot'), id: z.string().uuid() }),
+                ])
+              )
+              .min(1)
+              .max(30),
+            rationale: z.string().max(600).describe('One line on what this changes, for the person deciding.'),
+          }),
+          execute(input, ctx) {
+            return proposeOpeningHours(scopeOf(ctx), ctx.session?.id ?? null, input);
+          },
+        }),
+        propose_shifts: defineTool({
+          description:
+            "Propose adding one-off shifts to the staff schedule (/admin/schedule) that are not opening hours: a deep clean, a training, a maintenance morning. Each is added with nobody on it, as the board's Add shift does, and the sync never moves it; staff it with a draft. Shifts run at most eight hours. Applied only when the person presses Apply. Only for people who manage the schedule.",
+          inputSchema: z.object({
+            shifts: z
+              .array(
+                z.object({
+                  date: dateString,
+                  label: z.string().min(1).max(40).describe('e.g. "Deep clean", "Training".'),
+                  startsAt: z.string().max(5).describe('24-hour HH:MM.'),
+                  endsAt: z.string().max(5),
+                  staffNeeded: z.number().int().min(0).max(20).optional().describe('Default 2.'),
+                  notes: z.string().max(500).optional(),
+                })
+              )
+              .min(1)
+              .max(30),
+            rationale: z.string().max(600).describe('One line on why, for the person deciding.'),
+          }),
+          execute(input, ctx) {
+            return proposeShifts(scopeOf(ctx), ctx.session?.id ?? null, input);
           },
         }),
         propose_schedule_review: defineTool({

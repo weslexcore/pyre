@@ -15,7 +15,6 @@ vi.mock('@/lib/schedule/duties', () => ({
   loadDutyCatalog: async () => [],
   loadDutyTrainingRows: async () => [],
 }));
-vi.mock('@/lib/schedule/pay-schedule', () => ({ getPaySchedule: async () => null }));
 
 const {
   DEFAULT_NOTIFICATIONS,

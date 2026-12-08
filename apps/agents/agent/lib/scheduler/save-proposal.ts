@@ -58,7 +58,13 @@ export const saveProposalTool = defineTool({
             .describe(
               "Jobs this person holds within their hours. Only keys from get_week_context's `duties` list are accepted (admins edit that list), and only those in the shift's `dutyKeys` (the duties done on its day). A duty with `requiresTraining` goes only to someone in its `trainedStaffIds`. Halves with the same `side` pair across set-up and break down — whoever takes A at set-up takes A at break down — and each half's `sessionDefault` is the in-session duty it usually comes with. Propose them on every assignment, only for phases the person is on the shift for, and never duplicate a duty another person on the same shift already holds."
             ),
-          notes: z.string().max(500).nullish(),
+          notes: z
+            .string()
+            .max(500)
+            .nullish()
+            .describe(
+              "A short note for this person on this shift: something they're responsible for that isn't a duty, written as you'd say it to them (\"Restock the towels before open\", \"Train Omar on the plunge check\"). Only when the standing instructions, the admin note, or a refinement asks for it; leave it out otherwise. Never repeat a duty here."
+            ),
         })
       )
       .default([])

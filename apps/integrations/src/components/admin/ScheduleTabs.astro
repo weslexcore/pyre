@@ -27,9 +27,10 @@ const tabs = [
   // Finding a day that works for a group ends in creating a shift, so it's
   // only a tab for the people who schedule (the page redirects everyone else).
   ...(canManage ? [{ href: '/admin/schedule/find-a-time', label: 'Find a Time' }] : []),
-  // The duty list is readable by anyone on the schedule, but only worth a tab
-  // for the people who assign (and edit) duties.
-  ...(canManage ? [{ href: '/admin/schedule/duties', label: 'Duties' }] : []),
+  // Everything that sets the schedule up (opening hours and shift slots,
+  // duties, employee actions, locking, payday, the AI drafter) on one page,
+  // for the people who schedule.
+  ...(canManage ? [{ href: '/admin/schedule/settings', label: 'Settings' }] : []),
   // Each its own grant: insights aggregates everyone's pay, and the change
   // log names who did what across the whole team.
   ...(access && hasScheduleInsights(access)

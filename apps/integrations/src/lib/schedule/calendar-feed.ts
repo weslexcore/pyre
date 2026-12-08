@@ -10,7 +10,9 @@ import {
   type DutyAssignmentRow,
   type DutyCatalog,
   dutyDef,
+  formatClock,
   formatDuties,
+  type ScheduleEvent,
 } from '@pyre/schedule-core';
 import type { AllDayCalendarEvent, LocalCalendarEvent } from '@/lib/calendar/ics';
 import { VENUE_ADDRESS } from '@/lib/calendar/links';
@@ -131,6 +133,7 @@ export function buildPersonalEvents(args: {
         // not only when it is.
         formatDuties(dutyCatalog, mine.duties) &&
           `Duties: ${formatDuties(dutyCatalog, mine.duties)}`,
+        mine.notes ? `Note for you: ${mine.notes}` : null,
         coworkers.length > 0
           ? `With: ${coworkers.join(', ')}`
           : 'You are on your own for this one.',
@@ -294,28 +297,37 @@ export function buildTeamEvents(args: {
 }
 
 /**
- * One all-day event per payday, for people who chose to have them
- * (staff.calendar_payday). Keyed on the date, so when the pay schedule
- * changes the old dates drop out of the feed and the new ones appear.
+ * One all-day event per date a schedule label lands on (Payday, an inventory
+ * count), for people who chose to have them (staff.calendar_payday). Keyed
+ * on the label and the date, so when a label's repeat changes the old dates
+ * drop out of the feed and the new ones appear. A label with times keeps
+ * them in its title; it is still an all-day marker, not a block of time.
  */
-export function buildPaydayEvents(args: {
-  paydays: string[];
+export function buildLabelEvents(args: {
+  labels: Array<Pick<ScheduleEvent, 'id' | 'date' | 'title' | 'startsAt' | 'endsAt' | 'notes'>>;
   origin: string;
 }): AllDayCalendarEvent[] {
   const url = `${args.origin}/admin/schedule/calendar`;
-  return args.paydays.map((date) => ({
-    uid: `pyre-payday-${date}@pyresauna.com`,
-    date,
-    allDay: true,
-    summary: 'Pyre — Payday',
-    location: '',
-    description: describe([
-      'Payday. You can turn these off from the Subscribe panel on the schedule calendar.',
+  return args.labels.map((label) => {
+    const hours =
+      label.startsAt && label.endsAt
+        ? ` ${formatClock(label.startsAt)}–${formatClock(label.endsAt)}`
+        : '';
+    return {
+      uid: `pyre-label-${label.id}-${label.date}@pyresauna.com`,
+      date: label.date,
+      allDay: true,
+      summary: `Pyre — ${label.title}${hours}`,
+      location: '',
+      description: describe([
+        label.notes,
+        'From the schedule. You can turn these off from the Subscribe panel on the schedule calendar.',
+        url,
+      ]),
       url,
-    ]),
-    url,
-    status: 'CONFIRMED',
-  }));
+      status: 'CONFIRMED',
+    };
+  });
 }
 
 /** Join the non-empty description lines (escaping happens in the generator). */

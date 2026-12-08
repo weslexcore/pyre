@@ -200,14 +200,18 @@ export const PATCH: APIRoute = async ({ cookies, request }) => {
       summary: `Updated ${await staffNameOf(db, assignment.staff_id)}'s assignment on ${shiftDescription(shift)}: ${summarizeDiff(diff)}`,
       details: diff,
     });
+    // Only a change to their hours is news for the person: duties and notes
+    // are shown on the board, the Monday email and their calendar, and
+    // re-arranging them (often a pill at a time) shouldn't fill the inbox.
     // A draft being edited is accepted below, and that notice says "added".
-    if (shift && !existing.is_draft) {
+    const hoursChanged = 'starts_at' in diff.after || 'ends_at' in diff.after;
+    if (shift && !existing.is_draft && hoursChanged) {
       await notifyAssignmentChange(db, {
         change: 'updated',
         shift,
         staffId: assignment.staff_id,
         assignment,
-        detail: summarizeDiff(diff),
+        detail: hoursDetail(diff),
         actorEmail: actor.email,
       });
     }
@@ -344,3 +348,11 @@ export const DELETE: APIRoute = async ({ cookies, request, url }) => {
 
   return json({ ok: true });
 };
+
+/** What the person's inbox notice says changed: their hours only. */
+function hoursDetail(diff: { before: Record<string, unknown>; after: Record<string, unknown> }) {
+  const keys = ['starts_at', 'ends_at'].filter((key) => key in diff.after);
+  const pick = (row: Record<string, unknown>) =>
+    Object.fromEntries(keys.map((key) => [key, row[key]]));
+  return summarizeDiff({ before: pick(diff.before), after: pick(diff.after) });
+}
