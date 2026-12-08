@@ -9,7 +9,7 @@ import {
   addDays,
   type DutyAssignmentRow,
   HOURS_CHANGE_LOOKBACK_DAYS,
-  paydaysBetween,
+  type ScheduleEvent,
   utcToEastern,
 } from '@pyre/schedule-core';
 import type { APIRoute } from 'astro';
@@ -22,6 +22,7 @@ import { requirePage } from '@/lib/auth/admin';
 import {
   getDb,
   type HoursChangeRequestRow,
+  type PayPeriodPaidRow,
   redactCalendarToken,
   type ScheduleDraftMessageRow,
   type ScheduleProposalRow,
@@ -36,7 +37,7 @@ import {
   type TimeOffRow,
 } from '@/lib/db';
 import { dbError, json } from '@/lib/http/route';
-import { getPaySchedule } from '@/lib/schedule/pay-schedule';
+import { loadScheduleEventDates } from '@/lib/schedule/core-hours';
 import { getScheduleSettings, type ScheduleSettings } from '@/lib/schedule/settings';
 import { loadSwapCandidates, type SwapCandidate } from '@/lib/schedule/swap';
 
@@ -57,6 +58,10 @@ export interface ScheduleBoardPayload {
   stipends: StaffStipendRow[];
   /** Per-week overrides for the shipped stipends. */
   stipendOverrides: StipendOverrideRow[];
+  /** Pay periods overlapping the range that were marked paid on the timesheet. */
+  paidPayPeriods: PayPeriodPaidRow[];
+  /** Admins and schedule:timesheet holders tick pay periods off as paid. */
+  canMarkPaid: boolean;
   /** Open draft proposals covering the range; only with includeDrafts=1, manage-side only. */
   proposals?: ScheduleProposalRow[];
   /** Conversation threads for the returned proposals, keyed by their agent sessions. */
@@ -125,8 +130,12 @@ export interface ScheduleBoardPayload {
   pendingRequestCount: number;
   /** The admin toggles for the employee-facing actions. */
   settings: ScheduleSettings;
-  /** Paydays from start through end (YYYY-MM-DD), per the admin's pay schedule. */
-  paydays: string[];
+  /**
+   * Special days in range, one entry per date (repeats expanded): extra open
+   * hours, closures, and labels like Payday, shown on each day's heading.
+   * Everyone sees them — a closure is news to the whole crew.
+   */
+  scheduleEvents: ScheduleEvent[];
   /**
    * Who does each off-shift duty (fill the carboys, weigh the propane) on the
    * days in range. Everyone sees them, like the shift crews. Days a duty runs
@@ -184,34 +193,43 @@ export const GET: APIRoute = async ({ cookies, url }) => {
     .order('starts_at');
   if (!includeDrafts) shiftsQuery = shiftsQuery.eq('is_draft', false);
 
-  const [staffRes, shiftsRes, timeOffRes, stipendsRes, overridesRes, dutyRes] = await Promise.all([
-    db.from('staff').select('*').order('display_name'),
-    shiftsQuery,
-    db.from('time_off').select('*').order('created_at'),
-    db.from('staff_stipends').select('*').order('created_at'),
-    db.from('stipend_overrides').select('*').order('week_start'),
-    includeDrafts
-      ? db
-          .from('duty_assignments')
-          .select('*')
-          .gte('duty_date', start)
-          .lte('duty_date', end)
-          .order('duty_date')
-      : db
-          .from('duty_assignments')
-          .select('*')
-          .gte('duty_date', start)
-          .lte('duty_date', end)
-          .eq('is_draft', false)
-          .order('duty_date'),
-  ]);
+  const [staffRes, shiftsRes, timeOffRes, stipendsRes, overridesRes, dutyRes, paidRes] =
+    await Promise.all([
+      db.from('staff').select('*').order('display_name'),
+      shiftsQuery,
+      db.from('time_off').select('*').order('created_at'),
+      db.from('staff_stipends').select('*').order('created_at'),
+      db.from('stipend_overrides').select('*').order('week_start'),
+      includeDrafts
+        ? db
+            .from('duty_assignments')
+            .select('*')
+            .gte('duty_date', start)
+            .lte('duty_date', end)
+            .order('duty_date')
+        : db
+            .from('duty_assignments')
+            .select('*')
+            .gte('duty_date', start)
+            .lte('duty_date', end)
+            .eq('is_draft', false)
+            .order('duty_date'),
+      // A period starts at most 13 days before the range's first day.
+      db
+        .from('pay_periods_paid')
+        .select('*')
+        .gte('period_start', addDays(start, -13))
+        .lte('period_start', end)
+        .order('period_start'),
+    ]);
   const firstError =
     staffRes.error ??
     shiftsRes.error ??
     timeOffRes.error ??
     stipendsRes.error ??
     overridesRes.error ??
-    dutyRes.error;
+    dutyRes.error ??
+    paidRes.error;
   if (firstError) return dbError(firstError);
 
   const shifts = (shiftsRes.data ?? []) as Array<ShiftRow & { assignments: ShiftAssignmentRow[] }>;
@@ -267,6 +285,13 @@ export const GET: APIRoute = async ({ cookies, url }) => {
     changesQuery = changesQuery.eq('staff_id', selfStaffId as string);
   }
 
+  // One-off open days and closures for the day headings. A failed read only
+  // leaves the badges off; the board itself still loads.
+  const scheduleEventsPromise = loadScheduleEventDates(db, start, end).catch((error: unknown) => {
+    console.warn('[schedule-board] schedule events unavailable:', error);
+    return [] as ScheduleEvent[];
+  });
+
   const [
     assignmentsRes,
     neighborRes,
@@ -274,7 +299,6 @@ export const GET: APIRoute = async ({ cookies, url }) => {
     changesRes,
     counts,
     subsRes,
-    paySchedule,
     settings,
     proposalsRes,
   ] = await Promise.all([
@@ -319,7 +343,6 @@ export const GET: APIRoute = async ({ cookies, url }) => {
           .in('shift_id', shiftIds)
           .order('created_at')
       : none,
-    getPaySchedule(),
     getScheduleSettings(),
     includeDrafts
       ? db
@@ -499,6 +522,8 @@ export const GET: APIRoute = async ({ cookies, url }) => {
     stipendOverrides: ((overridesRes.data ?? []) as StipendOverrideRow[]).filter((o) =>
       stipendIds.has(o.stipend_id)
     ),
+    paidPayPeriods: (paidRes.data ?? []) as PayPeriodPaidRow[],
+    canMarkPaid: gate.access.isAdmin || canViewPay,
     canManage,
     canViewAllHours,
     canViewPay,
@@ -513,7 +538,7 @@ export const GET: APIRoute = async ({ cookies, url }) => {
     swapCandidates,
     pendingRequestCount,
     settings,
-    paydays: paySchedule ? paydaysBetween(paySchedule, start, end) : [],
+    scheduleEvents: await scheduleEventsPromise,
     dutyAssignments: (dutyRes.data ?? []) as DutyAssignmentRow[],
     neighborAssignments,
   };

@@ -241,6 +241,15 @@ export interface WaterTestRow {
   updated_at: string;
 }
 
+/** A bi-weekly pay period marked paid on the timesheet (no row = unpaid). */
+export interface PayPeriodPaidRow {
+  /** First Monday of the period (YYYY-MM-DD). */
+  period_start: string;
+  /** Lowercased email of whoever marked it paid. */
+  paid_by: string;
+  paid_at: string;
+}
+
 // Staff scheduling row types live in @pyre/schedule-core (shared with the
 // agents app); re-exported here so app code keeps one import for row shapes.
 export type {
@@ -558,7 +567,9 @@ export interface PyreAgentActionRow {
     | 'inventory_order.create'
     | 'inventory_order.update'
     | 'inventory_order.receive'
-    | 'schedule.review';
+    | 'schedule.review'
+    | 'opening_hours.change'
+    | 'schedule_shift.create';
   summary: string;
   details: string[];
   rationale: string;

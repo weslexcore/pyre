@@ -45,6 +45,27 @@ export async function reviseScheduleDraft(
   };
 }
 
+/** The core hours and one-off open days/closures the shifts are planned from, with ids. */
+export function getOpeningHours(scope: KnowledgeScope, input: { from?: string; to?: string }) {
+  return callPyre(scope, null, 'schedule_opening_hours', input);
+}
+
+export function proposeOpeningHours(
+  scope: KnowledgeScope,
+  sessionId: string | null,
+  input: Record<string, unknown>
+) {
+  return propose(scope, sessionId, 'opening_hours.change', input);
+}
+
+export function proposeShifts(
+  scope: KnowledgeScope,
+  sessionId: string | null,
+  input: Record<string, unknown>
+) {
+  return propose(scope, sessionId, 'schedule_shift.create', input);
+}
+
 export async function proposeScheduleReview(
   scope: KnowledgeScope,
   sessionId: string | null,

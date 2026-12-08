@@ -292,6 +292,7 @@ export async function runWeeklyShiftEmails(ctx: CronJobContext): Promise<WeeklyS
         dutiesLabel: formatDuties(dutyCatalog, assignment.duties) as string,
       }),
       ...(shift.notes && { notes: shift.notes }),
+      ...(assignment.notes && { personalNote: assignment.notes }),
       ...(pendingSubs.has(`${shift.id}:${person.id}`) && { subRequested: true }),
     }));
 

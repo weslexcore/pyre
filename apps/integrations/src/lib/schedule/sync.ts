@@ -1,7 +1,10 @@
-// Momence → shifts sync: pulls upcoming sessions and private appointments,
-// derives coverage windows (schedule-core), and reconciles them with the
-// shifts table. Deterministic and idempotent — the judgment-free half of the
-// scheduling agent. Runs hourly from the cron registry and inline from the
+// Momence + opening hours → shifts sync: pulls upcoming sessions and private
+// appointments, expands the admins' core hours and one-off events
+// (/admin/schedule/opening-hours) into open spans, derives coverage windows
+// from all of them (schedule-core), and reconciles them with the shifts
+// table. Core hours are what let the board run weeks past Momence's own
+// schedule; where both exist they merge into the same shifts. Deterministic
+// and idempotent — the judgment-free half of the scheduling agent. Runs hourly from the cron registry and inline from the
 // admin "Sync Momence" / "Draft schedule" endpoints.
 //
 // Reconciliation rules (see docs/staff-scheduling-scope.md): unlocked +
@@ -10,33 +13,36 @@
 // to be replaced, or weather-cancelled, and nobody should be silently
 // unassigned because of it.
 //
-// Head counts come from the admins' staffing rules (staffing-rules.ts):
-// every window gets the first matching rule's count, new shifts are created
-// with it, and tracked shifts are moved to it unless an admin set theirs by
-// hand. Rules can match on Momence tags, which only the public events feed
-// carries — if that feed or the rules can't be read, existing counts stay put.
+// Closures override Momence: a session or private appointment that starts
+// during a closed span (a one-off closed day, or part of one) gets no shift,
+// and a shift already made for it is cancelled (flagged, if staffed).
+//
+// Head counts: a shift slot's own count, or a one-off open day's; anything
+// else gets the admins' default (default_staff_needed on the schedule
+// settings page). New shifts are created with it, and tracked shifts are
+// moved to it unless an admin set theirs by hand.
 
 import {
+  buildCoverageWindows,
   type CoverageEvent,
-  deriveCoverageWindows,
+  closedMomenceEvents,
+  expandOpenHours,
   minutesToTime,
-  notesForTitles,
+  notesForWindow,
   planShiftSync,
   type SyncShiftInput,
-  staffNeededFor,
   syncRange,
   timeToMinutes,
   utcToEastern,
 } from '@pyre/schedule-core';
 import { getDb } from '@/lib/db';
 import { fetchAppointmentReservations, fetchHostSessions } from '@/lib/momence/host-api';
-import { fetchMomenceEvents } from '@/lib/momence-events';
 import { assigneesOf, notifyShiftChange } from '@/lib/notifications/schedule';
 import { type ChangeActor, logScheduleChange, SYNC_ACTOR } from '@/lib/schedule/change-log';
-import { loadStaffingRules } from '@/lib/schedule/staffing-rules';
+import { loadCoreHours, loadScheduleEventDates, loadShiftSlots } from '@/lib/schedule/core-hours';
+import { getScheduleSettings } from '@/lib/schedule/settings';
 
 const DAY_MIN = 24 * 60;
-const DEFAULT_HORIZON_DAYS = 21;
 /** Fallback duration when Momence omits an appointment end time. */
 const APPOINTMENT_FALLBACK_MIN = 60;
 
@@ -45,13 +51,17 @@ export interface SyncShiftsSummary {
   horizonDays: number;
   lookbackDays: number;
   events: number;
+  /** Of those, open spans from the core hours and one-off events. */
+  openHours: number;
+  /** Momence bookings left uncovered because they start during a closure. */
+  closedBookings: number;
   windows: number;
   created: number;
   updated: number;
   cancelled: number;
   flagged: number;
   flagsCleared: number;
-  /** Tracked shifts whose head count the staffing rules changed. */
+  /** Tracked shifts whose head count moved to their slot's count or the default. */
   staffingUpdated: number;
 }
 
@@ -65,8 +75,7 @@ function toEvent(
   id: number,
   title: string,
   startsAt: string,
-  endsAt: string | null,
-  tags: string[] = []
+  endsAt: string | null
 ): CoverageEvent | null {
   if (!startsAt) return null;
   const start = utcToEastern(startsAt);
@@ -78,7 +87,7 @@ function toEvent(
     endMin = Math.min(start.minutes + APPOINTMENT_FALLBACK_MIN, DAY_MIN);
   }
   if (endMin <= start.minutes) return null;
-  return { kind, id, title, date: start.date, startMin: start.minutes, endMin, tags };
+  return { kind, id, title, date: start.date, startMin: start.minutes, endMin };
 }
 
 export async function syncShifts(
@@ -94,7 +103,10 @@ export async function syncShifts(
   } = {}
 ): Promise<SyncShiftsSummary> {
   const dryRun = options.dryRun ?? false;
-  const horizonDays = options.horizonDays ?? DEFAULT_HORIZON_DAYS;
+  // How far ahead to plan: the admins' planning horizon (Settings on the
+  // Opening hours tab) unless the caller names one.
+  const settings = await getScheduleSettings();
+  const horizonDays = options.horizonDays ?? settings.planningHorizonDays;
   const lookbackDays = options.lookbackDays ?? 0;
 
   const db = getDb();
@@ -107,38 +119,19 @@ export async function syncShifts(
     lookbackDays,
   });
 
-  const [sessions, appointments, tagFeed, staffingRules] = await Promise.all([
+  // The opening hours must load: an empty read would cancel every shift they
+  // created, so a failure here aborts the run (it throws).
+  const [sessions, appointments, coreHours, scheduleEvents, shiftSlots] = await Promise.all([
     fetchHostSessions({ startAfter, startBefore }),
     fetchAppointmentReservations({ startAfter, startBefore }),
-    // Tags for staffing rules. The host sessions endpoint doesn't carry them;
-    // the public feed does, keyed by the same session id. Unpublished
-    // sessions aren't in it and so match no tag rule.
-    fetchMomenceEvents().catch((error: unknown) => {
-      console.warn(
-        '[sync-shifts] events feed unavailable, staffing counts left as they are:',
-        error instanceof Error ? error.message : error
-      );
-      return null;
-    }),
-    loadStaffingRules(),
+    loadCoreHours(db),
+    // Repeating special days expanded into the dates they land on.
+    loadScheduleEventDates(db, rangeStart, rangeEnd),
+    loadShiftSlots(db),
   ]);
-  const tagsById = new Map(
-    (tagFeed ?? []).map((e) => [
-      Number(e.id),
-      Array.isArray(e.tags) ? e.tags.filter((t): t is string => typeof t === 'string') : [],
-    ])
-  );
-
   const events: CoverageEvent[] = [];
   for (const s of sessions) {
-    const event = toEvent(
-      'session',
-      s.id,
-      s.name ?? 'Session',
-      s.startsAt,
-      s.endsAt,
-      tagsById.get(s.id) ?? []
-    );
+    const event = toEvent('session', s.id, s.name ?? 'Session', s.startsAt, s.endsAt);
     if (event) events.push(event);
   }
   for (const a of appointments) {
@@ -152,15 +145,24 @@ export async function syncShifts(
     if (event) events.push(event);
   }
 
-  const windows = deriveCoverageWindows(events);
+  // A closure overrides Momence: a booking that starts while the venue is
+  // closed (the staff party from 5pm) gets no shift.
+  const closed = closedMomenceEvents(events, scheduleEvents);
+  if (closed.size > 0) {
+    const open = events.filter((e) => !closed.has(`${e.kind}:${e.id}`));
+    events.length = 0;
+    events.push(...open);
+  }
+
+  const openHours = expandOpenHours(coreHours, scheduleEvents, rangeStart, rangeEnd);
+  events.push(...openHours);
+
+  // Days with shift slots get their shifts from the slots; every other day
+  // (and anything outside a slot) is padded from the sessions and hours.
+  const windows = buildCoverageWindows(events, shiftSlots, scheduleEvents, rangeStart, rangeEnd);
   for (const w of windows) {
-    w.staffNeeded = staffNeededFor(staffingRules ?? [], {
-      date: w.date,
-      startMin: w.startMin,
-      label: w.label,
-      titles: w.titles,
-      tags: w.tags ?? [],
-    });
+    // A slot's count, or one set on a one-off open day; otherwise the default.
+    w.staffNeeded = w.staffNeededOverride ?? settings.defaultStaffNeeded;
   }
 
   // Existing non-draft shifts across the local-date horizon: momence shifts
@@ -197,15 +199,23 @@ export async function syncShifts(
   }));
   const notesById = new Map((shiftRows ?? []).map((s) => [s.id, s.notes as string | null]));
 
-  const plan = planShiftSync(windows, existing, {
-    applyStaffing: staffingRules !== null && tagFeed !== null,
-  });
+  const plan = planShiftSync(windows, existing);
+  // A shift cancelled because its bookings fall in a closure says so.
+  const refsById = new Map(existing.map((s) => [s.id, s.momence_session_ids]));
+  for (const cancel of plan.cancel) {
+    const closure = (refsById.get(cancel.shiftId) ?? [])
+      .map((ref) => closed.get(`${ref.type}:${ref.id}`))
+      .find(Boolean);
+    if (closure) cancel.reason = `Closed: ${closure}`;
+  }
 
   const summary: SyncShiftsSummary = {
     dryRun,
     horizonDays,
     lookbackDays,
     events: events.length,
+    openHours: openHours.length,
+    closedBookings: closed.size,
     windows: windows.length,
     created: plan.create.length,
     updated: plan.update.length,
@@ -226,7 +236,7 @@ export async function syncShifts(
         staff_needed: w.staffNeeded,
         source: 'momence',
         momence_session_ids: w.sessionRefs,
-        notes: notesForTitles(w.titles),
+        notes: notesForWindow(w),
         sessions_start_at: w.sessionsStartMin === null ? null : minutesToTime(w.sessionsStartMin),
         sessions_end_at:
           w.sessionsEndMin === null ? null : minutesToTime(Math.min(w.sessionsEndMin, DAY_MIN - 1)),
@@ -249,6 +259,10 @@ export async function syncShifts(
         sessions_start_at: update.sessionsStartAt,
         sessions_end_at: update.sessionsEndAt,
         sync_flag: null,
+        // A shift slot renamed: its shifts follow.
+        ...(update.label !== undefined ? { label: update.label } : {}),
+        // Its window is back after the sync cancelled it.
+        ...(update.revive ? { status: 'active' } : {}),
       })
       .eq('id', update.shiftId);
     if (error) throw new Error(error.message);
@@ -283,7 +297,7 @@ export async function syncShifts(
         ends_at: update.endsAt,
       },
       staffIds,
-      detail: `Momence moved it to ${update.startsAt.slice(0, 5)}–${update.endsAt.slice(0, 5)}`,
+      detail: `Moved to ${update.startsAt.slice(0, 5)}–${update.endsAt.slice(0, 5)}`,
       actorEmail: null,
     });
   }
@@ -319,7 +333,7 @@ export async function syncShifts(
     if (error) throw new Error(error.message);
   }
 
-  // Head counts from the staffing rules: the coverage target only, so nobody
+  // Head counts from the slot or the default: the coverage target only, so nobody
   // on the shift is told — the board's 1/3 just reads differently.
   for (const change of plan.staffing) {
     const { error } = await db
@@ -351,7 +365,7 @@ export async function syncShifts(
       actor: options.actor ?? SYNC_ACTOR,
       entityType: 'sync',
       action: 'sync',
-      summary: `Momence sync: ${parts.map(([label, n]) => `${n} ${label}`).join(', ')}`,
+      summary: `Shift sync: ${parts.map(([label, n]) => `${n} ${label}`).join(', ')}`,
       details: { ...summary },
     });
   }

@@ -1,7 +1,8 @@
 // Shift note templates: admin-written starting text for a note (an
 // end-of-night count, an opening checklist). The composer offers the active
 // ones; picking one fills the note's text, which the writer completes and
-// posts as an ordinary note. Request-body normalization shared by the route
+// posts as an ordinary note. Picking another swaps it in, and "No template"
+// clears the note. Request-body normalization shared by the route
 // and the islands. Client-bundle-safe: no db/env imports.
 
 import { NOTE_BODY_MAX } from './validate';
@@ -58,10 +59,22 @@ export function sortTemplates<T extends Pick<ShiftNoteTemplateRow, 'sort_order' 
 }
 
 /**
- * What picking a template does to the draft: an empty draft takes the
- * template; a draft with words in it keeps them, with the template below.
+ * The text a note starts from with `template` chosen in the composer: the
+ * template's body, or nothing for "No template". Switching templates
+ * replaces the draft with this, so going back to "No template" clears it.
  */
-export function applyTemplate(draft: string, template: Pick<ShiftNoteTemplateRow, 'body'>): string {
-  if (!draft.trim()) return template.body;
-  return `${draft.replace(/\s+$/, '')}\n\n${template.body}`.slice(0, NOTE_BODY_MAX);
+export function templateText(template: Pick<ShiftNoteTemplateRow, 'body'> | null): string {
+  return template?.body ?? '';
+}
+
+/**
+ * Whether the draft holds writing that switching templates would throw away:
+ * anything other than the chosen template's own text (or, with none chosen,
+ * anything at all). Whitespace at the ends doesn't count.
+ */
+export function draftEdited(
+  draft: string,
+  template: Pick<ShiftNoteTemplateRow, 'body'> | null
+): boolean {
+  return draft.trim() !== templateText(template).trim();
 }

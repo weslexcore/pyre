@@ -130,7 +130,7 @@ export function CalendarSubscribe() {
             checked={urls.paydays}
             onChange={(e) => void setPaydays(e.target.checked)}
           />
-          Include paydays in my calendar, as all-day events
+          Include schedule labels (like Payday) in my calendar, as all-day events
         </label>
       )}
 

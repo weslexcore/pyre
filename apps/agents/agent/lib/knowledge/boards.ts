@@ -22,7 +22,9 @@ export type ProposalKind =
   | 'inventory_order.create'
   | 'inventory_order.update'
   | 'inventory_order.receive'
-  | 'schedule.review';
+  | 'schedule.review'
+  | 'opening_hours.change'
+  | 'schedule_shift.create';
 
 export type PyreOp =
   | 'goals'
@@ -39,6 +41,7 @@ export type PyreOp =
   | 'schedule_draft'
   | 'schedule_start'
   | 'schedule_revise'
+  | 'schedule_opening_hours'
   | 'schedule_requests'
   | 'schedule_availability'
   | 'schedule_duties'
@@ -68,7 +71,14 @@ export function areaOf(
   if (op === 'messages' || op === 'message' || op === 'suggest' || op === 'email') return 'any';
   if (op === 'schedule_changes') return 'schedule_changes';
   if (SCHEDULE_READ_OPS.includes(op)) return 'schedule_read';
-  if (op.startsWith('schedule_') || kind === 'schedule.review') return 'schedule';
+  if (
+    op.startsWith('schedule_') ||
+    kind === 'schedule.review' ||
+    kind === 'opening_hours.change' ||
+    kind === 'schedule_shift.create'
+  ) {
+    return 'schedule';
+  }
   if (op === 'inventory' || op === 'inventory_orders' || op === 'suggest_inventory') {
     return 'inventory';
   }

@@ -1,15 +1,18 @@
 ---
 import { InventoryList } from '@/components/admin/InventoryList';
+import InventoryTabs from '@/components/admin/InventoryTabs.astro';
 // Inventory: one spreadsheet-style list of everything the studio stocks.
 // Anyone granted /admin/inventory can count (set In stock); admins edit the
 // rest. /api/admin/inventory re-checks the session on every request — the
 // AdminLayout gate is UX, the API gate is the security boundary.
 import AdminLayout from '@/layouts/AdminLayout.astro';
+import { INVENTORY_HREF } from '@/lib/inventory/types';
 ---
 
 <AdminLayout
   title="Inventory"
   subtitle="Everything we stock, how many we have, and when to count and re-order."
 >
+  <InventoryTabs current={INVENTORY_HREF} />
   <InventoryList client:load />
 </AdminLayout>

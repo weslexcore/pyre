@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
-  applyTemplate,
+  draftEdited,
   isSortOrder,
   normalizeTemplateBody,
   normalizeTemplateName,
   sortTemplates,
   TEMPLATE_NAME_MAX,
+  templateText,
 } from './templates';
 import { NOTE_BODY_MAX } from './validate';
 
@@ -53,14 +54,23 @@ describe('sortTemplates', () => {
   });
 });
 
-describe('applyTemplate', () => {
-  it('fills an empty draft', () => {
-    expect(applyTemplate('  ', { body: 'Towels:' })).toBe('Towels:');
+describe('templateText', () => {
+  it('is the template, or blank for no template', () => {
+    expect(templateText({ body: 'Towels:' })).toBe('Towels:');
+    expect(templateText(null)).toBe('');
+  });
+});
+
+describe('draftEdited', () => {
+  const towels = { body: 'Towels:\n- used:' };
+
+  it('is false while the draft is just the chosen template, or empty with none', () => {
+    expect(draftEdited('Towels:\n- used:\n', towels)).toBe(false);
+    expect(draftEdited('  ', null)).toBe(false);
   });
 
-  it('keeps what was already written, with the template below', () => {
-    expect(applyTemplate('Heater clicking.\n', { body: 'Towels:' })).toBe(
-      'Heater clicking.\n\nTowels:'
-    );
+  it('is true once something was written', () => {
+    expect(draftEdited('Towels:\n- used: 20', towels)).toBe(true);
+    expect(draftEdited('We used 20 towels today', null)).toBe(true);
   });
 });
