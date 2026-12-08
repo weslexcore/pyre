@@ -83,6 +83,9 @@ function ShiftRow({ shift }: { shift: WeeklyShiftItem }) {
       </Text>
       <Text style={shiftDetail}>{shift.shiftLabel}</Text>
       {shift.dutiesLabel ? <Text style={shiftDuties}>{shift.dutiesLabel}</Text> : null}
+      {shift.personalNote ? (
+        <Text style={shiftDuties}>Note for you: {shift.personalNote}</Text>
+      ) : null}
       {shift.notes ? <Text style={shiftNote}>{shift.notes}</Text> : null}
       {shift.subRequested ? (
         <Text style={shiftNote}>Sub requested — yours until someone claims it.</Text>

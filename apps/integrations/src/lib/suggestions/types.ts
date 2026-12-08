@@ -38,12 +38,17 @@ export const SUGGESTION_KINDS: readonly SuggestionKind[] = [
   'shift_assignment.update',
   'inventory.count',
   'inventory.create',
+  'inventory_order.receive',
   'message.create',
   'message.edit',
 ];
 
 /** The kinds that change the inventory: an admin can approve a batch of them together. */
-export const INVENTORY_SUGGESTION_KINDS = ['inventory.count', 'inventory.create'] as const;
+export const INVENTORY_SUGGESTION_KINDS = [
+  'inventory.count',
+  'inventory.create',
+  'inventory_order.receive',
+] as const;
 export type InventorySuggestionKind = (typeof INVENTORY_SUGGESTION_KINDS)[number];
 
 export function isInventorySuggestionKind(value: unknown): value is InventorySuggestionKind {
@@ -75,6 +80,7 @@ export const KIND_LABELS: Record<SuggestionKind, string> = {
   'shift_assignment.update': 'Hours change',
   'inventory.count': 'Inventory count',
   'inventory.create': 'New inventory item',
+  'inventory_order.receive': 'Delivery',
   'message.create': 'New message',
   'message.edit': 'Message edit',
 };
@@ -290,6 +296,35 @@ export interface InventoryCreatePayload {
 }
 
 /**
+ * A delivery a note reports on an open order line ("the Uline box came, 6 of
+ * the 10 cases of cups"): receiving it adds what arrived to the item's stock
+ * and moves the order along, the way Received on /admin/inventory/orders
+ * does. The agent sends the line and, when the note gives one, how many
+ * arrived; the rest is filled when it is checked (the line and item as they
+ * stand) and at intake (who wrote the note and when — the delivery is
+ * credited to them, like a count).
+ */
+export interface InventoryReceivePayload {
+  lineId: string;
+  /** How many arrived; when the note gives none, everything still to come on the line. */
+  quantity: number;
+  orderId: string;
+  /** "Uline #A-12", for the admin reading it. */
+  orderLabel: string;
+  /** Null for a line not on the inventory list: no stock moves. */
+  itemId: string | null;
+  itemName: string;
+  /** The line as it stood when this was last checked. */
+  ordered: number | null;
+  receivedSoFar: number | null;
+  /** The item's stock when this was last checked: what the delivery adds to. */
+  previousInStock: number | null;
+  /** The note's author (email) and the note's time; null in a dry run. */
+  receivedBy: string | null;
+  receivedAt: string | null;
+}
+
+/**
  * A new admin message. Approving saves it as a draft by the approving admin,
  * who sends it from the composer (where the audience is told and emailed),
  * so approving never reaches the team on its own.
@@ -329,6 +364,7 @@ export interface PayloadByKind {
   'shift_assignment.update': ShiftTimesPayload;
   'inventory.count': InventoryCountPayload;
   'inventory.create': InventoryCreatePayload;
+  'inventory_order.receive': InventoryReceivePayload;
   'message.create': MessageCreatePayload;
   'message.edit': MessageEditPayload;
 }
@@ -688,6 +724,39 @@ function parseInventoryCreatePayload(raw: unknown): ParseResult<InventoryCreateP
   };
 }
 
+function parseInventoryReceivePayload(raw: unknown): ParseResult<InventoryReceivePayload> {
+  const o = asObject(raw);
+  if (!o) return fail('payload must be an object');
+  if (!isUuid(o.lineId)) {
+    return fail('lineId must be the id of an order line from the open orders');
+  }
+  // No number: everything still to come on the line, resolved when checked.
+  let quantity = 0;
+  if (o.quantity !== undefined && o.quantity !== null && o.quantity !== '') {
+    const n = parseQuantity(o.quantity);
+    if (n === null || n <= 0) return fail('quantity must be a number from more than 0 to 100000');
+    quantity = n;
+  }
+  const quantityOrNull = (value: unknown): number | null =>
+    value === undefined || value === null || value === '' ? null : parseQuantity(value);
+  return {
+    ok: true,
+    value: {
+      lineId: o.lineId,
+      quantity,
+      orderId: isUuid(o.orderId) ? o.orderId : '',
+      orderLabel: str(o.orderLabel),
+      itemId: isUuid(o.itemId) ? o.itemId : null,
+      itemName: str(o.itemName),
+      ordered: quantityOrNull(o.ordered),
+      receivedSoFar: quantityOrNull(o.receivedSoFar),
+      previousInStock: quantityOrNull(o.previousInStock),
+      receivedBy: optionalEmail(o.receivedBy),
+      receivedAt: optionalStamp(o.receivedAt),
+    },
+  };
+}
+
 function messageText(
   o: Record<string, unknown>
 ): { ok: true; title: string; bodyMd: string } | { ok: false; error: string } {
@@ -753,6 +822,7 @@ export const PAYLOAD_PARSERS: {
   'shift_assignment.update': parseShiftTimesPayload,
   'inventory.count': parseInventoryCountPayload,
   'inventory.create': parseInventoryCreatePayload,
+  'inventory_order.receive': parseInventoryReceivePayload,
   'message.create': parseMessageCreatePayload,
   'message.edit': parseMessageEditPayload,
 };
@@ -798,6 +868,11 @@ export function describeSuggestion(kind: SuggestionKind, payload: unknown): stri
     case 'inventory.create': {
       const count = o.inStock === null || o.inStock === undefined ? null : parseQuantity(o.inStock);
       return `New inventory item: ${str(o.name) || 'unnamed'}${count === null ? '' : `, ${formatQuantity(count)} in stock`}`;
+    }
+    case 'inventory_order.receive': {
+      const quantity = parseQuantity(o.quantity);
+      const from = str(o.orderLabel);
+      return `Delivery: ${quantity ? formatQuantity(quantity) : 'the rest of'} ${str(o.itemName) || 'an item'} received${from ? ` (${from})` : ''}`;
     }
     case 'message.create':
       return `New message: ${str(o.title) || 'untitled'}`;

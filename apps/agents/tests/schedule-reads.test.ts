@@ -33,6 +33,14 @@ describe('areaOf', () => {
     expect(areaOf('schedule_changes')).toBe('schedule_changes');
     expect(areaOf('schedule_draft')).toBe('schedule');
   });
+
+  it('puts orders on the Inventory page, reads and proposals alike', () => {
+    expect(areaOf('inventory_orders')).toBe('inventory');
+    expect(areaOf('propose', 'inventory_order.create')).toBe('inventory');
+    expect(areaOf('propose', 'inventory_order.update')).toBe('inventory');
+    expect(areaOf('propose', 'inventory_order.receive')).toBe('inventory');
+    expect(areaOf('propose', 'board_card.create')).toBe('boards');
+  });
 });
 
 describe('schedule reads', () => {

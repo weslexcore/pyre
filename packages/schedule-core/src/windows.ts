@@ -8,9 +8,22 @@ import { minutesToTime, timeToMinutes } from './availability';
 import { addDays } from './hours';
 import { easternToUtc, utcToEastern } from './tz';
 
+/**
+ * What a coverage event came from: a Momence session or private appointment,
+ * a core hours span, or a one-off open event (core-hours.ts).
+ */
+export type CoverageKind = 'session' | 'appointment' | 'hours' | 'event' | 'slot';
+
+/** A shift's link back to what it covers (shifts.momence_session_ids). */
+export interface CoverageRef {
+  type: CoverageKind;
+  /** Momence ids are numbers; core hours and event occurrences are text. */
+  id: number | string;
+}
+
 export interface CoverageEvent {
-  kind: 'session' | 'appointment';
-  id: number;
+  kind: CoverageKind;
+  id: number | string;
   title: string;
   /** Local ET wall-clock (converted from Momence UTC before this layer). */
   date: string;
@@ -18,6 +31,8 @@ export interface CoverageEvent {
   endMin: number;
   /** Momence tags on the session (staffing rules can match on them). */
   tags?: string[];
+  /** A head count set on the event itself (a one-off event's), over the staffing rules. */
+  staffNeeded?: number;
 }
 
 export interface WindowOptions {
@@ -59,7 +74,16 @@ export interface CoverageWindow {
   endMin: number;
   label: string;
   staffNeeded: number;
-  sessionRefs: Array<{ type: 'session' | 'appointment'; id: number }>;
+  sessionRefs: CoverageRef[];
+  /**
+   * The highest head count set on a covered event itself (one-off events),
+   * which outranks the staffing rules. Absent when none set one.
+   */
+  staffNeededOverride?: number;
+  /** Set when the window is a shift slot's (slots.ts): its times and label are the slot's. */
+  slotId?: string;
+  /** The slot's own notes, shown ahead of the sessions it covers. */
+  slotNotes?: string | null;
   /**
    * The first session's start, when the window opens for it (the lead before
    * the day's sessions). Null when the window opens at a split cut instead —
@@ -93,6 +117,12 @@ export function labelForWindow(startMin: number, endMin: number): string {
   if (startHour < 10) return endMin - startMin > 6 * 60 ? 'Day' : 'Morning';
   if (startHour < 13.5) return 'Afternoon';
   return 'Evening';
+}
+
+/** Carry an event's own head count onto its window (the highest wins). */
+function applyOverride(window: CoverageWindow, event: CoverageEvent): void {
+  if (event.staffNeeded === undefined) return;
+  window.staffNeededOverride = Math.max(window.staffNeededOverride ?? 0, event.staffNeeded);
 }
 
 /**
@@ -141,6 +171,7 @@ export function deriveCoverageWindows(
           if (!current.tags?.includes(tag)) current.tags?.push(tag);
         }
         eventsOf.get(current)?.push(event);
+        applyOverride(current, event);
       } else {
         current = {
           date,
@@ -154,6 +185,7 @@ export function deriveCoverageWindows(
           titles: [event.title],
           tags: [...new Set(event.tags ?? [])],
         };
+        applyOverride(current, event);
         currentPaddedEnd = paddedEnd;
         currentSessionsEnd = event.endMin;
         dayWindows.push(current);
@@ -205,6 +237,7 @@ export function splitLongWindow(
     ...edges,
     titles: [...new Set(own.map((e) => e.title))],
     tags: [...new Set(own.flatMap((e) => e.tags ?? []))],
+    ...overrideOf(own),
   });
   const first = events.filter((e) => e.startMin < splitMin);
   const second = events.filter((e) => e.startMin >= splitMin);
@@ -228,6 +261,11 @@ export function splitLongWindow(
   ];
 }
 
+function overrideOf(events: CoverageEvent[]): { staffNeededOverride?: number } {
+  const counts = events.flatMap((e) => (e.staffNeeded === undefined ? [] : [e.staffNeeded]));
+  return counts.length ? { staffNeededOverride: Math.max(...counts) } : {};
+}
+
 /** The shifts.notes column's cap. */
 const NOTES_MAX_LENGTH = 200;
 
@@ -241,6 +279,17 @@ const NOTES_MAX_LENGTH = 200;
 export function notesForTitles(titles: string[]): string | null {
   const joined = [...new Set(titles.map((t) => t.trim()).filter(Boolean))].join(', ');
   return joined ? joined.slice(0, NOTES_MAX_LENGTH) : null;
+}
+
+/**
+ * A window's shift notes: a slot's own notes ahead of the sessions it
+ * covers, or just the session titles for a padded window.
+ */
+export function notesForWindow(window: Pick<CoverageWindow, 'titles' | 'slotId' | 'slotNotes'>): string | null {
+  const titles = notesForTitles(window.titles);
+  if (!window.slotId) return titles;
+  const parts = [window.slotNotes?.trim() || null, titles].filter(Boolean);
+  return parts.length ? parts.join(' · ').slice(0, NOTES_MAX_LENGTH) : null;
 }
 
 /** Drop repeated titles from a notes string — rows written before dedup repeat them. */
@@ -321,7 +370,7 @@ export interface SyncShiftInput {
   starts_at: string;
   ends_at: string;
   source: 'momence' | 'manual';
-  momence_session_ids: Array<{ type: string; id: number }>;
+  momence_session_ids: Array<{ type: string; id: number | string }>;
   sync_locked: boolean;
   status: 'active' | 'cancelled';
   sync_flag: 'sessions_cancelled' | 'times_changed' | null;
@@ -336,6 +385,8 @@ export interface SyncShiftInput {
   staff_needed?: number;
   /** An admin set the head count by hand — staffing rules leave it alone. */
   staff_needed_manual?: boolean;
+  /** The board label, so a slot's renamed label reaches its shifts. */
+  label?: string;
 }
 
 export interface SyncPlan {
@@ -349,6 +400,13 @@ export interface SyncPlan {
     notes: string | null;
     sessionsStartAt: string | null;
     sessionsEndAt: string | null;
+    /** A slot window's label, when the slot was renamed. */
+    label?: string;
+    /**
+     * The shift had been cancelled by the sync and its window is back (a
+     * session re-listed, hours or a slot restored): it goes live again.
+     */
+    revive?: boolean;
   }>;
   /**
    * Matched shifts whose window stands but whose session edges moved or were
@@ -370,7 +428,7 @@ export interface SyncPlan {
   staffing: Array<{ shiftId: string; staffNeeded: number }>;
 }
 
-const refKey = (ref: { type: string; id: number }) => `${ref.type}:${ref.id}`;
+const refKey = (ref: { type: string; id: number | string }) => `${ref.type}:${ref.id}`;
 
 // Midnight as 23:59, like the window columns — minutesToTime would wrap it to 00:00.
 const minutesOrNull = (min: number | null) =>
@@ -409,18 +467,47 @@ export function planShiftSync(
     (s) => s.source === 'manual' && !s.is_draft && s.status === 'active'
   );
   const matchedShiftIds = new Set<string>();
+  // Where each matched shift will sit after this run, for the double-cover
+  // check below: the window's times, or its own when it's locked.
+  const keptSpans: Array<{ date: string; startMin: number; endMin: number; shiftId?: string }> =
+    [];
+  // Padded windows matched to an unstaffed, unlocked shift: if another shift
+  // that stays already covers it, that shift is a duplicate and goes.
+  const matchedPadded: Array<{ shift: SyncShiftInput; window: CoverageWindow }> = [];
+  // Padded windows with no shift of their own, created only if nothing that
+  // stays on the board already covers them (decided once cancels are known).
+  const unmatched: CoverageWindow[] = [];
+  const slotOf = (shift: SyncShiftInput) =>
+    shift.momence_session_ids.find((ref) => ref.type === 'slot')?.id ?? null;
 
-  for (const window of windows) {
+  // Slot windows first: a slot adopts the shift already covering its time
+  // (one the hours or Momence made before the slot existed) before a padded
+  // window can claim it.
+  const ordered = [...windows.filter((w) => w.slotId), ...windows.filter((w) => !w.slotId)];
+
+  for (const window of ordered) {
     const windowRefs = new Set(window.sessionRefs.map(refKey));
-    const sameDay = candidates.filter(
-      (s) => s.shift_date === window.date && !matchedShiftIds.has(s.id)
-    );
+    const windowSlot = window.sessionRefs.find((ref) => ref.type === 'slot')?.id ?? null;
+    // A slot's shift is only ever its own slot's (or an unslotted one it
+    // adopts); a padded window never takes a slot's shift, however they overlap.
+    // Live shifts are matched before cancelled ones, so a window takes the
+    // shift on the board rather than reviving an old row beside it.
+    const sameDay = candidates
+      .filter(
+        (s) =>
+          s.shift_date === window.date &&
+          !matchedShiftIds.has(s.id) &&
+          (slotOf(s) === null || slotOf(s) === windowSlot)
+      )
+      .sort((a, b) => (a.status === b.status ? 0 : a.status === 'active' ? -1 : 1));
 
-    let match =
+    const match =
       sameDay.find((s) => s.momence_session_ids.some((ref) => windowRefs.has(refKey(ref)))) ??
       sameDay.find(
         (s) =>
-          timeToMinutes(s.starts_at) < window.endMin && timeToMinutes(s.ends_at) > window.startMin
+          slotOf(s) === null &&
+          timeToMinutes(s.starts_at) < window.endMin &&
+          timeToMinutes(s.ends_at) > window.startMin
       );
 
     if (!match) {
@@ -431,13 +518,34 @@ export function planShiftSync(
             (timeToMinutes(s.starts_at) < window.endMin &&
               timeToMinutes(s.ends_at) > window.startMin))
       );
-      if (!coveredManually) plan.create.push(window);
+      if (coveredManually) continue;
+      // A slot is that time's shift by definition; anything else waits for
+      // the double-cover check.
+      if (window.slotId) {
+        plan.create.push(window);
+        keptSpans.push({ date: window.date, startMin: window.startMin, endMin: window.endMin });
+      } else {
+        unmatched.push(window);
+      }
       continue;
     }
     matchedShiftIds.add(match.id);
+    keptSpans.push(
+      match.sync_locked
+        ? {
+            date: match.shift_date,
+            startMin: timeToMinutes(match.starts_at),
+            endMin: timeToMinutes(match.ends_at),
+            shiftId: match.id,
+          }
+        : { date: window.date, startMin: window.startMin, endMin: window.endMin, shiftId: match.id }
+    );
+    if (!window.slotId && !match.sync_locked && match.assignmentCount === 0) {
+      matchedPadded.push({ shift: match, window });
+    }
 
     if (
-      applyStaffing &&
+      (applyStaffing || window.staffNeededOverride !== undefined) &&
       match.staff_needed !== undefined &&
       !match.staff_needed_manual &&
       match.staff_needed !== window.staffNeeded
@@ -447,7 +555,9 @@ export function planShiftSync(
 
     const startsAt = minutesToTime(window.startMin);
     const endsAt = minutesToTime(window.endMin);
-    const notes = notesForTitles(window.titles);
+    const notes = notesForWindow(window);
+    // A slot's label follows the slot; padded windows keep whatever the shift is called.
+    const label = window.slotId && match.label !== undefined && match.label !== window.label ? window.label : undefined;
     const timesMatch =
       timeToMinutes(match.starts_at) === window.startMin &&
       timeToMinutes(match.ends_at) === window.endMin;
@@ -465,7 +575,10 @@ export function planShiftSync(
       sameTime(match.sessions_end_at, sessionsEndAt);
     const edges = { shiftId: match.id, sessionsStartAt, sessionsEndAt };
 
-    if (timesMatch && refsMatch && notesMatch) {
+    // A shift the sync cancelled whose window is back comes back live. One an
+    // admin edited (cancelled by hand included) is locked and stays as is.
+    const revive = match.status === 'cancelled' && !match.sync_locked;
+    if (timesMatch && refsMatch && notesMatch && label === undefined && !revive) {
       if (match.sync_flag) plan.clearFlag.push(match.id);
       if (!edgesMatch) plan.edges.push(edges);
       continue;
@@ -485,17 +598,103 @@ export function planShiftSync(
       notes,
       sessionsStartAt,
       sessionsEndAt,
+      ...(label !== undefined ? { label } : {}),
+      ...(revive ? { revive: true } : {}),
     });
   }
 
-  // Shifts whose sessions all disappeared (deleted or cancelled in Momence).
+  // The slot shift each session now sits on, so a shift whose sessions moved
+  // onto a slot says so rather than reading as a Momence cancellation.
+  const slotLabelByRef = new Map<string, string>();
+  for (const window of windows) {
+    if (!window.slotId) continue;
+    for (const ref of window.sessionRefs) slotLabelByRef.set(refKey(ref), window.label);
+  }
+
+  // Shifts whose sessions all disappeared (deleted or cancelled in Momence),
+  // or now sit on a shift slot's shift.
   for (const shift of candidates) {
     if (matchedShiftIds.has(shift.id) || shift.status === 'cancelled') continue;
     if (shift.assignmentCount === 0 && !shift.sync_locked) {
-      plan.cancel.push({ shiftId: shift.id, reason: 'Momence sessions removed' });
+      const fromHours = shift.momence_session_ids.some(
+        (ref) => ref.type === 'hours' || ref.type === 'event'
+      );
+      const coveredBy = shift.momence_session_ids
+        .map((ref) => slotLabelByRef.get(refKey(ref)))
+        .find(Boolean);
+      plan.cancel.push({
+        shiftId: shift.id,
+        reason: coveredBy
+          ? `Covered by the ${coveredBy} shift slot`
+          : slotOf(shift)
+            ? 'Shift slot removed'
+            : fromHours
+              ? 'Opening hours removed'
+              : 'Momence sessions removed',
+      });
     } else if (shift.sync_flag !== 'sessions_cancelled') {
       plan.flag.push({ shiftId: shift.id, flag: 'sessions_cancelled' });
     }
+  }
+
+  // Never double-cover: a padded window is only created when no shift that
+  // stays on the board already covers at least half of it — a slot's shift,
+  // one an admin entered, one a closure or a slot left flagged (staffed), or
+  // one matched to another window this run. Without this a session just
+  // outside a slot made a second shift inside an existing one (4–5:30pm under
+  // an 11:30am–5:30pm shift). Shifts this run cancels don't count.
+  const cancelled = new Set(plan.cancel.map((c) => c.shiftId));
+  for (const shift of existing) {
+    if (
+      shift.is_draft ||
+      shift.status !== 'active' ||
+      matchedShiftIds.has(shift.id) ||
+      cancelled.has(shift.id)
+    ) {
+      continue;
+    }
+    keptSpans.push({
+      date: shift.shift_date,
+      startMin: timeToMinutes(shift.starts_at),
+      endMin: timeToMinutes(shift.ends_at),
+      shiftId: shift.id,
+    });
+  }
+  // A duplicate already on the board (made before this check existed): an
+  // unstaffed, unlocked padded shift that another kept shift covers at least
+  // half of is cancelled, and nothing else this run touches it.
+  for (const { shift, window } of matchedPadded) {
+    const length = window.endMin - window.startMin;
+    const cover = keptSpans.find(
+      (span) =>
+        span.shiftId !== shift.id &&
+        span.date === window.date &&
+        (Math.min(span.endMin, window.endMin) - Math.max(span.startMin, window.startMin)) * 2 >=
+          length
+    );
+    if (!cover) continue;
+    const index = keptSpans.findIndex((span) => span.shiftId === shift.id);
+    if (index >= 0) keptSpans.splice(index, 1);
+    plan.update = plan.update.filter((u) => u.shiftId !== shift.id);
+    plan.edges = plan.edges.filter((e) => e.shiftId !== shift.id);
+    plan.staffing = plan.staffing.filter((c) => c.shiftId !== shift.id);
+    plan.flag = plan.flag.filter((f) => f.shiftId !== shift.id);
+    plan.clearFlag = plan.clearFlag.filter((id) => id !== shift.id);
+    if (shift.status === 'active') {
+      plan.cancel.push({ shiftId: shift.id, reason: 'Already covered by another shift' });
+    }
+  }
+  for (const window of unmatched) {
+    const length = window.endMin - window.startMin;
+    const covered = keptSpans.some(
+      (span) =>
+        span.date === window.date &&
+        (Math.min(span.endMin, window.endMin) - Math.max(span.startMin, window.startMin)) * 2 >=
+          length
+    );
+    if (covered) continue;
+    plan.create.push(window);
+    keptSpans.push({ date: window.date, startMin: window.startMin, endMin: window.endMin });
   }
 
   return plan;

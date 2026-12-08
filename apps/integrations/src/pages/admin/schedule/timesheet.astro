@@ -1,5 +1,5 @@
 ---
-// Timesheet: per-person hours by week (the sheet's "Total Hours"), with CSV export.
+// Timesheet: per-person hours by pay period (or week) (the sheet's "Total Hours"), with CSV export.
 // The manage side and schedule:timesheet see everyone; employees see only
 // their own hours. Shift preferences moved to the Availability tab.
 import { hasScheduleManage, hasScheduleTimesheet } from '@/components/admin/adminTools';
@@ -14,8 +14,8 @@ const seesEveryone = !!access && (hasScheduleManage(access) || hasScheduleTimesh
 <AdminLayout
   title="Timesheet"
   subtitle={seesEveryone
-    ? 'Scheduled hours per person, Monday–Sunday weeks. ✦ = founder.'
-    : 'Your scheduled hours, Monday–Sunday weeks.'}
+    ? 'Scheduled hours per person by bi-weekly pay period. ✦ = founder.'
+    : 'Your scheduled hours by bi-weekly pay period.'}
 >
   <ScheduleTabs current="/admin/schedule/timesheet" />
   <ScheduleHours client:load />

@@ -125,7 +125,7 @@ export const PATCH: APIRoute = async ({ cookies, request }) => {
     fields.sync_flag = null;
   }
 
-  // A head count changed by hand outranks the staffing rules from now on.
+  // A head count changed by hand outranks the slot's count or the default from now on.
   // The form sends every field on save, so only an actual change counts.
   if (fields.staff_needed !== undefined && fields.staff_needed !== existing.staff_needed) {
     fields.staff_needed_manual = true;

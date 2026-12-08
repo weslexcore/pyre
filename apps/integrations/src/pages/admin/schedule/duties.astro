@@ -4,9 +4,17 @@
 // and who is trained on each. Everyone with the schedule page can read it;
 // editing needs schedule:manage — the /api/admin/shift-duties route re-checks
 // on every request, the controls hiding is only UX.
+import { hasScheduleManage } from '@/components/admin/adminTools';
 import ScheduleTabs from '@/components/admin/ScheduleTabs.astro';
 import { ShiftDutiesManager } from '@/components/admin/ShiftDutiesManager';
 import AdminLayout from '@/layouts/AdminLayout.astro';
+
+// People who schedule edit duties on the settings page; everyone else still
+// reads the list here.
+const access = Astro.locals.adminAccess ?? null;
+if (access && hasScheduleManage(access)) {
+  return Astro.redirect('/admin/schedule/settings#duties');
+}
 ---
 
 <AdminLayout

@@ -164,6 +164,37 @@ export async function withInventoryItem<T>(
   }
 }
 
+/** An open order with one line for `itemId`, removed afterwards. */
+export async function withOpenOrder<T>(
+  input: { itemId: string; itemName: string; quantity: number; vendor: string },
+  fn: (lineId: string) => Promise<T>
+): Promise<T> {
+  const db = getDb();
+  const { data: order, error } = await db
+    .from('inventory_purchase_orders')
+    .insert({ vendor: input.vendor, created_by: EVAL_AUTHOR })
+    .select('id')
+    .single();
+  if (error) throw new Error(`fixture order: ${error.message}`);
+  const orderId = (order as { id: string }).id;
+  try {
+    const { data: line, error: lineError } = await db
+      .from('inventory_purchase_order_lines')
+      .insert({
+        order_id: orderId,
+        item_id: input.itemId,
+        item_name: input.itemName,
+        quantity: input.quantity,
+      })
+      .select('id')
+      .single();
+    if (lineError) throw new Error(`fixture order line: ${lineError.message}`);
+    return await fn((line as { id: string }).id);
+  } finally {
+    await db.from('inventory_purchase_orders').delete().eq('id', orderId);
+  }
+}
+
 /** The headers the integrations app sends when it starts the suggester on a note. */
 export function suggesterHeaders(noteId: string): Record<string, string> {
   return {

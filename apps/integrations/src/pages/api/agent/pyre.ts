@@ -13,13 +13,16 @@
 //     op 'board'     → { slug } one board: goal, KPIs, columns, cards
 //     op 'cards'     → { query?, board?, assignee?, state?, dueBy?, overdue?, limit? }
 //     op 'inventory' → { query?, filter?, category?, limit? } the inventory list
+//     op 'inventory_orders' → { status?: open | delivered | cancelled | all, query?,
+//                        orderId?, itemId?, limit? } orders, their lines and deliveries
 //     op 'propose'   → { kind, ...the change, rationale } → { proposal } | 422 { error }
 //     op 'messages'  → { query?, limit?, includeArchived? } the admin messages they can open
 //     op 'message'   → { id } one message in full
 //     op 'suggest'   → { kind: sop.edit | sop.create | message.create | message.edit,
 //                        payload, rationale }
 //                      → { suggestion, reviewer } | 4xx { error }
-//     op 'suggest_inventory' → { changes: [{ kind: inventory.count | inventory.create,
+//     op 'suggest_inventory' → { changes: [{ kind: inventory.count | inventory.create |
+//                                inventory_order.receive,
 //                                ...payload, shiftNoteId?, rationale }] }
 //                      → { suggestions, reviewer } | 4xx { error, index? }
 //                      (one batch, read out of shift notes, approved together)
@@ -29,6 +32,10 @@
 //                            Draft button, as the person) → { started, weekStart }
 //     op 'schedule_revise' → { weekStart, note } ask for changes to the open draft
 //                            → { started, weekStart }
+//     op 'schedule_opening_hours' → { from?, to? } the core hours and one-off open
+//                            days/closures the shifts are planned from, with ids
+//   Changing the opening hours (kind opening_hours.change) and adding shifts
+//   (kind schedule_shift.create) are proposals too.
 //   The schedule ops need the schedule's manage grant. Confirming parts of a
 //   draft is a proposal (op 'propose', kind schedule.review), applied only
 //   when the person presses Apply — the agent never makes a draft live.
@@ -73,6 +80,8 @@ import { proposeAction } from '@/lib/pyre-agent/actions';
 import { parseEmailInput, resolveRecipients, sendAgentEmail } from '@/lib/pyre-agent/email';
 import { inventoryForAgent } from '@/lib/pyre-agent/inventory';
 import { messageForAgent, messagesForAgent } from '@/lib/pyre-agent/messages';
+import { openingHoursForAgent } from '@/lib/pyre-agent/opening-hours';
+import { ordersForAgent } from '@/lib/pyre-agent/orders';
 import { isAgentReadOp, runAgentRead } from '@/lib/pyre-agent/reads';
 import { loadScheduleDraft } from '@/lib/pyre-agent/schedule';
 import {
@@ -115,7 +124,12 @@ const NO_BOARDS = 'This person has no boards; there are no goals or tasks to sho
 const NO_INVENTORY = 'This person does not hold the Inventory page; the list is not theirs to see';
 const NO_SCHEDULE =
   'This person cannot manage the schedule, so they cannot draft or confirm one; a schedule manager or an admin can';
-const SCHEDULE_OPS = ['schedule_draft', 'schedule_start', 'schedule_revise'];
+const SCHEDULE_OPS = [
+  'schedule_draft',
+  'schedule_start',
+  'schedule_revise',
+  'schedule_opening_hours',
+];
 const NO_SCHEDULE_PAGE =
   'This person does not hold the Schedule page, so the staff schedule is not theirs to see';
 const SCHEDULE_READ_OPS = [
@@ -181,7 +195,12 @@ export const POST: APIRoute = async ({ request }) => {
   const inventory = canViewPage(access, INVENTORY_HREF);
   const boardOps = ['goals', 'board', 'cards'];
   if (boardOps.includes(String(body.op)) && !boards) return json({ error: NO_BOARDS }, 403);
-  if ((body.op === 'inventory' || body.op === 'suggest_inventory') && !inventory) {
+  if (
+    (body.op === 'inventory' ||
+      body.op === 'inventory_orders' ||
+      body.op === 'suggest_inventory') &&
+    !inventory
+  ) {
     return json({ error: NO_INVENTORY }, 403);
   }
   const scheduleManage = hasScheduleManage(access);
@@ -229,6 +248,23 @@ export const POST: APIRoute = async ({ request }) => {
             limit: typeof input.limit === 'number' ? input.limit : undefined,
           })
         );
+      }
+      case 'inventory_orders': {
+        const status = input.status;
+        const result = await ordersForAgent(db, access, {
+          status:
+            status === 'open' ||
+            status === 'delivered' ||
+            status === 'cancelled' ||
+            status === 'all'
+              ? status
+              : undefined,
+          query: typeof input.query === 'string' ? input.query : undefined,
+          orderId: isUuid(input.orderId) ? input.orderId : undefined,
+          itemId: isUuid(input.itemId) ? input.itemId : undefined,
+          limit: typeof input.limit === 'number' ? input.limit : undefined,
+        });
+        return json(result, 'error' in result ? 404 : 200);
       }
       case 'cards': {
         const result = await findCardsForAgent(db, access, email, {
@@ -403,6 +439,10 @@ export const POST: APIRoute = async ({ request }) => {
         if (!result.ok) return json({ error: result.error }, result.status);
         return json({ started: true, weekStart: input.weekStart });
       }
+      case 'schedule_opening_hours':
+        return json(
+          await openingHoursForAgent(db, { from: text(input.from, 10), to: text(input.to, 10) })
+        );
       case 'schedule_requests': {
         const type = input.type;
         const status = input.status;
@@ -443,7 +483,7 @@ export const POST: APIRoute = async ({ request }) => {
         return json(
           {
             error:
-              'op must be goals, board, cards, inventory, propose, messages, message, suggest, suggest_inventory, email, schedule_draft, schedule_start, schedule_revise, schedule_requests, schedule_availability, schedule_duties, schedule_timesheet, or schedule_changes',
+              'op must be goals, board, cards, inventory, inventory_orders, propose, messages, message, suggest, suggest_inventory, email, schedule_draft, schedule_start, schedule_revise, schedule_opening_hours, schedule_requests, schedule_availability, schedule_duties, schedule_timesheet, or schedule_changes',
           },
           400
         );

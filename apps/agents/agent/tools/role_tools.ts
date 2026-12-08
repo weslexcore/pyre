@@ -42,7 +42,7 @@ import { z } from 'zod';
 import { readArea } from '../lib/knowledge/area-reads';
 import { findCards, getGoalsAndBoards, propose, readBoard } from '../lib/knowledge/boards';
 import { sendEmail } from '../lib/knowledge/email';
-import { getInventory } from '../lib/knowledge/inventory';
+import { getInventory, getInventoryOrders } from '../lib/knowledge/inventory';
 import { getShiftNotes, getWaterLog, readIncident } from '../lib/knowledge/logs';
 import { getShifts } from '../lib/knowledge/schedule';
 import {
@@ -53,8 +53,11 @@ import {
   getTimesheet,
 } from '../lib/knowledge/schedule-reads';
 import {
+  getOpeningHours,
   getScheduleDraft,
+  proposeOpeningHours,
   proposeScheduleReview,
+  proposeShifts,
   reviseScheduleDraft,
   startScheduleDraft,
 } from '../lib/knowledge/schedule-drafts';
@@ -282,7 +285,7 @@ export default defineDynamic({
         }),
         get_shifts: defineTool({
           description:
-            'The staff schedule (/admin/schedule) for a date window: shifts with date, times, and the crew on each (names, roles, hours), plus the asking staff member\'s own hours by week, their pending shift requests, and open sub requests anyone may claim. Default is their own shifts over the next four weeks; pass an earlier window for past shifts ("how many hours did I work last week"), and who: "everyone" for the whole board ("who is on Saturday", "are there open shifts"). Times are Eastern. Available only when the staff member holds the Schedule page.',
+            'The staff schedule (/admin/schedule) for a date window: shifts with date, times, and the crew on each (names, roles, hours, and any note left for that person on the shift), plus the asking staff member\'s own hours by week, their pending shift requests, and open sub requests anyone may claim. Default is their own shifts over the next four weeks; pass an earlier window for past shifts ("how many hours did I work last week"), and who: "everyone" for the whole board ("who is on Saturday", "are there open shifts"). Times are Eastern. Available only when the staff member holds the Schedule page.',
           inputSchema: z.object({
             from: dateString.optional().describe('Earliest shift date, inclusive (default today).'),
             to: dateString
@@ -377,7 +380,7 @@ export default defineDynamic({
         }),
         get_schedule_changes: defineTool({
           description:
-            'The schedule change log (/admin/schedule/changes), newest first: who changed what and when — shifts, assignments, time off, requests and their decisions, sub requests and swaps, drafts approved or discarded, duty assignments and training, preference edits, the standing instructions, and the Momence sync. For "who moved my shift", "when was Saturday changed", "what did the sync do this morning". Only for people with change-log access.',
+            'The schedule change log (/admin/schedule/changes), newest first: who changed what and when — shifts, assignments, time off, requests and their decisions, sub requests and swaps, drafts approved or discarded, duty assignments and training, preference edits, pay periods marked paid, the standing instructions, and the Momence sync. For "who moved my shift", "when was Saturday changed", "what did the sync do this morning". Only for people with change-log access.',
           inputSchema: z.object({
             entityType: z
               .enum([
@@ -393,6 +396,7 @@ export default defineDynamic({
                 'duty_assignment',
                 'duty_training',
                 'swap_offer',
+                'pay_period',
               ])
               .optional()
               .describe('Only one kind of change.'),
@@ -715,6 +719,182 @@ export default defineDynamic({
           }),
           execute(input, ctx) {
             return reviseScheduleDraft(scopeOf(ctx), ctx.session?.id ?? null, input);
+          },
+        }),
+        get_opening_hours: defineTool({
+          description:
+            'The opening hours the staff schedule is planned from (/admin/schedule/settings, Hours & shifts): the core hours of a regular week, day by day, and the one-off days ahead (extra open hours, closures), each with its id, plus how far ahead shifts are planned. Times are when the doors are open; shifts add set-up before and shutdown after. Read it before proposing a change. Only for people who manage the schedule.',
+          inputSchema: z.object({
+            from: dateString.optional().describe('First date of one-off days to list; default today.'),
+            to: dateString.optional().describe('Last date; default four months on.'),
+          }),
+          execute(input, ctx) {
+            return getOpeningHours(scopeOf(ctx), input);
+          },
+        }),
+        propose_opening_hours: defineTool({
+          description:
+            "Propose changes to the opening hours, applied together when the person presses Apply; then the shifts are re-planned from them (staffed shifts are flagged, never moved). Each change is one of: setDay (replace a weekday's core hours with exactly these spans; spans [] closes that day; startsOn/endsOn make it a seasonal timetable beside the regular one), addHours (one more span on a weekday), removeHours (by id), addEvent (a special day: kind open = extra hours with optional staffNeeded, closed = a closure, all day without times, label = a colored marker on the schedule that changes no shifts, like Payday; any of them can repeat weekly, monthly or yearly), updateEvent / removeEvent (by id), addSlot (a shift slot on a weekday: the exact shift to run, with its name, start and end, people needed, and regulars — who usually works it — by name; a day with slots gets its shifts from them instead of from its hours), updateSlot / removeSlot (by id). Shifts run at most eight hours. Times are 24-hour HH:MM when the doors open and close. Read get_opening_hours first. Only for people who manage the schedule.",
+          inputSchema: z.object({
+            changes: z
+              .array(
+                z.discriminatedUnion('op', [
+                  z.object({
+                    op: z.literal('setDay'),
+                    day: z.string().max(12).describe('Weekday name, e.g. "Wednesday".'),
+                    spans: z
+                      .array(
+                        z.object({
+                          opensAt: z.string().max(5),
+                          closesAt: z.string().max(5),
+                          label: z.string().max(80).optional(),
+                        })
+                      )
+                      .max(6),
+                    startsOn: dateString.optional(),
+                    endsOn: dateString.optional(),
+                  }),
+                  z.object({
+                    op: z.literal('addHours'),
+                    day: z.string().max(12),
+                    opensAt: z.string().max(5),
+                    closesAt: z.string().max(5),
+                    label: z.string().max(80).optional(),
+                    startsOn: dateString.optional(),
+                    endsOn: dateString.optional(),
+                  }),
+                  z.object({ op: z.literal('removeHours'), id: z.string().uuid() }),
+                  z.object({
+                    op: z.literal('addEvent'),
+                    date: dateString.describe('The day, or the first day of a repeat.'),
+                    kind: z.enum(['open', 'closed', 'label']),
+                    title: z.string().min(1).max(120),
+                    startsAt: z.string().max(5).optional(),
+                    endsAt: z.string().max(5).optional(),
+                    staffNeeded: z.number().int().min(0).max(20).optional(),
+                    notes: z.string().max(500).optional(),
+                    color: z
+                      .enum(['gold', 'sage', 'red', 'blue', 'purple', 'gray'])
+                      .nullable()
+                      .optional()
+                      .describe('How the board draws it; sage is green. Omit for the kind\'s own color.'),
+                    repeat: z
+                      .object({
+                        unit: z.enum(['week', 'month', 'year']),
+                        every: z.number().int().min(1).max(12).optional().describe('Default 1.'),
+                        daysOfMonth: z
+                          .array(z.number().int().min(1).max(31))
+                          .max(4)
+                          .optional()
+                          .describe('Monthly only; 31 = the last day. Default: the date\'s day.'),
+                        until: dateString.nullable().optional(),
+                        businessDayRule: z
+                          .enum(['before', 'after', 'none'])
+                          .optional()
+                          .describe('A date on a weekend or bank holiday moves to the business day before or after. Paydays use before.'),
+                      })
+                      .nullable()
+                      .optional()
+                      .describe('Repeat from the date; null or omitted = that date only.'),
+                  }),
+                  z.object({
+                    op: z.literal('updateEvent'),
+                    id: z.string().uuid(),
+                    date: dateString.optional(),
+                    title: z.string().min(1).max(120).optional(),
+                    startsAt: z.string().max(5).nullable().optional(),
+                    endsAt: z.string().max(5).nullable().optional(),
+                    staffNeeded: z.number().int().min(0).max(20).nullable().optional(),
+                    color: z
+                      .enum(['gold', 'sage', 'red', 'blue', 'purple', 'gray'])
+                      .nullable()
+                      .optional()
+                      .describe('How the board draws it; sage is green. Omit for the kind\'s own color.'),
+                    repeat: z
+                      .object({
+                        unit: z.enum(['week', 'month', 'year']),
+                        every: z.number().int().min(1).max(12).optional().describe('Default 1.'),
+                        daysOfMonth: z
+                          .array(z.number().int().min(1).max(31))
+                          .max(4)
+                          .optional()
+                          .describe('Monthly only; 31 = the last day. Default: the date\'s day.'),
+                        until: dateString.nullable().optional(),
+                        businessDayRule: z
+                          .enum(['before', 'after', 'none'])
+                          .optional()
+                          .describe('A date on a weekend or bank holiday moves to the business day before or after. Paydays use before.'),
+                      })
+                      .nullable()
+                      .optional()
+                      .describe('Repeat from the date; null or omitted = that date only.'),
+                  }),
+                  z.object({ op: z.literal('removeEvent'), id: z.string().uuid() }),
+                  z.object({
+                    op: z.literal('addSlot'),
+                    day: z.string().max(12).describe('Weekday name.'),
+                    label: z.string().min(1).max(40).optional(),
+                    startsAt: z.string().max(5).optional().describe('24-hour HH:MM the shift starts.'),
+                    endsAt: z.string().max(5).optional(),
+                    staffNeeded: z.number().int().min(0).max(20).optional(),
+                    regulars: z
+                      .array(z.string().max(120))
+                      .max(12)
+                      .optional()
+                      .describe('Who usually works it, by name; replaces the list.'),
+                    notes: z.string().max(500).nullable().optional(),
+                    startsOn: dateString.nullable().optional(),
+                    endsOn: dateString.nullable().optional(),
+                  }),
+                  z.object({
+                    op: z.literal('updateSlot'),
+                    id: z.string().uuid(),
+                    day: z.string().max(12).optional(),
+                    label: z.string().min(1).max(40).optional(),
+                    startsAt: z.string().max(5).optional().describe('24-hour HH:MM the shift starts.'),
+                    endsAt: z.string().max(5).optional(),
+                    staffNeeded: z.number().int().min(0).max(20).optional(),
+                    regulars: z
+                      .array(z.string().max(120))
+                      .max(12)
+                      .optional()
+                      .describe('Who usually works it, by name; replaces the list.'),
+                    notes: z.string().max(500).nullable().optional(),
+                    startsOn: dateString.nullable().optional(),
+                    endsOn: dateString.nullable().optional(),
+                  }),
+                  z.object({ op: z.literal('removeSlot'), id: z.string().uuid() }),
+                ])
+              )
+              .min(1)
+              .max(30),
+            rationale: z.string().max(600).describe('One line on what this changes, for the person deciding.'),
+          }),
+          execute(input, ctx) {
+            return proposeOpeningHours(scopeOf(ctx), ctx.session?.id ?? null, input);
+          },
+        }),
+        propose_shifts: defineTool({
+          description:
+            "Propose adding one-off shifts to the staff schedule (/admin/schedule) that are not opening hours: a deep clean, a training, a maintenance morning. Each is added with nobody on it, as the board's Add shift does, and the sync never moves it; staff it with a draft. Shifts run at most eight hours. Applied only when the person presses Apply. Only for people who manage the schedule.",
+          inputSchema: z.object({
+            shifts: z
+              .array(
+                z.object({
+                  date: dateString,
+                  label: z.string().min(1).max(40).describe('e.g. "Deep clean", "Training".'),
+                  startsAt: z.string().max(5).describe('24-hour HH:MM.'),
+                  endsAt: z.string().max(5),
+                  staffNeeded: z.number().int().min(0).max(20).optional().describe('Default 2.'),
+                  notes: z.string().max(500).optional(),
+                })
+              )
+              .min(1)
+              .max(30),
+            rationale: z.string().max(600).describe('One line on why, for the person deciding.'),
+          }),
+          execute(input, ctx) {
+            return proposeShifts(scopeOf(ctx), ctx.session?.id ?? null, input);
           },
         }),
         propose_schedule_review: defineTool({
@@ -1137,7 +1317,7 @@ export default defineDynamic({
         }),
         suggest_inventory_changes: defineTool({
           description:
-            "Suggest the inventory changes the shift notes call for, as one batch an admin reviews and approves together: a count on an item the list has (inventory.count — the number on hand a note gives, or how much it moved: used, received) and a new item for a supply the list does not track yet (inventory.create). Read the notes with get_shift_notes and the list with get_inventory first. Give each change the shiftNoteId it was read from, so its count is credited to that note's author at the note's time. Filed for review like a shift-note suggestion, not applied: an admin edits the counts or items in place and approves the batch.",
+            "Suggest the inventory changes the shift notes call for, as one batch an admin reviews and approves together: a count on an item the list has (inventory.count — the number on hand a note gives, or how much it moved: used), a new item for a supply the list does not track yet (inventory.create), and a delivery on an open order (inventory_order.receive — a note says something that was ordered arrived; approving marks that order line received and adds it to stock, so never also send a positive count change for the same delivery). Read the notes with get_shift_notes, the list with get_inventory and, when a note mentions a delivery, the open orders with get_inventory_orders first. Give each change the shiftNoteId it was read from, so its count is credited to that note's author at the note's time. Filed for review like a shift-note suggestion, not applied: an admin edits the counts or items in place and approves the batch.",
           inputSchema: z.object({
             changes: z
               .array(
@@ -1184,6 +1364,21 @@ export default defineDynamic({
                     shiftNoteId: z.string().uuid().optional().describe('The note id from get_shift_notes.'),
                     rationale: z.string().min(1).max(600).describe('What the note said, briefly.'),
                   }),
+                  z.object({
+                    kind: z.literal('inventory_order.receive'),
+                    lineId: z
+                      .string()
+                      .uuid()
+                      .describe('The order line (lineId) from get_inventory_orders that the delivery was for.'),
+                    quantity: z
+                      .number()
+                      .positive()
+                      .max(100000)
+                      .optional()
+                      .describe('How many arrived. Omit when the note says the order (or that item on it) came in full.'),
+                    shiftNoteId: z.string().uuid().optional().describe('The note id from get_shift_notes.'),
+                    rationale: z.string().min(1).max(600).describe('What the note said, briefly.'),
+                  }),
                 ])
               )
               .min(1)
@@ -1192,6 +1387,126 @@ export default defineDynamic({
           }),
           execute(input, ctx) {
             return suggestInventory(scopeOf(ctx), ctx.session?.id ?? null, input.changes);
+          },
+        }),
+        get_inventory_orders: defineTool({
+          description:
+            'Orders placed with vendors for inventory items (/admin/inventory/orders): each order with its id, vendor, order number, when it was placed and is expected, who placed it, its status (Ordered, Partly delivered, Delivered, Cancelled), total, and every line — lineId, itemId, item, how many were ordered, how many have come in and are still to come, cost each, whether it was cancelled, and each delivery (how many, who received it, when, and whether it was read from a shift note). Default: open orders (not yet all in). Filter by words (vendor, order number, item), by item, or fetch one order. Plus whether this person may place and change orders (canManage). Available only when the person holds the Inventory page.',
+          inputSchema: z.object({
+            status: z
+              .enum(['open', 'delivered', 'cancelled', 'all'])
+              .optional()
+              .describe('open = still waiting on something (default); delivered = everything in; cancelled; all.'),
+            query: z.string().max(120).optional().describe('Words to match against vendor, order number, note and item names.'),
+            orderId: z.string().uuid().optional().describe('One order, by id.'),
+            itemId: z.string().uuid().optional().describe('Only orders with this item (id from get_inventory) on them.'),
+            limit: z.number().int().min(1).max(40).optional().describe('Max orders (default 40).'),
+          }),
+          execute(input, ctx) {
+            return getInventoryOrders(scopeOf(ctx), input);
+          },
+        }),
+        propose_inventory_order: defineTool({
+          description:
+            'Propose placing (recording) an order with a vendor, for people get_inventory_orders says canManage: the items (ids from get_inventory) and how many of each — or, for something the list does not track (a new fire pit, a replacement part), its name instead of an id: its delivery is then tracked on the order without touching stock — and when the person gave them the vendor, order number, the date it was ordered and is expected, cost per unit and a note. The vendor defaults to the items\' shared vendor and the cost to each item\'s cost. Nothing is added to stock until the order is marked received. Check get_inventory_orders first so you do not record an order that is already there. Applied only when they press Apply.',
+          inputSchema: z.object({
+            vendor: z.string().max(120).optional(),
+            reference: z.string().max(200).optional().describe("The vendor's order number, an invoice number or a tracking link."),
+            orderedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('YYYY-MM-DD; default today.'),
+            expectedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('YYYY-MM-DD, when it should arrive.'),
+            note: z.string().max(2000).optional(),
+            lines: z
+              .array(
+                z
+                  .object({
+                    itemId: z.string().uuid().optional().describe('The item id from get_inventory, for an item on the list.'),
+                    name: z
+                      .string()
+                      .min(1)
+                      .max(120)
+                      .optional()
+                      .describe('For something the list does not track (a new fire pit): what it is. Omit itemId.'),
+                    quantity: z.number().positive().max(100000).describe('How many were ordered.'),
+                    unitCostCents: z.number().int().min(0).optional().describe('Cost of one unit, in cents ($4.50 is 450).'),
+                  })
+                  .refine((l) => !!l.itemId !== !!l.name, {
+                    message: 'Give itemId for an item on the list, or name for something it does not track — not both.',
+                  })
+              )
+              .min(1)
+              .max(100)
+              .describe('One per item; each item once.'),
+            rationale: z.string().max(600).describe('One or two sentences on why, for the person deciding.'),
+          }),
+          execute(input, ctx) {
+            return propose(scopeOf(ctx), ctx.session?.id ?? null, 'inventory_order.create', input);
+          },
+        }),
+        propose_inventory_order_update: defineTool({
+          description:
+            'Propose a change to an order, for people get_inventory_orders says canManage: its vendor, order number, dates or note; a line\'s quantity or cost; cancelling a line the vendor will not send (cancelled: true; false expects it again); adding items (by id, or by name for something the list does not track); removing a line nothing has arrived on; or cancel: true to cancel everything on the order still to come. Only what is given changes. Use lineId and orderId from get_inventory_orders. Applied only when they press Apply.',
+          inputSchema: z.object({
+            orderId: z.string().uuid().describe('The order id from get_inventory_orders.'),
+            vendor: z.string().max(120).nullable().optional(),
+            reference: z.string().max(200).nullable().optional(),
+            orderedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+            expectedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+            note: z.string().max(2000).nullable().optional(),
+            cancel: z.literal(true).optional().describe('Cancel everything on the order that has not arrived.'),
+            updateLines: z
+              .array(
+                z.object({
+                  lineId: z.string().uuid(),
+                  quantity: z.number().positive().max(100000).optional(),
+                  unitCostCents: z.number().int().min(0).nullable().optional(),
+                  cancelled: z.boolean().optional(),
+                })
+              )
+              .max(100)
+              .optional(),
+            addLines: z
+              .array(
+                z
+                  .object({
+                    itemId: z.string().uuid().optional().describe('An item on the list.'),
+                    name: z.string().min(1).max(120).optional().describe('Something the list does not track; omit itemId.'),
+                    quantity: z.number().positive().max(100000),
+                    unitCostCents: z.number().int().min(0).optional(),
+                  })
+                  .refine((l) => !!l.itemId !== !!l.name, {
+                    message: 'Give itemId or name, not both.',
+                  })
+              )
+              .max(100)
+              .optional(),
+            removeLines: z.array(z.string().uuid()).max(100).optional().describe('lineIds to take off (only lines nothing has arrived on).'),
+            rationale: z.string().max(600).describe('One or two sentences on why, for the person deciding.'),
+          }),
+          execute(input, ctx) {
+            return propose(scopeOf(ctx), ctx.session?.id ?? null, 'inventory_order.update', input);
+          },
+        }),
+        propose_inventory_order_receipt: defineTool({
+          description:
+            'Propose marking a delivery in, for anyone with the Inventory page: what the person says arrived on one order. Give orderId alone when the whole order came (everything still to come), or receipts — one per line that came, with how many (omit quantity for all of that line still to come) — when it came piecemeal. Applying adds each quantity to the item\'s stock (lines not on the inventory list, like a new fire pit, are marked in on the order only), recorded as received by this person, and moves the order along. Use ids from get_inventory_orders. Applied only when they press Apply.',
+          inputSchema: z.object({
+            orderId: z.string().uuid().optional().describe('The order id from get_inventory_orders.'),
+            receipts: z
+              .array(
+                z.object({
+                  lineId: z.string().uuid().describe('The lineId from get_inventory_orders.'),
+                  quantity: z.number().positive().max(100000).optional().describe('How many arrived; omit for all still to come.'),
+                })
+              )
+              .max(100)
+              .optional(),
+            rationale: z.string().max(600).describe('One or two sentences on why, for the person deciding.'),
+          }),
+          execute(input, ctx) {
+            if (!input.orderId && !input.receipts?.length) {
+              return { error: 'Give orderId (the whole order came) or receipts (which lines, how many).' };
+            }
+            return propose(scopeOf(ctx), ctx.session?.id ?? null, 'inventory_order.receive', input);
           },
         }),
         propose_inventory_item: defineTool({

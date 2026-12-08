@@ -5,6 +5,8 @@
 // the person (./boards callPyre), which checks they hold the page. Changes
 // are proposals (propose_inventory_update, propose_inventory_item in
 // tools/role_tools.ts) through the same propose() the board tools use.
+// Orders from vendors read the same way (getInventoryOrders); placing,
+// changing and receiving one are proposals too (propose_inventory_order*).
 
 import { callPyre } from './boards';
 import type { KnowledgeScope } from '../role';
@@ -19,4 +21,17 @@ export interface InventoryQuery {
 
 export function getInventory(scope: KnowledgeScope, input: InventoryQuery) {
   return callPyre(scope, null, 'inventory', input as Record<string, unknown>);
+}
+
+export interface InventoryOrdersQuery {
+  /** open = on order or partly in (default); delivered; cancelled; all. */
+  status?: 'open' | 'delivered' | 'cancelled' | 'all';
+  query?: string;
+  orderId?: string;
+  itemId?: string;
+  limit?: number;
+}
+
+export function getInventoryOrders(scope: KnowledgeScope, input: InventoryOrdersQuery) {
+  return callPyre(scope, null, 'inventory_orders', input as Record<string, unknown>);
 }

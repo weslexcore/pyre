@@ -7,26 +7,35 @@
 
 import {
   MAX_CONFIRMED_HORIZON_DAYS,
+  MAX_PLANNING_HORIZON_DAYS,
   MAX_SHIFT_BUFFER_MIN,
   MIN_CONFIRMED_HORIZON_DAYS,
+  MIN_PLANNING_HORIZON_DAYS,
 } from '@pyre/schedule-core';
 import type { APIRoute } from 'astro';
 import { assertSameOrigin, requireAdmin } from '@/lib/auth/admin';
 import { json } from '@/lib/http/route';
+import { actorFromGate } from '@/lib/schedule/change-log';
 import {
   getScheduleSettings,
+  MAX_DEFAULT_STAFF_NEEDED,
+  parseSettingCount,
   parseSettingDays,
   parseSettingMinutes,
+  SCHEDULE_COUNT_SETTING_KEYS,
   SCHEDULE_DAY_SETTING_KEYS,
   SCHEDULE_MINUTE_SETTING_KEYS,
   SCHEDULE_SETTING_KEYS,
+  type ScheduleCountSettingKey,
   type ScheduleDaySettingKey,
   type ScheduleMinuteSettingKey,
   type ScheduleSettingKey,
+  setScheduleCountSetting,
   setScheduleDaySetting,
   setScheduleMinuteSetting,
   setScheduleSetting,
 } from '@/lib/schedule/settings';
+import { syncShifts } from '@/lib/schedule/sync';
 
 export const prerender = false;
 
@@ -74,18 +83,43 @@ export const POST: APIRoute = async ({ cookies, request }) => {
   }
 
   if (typeof key === 'string' && (SCHEDULE_DAY_SETTING_KEYS as readonly string[]).includes(key)) {
-    const days = parseSettingDays(body.days);
+    const days = parseSettingDays(key as ScheduleDaySettingKey, body.days);
     if (days === null) {
-      return json(
-        {
-          error: `days must be a whole number from ${MIN_CONFIRMED_HORIZON_DAYS} to ${MAX_CONFIRMED_HORIZON_DAYS}`,
-        },
-        400
-      );
+      const [lo, hi] =
+        key === 'planning_horizon_days'
+          ? [MIN_PLANNING_HORIZON_DAYS, MAX_PLANNING_HORIZON_DAYS]
+          : [MIN_CONFIRMED_HORIZON_DAYS, MAX_CONFIRMED_HORIZON_DAYS];
+      return json({ error: `days must be a whole number from ${lo} to ${hi}` }, 400);
     }
     const { error } = await setScheduleDaySetting(key as ScheduleDaySettingKey, days, updatedBy);
     if (error) return json({ error }, 500);
     return json({ settings: await getScheduleSettings() });
+  }
+
+  if (typeof key === 'string' && (SCHEDULE_COUNT_SETTING_KEYS as readonly string[]).includes(key)) {
+    const count = parseSettingCount(body.count);
+    if (count === null) {
+      return json(
+        { error: `count must be a whole number from 0 to ${MAX_DEFAULT_STAFF_NEEDED}` },
+        400
+      );
+    }
+    const { error } = await setScheduleCountSetting(
+      key as ScheduleCountSettingKey,
+      count,
+      updatedBy
+    );
+    if (error) return json({ error }, 500);
+    // Re-plan straight away so the board's counts follow the new default.
+    let sync: { staffingUpdated: number } | { error: string };
+    try {
+      sync = {
+        staffingUpdated: (await syncShifts({ actor: actorFromGate(gate) })).staffingUpdated,
+      };
+    } catch (e) {
+      sync = { error: e instanceof Error ? e.message : 'Sync failed' };
+    }
+    return json({ settings: await getScheduleSettings(), sync });
   }
 
   if (typeof key !== 'string' || !(SCHEDULE_SETTING_KEYS as readonly string[]).includes(key)) {
@@ -93,6 +127,7 @@ export const POST: APIRoute = async ({ cookies, request }) => {
       ...SCHEDULE_SETTING_KEYS,
       ...SCHEDULE_MINUTE_SETTING_KEYS,
       ...SCHEDULE_DAY_SETTING_KEYS,
+      ...SCHEDULE_COUNT_SETTING_KEYS,
     ];
     return json({ error: `key must be one of: ${keys.join(', ')}` }, 400);
   }

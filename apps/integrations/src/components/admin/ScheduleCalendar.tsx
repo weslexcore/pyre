@@ -2,8 +2,8 @@
 // coverage-colored blocks in each day cell (label, window, who's on) and time
 // off as per-person colored markers along the cell bottom — so the month's
 // shape and everyone's availability read at a glance. Days the viewer works
-// are tinted gold, with their own name first in the block, and paydays carry
-// a label by the date. Off-shift duties (fill the carboys Monday) sit under
+// are tinted gold, with their own name first in the block, and special days
+// (closures, labels like Payday) sit by the date. Off-shift duties (fill the carboys Monday) sit under
 // the shifts as sage lines: who has each, or "open" when nobody does yet.
 // Read-only; editing happens on the Schedule tab.
 
@@ -20,6 +20,7 @@ import {
   minutesToTime,
   missingShiftLead,
   offShiftOccurrences,
+  type ScheduleEvent,
   weekStartOf,
 } from '@pyre/schedule-core';
 import { Fragment, useEffect, useMemo, useState } from 'react';
@@ -28,6 +29,7 @@ import { buttonClass } from '@/components/admin/ui';
 import { useCachedJson } from '@/lib/client/cachedJson';
 import type { ShiftAssignmentRow, ShiftRow, StaffRow, TimeOffRow } from '@/lib/db';
 import { readMyShiftsPref, writeMyShiftsPref } from './myShiftsPref';
+import { dayEventLabel, eventsOn, partClosuresOn, ScheduleDayEvents } from './ScheduleDayEvents';
 import { StaffMultiSelect } from './StaffMultiSelect';
 import { filterChipClass, toolbarCaptionClass } from './scheduleUi';
 
@@ -43,8 +45,8 @@ interface BoardData {
    * time off back from the API anyway). */
   canManage?: boolean;
   selfStaffId?: string | null;
-  /** Paydays in the fetched range, per the admin's pay schedule. */
-  paydays?: string[];
+  /** One-off open days and closures in range (the Opening Hours tab). */
+  scheduleEvents?: ScheduleEvent[];
   /** Who does each off-shift duty on the days in range (live rows only). */
   dutyAssignments?: DutyAssignmentRow[];
   /** Admin schedule settings — only the commitment horizon is read here. */
@@ -200,7 +202,6 @@ export function ScheduleCalendar() {
   }, [data]);
 
   const selfId = data?.selfStaffId ?? null;
-  const paydays = useMemo(() => new Set(data?.paydays ?? []), [data]);
 
   // Off-shift duty days in the grid, each with whoever has it (null = open).
   const { data: dutyData } = useCachedJson<{ duties: DutyDef[] }>('/api/admin/shift-duties');
@@ -425,9 +426,12 @@ export function ScheduleCalendar() {
                         date === today ? 'font-bold text-[var(--pyre-red)]' : 'text-white/40'
                       }`}
                     >
-                      {paydays.has(date) && (
-                        <span className="mr-auto rounded-sm bg-[var(--pyre-sage)]/15 px-1 text-[9px] font-bold uppercase tracking-wide text-[var(--pyre-sage)]">
-                          Payday
+                      {eventsOn(data?.scheduleEvents, date).length > 0 && (
+                        <span className="mr-auto flex flex-wrap gap-0.5">
+                          <ScheduleDayEvents
+                            events={eventsOn(data?.scheduleEvents, date)}
+                            compact
+                          />
                         </span>
                       )}
                       {date >= firstTentative &&
@@ -443,8 +447,9 @@ export function ScheduleCalendar() {
                       {Number(date.slice(8))}
                     </div>
 
-                    <div className="space-y-1">
-                      {shifts.map((shift) => {
+                    {/* Flex order puts a part-day closure between the shifts around it. */}
+                    <div className="flex flex-col gap-1">
+                      {shifts.map((shift, index) => {
                         const assigned = selfFirst(shift.assignments, selfId);
                         const names = assigned
                           .map((a) => staffById.get(a.staff_id)?.display_name ?? '?')
@@ -458,6 +463,7 @@ export function ScheduleCalendar() {
                         return (
                           <a
                             key={shift.id}
+                            style={{ order: index * 2 + 1 }}
                             href={`/admin/schedule?view=month&date=${date}&shift=${shift.id}`}
                             title={`${shift.label} ${formatCompactTime(shift.starts_at)}–${formatCompactTime(shift.ends_at)} · ${shift.assignments.length}/${shift.staff_needed}${names ? ` · ${names}` : ''}${noLead ? ' · ⚠ no shift lead' : ''}${notes ? ` · ${notes}` : ''}${tentative ? ' · tentative — may change' : ''}`}
                             className={`block overflow-hidden rounded border px-1.5 py-1 ${toneBlock[coverageTone(shift)]} ${tentative ? 'border-dashed' : ''} ${
@@ -490,6 +496,21 @@ export function ScheduleCalendar() {
                           </a>
                         );
                       })}
+                      {partClosuresOn(data?.scheduleEvents, date).map((closure) => (
+                        <span
+                          key={closure.id}
+                          style={{
+                            order:
+                              shifts.filter(
+                                (s) => s.starts_at.slice(0, 5) < (closure.startsAt ?? '')
+                              ).length * 2,
+                          }}
+                          title={`${dayEventLabel(closure)}: ${closure.title}`}
+                          className="block truncate rounded border border-dashed border-[var(--pyre-red)]/40 bg-[var(--pyre-red)]/[0.06] px-1.5 py-1 text-[11px] font-semibold leading-tight text-[var(--pyre-red)]"
+                        >
+                          {dayEventLabel(closure)} {closure.title}
+                        </span>
+                      ))}
                     </div>
 
                     {duties.length > 0 && (
@@ -578,14 +599,6 @@ export function ScheduleCalendar() {
           <span className="text-[var(--pyre-sage)]">
             <span className="mr-1 inline-block h-2.5 w-2.5 rounded-sm border border-[var(--pyre-sage)]/40 bg-[var(--pyre-sage)]/10 align-middle" />
             off-shift duty (who has it, or open)
-          </span>
-        )}
-        {paydays.size > 0 && (
-          <span className="text-[var(--pyre-sage)]">
-            <span className="mr-1 rounded-sm bg-[var(--pyre-sage)]/15 px-1 text-[9px] font-bold uppercase">
-              Payday
-            </span>
-            = pay lands that day
           </span>
         )}
         {selfId && (

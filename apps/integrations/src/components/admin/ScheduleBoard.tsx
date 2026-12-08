@@ -39,10 +39,6 @@ import {
   isTentativeShift,
   isTrainedFor,
   lastConfirmedDate,
-  MAX_CONFIRMED_HORIZON_DAYS,
-  MAX_SHIFT_BUFFER_MIN,
-  MAX_STANDING_INSTRUCTIONS_LENGTH,
-  MIN_CONFIRMED_HORIZON_DAYS,
   minutesToTime,
   mismatchedDutyPairs,
   missingShiftLead,
@@ -51,6 +47,7 @@ import {
   offShiftOccurrences,
   onCallPeople,
   pairedDutyFor,
+  type ScheduleEvent,
   SHIFT_LABEL_SUGGESTIONS,
   timeToMinutes,
   toggleDuty,
@@ -84,10 +81,9 @@ import type { SwapCandidate } from '@/lib/schedule/swap';
 import { EmergencyChip, EmergencyToggle } from './EmergencyChip';
 import { readMyShiftsPref, writeMyShiftsPref } from './myShiftsPref';
 import { OffShiftDuties } from './OffShiftDuties';
-import { PayScheduleSettings } from './PayScheduleSettings';
+import { ClosureRow, eventsOn, partClosuresOn, ScheduleDayEvents } from './ScheduleDayEvents';
 import { WeekHoursSheet, WeekHoursSidebar, weekHoursRows } from './ScheduleWeekHours';
 import { StaffAvatar } from './StaffAvatar';
-import { StaffingRulesSettings } from './StaffingRulesSettings';
 import { StaffMultiSelect } from './StaffMultiSelect';
 import { filterChipClass, pillClass, toolbarCaptionClass } from './scheduleUi';
 
@@ -130,8 +126,8 @@ interface BoardData {
   canViewSops?: boolean;
   /** Admins additionally see the employee-action toggles. */
   isAdmin?: boolean;
-  /** Paydays in the fetched range, per the admin's pay schedule. */
-  paydays?: string[];
+  /** One-off open days and closures in range (the Opening Hours tab). */
+  scheduleEvents?: ScheduleEvent[];
   /** Who does each off-shift duty on the days in range. */
   dutyAssignments?: DutyAssignmentRow[];
   selfStaffId?: string | null;
@@ -555,14 +551,10 @@ export function ScheduleBoard() {
   const [staffFilter, setStaffFilter] = useState<ReadonlySet<string>>(new Set());
   // Admin-only panel with the employee-action toggles and the drafting
   // agent's standing instructions.
-  const [showSettings, setShowSettings] = useState(false);
   // The standing instructions the AI drafter carries into every run, fetched
   // the first time the panel opens (they're admin-only, and most board loads
   // never need them). `saved` is what the server has; `draft` is the
   // textarea, so the Save button knows whether there is anything to save.
-  const [standingSaved, setStandingSaved] = useState<string | null>(null);
-  const [standingDraft, setStandingDraft] = useState('');
-  const [standingBusy, setStandingBusy] = useState(false);
 
   // The commitment horizon (admin setting, two weeks by default). Taken
   // from each payload as it lands (below), so the Set view's range follows a
@@ -651,10 +643,8 @@ export function ScheduleBoard() {
 
   const canManage = data?.canManage ?? false;
   const canViewSops = data?.canViewSops ?? false;
-  const isAdmin = data?.isAdmin ?? false;
   const selfId = data?.selfStaffId ?? null;
   const settings = data?.settings ?? DEFAULT_SETTINGS;
-  const paydays = useMemo(() => new Set(data?.paydays ?? []), [data]);
   // Off-shift duties (fill the carboys Monday): the days each is done in the
   // range, and who has them.
   const dutyCatalog = useDutyCatalog();
@@ -675,51 +665,6 @@ export function ScheduleBoard() {
   }, [data]);
   const pendingRequestCount = data?.pendingRequestCount ?? 0;
 
-  // Pull the standing instructions once, when an admin first opens the panel.
-  // A failure leaves them unloaded rather than erroring the board — the
-  // textarea stays disabled and the next open retries.
-  useEffect(() => {
-    if (!showSettings || !isAdmin || standingSaved !== null) return;
-    let cancelled = false;
-    void (async () => {
-      try {
-        const res = await fetch('/api/admin/schedule-instructions');
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const body = (await res.json()) as { instructions: { content: string } };
-        if (cancelled) return;
-        setStandingSaved(body.instructions.content);
-        setStandingDraft(body.instructions.content);
-      } catch (e) {
-        if (!cancelled) setError(e instanceof Error ? e.message : 'Failed to load instructions');
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [showSettings, isAdmin, standingSaved]);
-
-  // Saved on its own rather than through `run` — the standing instructions
-  // don't change anything on the board, so there's nothing to reload.
-  const saveStandingInstructions = async () => {
-    setStandingBusy(true);
-    setError(null);
-    try {
-      const res = await fetch('/api/admin/schedule-instructions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ content: standingDraft }),
-      });
-      const body = (await res.json()) as { instructions?: { content: string }; error?: string };
-      if (!res.ok || !body.instructions) throw new Error(body.error ?? `HTTP ${res.status}`);
-      // The server sanitises, so echo its version back into the textarea.
-      setStandingSaved(body.instructions.content);
-      setStandingDraft(body.instructions.content);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to save instructions');
-    } finally {
-      setStandingBusy(false);
-    }
-  };
   // Week, month and set lay days out as a calendar; the uncovered and
   // requests views are filtered work lists, so the calendar-only controls
   // hide there. The To draft view is a week list, not a calendar either.
@@ -833,10 +778,10 @@ export function ScheduleBoard() {
   // live). Only shifts whose on-call the draft would change are listed;
   // approving the draft re-plans the week from what actually lands.
   const draftOnCall = useMemo(() => {
-    const map = new Map<string, OnCallRecommendation>();
+    const map = new Map<string, OnCallRecommendation & { proposalId: string }>();
     for (const p of data?.proposals ?? []) {
       if (p.status !== 'draft') continue;
-      for (const r of proposalOnCall(p)) map.set(r.shiftId, r);
+      for (const r of proposalOnCall(p)) map.set(r.shiftId, { ...r, proposalId: p.id });
     }
     return map;
   }, [data]);
@@ -1493,16 +1438,6 @@ export function ScheduleBoard() {
 
           {canManage && (
             <span className="flex flex-wrap gap-2 sm:ml-auto">
-              {isAdmin && (
-                <button
-                  type="button"
-                  className={buttonClass}
-                  title="Employee action settings"
-                  onClick={() => setShowSettings(!showSettings)}
-                >
-                  ⚙ Settings
-                </button>
-              )}
               <button
                 type="button"
                 className={buttonClass}
@@ -1722,236 +1657,6 @@ export function ScheduleBoard() {
             </p>
           )}
 
-          {isAdmin && showSettings && (
-            <section className="space-y-2 rounded-lg border border-white/10 bg-white/[0.03] p-3">
-              <p className="font-mono text-xs font-bold uppercase tracking-wide text-white/40">
-                Employee actions
-              </p>
-              <label className="flex items-center gap-2 font-mono text-xs text-white/70">
-                <input
-                  type="checkbox"
-                  checked={settings.shiftRequestsEnabled}
-                  disabled={busy}
-                  onChange={(e) =>
-                    void run(
-                      () =>
-                        api('POST', '/api/admin/schedule-settings', {
-                          key: 'shift_requests',
-                          enabled: e.target.checked,
-                        }),
-                      (board) => ({
-                        ...board,
-                        settings: {
-                          ...(board.settings ?? DEFAULT_SETTINGS),
-                          shiftRequestsEnabled: e.target.checked,
-                        },
-                      })
-                    )
-                  }
-                />
-                Employees can request open shifts (a manager approves before they're assigned)
-              </label>
-              <label className="flex items-center gap-2 font-mono text-xs text-white/70">
-                <input
-                  type="checkbox"
-                  checked={settings.subRequestsEnabled}
-                  disabled={busy}
-                  onChange={(e) =>
-                    void run(
-                      () =>
-                        api('POST', '/api/admin/schedule-settings', {
-                          key: 'sub_requests',
-                          enabled: e.target.checked,
-                        }),
-                      (board) => ({
-                        ...board,
-                        settings: {
-                          ...(board.settings ?? DEFAULT_SETTINGS),
-                          subRequestsEnabled: e.target.checked,
-                        },
-                      })
-                    )
-                  }
-                />
-                Employees can request a sub (logs time off, emails the admins, and emails everyone
-                available a one-click link to take the shift)
-              </label>
-              <label className="flex items-center gap-2 font-mono text-xs text-white/70">
-                <input
-                  type="checkbox"
-                  checked={settings.hoursChangesEnabled}
-                  disabled={busy}
-                  onChange={(e) =>
-                    void run(
-                      () =>
-                        api('POST', '/api/admin/schedule-settings', {
-                          key: 'hours_changes',
-                          enabled: e.target.checked,
-                        }),
-                      (board) => ({
-                        ...board,
-                        settings: {
-                          ...(board.settings ?? DEFAULT_SETTINGS),
-                          hoursChangesEnabled: e.target.checked,
-                        },
-                      })
-                    )
-                  }
-                />
-                Employees can change their own arrive and leave times on a shift (a manager approves
-                before the schedule changes)
-              </label>
-
-              <div className="space-y-2 border-t border-white/10 pt-3">
-                <p className="font-mono text-xs font-bold uppercase tracking-wide text-white/40">
-                  Shift hours
-                </p>
-                <p className="font-mono text-xs text-white/50">
-                  When someone added to a shift starts and finishes by default, counted from the
-                  shift's first and last session (manual shifts use their own start and end).
-                </p>
-                <MinutesSetting
-                  label="Arrive before the first session"
-                  value={settings.arriveBeforeMin}
-                  disabled={busy}
-                  onSave={(minutes) =>
-                    run(() =>
-                      api('POST', '/api/admin/schedule-settings', {
-                        key: 'arrive_before_min',
-                        minutes,
-                      })
-                    )
-                  }
-                />
-                <MinutesSetting
-                  label="Leave after the last session"
-                  value={settings.leaveAfterMin}
-                  disabled={busy}
-                  onSave={(minutes) =>
-                    run(() =>
-                      api('POST', '/api/admin/schedule-settings', {
-                        key: 'leave_after_min',
-                        minutes,
-                      })
-                    )
-                  }
-                />
-              </div>
-
-              <div className="space-y-2 border-t border-white/10 pt-3">
-                <p className="font-mono text-xs font-bold uppercase tracking-wide text-white/40">
-                  People needed
-                </p>
-                <p className="font-mono text-xs text-white/50">
-                  How many people each shift needs, by rule. Rules are checked top to bottom and the
-                  first one that fits a shift sets its count; leave a condition empty to match
-                  anything. Applies to shifts synced from Momence, except ones whose count was set
-                  by hand on the shift.
-                </p>
-                <StaffingRulesSettings
-                  onSaved={() => {
-                    invalidateJson('/api/admin/schedule-board');
-                    void load();
-                  }}
-                />
-              </div>
-
-              <div className="space-y-2 border-t border-white/10 pt-3">
-                <p className="font-mono text-xs font-bold uppercase tracking-wide text-white/40">
-                  Set in stone
-                </p>
-                <p className="font-mono text-xs text-white/50">
-                  How far ahead the schedule is locked, counted from each Monday. Dates after that
-                  read as tentative on the board, the calendar, and Find a time, and stay out of
-                  subscribed calendar feeds until they lock or are confirmed by hand.
-                </p>
-                <DaysSetting
-                  label="Locked from each Monday"
-                  value={settings.confirmedHorizonDays}
-                  min={MIN_CONFIRMED_HORIZON_DAYS}
-                  max={MAX_CONFIRMED_HORIZON_DAYS}
-                  disabled={busy}
-                  onSave={(days) =>
-                    run(() =>
-                      api('POST', '/api/admin/schedule-settings', {
-                        key: 'confirmed_horizon_days',
-                        days,
-                      })
-                    )
-                  }
-                />
-              </div>
-
-              <div className="space-y-2 border-t border-white/10 pt-3">
-                <p className="font-mono text-xs font-bold uppercase tracking-wide text-white/40">
-                  Payday
-                </p>
-                <p className="font-mono text-xs text-white/50">
-                  When pay lands. Paydays show on the Week and Calendar views, and anyone can add
-                  them to their own calendar from the Subscribe panel on the Calendar tab.
-                </p>
-                <PayScheduleSettings
-                  onSaved={() => {
-                    invalidateJson('/api/admin/schedule-board');
-                    void load();
-                  }}
-                />
-              </div>
-
-              <div className="space-y-2 border-t border-white/10 pt-3">
-                <p className="font-mono text-xs font-bold uppercase tracking-wide text-white/40">
-                  Standing instructions for the AI drafter
-                </p>
-                <p className="font-mono text-xs text-white/50">
-                  The requirements that hold every week — they go into every draft the agent makes.
-                </p>
-                <textarea
-                  id="standing-instructions"
-                  rows={6}
-                  maxLength={MAX_STANDING_INSTRUCTIONS_LENGTH}
-                  disabled={standingSaved === null || standingBusy}
-                  className={inputClass}
-                  placeholder={
-                    standingSaved === null
-                      ? 'Loading…'
-                      : 'e.g. Wes never works Sundays. Saturday evenings always need two full-shift people plus a setup. Trainees are never the only lead on a shift.'
-                  }
-                  value={standingDraft}
-                  onChange={(e) => setStandingDraft(e.target.value)}
-                />
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    className={buttonClass}
-                    onClick={() => void saveStandingInstructions()}
-                    disabled={
-                      standingSaved === null || standingBusy || standingDraft === standingSaved
-                    }
-                  >
-                    {standingBusy ? 'Saving…' : 'Save instructions'}
-                  </button>
-                  {standingSaved !== null && standingDraft !== standingSaved && (
-                    <button
-                      type="button"
-                      className={buttonClass}
-                      onClick={() => setStandingDraft(standingSaved)}
-                      disabled={standingBusy}
-                    >
-                      Discard changes
-                    </button>
-                  )}
-                  <span className="font-mono text-xs text-white/40">
-                    {standingSaved !== null && standingDraft === standingSaved
-                      ? standingSaved
-                        ? 'Saved — every draft from here on uses these.'
-                        : 'None set — drafts use the agent’s built-in rules only.'
-                      : `${MAX_STANDING_INSTRUCTIONS_LENGTH - standingDraft.length} characters left`}
-                  </span>
-                </div>
-              </div>
-            </section>
-          )}
-
           {visibleProposals.map((p) => (
             <ProposalBanner
               key={p.id}
@@ -2050,14 +1755,19 @@ export function ScheduleBoard() {
                   <div className="mb-2 flex items-center justify-between gap-2">
                     <h2 className="flex flex-wrap items-center gap-2 font-mono text-sm font-bold uppercase tracking-wide text-white/70">
                       {formatChipDate(date)}
-                      {paydays.has(date) && (
-                        <span
-                          className="rounded bg-[var(--pyre-sage)]/15 px-2 py-0.5 text-[10px] tracking-wide text-[var(--pyre-sage)]"
-                          title="Pay lands today"
-                        >
-                          Payday
-                        </span>
-                      )}
+                      <ScheduleDayEvents events={eventsOn(data?.scheduleEvents, date)} />
+                      <DayOnCall
+                        date={date}
+                        shifts={allShifts}
+                        staff={data?.staff ?? []}
+                        staffById={staffById}
+                        selfId={selfId}
+                        canManage={canManage}
+                        busy={busy}
+                        run={run}
+                        draftOnCall={draftOnCall}
+                        onCallDrift={onCallDrift}
+                      />
                       {beyondHorizon && !dayConfirmed && (
                         <span
                           className="rounded bg-[var(--pyre-red)]/20 px-2 py-0.5 text-[10px] tracking-wide text-[var(--pyre-red)]"
@@ -2087,6 +1797,27 @@ export function ScheduleBoard() {
                           Confirm day
                         </button>
                       )}
+                      {/* Undo a hand confirmation. Only past the horizon: inside it the
+                          date alone sets the day in stone, so clearing would change nothing. */}
+                      {canManage &&
+                        calendarView &&
+                        beyondHorizon &&
+                        shifts.some((s) => s.confirmed_at) && (
+                          <button
+                            type="button"
+                            className={buttonClass}
+                            disabled={busy}
+                            title="Hand this day back to tentative: it can change again until the week locks, and stays out of subscribed calendars until then"
+                            onClick={() =>
+                              void setConfirmed(
+                                shifts.filter((s) => s.confirmed_at).map((s) => s.id),
+                                false
+                              )
+                            }
+                          >
+                            Back to tentative
+                          </button>
+                        )}
                       {canManage && calendarView && (
                         <button
                           type="button"
@@ -2113,8 +1844,9 @@ export function ScheduleBoard() {
                     <p className="font-mono text-xs text-white/30">No shifts</p>
                   )}
 
-                  <div className="space-y-2">
-                    {shifts.map((shift) => {
+                  {/* Flex order puts a part-day closure between the shifts around it. */}
+                  <div className="flex flex-col gap-2">
+                    {shifts.map((shift, index) => {
                       const tone = coverageTone(shift);
                       const notes = formatShiftNotes(shift);
                       const requests = requestsByShift.get(shift.id) ?? [];
@@ -2140,6 +1872,7 @@ export function ScheduleBoard() {
                         <div
                           key={shift.id}
                           id={`shift-${shift.id}`}
+                          style={{ order: index * 2 + 1 }}
                           className={`rounded border ${toneBorder[tone]} ${shift.is_draft ? 'border-dashed' : ''} ${
                             selfWorks
                               ? 'border-l-4 border-l-[var(--pyre-gold)] bg-[var(--pyre-gold)]/[0.08]'
@@ -2201,56 +1934,6 @@ export function ScheduleBoard() {
                                   title="Still tentative — can change until the week locks"
                                 >
                                   ≈ tentative
-                                </span>
-                              )}
-                              {shift.status === 'active' &&
-                                !shift.is_draft &&
-                                (shift.on_call_staff_id ? (
-                                  <span
-                                    className={`rounded px-2 py-0.5 font-mono text-xs ${
-                                      shift.on_call_staff_id === selfId
-                                        ? 'bg-[var(--pyre-gold)]/20 text-[var(--pyre-gold)]'
-                                        : 'bg-white/10 text-white/70'
-                                    }`}
-                                    title={`On call for the whole day${shift.on_call_manual ? ' (picked by hand)' : ''}`}
-                                  >
-                                    {shift.on_call_staff_id === selfId
-                                      ? "you're on call"
-                                      : `on call: ${staffById.get(shift.on_call_staff_id)?.display_name ?? '?'}`}
-                                  </span>
-                                ) : (
-                                  canManage &&
-                                  shift.shift_date >= todayLocal() && (
-                                    <span
-                                      className="rounded bg-white/5 px-2 py-0.5 font-mono text-xs text-white/40"
-                                      title="Nobody is on call yet — use Auto on-call, or pick someone under Edit"
-                                    >
-                                      no on-call
-                                    </span>
-                                  )
-                                ))}
-                              {draftOnCall.has(shift.id) && (
-                                <span
-                                  className="rounded bg-[var(--pyre-blue)]/25 px-2 py-0.5 font-mono text-xs text-[var(--pyre-creme)]"
-                                  title="Who the AI draft would put on call. It takes effect when the draft is approved, worked out again from whatever was accepted."
-                                >
-                                  draft on call:{' '}
-                                  {draftOnCall.get(shift.id)?.staffId
-                                    ? (staffById.get(draftOnCall.get(shift.id)?.staffId ?? '')
-                                        ?.display_name ?? '?')
-                                    : 'nobody free'}
-                                </span>
-                              )}
-                              {onCallDrift.has(shift.id) && (
-                                <span
-                                  className="rounded bg-[var(--pyre-gold)]/20 px-2 py-0.5 font-mono text-xs text-[var(--pyre-gold)]"
-                                  title="Someone on call is working this day, so they should take it — run Auto on-call to update"
-                                >
-                                  on-call:{' '}
-                                  {(onCallDrift.get(shift.id) ?? [])
-                                    .map((id) => staffById.get(id)?.display_name ?? '?')
-                                    .join(' / ')}{' '}
-                                  is working
                                 </span>
                               )}
                               {noLead && (
@@ -2398,6 +2081,17 @@ export function ScheduleBoard() {
                         </div>
                       );
                     })}
+                    {partClosuresOn(data?.scheduleEvents, date).map((closure) => (
+                      <ClosureRow
+                        key={closure.id}
+                        event={closure}
+                        // Ahead of the first shift that starts at or after it.
+                        order={
+                          shifts.filter((s) => s.starts_at.slice(0, 5) < (closure.startsAt ?? ''))
+                            .length * 2
+                        }
+                      />
+                    ))}
                   </div>
 
                   {calendarView && (
@@ -2535,7 +2229,7 @@ function ShiftForm({
         <p className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-white/40">
           {shift.staff_needed_manual ? (
             <>
-              People needed was set by hand — the staffing rules leave it alone.
+              People needed was set by hand — the sync leaves it alone.
               <button
                 type="button"
                 className="underline hover:text-white"
@@ -2547,11 +2241,11 @@ function ShiftForm({
                   );
                 }}
               >
-                Use the rules again
+                Use the automatic count again
               </button>
             </>
           ) : (
-            'People needed comes from the staffing rules; changing it here keeps your number.'
+            'People needed comes from the shift slot or the default on the settings page; changing it here keeps your number.'
           )}
         </p>
       )}
@@ -2947,7 +2641,12 @@ function ShiftDetail({
                   <span
                     className={`inline-flex items-center gap-2 ${isSelf ? selfNameClass : 'font-medium'}`}
                   >
-                    <StaffAvatar email={person?.email} name={person?.display_name} size="md" />
+                    <StaffAvatar
+                      email={person?.email}
+                      staff={person}
+                      name={person?.display_name}
+                      size="md"
+                    />
                     {person?.display_name ?? '?'}
                   </span>
                   <span className="font-mono text-xs text-white/60">
@@ -3001,7 +2700,6 @@ function ShiftDetail({
                       h{isSelf && ' · waiting for approval'}
                     </span>
                   )}
-                  {a.notes && <span className="font-mono text-xs text-white/40">{a.notes}</span>}
                   <span className="ml-auto flex items-center gap-2">
                     {isSelf && !a.is_draft && canChangeHours && !hoursChange && (
                       <button
@@ -3429,6 +3127,18 @@ function ShiftDetail({
                     )}
                   </div>
                 )}
+                {/* The note sits under their duties: what else is theirs on this shift. */}
+                {a.notes && (
+                  <p
+                    className="mt-1 text-xs text-[var(--pyre-creme)]"
+                    title={`A note for ${isSelf ? 'you' : 'them'} on this shift`}
+                  >
+                    <span className="mr-1.5 rounded bg-[var(--pyre-gold)]/10 px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wide text-[var(--pyre-gold)]">
+                      Note
+                    </span>
+                    {a.notes}
+                  </p>
+                )}
                 {editing && (
                   <AssignmentEditor
                     assignment={a}
@@ -3441,6 +3151,7 @@ function ShiftDetail({
                           starts_at: toTime(fields.startsAt),
                           ends_at: toTime(fields.endsAt),
                           duties: fields.duties,
+                          notes: fields.notes.trim() || null,
                         }))
                       )
                     }
@@ -3801,10 +3512,6 @@ function ShiftDetail({
         </div>
       )}
 
-      {canManage && editMode && shift.status === 'active' && !shift.is_draft && (
-        <OnCallPicker shift={shift} staff={data.staff} busy={busy} run={run} />
-      )}
-
       {canManage && editMode && candidates.length > 0 && shift.status === 'active' && (
         <div>
           <p className="mb-1.5 font-mono text-xs uppercase tracking-wide text-white/40">
@@ -3892,6 +3599,7 @@ function ShiftDetail({
                 >
                   <StaffAvatar
                     email={s.email}
+                    staff={s}
                     name={s.display_name}
                     size="xs"
                     className="mr-1.5 align-middle"
@@ -3976,187 +3684,236 @@ function ShiftDetail({
   );
 }
 
+/** Every shift on a date, changed the same way (on-call is held per day). */
+const withDate =
+  (date: string, change: (shift: BoardShift) => BoardShift) =>
+  (board: BoardData): BoardData => ({
+    ...board,
+    shifts: board.shifts.map((shift) => (shift.shift_date === date ? change(shift) : shift)),
+  });
+
 /**
- * Who's on call for the shift's day, in edit mode — on-call covers the whole
- * day, so a change here applies to every shift that day. "Auto" hands the day
- * to the rule (what Auto on-call fills); a name or "Nobody" picks by hand,
- * which the auto action then leaves alone.
+ * Who's on call for a day, in the day's heading — on-call is held for the
+ * whole day, not shift by shift (it's stored on every live shift that day,
+ * which the route keeps in step). Everyone sees who it is; a schedule
+ * manager clicks it to pick: "Auto" hands the day to the rule (what Auto
+ * on-call fills), a name or "Nobody" picks by hand, which the auto action
+ * then leaves alone. The draft's on-call and a drift from the rule sit
+ * beside it.
  */
-function OnCallPicker({
-  shift,
+function DayOnCall({
+  date,
+  shifts,
   staff,
+  staffById,
+  selfId,
+  canManage,
   busy,
   run,
+  draftOnCall,
+  onCallDrift,
 }: {
-  shift: BoardShift;
+  date: string;
+  shifts: BoardShift[];
   staff: StaffRow[];
+  staffById: Map<string, StaffRow>;
+  selfId: string | null;
+  canManage: boolean;
   busy: boolean;
   run: BoardRun;
+  draftOnCall: Map<string, OnCallRecommendation & { proposalId: string }>;
+  onCallDrift: Map<string, string[]>;
 }) {
+  const [picking, setPicking] = useState(false);
+  // Opening the picker puts the focus on it, so it can be read and closed by keyboard.
+  const selectRef = useRef<HTMLSelectElement>(null);
+  useEffect(() => {
+    if (picking) selectRef.current?.focus();
+  }, [picking]);
+  // The day's live shifts all carry the same on-call; any one speaks for the day.
+  const live = shifts.filter((s) => s.status === 'active' && !s.is_draft);
+  const day = live[0] ?? null;
+  const draft = shifts.map((s) => draftOnCall.get(s.id)).find(Boolean) ?? null;
+  const drift = live.map((s) => onCallDrift.get(s.id)).find(Boolean) ?? null;
+  if (!day && !draft) return null;
+
+  const onCall = day?.on_call_staff_id ?? null;
+  const nameOf = (id: string) => staffById.get(id)?.display_name ?? '?';
   const people = onCallPeople(staff);
-  const value = shift.on_call_manual ? (shift.on_call_staff_id ?? 'none') : 'auto';
-  const autoName =
-    !shift.on_call_manual && shift.on_call_staff_id
-      ? staff.find((s) => s.id === shift.on_call_staff_id)?.display_name
-      : null;
-  return (
-    <div className="flex flex-wrap items-center gap-2">
-      <label
-        htmlFor={`on-call-${shift.id}`}
-        className="font-mono text-xs uppercase tracking-wide text-white/40"
-      >
-        On call (all day)
-      </label>
-      <select
-        id={`on-call-${shift.id}`}
-        className={`${inputClass} w-auto`}
-        value={value}
-        disabled={busy}
-        onChange={(e) => {
-          const next = e.target.value;
-          void run(
-            () =>
-              api(
-                'PATCH',
-                '/api/admin/shift-on-call',
-                next === 'auto'
-                  ? { id: shift.id, auto: true }
-                  : { id: shift.id, staffId: next === 'none' ? null : next }
-              ),
-            // Back on auto, the rule's pick arrives with the reload.
-            withShift(shift.id, (s) => ({
+  const value = day?.on_call_manual ? (onCall ?? 'none') : 'auto';
+  const autoName = !day?.on_call_manual && onCall ? nameOf(onCall) : null;
+
+  const pick = (next: string) => {
+    if (!day) return;
+    setPicking(false);
+    void run(
+      () =>
+        api(
+          'PATCH',
+          '/api/admin/shift-on-call',
+          next === 'auto'
+            ? { id: day.id, auto: true }
+            : { id: day.id, staffId: next === 'none' ? null : next }
+        ),
+      // Back on auto, the rule's pick arrives with the reload.
+      withDate(date, (s) =>
+        s.status === 'active' && !s.is_draft
+          ? {
               ...s,
               on_call_manual: next !== 'auto',
               on_call_staff_id:
                 next === 'auto' ? s.on_call_staff_id : next === 'none' ? null : next,
-            }))
-          );
-        }}
-      >
-        <option value="auto">Auto{autoName ? ` (${autoName})` : ''}</option>
-        {people.map((p) => (
-          <option key={p.id} value={p.id}>
-            {p.display_name}
-          </option>
+            }
+          : s
+      )
+    );
+  };
+
+  // ✓ and ✗ both settle the day by hand — the draft's pick, or the current
+  // one — so approving the draft later doesn't re-run the rule over it, and
+  // the suggestion leaves the board.
+  const decideDraft = (staffId: string | null) => {
+    if (!day || !draft) return;
+    const shiftIds = shifts
+      .filter((s) => draftOnCall.get(s.id)?.proposalId === draft.proposalId)
+      .map((s) => s.id);
+    void run(
+      async () => {
+        const picked = await api('PATCH', '/api/admin/shift-on-call', { id: day.id, staffId });
+        if (picked.error) return picked;
+        return api('POST', '/api/admin/schedule-proposals', {
+          action: 'dismiss-on-call',
+          proposalId: draft.proposalId,
+          shiftIds,
+        });
+      },
+      (board) =>
+        withDate(date, (s) =>
+          s.status === 'active' && !s.is_draft
+            ? { ...s, on_call_manual: true, on_call_staff_id: staffId }
+            : s
+        )({
+          ...board,
+          proposals: (board.proposals ?? []).map((p) =>
+            p.id === draft.proposalId
+              ? {
+                  ...p,
+                  summary: {
+                    ...(p.summary ?? {}),
+                    onCall: proposalOnCall(p).filter((r) => !shiftIds.includes(r.shiftId)),
+                  },
+                }
+              : p
+          ),
+        })
+    );
+  };
+
+  const chipTone =
+    onCall && onCall === selfId
+      ? 'bg-[var(--pyre-gold)]/20 text-[var(--pyre-gold)]'
+      : onCall
+        ? 'bg-white/10 text-white/70'
+        : 'bg-white/5 text-white/40';
+  const chipText = onCall
+    ? onCall === selfId
+      ? "you're on call"
+      : `on call: ${nameOf(onCall)}`
+    : 'no on-call';
+  const showChip = Boolean(day) && (onCall || (canManage && date >= todayLocal()));
+
+  return (
+    <>
+      {showChip &&
+        (canManage && picking ? (
+          <select
+            aria-label={`Who's on call on ${date}`}
+            className="rounded border border-white/20 bg-[var(--pyre-black)] px-1.5 py-0.5 font-mono text-[10px] normal-case tracking-normal text-[var(--pyre-creme)]"
+            value={value}
+            disabled={busy}
+            ref={selectRef}
+            onBlur={() => setPicking(false)}
+            onChange={(e) => pick(e.target.value)}
+          >
+            <option value="auto">Auto{autoName ? ` (${autoName})` : ''}</option>
+            {people.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.display_name}
+              </option>
+            ))}
+            {/* A hand-picked person who has since lost the flag stays selectable
+                as the current value rather than silently reading as Auto. */}
+            {day?.on_call_manual && onCall && !people.some((p) => p.id === onCall) && (
+              <option value={onCall}>{nameOf(onCall)}</option>
+            )}
+            <option value="none">Nobody</option>
+          </select>
+        ) : canManage ? (
+          <button
+            type="button"
+            className={`rounded px-2 py-0.5 text-[10px] tracking-wide ${chipTone} hover:ring-1 hover:ring-white/30`}
+            title={`${onCall ? 'On call for the whole day' : 'Nobody is on call yet'}${
+              day?.on_call_manual ? ' (picked by hand)' : ''
+            } — click to choose`}
+            disabled={busy}
+            onClick={() => setPicking(true)}
+          >
+            {chipText}
+            {day?.on_call_manual ? ' ✎' : ''}
+          </button>
+        ) : (
+          <span
+            className={`rounded px-2 py-0.5 text-[10px] tracking-wide ${chipTone}`}
+            title="On call for the whole day"
+          >
+            {chipText}
+          </span>
         ))}
-        {/* A hand-picked person who has since lost the flag stays selectable
-            as the current value rather than silently reading as Auto. */}
-        {shift.on_call_manual &&
-          shift.on_call_staff_id &&
-          !people.some((p) => p.id === shift.on_call_staff_id) && (
-            <option value={shift.on_call_staff_id}>
-              {staff.find((s) => s.id === shift.on_call_staff_id)?.display_name ?? '?'}
-            </option>
+      {draft && (
+        <span className="inline-flex items-center gap-1">
+          <span
+            className="rounded bg-[var(--pyre-blue)]/25 px-2 py-0.5 text-[10px] tracking-wide text-[var(--pyre-creme)]"
+            title="Who the AI draft would put on call. It takes effect when the draft is approved, worked out again from whatever was accepted — or settle it now with ✓ or ✗."
+          >
+            draft on call: {draft.staffId ? nameOf(draft.staffId) : 'nobody free'}
+          </span>
+          {/* Deciding needs a live shift that day to hold the pick; a day of
+              draft-only shifts is settled when the draft is approved. */}
+          {canManage && day && (
+            <>
+              <button
+                type="button"
+                className="rounded border border-[var(--pyre-sage)]/50 px-1.5 text-[10px] text-[var(--pyre-sage)] hover:bg-[var(--pyre-sage)]/20 disabled:opacity-40"
+                title={`Accept: ${draft.staffId ? nameOf(draft.staffId) : 'nobody'} on call for the whole day`}
+                aria-label={`Accept the draft's on-call for ${date}`}
+                disabled={busy}
+                onClick={() => decideDraft(draft.staffId)}
+              >
+                ✓
+              </button>
+              <button
+                type="button"
+                className="rounded border border-[var(--pyre-red)]/50 px-1.5 text-[10px] text-[var(--pyre-red)] hover:bg-[var(--pyre-red)]/20 disabled:opacity-40"
+                title={`Reject: keep ${onCall ? nameOf(onCall) : 'nobody'} on call, even when the draft is approved`}
+                aria-label={`Reject the draft's on-call for ${date}`}
+                disabled={busy}
+                onClick={() => decideDraft(onCall)}
+              >
+                ✗
+              </button>
+            </>
           )}
-        <option value="none">Nobody</option>
-      </select>
-      {shift.on_call_manual && (
-        <span className="font-mono text-[10px] text-white/40">picked by hand</span>
+        </span>
       )}
-    </div>
-  );
-}
-
-/**
- * One minute-count schedule setting: a number field that saves when it loses
- * focus or on Enter, and snaps back to the saved value if what's typed isn't
- * a whole number of minutes in range.
- */
-function MinutesSetting({
-  label,
-  value,
-  disabled,
-  onSave,
-}: {
-  label: string;
-  value: number;
-  disabled: boolean;
-  onSave: (minutes: number) => Promise<string | null>;
-}) {
-  const [draft, setDraft] = useState(String(value));
-  useEffect(() => setDraft(String(value)), [value]);
-
-  const commit = () => {
-    const minutes = Number(draft);
-    if (!Number.isInteger(minutes) || minutes < 0 || minutes > MAX_SHIFT_BUFFER_MIN) {
-      setDraft(String(value));
-      return;
-    }
-    if (minutes !== value) void onSave(minutes);
-  };
-
-  return (
-    <label className="flex flex-wrap items-center gap-2 font-mono text-xs text-white/70">
-      <input
-        type="number"
-        min={0}
-        max={MAX_SHIFT_BUFFER_MIN}
-        step={5}
-        inputMode="numeric"
-        className={`${inputClass} w-20`}
-        value={draft}
-        disabled={disabled}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') e.currentTarget.blur();
-        }}
-      />
-      minutes — {label.toLowerCase()}
-    </label>
-  );
-}
-
-/**
- * One day-count schedule setting: like MinutesSetting — saves on blur or
- * Enter, snaps back if what's typed isn't a whole number of days in range.
- */
-function DaysSetting({
-  label,
-  value,
-  min,
-  max,
-  disabled,
-  onSave,
-}: {
-  label: string;
-  value: number;
-  min: number;
-  max: number;
-  disabled: boolean;
-  onSave: (days: number) => Promise<string | null>;
-}) {
-  const [draft, setDraft] = useState(String(value));
-  useEffect(() => setDraft(String(value)), [value]);
-
-  const commit = () => {
-    const days = Number(draft);
-    if (!Number.isInteger(days) || days < min || days > max) {
-      setDraft(String(value));
-      return;
-    }
-    if (days !== value) void onSave(days);
-  };
-
-  return (
-    <label className="flex flex-wrap items-center gap-2 font-mono text-xs text-white/70">
-      <input
-        type="number"
-        min={min}
-        max={max}
-        step={1}
-        inputMode="numeric"
-        className={`${inputClass} w-20`}
-        value={draft}
-        disabled={disabled}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') e.currentTarget.blur();
-        }}
-      />
-      days — {label.toLowerCase()}
-    </label>
+      {drift && (
+        <span
+          className="rounded bg-[var(--pyre-gold)]/20 px-2 py-0.5 text-[10px] tracking-wide text-[var(--pyre-gold)]"
+          title="Someone on call is working this day, so they should take it — run Auto on-call to update"
+        >
+          on-call: {drift.map(nameOf).join(' / ')} is working
+        </span>
+      )}
+    </>
   );
 }
 
@@ -4202,6 +3959,11 @@ type AssignmentFields = {
   startsAt: string;
   endsAt: string;
   duties: AssignmentDuty[];
+  /**
+   * A note for this person on this shift — something they're responsible
+   * for that isn't a duty ("restock towels", "meet the plumber at 3").
+   */
+  notes: string;
 };
 
 /** How long the editor waits after the last change before saving — long
@@ -4210,7 +3972,7 @@ type AssignmentFields = {
 const ASSIGNMENT_AUTOSAVE_MS = 800;
 
 const assignmentFieldsKey = (f: AssignmentFields) =>
-  JSON.stringify([f.startsAt, f.endsAt, [...f.duties].sort()]);
+  JSON.stringify([f.startsAt, f.endsAt, [...f.duties].sort(), f.notes.trim()]);
 
 type AutosaveStatus =
   | { state: 'idle' | 'pending' | 'saving' | 'saved' }
@@ -4244,6 +4006,7 @@ function AssignmentEditor({
   const [duties, setDuties] = useState<AssignmentDuty[]>(() =>
     normalizeDuties(dutyCatalog, assignment.duties)
   );
+  const [notes, setNotes] = useState(assignment.notes ?? '');
   const mismatches = mismatchedDutyPairs(dutyCatalog, duties);
   // A duty that requires training is only for the people trained on it —
   // one they already hold stays, so it can be seen and taken off.
@@ -4268,6 +4031,7 @@ function AssignmentEditor({
       startsAt: hhmm(assignment.starts_at),
       endsAt: hhmm(assignment.ends_at),
       duties: normalizeDuties(dutyCatalog, assignment.duties),
+      notes: assignment.notes ?? '',
     })
   );
   // The change waiting out the debounce, flushed if the editor unmounts first.
@@ -4288,7 +4052,7 @@ function AssignmentEditor({
   }, []);
 
   useEffect(() => {
-    const fields = { startsAt, endsAt, duties };
+    const fields = { startsAt, endsAt, duties, notes };
     if (assignmentFieldsKey(fields) === savedKeyRef.current) {
       pendingRef.current = null;
       setStatus((s) => (s.state === 'pending' || s.state === 'invalid' ? { state: 'idle' } : s));
@@ -4303,7 +4067,7 @@ function AssignmentEditor({
     setStatus({ state: 'pending' });
     const timer = setTimeout(() => void save(fields), ASSIGNMENT_AUTOSAVE_MS);
     return () => clearTimeout(timer);
-  }, [startsAt, endsAt, duties, save]);
+  }, [startsAt, endsAt, duties, notes, save]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -4368,6 +4132,19 @@ function AssignmentEditor({
           ))}
         </div>
       ))}
+      <label className="block">
+        <span className="font-mono text-[10px] uppercase tracking-wide text-white/40">
+          Note for them on this shift
+        </span>
+        <input
+          className={`${inputClass} mt-1 w-full`}
+          maxLength={500}
+          placeholder="Something they're responsible for that isn't a duty, e.g. restock towels"
+          value={notes}
+          onChange={(e) => setNotes(e.target.value)}
+          aria-label="Note for this person on this shift"
+        />
+      </label>
       <p
         className={`font-mono text-[10px] ${
           status.state === 'error' || status.state === 'invalid'

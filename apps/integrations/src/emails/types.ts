@@ -287,6 +287,8 @@ export interface WeeklyShiftItem {
   dutiesLabel?: string;
   /** The shift's notes, if any (e.g. "Private event — 20 guests"). */
   notes?: string;
+  /** A note for the recipient alone on this shift ("restock towels"). */
+  personalNote?: string;
   /** True while the recipient has an open sub request on this shift. */
   subRequested?: boolean;
 }

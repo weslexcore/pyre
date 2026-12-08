@@ -3,10 +3,13 @@
 // CSV export for payroll. Manage side sees everyone; employees see only
 // their own column (no team totals or founder share). Amounts due (hours ×
 // pay rate) show wherever the viewer knows the rate — the server only ships
-// each person's own rate unless the viewer is an admin. A toggle regroups
-// the weekly rows into the bi-weekly pay periods payroll actually pays.
+// each person's own rate unless the viewer is an admin. Rows are grouped
+// into the bi-weekly pay periods payroll actually pays by default; a toggle
+// splits them back into weeks.
 // Picking a week or pay period (the "Jump to" menu, or clicking a row's
-// label) narrows the range to just that one, ready to export.
+// label) narrows the range to just that one, ready to export. Each pay
+// period has a "Paid" checkbox; admins and schedule:timesheet holders tick
+// it once payroll has gone out, everyone else sees it read-only.
 
 import {
   addDays,
@@ -26,6 +29,7 @@ import { readError } from '@/lib/client/api';
 import { invalidateJson, useCachedJson } from '@/lib/client/cachedJson';
 import { fmtHours, fmtMoney } from '@/lib/client/format';
 import type {
+  PayPeriodPaidRow,
   ShiftAssignmentRow,
   ShiftRow,
   StaffRow,
@@ -41,6 +45,10 @@ interface BoardData {
   /** All stipends on the manage side; only the viewer's own otherwise. */
   stipends?: StaffStipendRow[];
   stipendOverrides?: StipendOverrideRow[];
+  /** Pay periods overlapping the range that were marked paid. */
+  paidPayPeriods?: PayPeriodPaidRow[];
+  /** Admins and schedule:timesheet holders can tick periods paid. */
+  canMarkPaid?: boolean;
   /** Everyone's hours (manage side, or schedule:timesheet) — false = own only. */
   canViewAllHours?: boolean;
   /** Pay rates ship for everyone, so the labor-cost column can show. */
@@ -60,10 +68,11 @@ const todayLocal = (): string => {
   ).padStart(2, '0')}`;
 };
 
-// Default: four weeks back through two weeks ahead.
+// Default: the last two pay periods through the next one, on pay-period
+// boundaries so the default (grouped) view shows only whole periods.
 const defaultRange = () => {
-  const week = weekStartOf(todayLocal());
-  return { start: addDays(week, -28), end: addDays(week, 20) };
+  const period = payPeriodStartOf(todayLocal());
+  return { start: addDays(period, -28), end: addDays(period, 27) };
 };
 
 /** "Jump to" choices: recent weeks and pay periods, newest first. */
@@ -87,22 +96,27 @@ const jumpOptions = () => {
 export function ScheduleHours() {
   const [start, setStart] = useState(() => defaultRange().start);
   const [end, setEnd] = useState(() => defaultRange().end);
-  const [byPeriod, setByPeriod] = useState(false);
-  // The range in effect before a week / pay period was picked, so "Back"
-  // can restore it.
-  const [prevRange, setPrevRange] = useState<{ start: string; end: string } | null>(null);
+  const [byPeriod, setByPeriod] = useState(true);
+  // The range (and grouping) in effect before a week / pay period was
+  // picked, so "Back" can restore it.
+  const [prevRange, setPrevRange] = useState<{
+    start: string;
+    end: string;
+    byPeriod: boolean;
+  } | null>(null);
   const jump = useMemo(jumpOptions, []);
 
   const pick = (kind: 'week' | 'period', from: string) => {
-    if (!prevRange) setPrevRange({ start, end });
+    if (!prevRange) setPrevRange({ start, end, byPeriod });
     setStart(from);
     setEnd(addDays(from, kind === 'week' ? 6 : 13));
     setByPeriod(kind === 'period');
   };
   const back = () => {
-    const range = prevRange ?? defaultRange();
+    const range = prevRange ?? { ...defaultRange(), byPeriod: true };
     setStart(range.start);
     setEnd(range.end);
+    setByPeriod(range.byPeriod);
     setPrevRange(null);
   };
   // The value the "Jump to" menu shows: the matching choice when the range
@@ -127,6 +141,34 @@ export function ScheduleHours() {
   const seesPay = data?.canViewPay ?? false;
   const isAdmin = data?.isAdmin ?? false;
   const selfId = data?.selfStaffId ?? null;
+  const canMarkPaid = data?.canMarkPaid ?? false;
+
+  // Paid pay periods by first Monday. `pendingPaid` holds a tick until the
+  // save and reload finish, so the checkbox answers immediately.
+  const paidByPeriod = useMemo(
+    () => new Map((data?.paidPayPeriods ?? []).map((p) => [p.period_start, p])),
+    [data]
+  );
+  const [pendingPaid, setPendingPaid] = useState<Record<string, boolean>>({});
+  const [paidError, setPaidError] = useState<string | null>(null);
+  const isPaid = (periodStart: string) => pendingPaid[periodStart] ?? paidByPeriod.has(periodStart);
+  const setPaid = async (periodStart: string, paid: boolean) => {
+    setPendingPaid((prev) => ({ ...prev, [periodStart]: paid }));
+    setPaidError(null);
+    const res = await fetch('/api/admin/pay-periods', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ periodStart, paid }),
+    });
+    if (!res.ok) setPaidError(await readError(res));
+    invalidateJson('/api/admin/schedule-board');
+    await reload();
+    setPendingPaid((prev) => {
+      const next = { ...prev };
+      delete next[periodStart];
+      return next;
+    });
+  };
 
   const { staffColumns, weeks } = useMemo(() => {
     if (!data) return { staffColumns: [] as StaffRow[], weeks: [] };
@@ -220,6 +262,7 @@ export function ScheduleHours() {
       `${row.label}${row.sub ? ` ${row.sub}` : ''}${row.partial ? ' (partial)' : ''}`;
     const header = [
       byPeriod ? 'Pay period' : 'Week of',
+      ...(byPeriod ? ['Paid'] : []),
       ...staffColumns.flatMap((s) =>
         paid(s) ? [s.display_name, `${s.display_name} due`] : [s.display_name]
       ),
@@ -227,6 +270,7 @@ export function ScheduleHours() {
     ];
     const csvRows = rows.map((row) => [
       rowLabel(row),
+      ...(byPeriod ? [isPaid(row.key) ? 'yes' : 'no'] : []),
       ...staffColumns.flatMap((s) => {
         const hours = fmtHours(row.byStaff[s.id] ?? 0);
         return paid(s) ? [hours, fmtMoney(rowAmounts[row.key]?.byStaff[s.id] ?? 0)] : [hours];
@@ -241,6 +285,7 @@ export function ScheduleHours() {
     ]);
     csvRows.push([
       'Total',
+      ...(byPeriod ? [''] : []),
       ...staffColumns.flatMap((s) => {
         const hours = fmtHours(totals.byStaff[s.id] ?? 0);
         return paid(s) ? [hours, fmtMoney(totalAmounts.byStaff[s.id] ?? 0)] : [hours];
@@ -350,6 +395,7 @@ export function ScheduleHours() {
       </div>
 
       {error && <ErrorBanner mono>{error}</ErrorBanner>}
+      {paidError && <ErrorBanner mono>{paidError}</ErrorBanner>}
 
       {!seesEveryone && !selfId && !busy && (
         <p className="rounded border border-[var(--pyre-gold)]/40 bg-[var(--pyre-gold)]/10 px-3 py-2 font-mono text-xs text-[var(--pyre-gold)]">
@@ -370,6 +416,7 @@ export function ScheduleHours() {
                   <th className={`whitespace-nowrap py-2 pr-3 ${labelColClass}`}>
                     {byPeriod ? 'Pay period' : 'Week of'}
                   </th>
+                  {byPeriod && <th className="whitespace-nowrap py-2 pr-3 text-center">Paid</th>}
                   {staffColumns.map((s) => (
                     <th key={s.id} className="whitespace-nowrap py-2 pr-3 text-right">
                       {s.display_name}
@@ -415,6 +462,25 @@ export function ScheduleHours() {
                       )}
                       {row.sub && <div className="text-xs text-white/40">{row.sub}</div>}
                     </td>
+                    {byPeriod && (
+                      <td className="py-2 pr-3 text-center">
+                        <input
+                          type="checkbox"
+                          className="h-4 w-4 cursor-pointer accent-[var(--pyre-gold)] disabled:cursor-default"
+                          checked={isPaid(row.key)}
+                          disabled={!canMarkPaid || row.key in pendingPaid}
+                          onChange={(e) => setPaid(row.key, e.target.checked)}
+                          aria-label={`Pay period ${row.label} paid`}
+                          title={(() => {
+                            const paid = paidByPeriod.get(row.key);
+                            if (paid) {
+                              return `Marked paid by ${paid.paid_by} on ${paid.paid_at.slice(0, 10)}`;
+                            }
+                            return canMarkPaid ? 'Mark this pay period paid' : 'Not paid yet';
+                          })()}
+                        />
+                      </td>
+                    )}
                     {staffColumns.map((s) => {
                       const hours = row.byStaff[s.id] ?? 0;
                       const amount = rowAmounts[row.key]?.byStaff[s.id];
@@ -464,6 +530,7 @@ export function ScheduleHours() {
                   >
                     Total
                   </td>
+                  {byPeriod && <td />}
                   {staffColumns.map((s) => {
                     const amount = totalAmounts.byStaff[s.id];
                     return (

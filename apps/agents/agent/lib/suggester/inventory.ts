@@ -83,6 +83,73 @@ export async function inventoryForContext() {
   };
 }
 
+/** Open orders ride along in full up to this many lines; past it, the newest. */
+export const CONTEXT_ORDER_LINE_LIMIT = 120;
+
+/**
+ * Every line still to come on an open order, so "the Uline box came" or
+ * "50 towels delivered" can be marked in on the order it was waiting on
+ * (inventory_order.receive) rather than added to stock as a bare change.
+ * Compact: the line, its item, the order it is on, and how many are still
+ * to come. Read-only.
+ */
+export async function openOrdersForContext() {
+  const db = getDb();
+  const { data: orders, error } = await db
+    .from('inventory_purchase_orders')
+    .select('id, vendor, reference, ordered_on, expected_on, status')
+    .in('status', ['ordered', 'partial'])
+    .order('ordered_on', { ascending: false })
+    .limit(100);
+  if (error) throw new Error(error.message);
+  const orderRows = (orders ?? []) as {
+    id: string;
+    vendor: string | null;
+    reference: string | null;
+    ordered_on: string;
+    expected_on: string | null;
+  }[];
+  if (orderRows.length === 0) return [];
+  const { data: lines, error: lineError } = await db
+    .from('inventory_purchase_order_lines')
+    .select('id, order_id, item_id, item_name, quantity, received_quantity, cancelled')
+    .in(
+      'order_id',
+      orderRows.map((o) => o.id)
+    )
+    .eq('cancelled', false)
+    .order('position');
+  if (lineError) throw new Error(lineError.message);
+  const byOrder = new Map(orderRows.map((o) => [o.id, o]));
+  return ((lines ?? []) as {
+    id: string;
+    order_id: string;
+    item_id: string | null;
+    item_name: string;
+    quantity: number | string;
+    received_quantity: number | string;
+  }[])
+    .filter((l) => Number(l.received_quantity) < Number(l.quantity))
+    .slice(0, CONTEXT_ORDER_LINE_LIMIT)
+    .map((l) => {
+      const order = byOrder.get(l.order_id);
+      return {
+        lineId: l.id,
+        itemId: l.item_id,
+        item: l.item_name,
+        // Not an item on the list (a new fire pit): receiving it marks the order only.
+        ...(l.item_id ? {} : { notStocked: true }),
+        ordered: Number(l.quantity),
+        stillToCome: Number(l.quantity) - Number(l.received_quantity),
+        order: [order?.vendor, order?.reference ? `#${order.reference}` : null]
+          .filter(Boolean)
+          .join(' ') || `order of ${order?.ordered_on ?? ''}`,
+        orderedOn: order?.ordered_on ?? null,
+        ...(order?.expected_on ? { expected: order.expected_on } : {}),
+      };
+    });
+}
+
 export async function findInventoryItems(input: { query: string; limit?: number }) {
   const terms = searchTerms(input.query);
   if (terms.length === 0) return { items: [], note: 'Search with a few key words (3+ letters).' };

@@ -8,16 +8,17 @@ const count = (name: string, change: number | null) => ({
 });
 
 describe('inventoryPhase', () => {
-  it('puts counts of what is on hand first, increases next, decreases last', () => {
-    expect(inventoryPhase('inventory.count', { change: null })).toBe(0);
-    expect(inventoryPhase('inventory.count', { change: 10 })).toBe(1);
-    expect(inventoryPhase('inventory.count', { change: -54 })).toBe(2);
+  it('puts deliveries first, counts of what is on hand next, then increases, decreases last', () => {
+    expect(inventoryPhase('inventory_order.receive', { quantity: 10 })).toBe(0);
+    expect(inventoryPhase('inventory.count', { change: null })).toBe(1);
+    expect(inventoryPhase('inventory.count', { change: 10 })).toBe(2);
+    expect(inventoryPhase('inventory.count', { change: -54 })).toBe(3);
   });
 
-  it('leaves everything else in the first phase', () => {
-    expect(inventoryPhase('inventory.create', { change: -3 })).toBe(0);
-    expect(inventoryPhase('board_card.create', {})).toBe(0);
-    expect(inventoryPhase('inventory.count', null)).toBe(0);
+  it('leaves everything else with the counts of what is on hand', () => {
+    expect(inventoryPhase('inventory.create', { change: -3 })).toBe(1);
+    expect(inventoryPhase('board_card.create', {})).toBe(1);
+    expect(inventoryPhase('inventory.count', null)).toBe(1);
   });
 });
 
@@ -31,6 +32,16 @@ describe('orderInventoryChanges', () => {
     ];
     const ordered = orderInventoryChanges(note, (s) => inventoryPhase(s.kind, s.payload));
     expect(ordered.map((s) => s.name)).toEqual(['accepted', 'backup', 'delivery', 'dirty']);
+  });
+
+  it('receives a delivery before the count taken after unpacking it', () => {
+    const note = [
+      count('dirty', -54),
+      count('accepted', null),
+      { name: 'uline box', kind: 'inventory_order.receive', payload: { quantity: 50 } },
+    ];
+    const ordered = orderInventoryChanges(note, (s) => inventoryPhase(s.kind, s.payload));
+    expect(ordered.map((s) => s.name)).toEqual(['uline box', 'accepted', 'dirty']);
   });
 
   it('keeps the order of rows in the same phase', () => {

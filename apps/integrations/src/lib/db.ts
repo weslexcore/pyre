@@ -262,6 +262,15 @@ export interface WaterTestRow {
   updated_at: string;
 }
 
+/** A bi-weekly pay period marked paid on the timesheet (no row = unpaid). */
+export interface PayPeriodPaidRow {
+  /** First Monday of the period (YYYY-MM-DD). */
+  period_start: string;
+  /** Lowercased email of whoever marked it paid. */
+  paid_by: string;
+  paid_at: string;
+}
+
 // Staff scheduling row types live in @pyre/schedule-core (shared with the
 // agents app); re-exported here so app code keeps one import for row shapes.
 export type {
@@ -529,6 +538,7 @@ export type AgentSuggestionKind =
   | 'shift_assignment.update'
   | 'inventory.count'
   | 'inventory.create'
+  | 'inventory_order.receive'
   | 'message.create'
   | 'message.edit';
 export type AgentSuggestionStatus =
@@ -575,7 +585,12 @@ export interface PyreAgentActionRow {
     | 'goal_kpi.measure'
     | 'inventory.update'
     | 'inventory.create'
-    | 'schedule.review';
+    | 'inventory_order.create'
+    | 'inventory_order.update'
+    | 'inventory_order.receive'
+    | 'schedule.review'
+    | 'opening_hours.change'
+    | 'schedule_shift.create';
   summary: string;
   details: string[];
   rationale: string;
@@ -611,6 +626,7 @@ export interface AgentSuggestionRow {
     | 'sop'
     | 'shift_assignment'
     | 'inventory_item'
+    | 'inventory_order'
     | 'admin_message'
     | null;
   target_id: string | null;
@@ -621,6 +637,7 @@ export interface AgentSuggestionRow {
     | 'sop_version'
     | 'shift_assignment'
     | 'inventory_item'
+    | 'inventory_order'
     | 'admin_message'
     | null;
   result_id: string | null;

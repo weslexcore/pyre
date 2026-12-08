@@ -1,6 +1,7 @@
 export * from "./assignment-window";
 export * from "./availability";
 export * from "./constants";
+export * from "./core-hours";
 export * from "./duties";
 export * from "./horizon";
 export * from "./hours";
@@ -9,7 +10,9 @@ export * from "./labels";
 export * from "./leads";
 export * from "./on-call";
 export * from "./payday";
+export * from "./repeats";
 export * from "./rest";
+export * from "./slots";
 export * from "./staffing";
 export * from "./standing-instructions";
 export * from "./stipends";

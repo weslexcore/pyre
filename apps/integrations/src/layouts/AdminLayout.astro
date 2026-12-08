@@ -139,6 +139,14 @@ const widthClass = wide ? 'max-w-7xl' : 'max-w-6xl';
         </main>
       ) : (
         <>
+          {/* First in the body, ahead of every island: a client:load island
+              can hydrate before the parser reaches anything below it, and a
+              badge drawn then would find no directory (lib/client/staffDirectory). */}
+          <script
+            type="application/json"
+            id={STAFF_DIRECTORY_ELEMENT_ID}
+            set:html={staffDirectoryJson}
+          />
           {/* The header gets its own view-transition snapshot and no animation,
               so it holds still while the page body crossfades underneath it
               (the crossfade itself is tuned in styles/admin.css). Without a
@@ -202,11 +210,6 @@ const widthClass = wide ? 'max-w-7xl' : 'max-w-6xl';
               )
             }
           </main>
-          <script
-            type="application/json"
-            id={STAFF_DIRECTORY_ELEMENT_ID}
-            set:html={staffDirectoryJson}
-          />
           {/* A card link opens its drawer over this page, not on its board. */}
           <CardPeek client:load />
           {/* Persisted across ClientRouter navigations, so a chat (and an
