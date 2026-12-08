@@ -117,6 +117,33 @@ test.describe('member perks', { tag: DESKTOP_ONLY_TAG }, () => {
     expect(await deskEmails(member.email)).toHaveLength(1);
   });
 
+  test('the confirm email failing drops the request, so the retry gets a link', async ({
+    request,
+    db,
+    upstream,
+  }, testInfo) => {
+    const member = await addMember(testInfo, 'perk-email-down');
+    await upstream.fail({
+      method: 'POST',
+      path: '/resend/emails',
+      bodyIncludes: member.email,
+      status: 500,
+      times: 1,
+    });
+
+    // Not the success a duplicate gets: the member was sent nothing.
+    const failed = await submit(request, member.email);
+    expect(failed.status()).toBe(503);
+    expect(await failed.json()).toEqual({ error: 'member-email-failed' });
+    expect(await rowsFor(db, member.email)).toEqual([]);
+
+    // The retry is a fresh request, and its email goes out.
+    expect((await submit(request, member.email)).status()).toBe(200);
+    expect(await rowsFor(db, member.email)).toMatchObject([{ status: 'awaiting_confirmation' }]);
+    // Two attempts reached Resend: the one that failed, and this one.
+    expect(await emailsTo(member.email, 'partner-member-confirm')).toHaveLength(2);
+  });
+
   test('a credit pack is not a membership: the partner hears nothing', async ({
     request,
     db,

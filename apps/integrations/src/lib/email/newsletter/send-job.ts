@@ -10,10 +10,13 @@ import { createPacer, loadSuppressedEmails, type Pacer, pacedCall } from '../res
 import { buildUnsubscribeUrl } from '../unsubscribe-token';
 import {
   BATCH_SIZE,
-  batchIdempotencyKey,
+  type BatchCopy,
+  batchFailure,
+  batchKeyPrefix,
   buildBatch,
   matchBatchResults,
   NEWSLETTER_TEMPLATE,
+  newBatchKey,
   newsletterSendKey,
 } from './batch';
 import { NewsletterContentError, renderNewsletter } from './render';
@@ -28,11 +31,16 @@ import { NewsletterContentError, renderNewsletter } from './render';
 // continuation from sending the same issue side by side, which would race on
 // the cursor and the counts (never on who gets mail: see below).
 //
-// No one gets an issue twice: each copy is claimed in email_sends (send_key
-// newsletter:{id}:{email}, unique) before it goes out, and a batch carries an
-// idempotency key built from its claims. A batch Resend fails outright has its
-// claims released and is retried on the next run; a single address Resend
-// refuses is logged as failed and not retried.
+// No one gets an issue twice, and no one is passed over: each copy is claimed
+// in email_sends (send_key newsletter:{id}:{email}, unique) before it goes
+// out, as 'pending' with its batch's Resend idempotency key, and becomes
+// 'sent' only when Resend answers. A batch Resend turns down has its claims
+// released and is built again on the next run. A batch with no clear answer (a
+// timeout, a 5xx, a run that died mid-call) keeps its claims: the next run
+// sends the same people again under the same key before anything else, so
+// Resend either repeats its first answer or sends the batch now, whoever has
+// joined or left the list since. A single address Resend refuses is logged as
+// failed and not retried.
 //
 // Like every marketing send: anyone on email_suppressions is skipped (read in
 // full at the start of a run; without it nothing goes out), every copy has its
@@ -58,6 +66,14 @@ export const PARALLEL_BATCHES = 4;
  * during a newsletter never hit a 429.
  */
 export const NEWSLETTER_CALL_INTERVAL_MS = 200;
+
+/**
+ * A batch left unanswered for this long is given up on: Resend forgets a key
+ * after 24 hours, and sending under a forgotten key could mail people twice.
+ */
+const PENDING_GIVE_UP_MS = 23 * 60 * 60 * 1000;
+/** A round claims at most BATCH_SIZE * PARALLEL_BATCHES copies, and no round starts while any are pending. */
+const PENDING_READ_LIMIT = 1000;
 
 const LOCK_KEY = 'newsletter:send-lock';
 /** Longer than the function can run (60s), so a crashed run's lock lapses on its own. */
@@ -201,7 +217,7 @@ async function sendIssue(row: NewsletterRow, deps: SendDeps): Promise<IssueSumma
   const parsed = blockContentSchema.safeParse(row.content);
   if (!parsed.success) return stop(`The saved content is not valid: ${parsed.error.message}`);
 
-  let template: Awaited<ReturnType<typeof renderNewsletter>>;
+  let template: Template;
   try {
     template = await renderNewsletter(parsed.data, row.campaign);
   } catch (error) {
@@ -228,6 +244,41 @@ async function sendIssue(row: NewsletterRow, deps: SendDeps): Promise<IssueSumma
     suppressed: row.suppressed_count,
     failed: row.failed_count,
   };
+
+  // Progress is saved after every round, and only while the issue is still
+  // sending: an admin who cancels mid-send stops it at the next one. Returns
+  // the summary to stop with, or null to carry on.
+  const saveProgress = async (): Promise<IssueSummary | null> => {
+    const { data: still, error: saveError } = await db
+      .from('newsletters')
+      .update({
+        cursor_email: cursor,
+        sent_count: totals.sent + issue.sent,
+        suppressed_count: totals.suppressed + issue.suppressed,
+        failed_count: totals.failed + issue.failed,
+        last_error: null,
+      })
+      .eq('id', row.id)
+      .eq('status', 'sending')
+      .select('id');
+    if (saveError) return stop(`Could not save progress: ${saveError.message}`);
+    if (!still || still.length === 0) return { ...issue, error: 'cancelled' };
+    return null;
+  };
+
+  // Batches an earlier run got no answer for come first. While any is left,
+  // nothing else goes out: the rounds below read an existing claim as a copy
+  // that was sent, which is only true once every pending one is settled.
+  if (!ctx.dryRun) {
+    const settled = await settlePending(row, template, deps);
+    issue.sent += settled.sent;
+    issue.failed += settled.failed;
+    if (settled.sent + settled.failed > 0) {
+      const stopped = await saveProgress();
+      if (stopped) return stopped;
+    }
+    if (settled.error !== undefined) return stop(settled.error);
+  }
 
   const round = BATCH_SIZE * PARALLEL_BATCHES;
   while (ctx.timeRemainingMs() >= RESERVE_MS) {
@@ -288,22 +339,8 @@ async function sendIssue(row: NewsletterRow, deps: SendDeps): Promise<IssueSumma
         }
       });
 
-      // Progress is saved after every round, and only while the issue is
-      // still sending: an admin who cancels mid-send stops it at the next one.
-      const { data: still, error: saveError } = await db
-        .from('newsletters')
-        .update({
-          cursor_email: cursor,
-          sent_count: totals.sent + issue.sent,
-          suppressed_count: totals.suppressed + issue.suppressed,
-          failed_count: totals.failed + issue.failed,
-          last_error: null,
-        })
-        .eq('id', row.id)
-        .eq('status', 'sending')
-        .select('id');
-      if (saveError) return stop(`Could not save progress: ${saveError.message}`);
-      if (!still || still.length === 0) return { ...issue, error: 'cancelled' };
+      const stopped = await saveProgress();
+      if (stopped) return stopped;
       if (failure !== undefined) return stop(failure);
     }
 
@@ -327,13 +364,26 @@ async function sendIssue(row: NewsletterRow, deps: SendDeps): Promise<IssueSumma
 }
 
 type BatchOutcome = { sent: number; failed: number; alreadySent: number } | { error: string };
+type Delivered = { sent: number; failed: number } | { error: string };
 
-async function sendBatch(
+type Template = Awaited<ReturnType<typeof renderNewsletter>>;
+interface Target {
+  email: string;
+  first_name: string | null;
+}
+/** One copy and the id of its claim in email_sends. */
+interface Claim {
+  id: string;
+  copy: BatchCopy;
+}
+
+/** Each target's personal copy, or why the batch can't be built. */
+function buildCopies(
   row: NewsletterRow,
-  template: Awaited<ReturnType<typeof renderNewsletter>>,
-  targets: { email: string; first_name: string | null }[],
-  { db, resend, pace, from }: SendDeps
-): Promise<BatchOutcome> {
+  template: Template,
+  targets: readonly Target[],
+  from: string
+): { copies: BatchCopy[] } | { error: string } {
   const recipients = [];
   for (const t of targets) {
     const unsubscribeUrl = buildUnsubscribeUrl(t.email);
@@ -346,93 +396,247 @@ async function sendBatch(
   // personalize() refuses a copy with a placeholder left in it. Report that on
   // the issue (last_error) rather than throwing out of the whole run, which
   // would stop every other due issue too.
-  let copies: ReturnType<typeof buildBatch>;
   try {
-    copies = buildBatch(template, recipients, { from, campaign: row.campaign });
+    return { copies: buildBatch(template, recipients, { from, campaign: row.campaign }) };
   } catch (error) {
     return {
       error: `Could not personalize a batch: ${error instanceof Error ? error.message : String(error)}`,
     };
   }
+}
 
-  // Claim every copy first. ignoreDuplicates returns only the rows it
-  // inserted, so anyone missing from the answer already has this issue.
-  const rows = copies.map((c) => ({
-    email: c.email,
+/** The email_sends columns every copy of an issue shares, whatever its outcome. */
+function sendRow(row: NewsletterRow, copy: BatchCopy) {
+  return {
+    email: copy.email,
     template: NEWSLETTER_TEMPLATE,
     kind: 'marketing',
     campaign: row.campaign,
-    send_key: newsletterSendKey(row.id, c.email),
-    subject: c.subject,
-    status: 'sent',
-  }));
-  const { data: claimedRows, error: claimError } = await db
+    send_key: newsletterSendKey(row.id, copy.email),
+    subject: copy.subject,
+  };
+}
+
+async function sendBatch(
+  row: NewsletterRow,
+  template: Template,
+  targets: Target[],
+  deps: SendDeps
+): Promise<BatchOutcome> {
+  const built = buildCopies(row, template, targets, deps.from);
+  if ('error' in built) return built;
+  const { copies } = built;
+
+  // Claim every copy first, as pending under this batch's key.
+  // ignoreDuplicates returns only the rows it inserted, so anyone missing
+  // from the answer already has this issue (sendIssue settles every pending
+  // claim before a round starts).
+  const batchKey = newBatchKey(row.id);
+  const { data: claimedRows, error: claimError } = await deps.db
     .from('email_sends')
-    .upsert(rows, { onConflict: 'send_key', ignoreDuplicates: true })
+    .upsert(
+      copies.map((c) => ({ ...sendRow(row, c), status: 'pending', batch_key: batchKey })),
+      { onConflict: 'send_key', ignoreDuplicates: true }
+    )
     .select('id, email');
   if (claimError) return { error: `Could not claim sends: ${claimError.message}` };
 
   const claimedIds = new Map((claimedRows ?? []).map((r) => [r.email as string, r.id as string]));
-  const toSend = copies.filter((c) => claimedIds.has(c.email));
-  const alreadySent = copies.length - toSend.length;
-  if (toSend.length === 0) return { sent: 0, failed: 0, alreadySent };
+  const claims = copies.flatMap((copy) => {
+    const id = claimedIds.get(copy.email);
+    return id ? [{ id, copy }] : [];
+  });
+  const alreadySent = copies.length - claims.length;
+  if (claims.length === 0) return { sent: 0, failed: 0, alreadySent };
 
-  const sendKeys = toSend.map((c) => newsletterSendKey(row.id, c.email));
-  const release = () =>
-    db
+  const delivered = await deliver(row, batchKey, claims, deps, { firstCall: true });
+  return 'error' in delivered ? delivered : { ...delivered, alreadySent };
+}
+
+/**
+ * Settles the batches of this issue an earlier run left pending: sent, but
+ * with no answer from Resend (or none that was recorded). Each goes out again
+ * to the people it was claimed for, under its own key.
+ */
+async function settlePending(
+  row: NewsletterRow,
+  template: Template,
+  deps: SendDeps
+): Promise<{ sent: number; failed: number; error?: string }> {
+  const done = { sent: 0, failed: 0 };
+  // In email order, the order the batch was first sent in: Resend only
+  // repeats its first answer for the same body.
+  const { data, error } = await deps.db
+    .from('email_sends')
+    .select('id, email, batch_key, sent_at')
+    .eq('status', 'pending')
+    .like('batch_key', `${batchKeyPrefix(row.id)}%`)
+    .order('email')
+    .limit(PENDING_READ_LIMIT);
+  if (error) return { ...done, error: `Could not read unanswered batches: ${error.message}` };
+  const pending = (data ?? []) as PendingRow[];
+  if (pending.length === 0) return done;
+
+  const batches = new Map<string, PendingRow[]>();
+  for (const p of pending) batches.set(p.batch_key, [...(batches.get(p.batch_key) ?? []), p]);
+  console.info(
+    `[Newsletter] ${row.campaign}: settling ${batches.size} unanswered batch(es), ${pending.length} copies`
+  );
+
+  const outcomes = await Promise.all(
+    [...batches].map(([batchKey, rows]) => settleBatch(row, template, batchKey, rows, deps))
+  );
+  let failure: string | undefined;
+  for (const outcome of outcomes) {
+    if ('error' in outcome) {
+      failure ??= outcome.error;
+    } else {
+      done.sent += outcome.sent;
+      done.failed += outcome.failed;
+    }
+  }
+  return failure === undefined ? done : { ...done, error: failure };
+}
+
+interface PendingRow {
+  id: string;
+  email: string;
+  batch_key: string;
+  /** When the copy was claimed. */
+  sent_at: string;
+}
+
+async function settleBatch(
+  row: NewsletterRow,
+  template: Template,
+  batchKey: string,
+  rows: PendingRow[],
+  deps: SendDeps
+): Promise<Delivered> {
+  const { db } = deps;
+  const claimedAt = Math.min(...rows.map((r) => new Date(r.sent_at).getTime()));
+  if (Date.now() - claimedAt > PENDING_GIVE_UP_MS) {
+    // Resend has forgotten the key, so asking again could mail these people a
+    // second time. Missing an issue is the smaller harm; it shows as failed.
+    const { error } = await db
       .from('email_sends')
-      .delete()
+      .update({
+        status: 'failed',
+        error: 'Resend never answered for this batch, and it is too late to ask again.',
+      })
       .in(
         'id',
-        toSend.map((c) => claimedIds.get(c.email) as string)
+        rows.map((r) => r.id)
       );
+    if (error) return { error: `Could not close an unanswered batch: ${error.message}` };
+    return { sent: 0, failed: rows.length };
+  }
 
-  const options = {
-    batchValidation: 'permissive' as const,
-    idempotencyKey: batchIdempotencyKey(row.id, sendKeys),
-  };
+  // The same people, on the list or not by now: someone who unsubscribed
+  // after their copy was claimed is in the batch Resend may already have.
+  const emails = rows.map((r) => r.email);
+  const { data: people, error } = await db
+    .from('newsletter_subscribers')
+    .select('email, first_name')
+    .in('email', emails);
+  if (error) return { error: `Could not read the mailing list: ${error.message}` };
+  const names = new Map((people ?? []).map((p) => [p.email as string, p.first_name as string]));
+
+  const built = buildCopies(
+    row,
+    template,
+    emails.map((email) => ({ email, first_name: names.get(email) ?? null })),
+    deps.from
+  );
+  if ('error' in built) return built;
+  const ids = new Map(rows.map((r) => [r.email, r.id]));
+  const claims = built.copies.map((copy) => ({ id: ids.get(copy.email) as string, copy }));
+  return deliver(row, batchKey, claims, deps, { firstCall: false });
+}
+
+/**
+ * Sends one claimed batch under its key and records what Resend said. On an
+ * error the claims stay pending for the next run to settle, unless Resend
+ * turned down a batch's first call: then nothing went out, and the claims are
+ * released so the batch is built afresh.
+ */
+async function deliver(
+  row: NewsletterRow,
+  batchKey: string,
+  claims: Claim[],
+  { db, resend, pace }: SendDeps,
+  { firstCall }: { firstCall: boolean }
+): Promise<Delivered> {
+  const ids = claims.map((c) => c.id);
+  const options = { batchValidation: 'permissive' as const, idempotencyKey: batchKey };
   let result: Awaited<ReturnType<typeof pacedCall<CreateBatchSuccessResponse<typeof options>>>>;
   try {
     result = await pacedCall(pace, () =>
       resend.batch.send(
-        toSend.map((c) => c.payload),
+        claims.map((c) => c.copy.payload),
         options
       )
     );
   } catch (error) {
-    await release();
-    return {
-      error: `Resend batch failed: ${error instanceof Error ? error.message : String(error)}`,
+    result = {
+      data: null,
+      error: { message: error instanceof Error ? error.message : String(error) },
     };
   }
+
   if (result.error || !result.data) {
-    await release();
-    return { error: `Resend batch failed: ${result.error?.message ?? 'no data'}` };
+    const error = result.error ?? { message: 'no data' };
+    const kind = batchFailure(error);
+    if (kind === 'key-used') {
+      // Resend has the key with another body (a name changed since), so the
+      // first call got through. The Resend ids are lost; clicks fall back to
+      // the tags.
+      console.warn(`[Newsletter] ${row.campaign}: batch ${batchKey} was already sent`);
+      const { error: recordError } = await db
+        .from('email_sends')
+        .update({ status: 'sent' })
+        .in('id', ids);
+      if (recordError) return { error: `Could not record batch results: ${recordError.message}` };
+      return { sent: claims.length, failed: 0 };
+    }
+    // A refusal says nothing went out only on the first call. On a later one,
+    // Resend may be refusing the retry (a rate limit, a quota) of a batch it
+    // sent the first time.
+    if (kind === 'refused' && firstCall) {
+      const { error: releaseError } = await db.from('email_sends').delete().in('id', ids);
+      if (releaseError) {
+        // Left pending: the next run sends the same batch again.
+        console.error(`[Newsletter] Could not release a refused batch: ${releaseError.message}`);
+      }
+    }
+    return { error: `Resend batch failed: ${error.message}` };
   }
 
   const matched = matchBatchResults(
-    toSend.length,
+    claims.length,
     result.data.data ?? [],
     result.data.errors ?? []
   );
   // One write records every outcome: the Resend id (which the Resend webhook
   // uses to stamp delivery and clicks), or why Resend refused the address.
   // The send_key stays on a refused copy, so it isn't retried.
-  const outcomes = toSend.map((c, i) => ({
-    ...rows.find((r) => r.email === c.email),
-    id: claimedIds.get(c.email),
-    resend_id: matched[i].id ?? null,
-    status: matched[i].error ? 'failed' : 'sent',
-    error: matched[i].error ?? null,
-  }));
-  const { error: recordError } = await db
-    .from('email_sends')
-    .upsert(outcomes, { onConflict: 'id' });
+  const { error: recordError } = await db.from('email_sends').upsert(
+    claims.map((c, i) => ({
+      ...sendRow(row, c.copy),
+      id: c.id,
+      resend_id: matched[i].id ?? null,
+      status: matched[i].error ? 'failed' : 'sent',
+      error: matched[i].error ?? null,
+    })),
+    { onConflict: 'id' }
+  );
   if (recordError) {
-    // The emails went out; only the bookkeeping is behind. Keep going.
-    console.error(`[Newsletter] Could not record batch results: ${recordError.message}`);
+    // The emails went out, but their claims still say pending. Stop here: the
+    // next run asks Resend again under the same key, gets the same answer,
+    // and records it then.
+    return { error: `Could not record batch results: ${recordError.message}` };
   }
 
   const failed = matched.filter((m) => m.error).length;
-  return { sent: toSend.length - failed, failed, alreadySent };
+  return { sent: claims.length - failed, failed };
 }

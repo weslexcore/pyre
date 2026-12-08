@@ -28,7 +28,7 @@ export function createPacer(intervalMs = RESEND_MIN_INTERVAL_MS): Pacer {
 
 interface ResendResult<T> {
   data: T | null;
-  error: { name?: string; message: string } | null;
+  error: { name?: string; message: string; statusCode?: number | null } | null;
 }
 
 /** One paced Resend call, retried a few times when Resend says to slow down. */

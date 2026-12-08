@@ -210,9 +210,7 @@ test.describe('an email photo upload', { tag: DESKTOP_ONLY_TAG }, () => {
     // What reaches the server is a JPEG under the limit, not the original.
     const sent = (await upload).postDataBuffer();
     expect(sent?.length ?? Infinity).toBeLessThan(EMAIL_MEDIA_MAX_BYTES);
-    expect(sent?.toString('latin1')).toMatch(
-      /filename="huge\.jpg"\r\nContent-Type: image\/jpeg/
-    );
+    expect(sent?.toString('latin1')).toMatch(/filename="huge\.jpg"\r\nContent-Type: image\/jpeg/);
 
     const thumbnail = page.getByRole('img', { name: 'Your background' });
     await expect(thumbnail).toBeVisible({ timeout: 30_000 });
@@ -221,6 +219,47 @@ test.describe('an email photo upload', { tag: DESKTOP_ONLY_TAG }, () => {
       return img.naturalWidth;
     });
     expect(width).toBe(1600);
+  });
+
+  test('keeps what was typed while a photo uploads', async ({ page }, testInfo) => {
+    await open(page, '/admin/newsletters');
+    await page.getByRole('button', { name: 'New newsletter' }).click();
+    await expect(page).toHaveURL(/\/admin\/newsletters\/[0-9a-f-]{36}$/);
+    const subject = page.getByPlaceholder(/How was your first session/);
+    await subject.fill(uniqueTag(testInfo, 'Before the upload'));
+    await page.getByLabel('Logo', { exact: true }).selectOption('own');
+
+    // Hold the upload, so the subject can change while it is on its way.
+    let finishUpload = () => {};
+    const held = new Promise<void>((resolve) => {
+      finishUpload = resolve;
+    });
+    await page.route('**/api/admin/email-media', async (route) => {
+      await held;
+      await route.continue();
+    });
+    const uploading = page.waitForRequest(
+      (req) => req.method() === 'POST' && req.url().endsWith('/api/admin/email-media')
+    );
+    await page.getByLabel('Upload a logo').setInputFiles({
+      name: 'logo.png',
+      mimeType: 'image/png',
+      buffer: PNG,
+    });
+    await uploading;
+    await expect(page.getByRole('button', { name: 'Uploading...' })).toBeVisible();
+
+    const revised = uniqueTag(testInfo, 'Revised during the upload');
+    await subject.fill(revised);
+    finishUpload();
+
+    // The logo lands in the email as it is now, not as it was when it started.
+    await expect(page.getByRole('img', { name: 'Your logo' })).toBeVisible();
+    await expect(subject).toHaveValue(revised);
+    await expect(page.getByText('All changes saved')).toBeVisible();
+    await page.reload();
+    await expect(page.getByPlaceholder(/How was your first session/)).toHaveValue(revised);
+    await expect(page.getByRole('img', { name: 'Your logo' })).toBeVisible();
   });
 
   test('refuses a format some mail clients cannot show', async ({ request }) => {

@@ -139,6 +139,9 @@ export const GET: APIRoute = async ({ cookies, url }) => {
 
   for (const row of sends) {
     const status = row.status as SendStatus;
+    // A newsletter copy is 'pending' for the moment between its claim and
+    // Resend's answer: not an outcome yet, so not counted.
+    if (!(status in totals)) continue;
     totals[status] += 1;
 
     const day = byDay.get(dayKey(row.sent_at));

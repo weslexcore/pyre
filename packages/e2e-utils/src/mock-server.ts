@@ -78,6 +78,8 @@ export interface RecordedRequest {
   path: string;
   query: Record<string, string>;
   body: unknown;
+  /** The request's Idempotency-Key header, when it has one. */
+  idempotencyKey?: string;
 }
 
 async function readBody(req: IncomingMessage): Promise<unknown> {
@@ -175,6 +177,9 @@ export function createMockServer(options: MockServerOptions) {
       path: url.pathname,
       query: Object.fromEntries(url.searchParams),
       body,
+      ...(typeof req.headers['idempotency-key'] === 'string' && {
+        idempotencyKey: req.headers['idempotency-key'],
+      }),
     });
     if (options.log) console.log(`[mock] ${method} ${url.pathname}`);
 

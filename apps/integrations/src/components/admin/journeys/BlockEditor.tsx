@@ -2,7 +2,7 @@
 // background, and an ordered list of blocks. Merge-field chips insert
 // {{field}} at the cursor of whichever field was focused last.
 
-import { type ReactNode, useId, useRef, useState } from 'react';
+import { type ReactNode, useId, useLayoutEffect, useRef, useState } from 'react';
 import { isTaggedHost, journeyLink, journeyLinkContent } from '@/emails/components/utm';
 import { uploadEmailImage } from '@/lib/client/emailMedia';
 import { MERGE_FIELD_KEYS, MERGE_FIELDS } from '@/lib/email/journeys/merge-fields';
@@ -429,13 +429,21 @@ function UploadButton({ label, onUploaded }: { label: string; onUploaded: (url: 
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The rest of the editor stays usable while a photo uploads. The callback
+  // from the render the upload started in would put the email back as it was
+  // then, undoing whatever was typed since; the newest one keeps it.
+  const latestOnUploaded = useRef(onUploaded);
+  useLayoutEffect(() => {
+    latestOnUploaded.current = onUploaded;
+  });
 
   const upload = async (file: File | undefined) => {
     if (!file) return;
     setBusy(true);
     setError(null);
     try {
-      onUploaded(await uploadEmailImage(file));
+      const url = await uploadEmailImage(file);
+      latestOnUploaded.current(url);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {

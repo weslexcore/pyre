@@ -13,6 +13,9 @@
 //   C. Mailchimp subscribers and subscribed Resend contacts
 //      -> newsletter_subscribers (source mailchimp-import / resend-import).
 //      An address already on the list is left as it is.
+//   D. Mailchimp subscribers with the volunteer tag (the old volunteer page's
+//      form set it) -> the volunteer list as well as the newsletter, whether
+//      they are new here or already on the list.
 //
 // Mailchimp pending, transactional and archived members are counted, not
 // imported: none of them opted in to the newsletter. Suppressed addresses are
@@ -80,10 +83,14 @@ type MailchimpStatus =
   | 'transactional'
   | 'archived';
 
+/** The Mailchimp tag the old volunteer page's form gave its sign-ups. */
+const MAILCHIMP_VOLUNTEER_TAG_ID = 3034924;
+
 interface MailchimpMember {
   email: string;
   firstName?: string;
   lastName?: string;
+  volunteer: boolean;
 }
 
 async function mailchimpMembers(status: MailchimpStatus): Promise<MailchimpMember[]> {
@@ -96,7 +103,7 @@ async function mailchimpMembers(status: MailchimpStatus): Promise<MailchimpMembe
     url.searchParams.set('offset', String(offset));
     url.searchParams.set(
       'fields',
-      'total_items,members.email_address,members.merge_fields.FNAME,members.merge_fields.LNAME'
+      'total_items,members.email_address,members.merge_fields.FNAME,members.merge_fields.LNAME,members.tags'
     );
     const response = await fetch(url, { headers: mailchimpHeaders });
     if (!response.ok) {
@@ -104,13 +111,18 @@ async function mailchimpMembers(status: MailchimpStatus): Promise<MailchimpMembe
     }
     const body = (await response.json()) as {
       total_items: number;
-      members: { email_address: string; merge_fields?: { FNAME?: string; LNAME?: string } }[];
+      members: {
+        email_address: string;
+        merge_fields?: { FNAME?: string; LNAME?: string };
+        tags?: { id: number; name: string }[];
+      }[];
     };
     for (const m of body.members) {
       members.push({
         email: m.email_address.trim().toLowerCase(),
         firstName: m.merge_fields?.FNAME || undefined,
         lastName: m.merge_fields?.LNAME || undefined,
+        volunteer: (m.tags ?? []).some((t) => Number(t.id) === MAILCHIMP_VOLUNTEER_TAG_ID),
       });
     }
     if (body.members.length < PAGE || offset + PAGE >= body.total_items) break;
@@ -148,22 +160,24 @@ interface SubscriberRow {
   first_name: string | null;
   last_name: string | null;
   source: string;
+  lists: string[];
 }
 
-async function loadSubscriberEmails(): Promise<Set<string>> {
-  const emails = new Set<string>();
+/** Everyone on the mailing list, with the lists they are on. */
+async function loadSubscribers(): Promise<Map<string, string[]>> {
+  const subscribers = new Map<string, string[]>();
   const PAGE = 1000;
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await db
       .from('newsletter_subscribers')
-      .select('email')
+      .select('email, lists')
       .order('email')
       .range(from, from + PAGE - 1);
     if (error) throw new Error(`Could not read newsletter_subscribers: ${error.message}`);
-    for (const row of data ?? []) emails.add(String(row.email));
+    for (const row of data ?? []) subscribers.set(String(row.email), (row.lists ?? []) as string[]);
     if (!data || data.length < PAGE) break;
   }
-  return emails;
+  return subscribers;
 }
 
 // --- Run ---
@@ -231,7 +245,7 @@ async function main() {
   }
 
   // C. The mailing list. Mailchimp first, so its names win over Resend's.
-  const existing = await loadSubscriberEmails();
+  const existing = await loadSubscribers();
   console.log(`\nnewsletter_subscribers before: ${existing.size}`);
   const toAdd = new Map<string, SubscriberRow>();
   for (const m of byStatus.get('subscribed')!) {
@@ -241,6 +255,7 @@ async function main() {
       first_name: m.firstName ?? null,
       last_name: m.lastName ?? null,
       source: 'mailchimp-import',
+      lists: m.volunteer ? ['newsletter', 'volunteer'] : ['newsletter'],
     });
   }
   for (const c of contacts) {
@@ -251,6 +266,7 @@ async function main() {
       first_name: c.first_name || null,
       last_name: c.last_name || null,
       source: 'resend-import',
+      lists: ['newsletter'],
     });
   }
   const adding = [...toAdd.values()];
@@ -267,7 +283,28 @@ async function main() {
     }
   }
 
-  const list = new Set([...existing, ...toAdd.keys()]);
+  // D. Volunteers already on the list (an earlier run of this script added
+  // them to the newsletter only, or they signed up some other way first).
+  const volunteers = byStatus.get('subscribed')!.filter((m) => m.volunteer);
+  const toJoinVolunteers = volunteers
+    .map((m) => m.email)
+    .filter((email) => existing.has(email) && !existing.get(email)!.includes('volunteer'));
+  console.log(
+    `D. Mailchimp volunteers: ${volunteers.length}. Already on the list, to add to the volunteer list: ${toJoinVolunteers.length}${sample(toJoinVolunteers)}`
+  );
+  if (execute) {
+    for (const email of toJoinVolunteers) {
+      // Adds the list and keeps everything else about the subscriber.
+      const { error } = await db.rpc('newsletter_subscribe', {
+        p_email: email,
+        p_lists: ['volunteer'],
+        p_source: 'mailchimp-import',
+      });
+      if (error) errors.push(`volunteer ${email}: ${error.message}`);
+    }
+  }
+
+  const list = new Set([...existing.keys(), ...toAdd.keys()]);
   const reachable = [...list].filter((email) => !suppressed.has(email)).length;
   const mailchimpReachable = byStatus
     .get('subscribed')!
@@ -277,6 +314,11 @@ async function main() {
   console.log(`  email_suppressions after:              ${suppressed.size}`);
   console.log(`  Mailchimp subscribed, not suppressed:  ${mailchimpReachable}`);
   console.log(`  Mailing list after:                    ${list.size}`);
+  const volunteerList =
+    [...existing.values()].filter((lists) => lists.includes('volunteer')).length +
+    toJoinVolunteers.length +
+    adding.filter((r) => r.lists.includes('volunteer')).length;
+  console.log(`  Volunteer list after:                  ${volunteerList}`);
   console.log(`  The first issue will reach:            ${reachable}`);
   if (errors.length > 0) {
     console.log(`\n${errors.length} errors:`);

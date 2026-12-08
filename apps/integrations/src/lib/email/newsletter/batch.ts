@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import type { CreateBatchEmailOptions } from 'resend';
 import { type NewsletterTemplate, personalize } from './render';
 
@@ -18,14 +18,60 @@ export function newsletterSendKey(newsletterId: string, email: string): string {
 }
 
 /**
- * Resend's idempotency key for a batch: the same people in the same issue give
- * the same key, so a batch retried after a timeout (claims released, rebuilt
- * on the next run) is not delivered twice. Resend keeps keys for 24 hours.
+ * A new batch's Resend idempotency key. It is saved on the batch's claims
+ * (email_sends.batch_key), so a batch Resend never answered for is sent again
+ * to the same people under the same key, whatever has happened to the mailing
+ * list since. Resend keeps keys for 24 hours.
  */
-export function batchIdempotencyKey(newsletterId: string, sendKeys: readonly string[]): string {
-  const digest = createHash('sha256').update(sendKeys.join('\n')).digest('hex').slice(0, 32);
-  return `newsletter-${newsletterId}-${digest}`;
+export function newBatchKey(newsletterId: string): string {
+  return `${batchKeyPrefix(newsletterId)}${randomUUID()}`;
 }
+
+/** What every batch key of one issue starts with. */
+export function batchKeyPrefix(newsletterId: string): string {
+  return `newsletter-${newsletterId}-`;
+}
+
+/**
+ * What a failed batch call says about the batch:
+ *   refused   Resend turned the request down, so nothing went out;
+ *   key-used  Resend has this key with a different body, so an earlier call
+ *             under it got through;
+ *   unknown   no answer, or one that doesn't say (a timeout, a 5xx, the first
+ *             call still running): the batch may or may not have gone out.
+ */
+export type BatchFailure = 'refused' | 'key-used' | 'unknown';
+
+export function batchFailure(error: { name?: string; statusCode?: number | null }): BatchFailure {
+  if (error.name === 'invalid_idempotent_request') return 'key-used';
+  if (error.name === 'concurrent_idempotent_requests') return 'unknown';
+  if (error.name && REFUSAL_NAMES.has(error.name)) return 'refused';
+  // The status comes from Resend's error body, so it can be missing. 408 is a
+  // timeout and 409 an idempotency conflict: neither is a clean no.
+  const status = error.statusCode ?? 0;
+  return status >= 400 && status < 500 && status !== 408 && status !== 409 ? 'refused' : 'unknown';
+}
+
+/** Resend's error names for a request it turned down before sending anything. */
+const REFUSAL_NAMES = new Set([
+  'validation_error',
+  'missing_required_field',
+  'invalid_parameter',
+  'invalid_attachment',
+  'invalid_from_address',
+  'invalid_idempotency_key',
+  'missing_api_key',
+  'invalid_api_key',
+  'restricted_api_key',
+  'invalid_access',
+  'invalid_region',
+  'security_error',
+  'not_found',
+  'method_not_allowed',
+  'rate_limit_exceeded',
+  'daily_quota_exceeded',
+  'monthly_quota_exceeded',
+]);
 
 export interface BatchRecipient {
   email: string;

@@ -119,20 +119,30 @@ export async function requestMemberVerification(params: {
   // Sent whether or not the address is a member: what happens next is only
   // revealed to whoever can read this inbox, so the form can't be used to
   // find out who has a Pyre membership.
-  const result = await sendTemplate({
-    to: memberEmail,
-    template: 'partner-member-confirm',
-    props: {
-      partnerName: partner.name,
-      memberPerk: partner.member_perk ?? '',
-      confirmUrl: url,
-      expiresDays: MEMBER_LINK_EXPIRY_DAYS,
-    },
-  });
-  if (result.status !== 'sent') {
-    // Nobody was told, so don't let the open row swallow their retry.
-    await db.from(TABLE).delete().eq('id', inserted.id);
-    log.error(`Member confirm email not sent to ${memberEmail}: ${result.status}`, result);
+  // sendTemplate throws when Resend refuses or can't be reached, and returns
+  // a status when it sent nothing on purpose. Either way nobody was told, so
+  // the open row goes: left behind, it would answer every retry for the next
+  // two days as a duplicate, for a link that was never delivered.
+  let failure: unknown;
+  try {
+    const result = await sendTemplate({
+      to: memberEmail,
+      template: 'partner-member-confirm',
+      props: {
+        partnerName: partner.name,
+        memberPerk: partner.member_perk ?? '',
+        confirmUrl: url,
+        expiresDays: MEMBER_LINK_EXPIRY_DAYS,
+      },
+    });
+    if (result.status !== 'sent') failure = result;
+  } catch (error) {
+    failure = error;
+  }
+  if (failure !== undefined) {
+    const { error: deleteError } = await db.from(TABLE).delete().eq('id', inserted.id);
+    if (deleteError) log.error(`Could not drop unsent request ${inserted.id}`, deleteError);
+    log.error(`Member confirm email not sent to ${memberEmail}`, failure);
     return { outcome: 'unavailable', reason: 'member-email-failed' };
   }
 

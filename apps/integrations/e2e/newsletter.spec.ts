@@ -223,6 +223,192 @@ test.describe('newsletter send', { tag: DESKTOP_ONLY_TAG }, () => {
     expect(done).toMatchObject({ status: 'sent', sent_count: logged });
   });
 
+  test('a batch whose answer was lost goes out again as the same batch, whoever joined or left since', async ({
+    request,
+    db,
+    upstream,
+  }, testInfo) => {
+    // On the volunteer list, which is small enough to be one batch.
+    const stays = uniqueEmail(testInfo, 'lost-a-stays');
+    const leaves = uniqueEmail(testInfo, 'lost-z-leaves');
+    await db
+      .from('newsletter_subscribers')
+      .insert([stays, leaves].map((email) => ({ email, lists: ['volunteer'], source: 'e2e' })))
+      .throwOnError();
+    const campaign = `newsletter-e2e-lost-${Date.now()}`;
+    const { data: issue } = await db
+      .from('newsletters')
+      .insert({ campaign, list: 'volunteer', content, status: 'sending', created_by: 'e2e' })
+      .select('id')
+      .single()
+      .throwOnError();
+    const id = (issue as { id: string }).id;
+
+    type Run = { issues: { id: string; finished: boolean; error?: string }[] };
+    const tick = async (): Promise<Run> => {
+      const response = await request.get('/api/cron/tick?job=newsletter-send', {
+        headers: { authorization: `Bearer ${SECRETS.cron}` },
+        timeout: 60_000,
+      });
+      expect(response.status(), await response.text()).toBe(200);
+      return ((await response.json()) as { jobs: Record<string, Run> }).jobs['newsletter-send'];
+    };
+    const claims = async () => {
+      const { data } = await db
+        .from('email_sends')
+        .select('email, status, batch_key, resend_id')
+        .like('send_key', `newsletter:${id}:%`)
+        .in('email', [stays, leaves])
+        .order('email')
+        .throwOnError();
+      return data ?? [];
+    };
+
+    // Resend takes the batch, but its answer never arrives: to the app, a 500.
+    await upstream.fail({
+      method: 'POST',
+      path: '/resend/emails/batch',
+      bodyIncludes: stays,
+      status: 500,
+      json: { name: 'application_error', message: 'E2E lost answer' },
+      times: 1,
+    });
+    const first = await tick();
+    expect(first.issues).toContainEqual(
+      expect.objectContaining({ id, finished: false, error: expect.stringMatching(/lost answer/) })
+    );
+    // Neither sent nor free to be claimed again: waiting on Resend.
+    const waiting = await claims();
+    expect(waiting).toMatchObject([
+      { email: stays, status: 'pending', resend_id: null },
+      { email: leaves, status: 'pending', resend_id: null },
+    ]);
+    expect(waiting[0].batch_key).toBeTruthy();
+    expect(waiting[1].batch_key).toBe(waiting[0].batch_key);
+
+    // Before the retry the list changes: one of them unsubscribes, and
+    // someone new joins beside them.
+    const joins = uniqueEmail(testInfo, 'lost-m-joins');
+    await db
+      .from('email_suppressions')
+      .insert({ email: leaves, reason: 'unsubscribe', source: 'e2e' })
+      .throwOnError();
+    await db
+      .from('newsletter_subscribers')
+      .insert({ email: joins, lists: ['volunteer'], source: 'e2e' })
+      .throwOnError();
+
+    const second = await tick();
+    expect(second.issues).toContainEqual(expect.objectContaining({ id, finished: true }));
+
+    // The retry is the first call over again: same key, same emails. Resend
+    // answers a repeat like that from memory instead of sending it twice.
+    const calls = (await upstreamRequests('POST', '/resend/emails/batch')).filter((r) =>
+      (r.body as BatchEmail[]).some(
+        (e) =>
+          [e.to].flat().includes(stays) &&
+          e.tags?.some((t) => t.name === 'campaign' && t.value === campaign)
+      )
+    );
+    expect(calls).toHaveLength(2);
+    expect(calls[0].idempotencyKey).toBe(waiting[0].batch_key);
+    expect(calls[1].idempotencyKey).toBe(calls[0].idempotencyKey);
+    expect(calls[1].body).toEqual(calls[0].body);
+    expect(await batchedTo(leaves, campaign)).toHaveLength(2);
+
+    // The newcomer gets their copy in a batch of its own making.
+    const toNewcomer = (await upstreamRequests('POST', '/resend/emails/batch')).filter((r) =>
+      (r.body as BatchEmail[]).some(
+        (e) =>
+          [e.to].flat().includes(joins) &&
+          e.tags?.some((t) => t.name === 'campaign' && t.value === campaign)
+      )
+    );
+    expect(toNewcomer).toHaveLength(1);
+    expect(toNewcomer[0].idempotencyKey).not.toBe(calls[0].idempotencyKey);
+
+    // Settled, and counted once.
+    expect(await claims()).toMatchObject([
+      { email: stays, status: 'sent', resend_id: expect.stringMatching(/^e2e-email-/) },
+      { email: leaves, status: 'sent', resend_id: expect.stringMatching(/^e2e-email-/) },
+    ]);
+    const { count: logged } = await db
+      .from('email_sends')
+      .select('id', { count: 'exact', head: true })
+      .like('send_key', `newsletter:${id}:%`)
+      .eq('status', 'sent');
+    const { data: done } = await db
+      .from('newsletters')
+      .select('status, sent_count')
+      .eq('id', id)
+      .single();
+    expect(done).toMatchObject({ status: 'sent', sent_count: logged });
+  });
+
+  test('a claim left by a run that died is sent, not passed over', async ({
+    request,
+    db,
+  }, testInfo) => {
+    const email = uniqueEmail(testInfo, 'abandoned');
+    await db
+      .from('newsletter_subscribers')
+      .insert({ email, first_name: 'Abe', lists: ['volunteer'], source: 'e2e' })
+      .throwOnError();
+    const campaign = `newsletter-e2e-abandoned-${Date.now()}`;
+    const { data: issue } = await db
+      .from('newsletters')
+      .insert({ campaign, list: 'volunteer', content, status: 'sending', created_by: 'e2e' })
+      .select('id')
+      .single()
+      .throwOnError();
+    const id = (issue as { id: string }).id;
+    // What a run leaves when it dies between claiming a copy and Resend's answer.
+    const batchKey = `newsletter-${id}-${crypto.randomUUID()}`;
+    await db
+      .from('email_sends')
+      .insert({
+        email,
+        template: 'newsletter',
+        kind: 'marketing',
+        campaign,
+        send_key: `newsletter:${id}:${email}`,
+        subject: content.subject,
+        status: 'pending',
+        batch_key: batchKey,
+      })
+      .throwOnError();
+
+    const response = await request.get('/api/cron/tick?job=newsletter-send', {
+      headers: { authorization: `Bearer ${SECRETS.cron}` },
+      timeout: 60_000,
+    });
+    expect(response.status(), await response.text()).toBe(200);
+
+    const sent = (await upstreamRequests('POST', '/resend/emails/batch')).filter(
+      (r) => r.idempotencyKey === batchKey
+    );
+    expect(sent).toHaveLength(1);
+    expect((sent[0].body as BatchEmail[]).map((e) => e.to)).toEqual([email]);
+    expect((sent[0].body as BatchEmail[])[0].html).toContain('Hi Abe');
+    expect(await batchedTo(email, campaign)).toHaveLength(1);
+    const { data: claim } = await db
+      .from('email_sends')
+      .select('status, resend_id')
+      .eq('send_key', `newsletter:${id}:${email}`)
+      .single();
+    expect(claim).toMatchObject({
+      status: 'sent',
+      resend_id: expect.stringMatching(/^e2e-email-/),
+    });
+    const { data: done } = await db
+      .from('newsletters')
+      .select('status, sent_count')
+      .eq('id', id)
+      .single();
+    expect(done?.status).toBe('sent');
+    expect(done?.sent_count).toBeGreaterThanOrEqual(1);
+  });
+
   test('a draft or a scheduled issue is not sent yet', async ({ request, db }, testInfo) => {
     const email = uniqueEmail(testInfo, 'not-yet');
     await db.from('newsletter_subscribers').insert({ email, source: 'e2e' }).throwOnError();
