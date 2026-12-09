@@ -369,7 +369,7 @@ function OvertimeSettings() {
   return (
     <Card
       title="Overtime"
-      description="Hours a person works past the threshold in a Monday–Sunday week (stipend hours count) pay more. A multiplier applies to each person's own rate; a set rate never lowers anyone's pay. Founders on $0 stay at $0. An overtime hour on a special day with its own pay gets whichever rate is higher, not both."
+      description="Shift hours a person works past the threshold in a Monday–Sunday week pay more. Stipend hours don't count toward it and are always paid at the person's own rate. A multiplier applies to each person's own rate; a set rate never lowers anyone's pay. Founders on $0 stay at $0. An overtime hour inside a special day with its own pay gets whichever rate is higher, not both."
     >
       {error && <ErrorBanner>{error}</ErrorBanner>}
       <label className="flex items-center gap-2 font-mono text-xs text-white/70">

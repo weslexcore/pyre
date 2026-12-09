@@ -26,10 +26,21 @@ export function addDays(date: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+/** One worked stretch on a day, local wall-clock (HH:MM or HH:MM:SS). */
+export interface WorkedSpan {
+  startsAt: string;
+  endsAt: string;
+}
+
 export interface DayHours {
   date: string;
   byStaff: Record<string, number>;
   total: number;
+  /**
+   * The stretches behind byStaff, per staff id, set by rollupHours(). Pay
+   * (pay.ts) needs them to price a special day that only covers some hours.
+   */
+  spansByStaff?: Record<string, WorkedSpan[]>;
 }
 
 export interface WeekHours {
@@ -58,6 +69,7 @@ export function rollupHours(
   founderIds: Set<string>
 ): WeekHours[] {
   const weeks = new Map<string, Map<string, Record<string, number>>>();
+  const spans = new Map<string, Record<string, WorkedSpan[]>>();
 
   for (const { assignment, shiftDate } of assignments) {
     const week = weekStartOf(shiftDate);
@@ -74,6 +86,15 @@ export function rollupHours(
     byStaff[assignment.staff_id] =
       (byStaff[assignment.staff_id] ?? 0) +
       assignmentHours(assignment.starts_at, assignment.ends_at);
+    let daySpans = spans.get(shiftDate);
+    if (!daySpans) {
+      daySpans = {};
+      spans.set(shiftDate, daySpans);
+    }
+    (daySpans[assignment.staff_id] ??= []).push({
+      startsAt: assignment.starts_at,
+      endsAt: assignment.ends_at,
+    });
   }
 
   return [...weeks.entries()]
@@ -85,6 +106,7 @@ export function rollupHours(
           date,
           byStaff,
           total: Object.values(byStaff).reduce((a, b) => a + b, 0),
+          spansByStaff: spans.get(date) ?? {},
         }));
 
       const byStaff: Record<string, number> = {};

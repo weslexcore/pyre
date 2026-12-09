@@ -1,7 +1,8 @@
 // Overtime and special-day pay: an admin turns on weekly overtime and gives a
-// special day a set hourly rate, and the timesheet prices a long shift on
-// that day with both, paying the higher rate (not both) for the overtime
-// hours. Pay rules are admin-only: staff can't change overtime, and a
+// special day from 18:00 to 22:00 a set hourly rate, and the timesheet prices
+// a 10:00–21:00 shift that day with both: the special rate only for the
+// three hours inside the event, and the higher rate (not both) for the
+// overtime hours. Pay rules are admin-only: staff can't change overtime, and a
 // schedule manager who isn't an admin can't put pay on a special day.
 
 import { DESKTOP_ONLY_TAG } from '@pyre/e2e-utils';
@@ -43,6 +44,8 @@ test('overtime and special-day pay price the timesheet', { tag: DESKTOP_ONLY_TAG
       date: shift.date,
       kind: 'label',
       title: 'E2E holiday pay',
+      startsAt: '18:00',
+      endsAt: '22:00',
       pay: { mode: 'rate', value: 25 },
       skipSync: true,
     };
@@ -68,8 +71,10 @@ test('overtime and special-day pay price the timesheet', { tag: DESKTOP_ONLY_TAG
       .eq('id', await staffId(STAFF))
       .single();
     const rate = Number((staffRow as { pay_rate: number }).pay_rate);
-    const dayRate = Math.max(rate, 25);
-    const expected = 8 * dayRate + 3 * Math.max(dayRate, rate * 1.5);
+    // 10:00–18:00 is 8 regular hours; 18:00–21:00 is inside the event and overtime.
+    const eventRate = Math.max(rate, 25);
+    const expected = 8 * rate + 3 * Math.max(eventRate, rate * 1.5);
+    const note = eventRate > rate ? 'incl. 3h OT, 3h special day' : 'incl. 3h OT';
     const money = `$${Number.isInteger(expected) ? expected.toLocaleString('en-US') : expected.toFixed(2)}`;
 
     // One Monday week, not grouped by pay period.
@@ -79,7 +84,7 @@ test('overtime and special-day pay price the timesheet', { tag: DESKTOP_ONLY_TAG
     await page.getByLabel('From', { exact: true }).fill(week);
     await page.getByRole('button', { name: 'Group by pay period' }).click();
     const row = page.getByRole('row').filter({ hasText: week });
-    await expect(row).toContainText('incl. 3h OT, 11h special day');
+    await expect(row).toContainText(note);
     await expect(row).toContainText(money);
   } finally {
     if (eventId) await db.from('schedule_events').delete().eq('id', eventId);

@@ -75,7 +75,7 @@ export interface ScheduleEvent {
   color?: ScheduleEventColor | null;
   /** Null = this date only. */
   repeat?: EventRepeat | null;
-  /** Extra pay for hours worked on the days it lands on (pay.ts); null = normal pay. */
+  /** Extra pay for hours worked inside it (its times, or all day without), pay.ts; null = normal pay. */
   pay?: PayRule | null;
 }
 

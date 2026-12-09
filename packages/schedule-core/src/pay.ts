@@ -7,13 +7,17 @@
 //   * A rule is a multiplier of the person's own rate (1.5 = time and a
 //     half) or a set hourly rate. A set rate never lowers anyone's pay, and
 //     a 0 rate (founders draw no wage) stays 0 under any rule.
-//   * Overtime counts every hour in the week, in date order, with stipend
-//     hours last (they have no date): hours past `afterHours` are overtime.
-//   * An hour that is both overtime and on a special day is paid the higher
-//     of the two rates, never both stacked. Two special days on one date:
-//     the higher wins.
+//   * A special day with times pays its rule only for the hours worked
+//     inside them; an all-day one pays it for every hour worked that date.
+//   * Overtime counts the shift hours in the week in time order: hours past
+//     `afterHours` are overtime. Stipend hours never count toward it and are
+//     always paid at the person's own rate.
+//   * An hour that is both overtime and in a special day is paid the higher
+//     of the two rates, never both stacked. Two special days over the same
+//     hour: the higher wins.
 
-import type { WeekHours } from './hours';
+import { timeToMinutes } from './availability';
+import type { WeekHours, WorkedSpan } from './hours';
 
 export const PAY_MODES = ['multiplier', 'rate'] as const;
 export type PayMode = (typeof PAY_MODES)[number];
@@ -32,6 +36,9 @@ export interface OvertimeRule extends PayRule {
 /** A special day's pay rule on one date, with its name for display. */
 export interface DayPayRule extends PayRule {
   title: string;
+  /** The event's hours (HH:MM); both null = the whole day. */
+  startsAt?: string | null;
+  endsAt?: string | null;
 }
 
 /** Date (YYYY-MM-DD) -> the pay rules of the special days on it. */
@@ -87,14 +94,78 @@ export function parseOvertimeAfterHours(raw: unknown): number | null {
 
 /** Special days (expanded to the dates they land on) -> their pay rules by date. */
 export function dayPayRulesOf(
-  events: Array<{ date: string; title: string; pay?: PayRule | null }>
+  events: Array<{
+    date: string;
+    title: string;
+    startsAt?: string | null;
+    endsAt?: string | null;
+    pay?: PayRule | null;
+  }>
 ): DayPayRules {
   const out: DayPayRules = {};
   for (const event of events) {
     if (!event.pay) continue;
-    out[event.date] = [...(out[event.date] ?? []), { ...event.pay, title: event.title }];
+    const timed = Boolean(event.startsAt && event.endsAt);
+    out[event.date] = [
+      ...(out[event.date] ?? []),
+      {
+        ...event.pay,
+        title: event.title,
+        startsAt: timed ? (event.startsAt as string) : null,
+        endsAt: timed ? (event.endsAt as string) : null,
+      },
+    ];
   }
   return out;
+}
+
+/** One stretch of a day's work at one rate, in minutes from midnight. */
+interface RatedPiece {
+  start: number;
+  end: number;
+  rate: number;
+}
+
+/**
+ * A day's worked spans cut at the special days' edges, each piece at the
+ * best rate covering it, in time order. Without spans (a hand-built week),
+ * the day's hours count as one stretch from midnight, so only all-day rules
+ * can apply to them.
+ */
+function ratedPieces(
+  spans: WorkedSpan[] | undefined,
+  hours: number,
+  base: number,
+  rules: DayPayRule[]
+): RatedPiece[] {
+  const windows = rules.map((rule) => ({
+    start: rule.startsAt && rule.endsAt ? timeToMinutes(rule.startsAt) : 0,
+    end: rule.startsAt && rule.endsAt ? timeToMinutes(rule.endsAt) : 24 * 60,
+    rate: ruleRate(base, rule),
+  }));
+  const stretches = spans?.length
+    ? spans.map((s) => ({ start: timeToMinutes(s.startsAt), end: timeToMinutes(s.endsAt) }))
+    : [{ start: 0, end: hours * 60 }];
+
+  const pieces: RatedPiece[] = [];
+  for (const { start, end } of stretches.sort((a, b) => a.start - b.start)) {
+    if (end <= start) continue;
+    const cuts = [
+      start,
+      end,
+      ...windows.flatMap((w) => [w.start, w.end]).filter((t) => t > start && t < end),
+    ];
+    const edges = [...new Set(cuts)].sort((a, b) => a - b);
+    for (let i = 0; i < edges.length - 1; i++) {
+      const [from, to] = [edges[i], edges[i + 1]];
+      const rate = Math.max(
+        base,
+        ...windows.filter((w) => w.start <= from && w.end >= to).map((w) => w.rate)
+      );
+      pieces.push({ start: from, end: to, rate });
+    }
+  }
+  return pieces;
 }
 
 /** One person's pay for one week (or, summed, a pay period). */
@@ -102,7 +173,7 @@ export interface StaffPay {
   amount: number;
   /** Hours past the weekly overtime threshold (people with a 0 rate never have any). */
   overtimeHours: number;
-  /** Hours on special days whose pay rule raised this person's rate. */
+  /** Hours inside special days whose pay rule raised this person's rate. */
   specialDayHours: number;
   /** What the extra pay added over hours × the person's own rate. */
   extra: number;
@@ -151,11 +222,12 @@ export function priceWeek(
           Math.max(0, worked - overtime.afterHours)
         : 0;
 
-    const add = (hours: number, dayRate: number): number => {
+    const add = (hours: number, rate: number): number => {
       const ot = overtimeOf(hours);
       worked += hours;
-      const amount = (hours - ot) * dayRate + ot * Math.max(dayRate, otRate);
+      const amount = (hours - ot) * rate + ot * Math.max(rate, otRate);
       if (base > 0) pay.overtimeHours += ot;
+      if (rate > base) pay.specialDayHours += hours;
       pay.amount += amount;
       pay.extra += amount - hours * base;
       return amount;
@@ -164,16 +236,20 @@ export function priceWeek(
     for (const day of days) {
       const hours = day.byStaff[staffId] ?? 0;
       if (hours <= 0) continue;
-      const dayRate = Math.max(
+      let dayAmount = 0;
+      for (const piece of ratedPieces(
+        day.spansByStaff?.[staffId],
+        hours,
         base,
-        ...(rules.days[day.date] ?? []).map((rule) => ruleRate(base, rule))
-      );
-      if (dayRate > base) pay.specialDayHours += hours;
-      const amount = add(hours, dayRate);
-      byDate[day.date] = { ...byDate[day.date], [staffId]: round2(amount) };
+        rules.days[day.date] ?? []
+      )) {
+        dayAmount += add((piece.end - piece.start) / 60, piece.rate);
+      }
+      byDate[day.date] = { ...byDate[day.date], [staffId]: round2(dayAmount) };
     }
+    // Stipend hours: the person's own rate, outside the overtime count.
     const stipend = week.stipendByStaff?.[staffId] ?? 0;
-    if (stipend > 0) add(stipend, base);
+    pay.amount += stipend * base;
 
     byStaff[staffId] = {
       amount: round2(pay.amount),

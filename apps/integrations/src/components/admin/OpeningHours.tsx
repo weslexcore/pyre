@@ -664,7 +664,7 @@ function EventForm({
       {isAdmin && (
         <div className="flex flex-wrap items-end gap-2">
           <label>
-            <span className={microLabelClass}>Pay for hours worked that day</span>
+            <span className={microLabelClass}>Pay for hours worked during it</span>
             <select
               className={compactSelectClass}
               value={payMode}
@@ -699,7 +699,8 @@ function EventForm({
               </label>
               <span className="pb-2 font-mono text-xs text-white/40">
                 {payMode === 'rate' ? 'Anyone paid more keeps their own rate. ' : ''}
-                Founders on $0 stay at $0. Overtime that day pays whichever rate is higher.
+                {timed ? 'Only hours worked inside its times. ' : 'Every hour worked that day. '}
+                Founders on $0 stay at $0. Overtime pays whichever rate is higher.
               </span>
             </>
           )}

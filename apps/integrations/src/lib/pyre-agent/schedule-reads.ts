@@ -1159,7 +1159,7 @@ export async function scheduleTimesheetForAgent(
         ? 'Everyone’s hours and pay.'
         : 'Everyone’s hours; pay only for their own (other people’s pay needs timesheet access).'
       : 'Only their own hours and pay.',
-    note: 'Scheduled hours from live (non-draft) assignments on active shifts, Monday–Sunday weeks, plus stipend hours. Pay is hours × hourly rate, before tax, with overtime (hours past the weekly threshold) and special-day pay (holidays and other special days with a pay rule) at their higher rates; overtimeHours and specialDayHours say how many hours were paid that way.',
+    note: 'Scheduled hours from live (non-draft) assignments on active shifts, Monday–Sunday weeks, plus stipend hours. Pay is hours × hourly rate, before tax, with overtime (shift hours past the weekly threshold; stipend hours never count and are paid at the base rate) and special-day pay (hours inside a special day with a pay rule: its times, or all day when it has none) at the higher of the two rates, never both; overtimeHours and specialDayHours say how many hours were paid that way.',
     ...shapeTimesheet(
       {
         assignments: assignments.map((a) => ({

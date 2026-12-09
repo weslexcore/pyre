@@ -1,7 +1,8 @@
 // Overtime and special-day pay on top of the hours rollup.
 
 import { describe, expect, it } from 'vitest';
-import { groupIntoPayPeriods, type WeekHours } from '../src/hours';
+import { groupIntoPayPeriods, rollupHours, type WeekHours } from '../src/hours';
+import type { ShiftAssignmentRow } from '../src/types';
 import {
   applyPay,
   dayPayRulesOf,
@@ -40,6 +41,19 @@ function week(
     total,
     founderShare: null,
     ...(stipendByStaff ? { stipendByStaff } : {}),
+  };
+}
+
+function shiftOn(staffId: string, shiftDate: string, startsAt: string, endsAt: string) {
+  return {
+    shiftDate,
+    assignment: {
+      id: `${staffId}-${shiftDate}-${startsAt}`,
+      shift_id: 'shift',
+      staff_id: staffId,
+      starts_at: startsAt,
+      ends_at: endsAt,
+    } as ShiftAssignmentRow,
   };
 }
 
@@ -131,16 +145,66 @@ describe('priceWeek', () => {
     expect(pay.byStaff.a.amount).toBe(60);
   });
 
-  it('counts stipend hours last toward overtime, at the base rate below it', () => {
+  it('pays stipend hours at the base rate, outside the overtime count', () => {
     const pay = priceWeek(
       week('2026-12-07', { a: { '2026-12-07': 39 } }, { a: 3 }),
       { a: 20 },
       OT_40
     );
-    expect(pay.byStaff.a.overtimeHours).toBe(2);
-    expect(pay.byStaff.a.amount).toBe(39 * 20 + 1 * 20 + 2 * 30);
+    expect(pay.byStaff.a.overtimeHours).toBe(0);
+    expect(pay.byStaff.a.amount).toBe(42 * 20);
     // Stipends have no date: the day keeps only its shift hours' pay.
     expect(pay.byDate['2026-12-07'].a).toBe(780);
+  });
+
+  it('pays a timed special day only for the hours inside it', () => {
+    // Worked 10:00–21:00; the private event runs 18:00–22:00 at 2x.
+    const [w] = rollupHours([shiftOn('a', '2026-12-09', '10:00:00', '21:00:00')], new Set());
+    const rules: PayRules = {
+      overtime: null,
+      days: dayPayRulesOf([
+        {
+          date: '2026-12-09',
+          title: 'Private event',
+          startsAt: '18:00',
+          endsAt: '22:00',
+          pay: { mode: 'multiplier', value: 2 },
+        },
+      ]),
+    };
+    const pay = priceWeek(w, { a: 20 }, rules);
+    expect(pay.byStaff.a.specialDayHours).toBe(3);
+    expect(pay.byStaff.a.amount).toBe(8 * 20 + 3 * 40);
+  });
+
+  it('counts overtime in time order across a timed special day', () => {
+    // 6h threshold. Worked 10:00–14:00 then 16:00–20:00 with 1.5x overtime;
+    // the event pays $50 from 13:00 to 17:00.
+    const [w] = rollupHours(
+      [
+        shiftOn('a', '2026-12-09', '16:00:00', '20:00:00'),
+        shiftOn('a', '2026-12-09', '10:00:00', '14:00:00'),
+      ],
+      new Set()
+    );
+    const rules: PayRules = {
+      overtime: { afterHours: 6, mode: 'multiplier', value: 1.5 },
+      days: dayPayRulesOf([
+        {
+          date: '2026-12-09',
+          title: 'Event',
+          startsAt: '13:00',
+          endsAt: '17:00',
+          pay: { mode: 'rate', value: 50 },
+        },
+      ]),
+    };
+    const pay = priceWeek(w, { a: 20 }, rules);
+    // 10–13 base (3h), 13–14 $50 (1h), 16–17 $50 (1h), then 17–18 base (1h) reaches 6h;
+    // 18–20 is overtime at $30 (2h).
+    expect(pay.byStaff.a.overtimeHours).toBe(2);
+    expect(pay.byStaff.a.specialDayHours).toBe(2);
+    expect(pay.byStaff.a.amount).toBe(3 * 20 + 2 * 50 + 1 * 20 + 2 * 30);
   });
 
   it('leaves founders at $0 and skips people whose rate is hidden', () => {
@@ -227,7 +291,11 @@ describe('parsing', () => {
         { ...event, date: '2026-12-25' },
         { date: '2026-12-26', title: 'No pay', pay: null },
       ])
-    ).toEqual({ '2026-12-25': [{ mode: 'multiplier', value: 2, title: 'Christmas' }] });
+    ).toEqual({
+      '2026-12-25': [
+        { mode: 'multiplier', value: 2, title: 'Christmas', startsAt: null, endsAt: null },
+      ],
+    });
     expect(describePayRule({ mode: 'multiplier', value: 2 })).toBe('2x pay');
     expect(describePayRule({ mode: 'rate', value: 30 })).toBe('$30.00/h');
   });
