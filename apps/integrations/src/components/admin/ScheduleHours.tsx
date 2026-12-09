@@ -5,7 +5,9 @@
 // pay rate) show wherever the viewer knows the rate — the server only ships
 // each person's own rate unless the viewer is an admin. Rows are grouped
 // into the bi-weekly pay periods payroll actually pays by default; a toggle
-// splits them back into weeks.
+// splits them back into weeks. Amounts include overtime and special-day pay
+// (the rules on the schedule settings page, shipped with the board as
+// payRules); each cell notes the overtime and special-day hours it priced.
 // Picking a week or pay period (the "Jump to" menu, or clicking a row's
 // label) narrows the range to just that one, ready to export. Each pay
 // period has a "Paid" checkbox; admins and schedule:timesheet holders tick
@@ -13,13 +15,18 @@
 
 import {
   addDays,
-  amountsDue,
+  amountsOf,
+  applyPay,
   applyStipends,
   founderIdsOf,
   groupIntoPayPeriods,
+  type PayRules,
+  type PeriodPay,
   payPeriodStartOf,
   payRatesOf,
   rollupHours,
+  type StaffPay,
+  sumPay,
   weekStartOf,
 } from '@pyre/schedule-core';
 import { useMemo, useState } from 'react';
@@ -56,6 +63,20 @@ interface BoardData {
   /** Admins edit one-week stipend adjustments here. */
   isAdmin?: boolean;
   selfStaffId?: string | null;
+  /** Overtime and special-day pay rules for the range; null = couldn't load. */
+  payRules?: PayRules | null;
+}
+
+const NO_PAY_RULES: PayRules = { overtime: null, days: {} };
+
+/** "2h OT, 6h holiday": the hours in a cell that were paid above the base rate. */
+function extraPayNote(pay: StaffPay | undefined): string | null {
+  if (!pay) return null;
+  const parts = [
+    pay.overtimeHours > 0 ? `${fmtHours(pay.overtimeHours)}h OT` : null,
+    pay.specialDayHours > 0 ? `${fmtHours(pay.specialDayHours)}h special day` : null,
+  ].filter(Boolean);
+  return parts.length > 0 ? parts.join(', ') : null;
 }
 
 const inputClass =
@@ -170,6 +191,10 @@ export function ScheduleHours() {
     });
   };
 
+  // Rates the server let this viewer see: everyone's for admins, only their
+  // own row otherwise (other rows arrive with pay_rate redacted to null).
+  const rates = useMemo(() => payRatesOf(data?.staff ?? []), [data]);
+
   const { staffColumns, weeks } = useMemo(() => {
     if (!data) return { staffColumns: [] as StaffRow[], weeks: [] };
     const assignments = data.shifts
@@ -179,13 +204,19 @@ export function ScheduleHours() {
       );
     // Stipend hours (recurring weekly, with per-week overrides) fold into the
     // same rollup, so amounts due and pay periods price them automatically.
-    const rolled = applyStipends(
-      rollupHours(assignments, founderIdsOf(data.staff)),
-      data.stipends ?? [],
-      data.stipendOverrides ?? [],
-      founderIdsOf(data.staff),
-      start,
-      end
+    // Then each week is priced: overtime past the weekly threshold and the
+    // special days' pay rules, for the people whose rate this viewer holds.
+    const rolled = applyPay(
+      applyStipends(
+        rollupHours(assignments, founderIdsOf(data.staff)),
+        data.stipends ?? [],
+        data.stipendOverrides ?? [],
+        founderIdsOf(data.staff),
+        start,
+        end
+      ),
+      rates,
+      data.payRules ?? NO_PAY_RULES
     );
     // Managers see everyone with hours in range (roster order); employees see
     // only themselves.
@@ -195,7 +226,7 @@ export function ScheduleHours() {
       staffColumns: visible.filter((s) => withHours.has(s.id)),
       weeks: rolled,
     };
-  }, [data, seesEveryone, selfId, start, end]);
+  }, [data, seesEveryone, selfId, start, end, rates]);
 
   const totals = useMemo(() => {
     const byStaff: Record<string, number> = {};
@@ -208,10 +239,6 @@ export function ScheduleHours() {
     }
     return { byStaff, total };
   }, [weeks]);
-
-  // Rates the server let this viewer see: everyone's for admins, only their
-  // own row otherwise (other rows arrive with pay_rate redacted to null).
-  const rates = useMemo(() => payRatesOf(data?.staff ?? []), [data]);
 
   // One row list the table renders either way: the raw Monday weeks, or the
   // bi-weekly pay periods payroll pays (arrears — a period's payday is the
@@ -228,6 +255,7 @@ export function ScheduleHours() {
         total: week.total,
         founderShare: week.founderShare,
         stipendByStaff: week.stipendByStaff,
+        pay: week.pay as PeriodPay | undefined,
       }));
     }
     return groupIntoPayPeriods(weeks).map((p) => ({
@@ -239,17 +267,24 @@ export function ScheduleHours() {
       total: p.total,
       founderShare: p.founderShare,
       stipendByStaff: p.stipendByStaff,
+      pay: p.pay,
     }));
   }, [weeks, byPeriod, start, end]);
 
-  // Amount due per row and for the range total: hours × rate, only for
-  // people whose rate this viewer holds — so an admin's row total is true
-  // labor cost, while everyone else can at most price their own column.
+  // Amount due per row and for the range total, priced per week (overtime
+  // and special-day pay included), only for people whose rate this viewer
+  // holds — so an admin's row total is true labor cost, while everyone else
+  // can at most price their own column.
   const rowAmounts = useMemo(
-    () => Object.fromEntries(rows.map((row) => [row.key, amountsDue(row.byStaff, rates)])),
-    [rows, rates]
+    () =>
+      Object.fromEntries(
+        rows.map((row) => [row.key, amountsOf(row.pay ?? { byStaff: {}, total: 0 })])
+      ),
+    [rows]
   );
-  const totalAmounts = useMemo(() => amountsDue(totals.byStaff, rates), [totals, rates]);
+  const totalPay = useMemo(() => sumPay(weeks.flatMap((w) => (w.pay ? [w.pay] : []))), [weeks]);
+  const totalAmounts = useMemo(() => amountsOf(totalPay), [totalPay]);
+  const payRulesMissing = data !== null && data !== undefined && data.payRules === null;
   const hasPartial = rows.some((row) => row.partial);
 
   const exportCsv = () => {
@@ -264,7 +299,14 @@ export function ScheduleHours() {
       byPeriod ? 'Pay period' : 'Week of',
       ...(byPeriod ? ['Paid'] : []),
       ...staffColumns.flatMap((s) =>
-        paid(s) ? [s.display_name, `${s.display_name} due`] : [s.display_name]
+        paid(s)
+          ? [
+              s.display_name,
+              `${s.display_name} OT hours`,
+              `${s.display_name} special day hours`,
+              `${s.display_name} due`,
+            ]
+          : [s.display_name]
       ),
       ...(seesEveryone ? ['Total', ...(seesPay ? ['Cost'] : []), '% Founders'] : []),
     ];
@@ -273,7 +315,15 @@ export function ScheduleHours() {
       ...(byPeriod ? [isPaid(row.key) ? 'yes' : 'no'] : []),
       ...staffColumns.flatMap((s) => {
         const hours = fmtHours(row.byStaff[s.id] ?? 0);
-        return paid(s) ? [hours, fmtMoney(rowAmounts[row.key]?.byStaff[s.id] ?? 0)] : [hours];
+        const pay = row.pay?.byStaff[s.id];
+        return paid(s)
+          ? [
+              hours,
+              fmtHours(pay?.overtimeHours ?? 0),
+              fmtHours(pay?.specialDayHours ?? 0),
+              fmtMoney(pay?.amount ?? 0),
+            ]
+          : [hours];
       }),
       ...(seesEveryone
         ? [
@@ -288,7 +338,15 @@ export function ScheduleHours() {
       ...(byPeriod ? [''] : []),
       ...staffColumns.flatMap((s) => {
         const hours = fmtHours(totals.byStaff[s.id] ?? 0);
-        return paid(s) ? [hours, fmtMoney(totalAmounts.byStaff[s.id] ?? 0)] : [hours];
+        const pay = totalPay.byStaff[s.id];
+        return paid(s)
+          ? [
+              hours,
+              fmtHours(pay?.overtimeHours ?? 0),
+              fmtHours(pay?.specialDayHours ?? 0),
+              fmtMoney(pay?.amount ?? 0),
+            ]
+          : [hours];
       }),
       ...(seesEveryone
         ? [fmtHours(totals.total), ...(seesPay ? [fmtMoney(totalAmounts.total)] : []), '']
@@ -485,6 +543,7 @@ export function ScheduleHours() {
                       const hours = row.byStaff[s.id] ?? 0;
                       const amount = rowAmounts[row.key]?.byStaff[s.id];
                       const stipend = row.stipendByStaff?.[s.id] ?? 0;
+                      const extra = extraPayNote(row.pay?.byStaff[s.id]);
                       return (
                         <td
                           key={s.id}
@@ -501,6 +560,14 @@ export function ScheduleHours() {
                           )}
                           {amount !== undefined && hours > 0 && (
                             <div className="text-xs text-white/40">{fmtMoney(amount)}</div>
+                          )}
+                          {extra && (
+                            <div
+                              className="text-xs text-[var(--pyre-gold)]/70"
+                              title="Hours paid above the base rate (overtime and special-day pay, set on the schedule settings page)"
+                            >
+                              incl. {extra}
+                            </div>
                           )}
                         </td>
                       );
@@ -533,6 +600,7 @@ export function ScheduleHours() {
                   {byPeriod && <td />}
                   {staffColumns.map((s) => {
                     const amount = totalAmounts.byStaff[s.id];
+                    const extra = extraPayNote(totalPay.byStaff[s.id]);
                     return (
                       <td
                         key={s.id}
@@ -542,6 +610,11 @@ export function ScheduleHours() {
                         {amount !== undefined && (
                           <div className="text-xs font-normal text-white/40">
                             {fmtMoney(amount)}
+                          </div>
+                        )}
+                        {extra && (
+                          <div className="text-xs font-normal text-[var(--pyre-gold)]/70">
+                            incl. {extra}
                           </div>
                         )}
                       </td>
@@ -567,6 +640,12 @@ export function ScheduleHours() {
           {hasPartial && (
             <p className="mt-2 font-mono text-xs text-white/40">
               * the picked range doesn't cover this whole pay period — widen it before paying out.
+            </p>
+          )}
+          {payRulesMissing && (
+            <p className="mt-2 font-mono text-xs text-[var(--pyre-gold)]">
+              Overtime and special-day pay couldn't be loaded, so amounts are at base rates. Reload
+              before paying out.
             </p>
           )}
         </div>

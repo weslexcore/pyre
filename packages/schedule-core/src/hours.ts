@@ -2,6 +2,8 @@
 // date and by week, plus the sheet's "% founders" coverage metric. Weeks run
 // Monday–Sunday. Pure functions, pinned down in hours.test.ts.
 
+import type { PeriodPay, WeekPay } from './pay';
+import { sumPay } from './pay';
 import type { StaffRow, ShiftAssignmentRow } from './types';
 import { timeToMinutes } from './availability';
 
@@ -24,10 +26,21 @@ export function addDays(date: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+/** One worked stretch on a day, local wall-clock (HH:MM or HH:MM:SS). */
+export interface WorkedSpan {
+  startsAt: string;
+  endsAt: string;
+}
+
 export interface DayHours {
   date: string;
   byStaff: Record<string, number>;
   total: number;
+  /**
+   * The stretches behind byStaff, per staff id, set by rollupHours(). Pay
+   * (pay.ts) needs them to price a special day that only covers some hours.
+   */
+  spansByStaff?: Record<string, WorkedSpan[]>;
 }
 
 export interface WeekHours {
@@ -43,6 +56,8 @@ export interface WeekHours {
    * already included in byStaff/total, kept separately for display.
    */
   stipendByStaff?: Record<string, number>;
+  /** The week priced with overtime and special-day pay, set by applyPay() (pay.ts). */
+  pay?: WeekPay;
 }
 
 /**
@@ -54,6 +69,7 @@ export function rollupHours(
   founderIds: Set<string>
 ): WeekHours[] {
   const weeks = new Map<string, Map<string, Record<string, number>>>();
+  const spans = new Map<string, Record<string, WorkedSpan[]>>();
 
   for (const { assignment, shiftDate } of assignments) {
     const week = weekStartOf(shiftDate);
@@ -70,6 +86,15 @@ export function rollupHours(
     byStaff[assignment.staff_id] =
       (byStaff[assignment.staff_id] ?? 0) +
       assignmentHours(assignment.starts_at, assignment.ends_at);
+    let daySpans = spans.get(shiftDate);
+    if (!daySpans) {
+      daySpans = {};
+      spans.set(shiftDate, daySpans);
+    }
+    (daySpans[assignment.staff_id] ??= []).push({
+      startsAt: assignment.starts_at,
+      endsAt: assignment.ends_at,
+    });
   }
 
   return [...weeks.entries()]
@@ -81,6 +106,7 @@ export function rollupHours(
           date,
           byStaff,
           total: Object.values(byStaff).reduce((a, b) => a + b, 0),
+          spansByStaff: spans.get(date) ?? {},
         }));
 
       const byStaff: Record<string, number> = {};
@@ -157,6 +183,8 @@ export interface PayPeriod {
   weekCount: number;
   /** Stipend portion of byStaff, present when any input week carried one. */
   stipendByStaff?: Record<string, number>;
+  /** Sum of the weeks' pay, present when the input weeks were priced (applyPay). */
+  pay?: PeriodPay;
 }
 
 /** Monday starting the bi-weekly pay period containing `date`. */
@@ -213,6 +241,9 @@ export function groupIntoPayPeriods(weeks: WeekHours[], anchor = PAY_PERIOD_ANCH
         founderShare: total > 0 ? founderHours / total : null,
         weekCount: periodWeeks.length,
         ...(stipendByStaff !== undefined ? { stipendByStaff } : {}),
+        ...(periodWeeks.some((w) => w.pay)
+          ? { pay: sumPay(periodWeeks.flatMap((w) => (w.pay ? [w.pay] : []))) }
+          : {}),
       };
     });
 }
