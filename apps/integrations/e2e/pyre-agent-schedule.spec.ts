@@ -15,7 +15,7 @@
 // (desktop only).
 
 import { allowConsole, DESKTOP_ONLY_TAG } from '@pyre/e2e-utils';
-import { addDays } from '@pyre/schedule-core';
+import { addDays, DEFAULT_PLANNING_HORIZON_DAYS } from '@pyre/schedule-core';
 import { SECRETS } from './env';
 import {
   ask,
@@ -1056,7 +1056,7 @@ test.describe('the board after the shared-run refactor', { tag: DESKTOP_ONLY_TAG
       expect(body.sessionId).toBe(body.sessions[0].sessionId);
       expect(body.sync).toMatchObject({
         dryRun: false,
-        horizonDays: 21,
+        horizonDays: DEFAULT_PLANNING_HORIZON_DAYS,
         events: expect.any(Number),
         windows: expect.any(Number),
       });
