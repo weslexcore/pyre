@@ -13,6 +13,7 @@ import {
   allowConsole,
   DESKTOP_ONLY_TAG,
   stubJson,
+  stubTurnstile,
   TURNSTILE_SOLVED,
   uniqueEmail,
 } from '@pyre/e2e-utils';
@@ -197,6 +198,42 @@ test.describe('through the real route', () => {
 
     await expect(success(page)).toBeVisible();
     expect(await upstreamRequests(UPSTREAM, (body) => body.email === email)).toHaveLength(0);
+  });
+
+  test('a bot that fills a honeypot is told it worked, and nothing is sent', async ({
+    page,
+  }, testInfo) => {
+    const email = uniqueEmail(testInfo, 'referral-honeypot');
+    await page.goto(`/r/${REFERRAL.code}`);
+
+    const form = await fillClaim(page, { email });
+    await form.locator('input[name="website_url"]').evaluate((input: HTMLInputElement) => {
+      input.value = 'https://spam.example';
+    });
+    await waitForFormReady(form);
+    await form.locator('button[type="submit"]').click();
+
+    await expect(success(page)).toBeVisible();
+    expect(await upstreamRequests(UPSTREAM, (body) => body.email === email)).toHaveLength(0);
+  });
+
+  test.describe('when the security check fails', () => {
+    test.use({ consoleAllowlist: allowConsole(/status of 400/) });
+
+    test('says so and sends nothing', async ({ page }, testInfo) => {
+      // A token the mock siteverify rejects.
+      await stubTurnstile(page, 'forged-token');
+      const email = uniqueEmail(testInfo, 'referral-forged');
+      await page.goto(`/r/${REFERRAL.code}`);
+
+      const form = await fillClaim(page, { email });
+      await waitForFormReady(form);
+      await form.locator('button[type="submit"]').click();
+
+      await expect(error(page)).toHaveText('Security check failed. Please try again.');
+      await expect(success(page)).toBeHidden();
+      expect(await upstreamRequests(UPSTREAM, (body) => body.email === email)).toHaveLength(0);
+    });
   });
 
   test.describe('when the integrations service is down', () => {

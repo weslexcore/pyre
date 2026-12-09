@@ -97,26 +97,47 @@ test('Escape leaves the count as it was', async ({ page, db }, testInfo) => {
 });
 
 test(
-  'dropping to the re-order level tells the admins',
+  'dropping to the re-order level tells the admins, once per drop',
   { tag: DESKTOP_ONLY_TAG },
   async ({ page, db }, testInfo) => {
     const name = uniqueTag(testInfo, 'Electrolytes');
     const id = await seedItem(db, { name, in_stock: 10, reorder_at: 5 });
+    const count = async (in_stock: number) => {
+      const response = await page.request.patch(`/api/admin/inventory?id=${id}`, {
+        data: { in_stock },
+      });
+      expect(response.status()).toBe(200);
+    };
+    // The admin's low-stock alerts for this item. The PATCH awaits the
+    // notifier, so each answer is final when the count returns. A new alert
+    // supersedes the unread old one, so a fresh alert shows as a new row id.
+    const alertsToAdmin = async () => {
+      const { data } = await db
+        .from('staff_notifications')
+        .select('id')
+        .eq('source_id', id)
+        .eq('kind', 'inventory_low')
+        .eq('recipient_email', ADMIN.email);
+      return (data ?? []).map((n) => n.id as string);
+    };
 
-    const response = await page.request.patch(`/api/admin/inventory?id=${id}`, {
-      data: { in_stock: 4 },
-    });
-    expect(response.status()).toBe(200);
+    // Still above the level: nobody is told. Then it crosses: one alert.
+    await count(8);
+    expect(await alertsToAdmin()).toEqual([]);
+    await count(4);
+    const first = await alertsToAdmin();
+    expect(first).toHaveLength(1);
 
-    await expect
-      .poll(async () => {
-        const { data } = await db
-          .from('staff_notifications')
-          .select('recipient_email, kind')
-          .eq('source_id', id);
-        return (data ?? []).map((n) => `${n.kind}:${n.recipient_email}`);
-      })
-      .toContain(`inventory_low:${ADMIN.email}`);
+    // Already low: a further drop is not news, and the alert is left as it was.
+    await count(3);
+    expect(await alertsToAdmin()).toEqual(first);
+
+    // Restocked, then low again: that is news.
+    await count(10);
+    await count(2);
+    const second = await alertsToAdmin();
+    expect(second).toHaveLength(1);
+    expect(second).not.toEqual(first);
   }
 );
 
@@ -193,22 +214,26 @@ test.describe('a manager', () => {
     expect(configure.status()).toBe(200);
 
     await page.getByLabel('Search inventory').fill(name);
+    await expect(row(page, name)).toHaveCount(1);
     // Delete by keyboard, as the menu supports: it focuses its first item on
     // open and closes on any scroll, and a scripted click scrolls the item
     // into view first (on the Pixel profile that closes it). Delete is last,
-    // so ArrowUp wraps to it. Retried as a whole: the row re-renders as the
-    // saved item comes back, which can close a menu opened too early.
+    // so ArrowUp wraps to it. Retried as a whole, up to the row going: the
+    // list revalidates behind its cached copy, and a refetch that lands after
+    // the add re-renders the row, closing a menu opened before it (and
+    // swallowing the Enter meant for Delete).
+    // Deleting asks with the browser's own confirm().
+    page.on('dialog', (dialog) => void dialog.accept());
     await expect(async () => {
+      if ((await row(page, name).count()) === 0) return;
       if (!(await page.getByRole('menuitem', { name: 'Delete' }).isVisible())) {
         await page.getByRole('button', { name: `Options for ${name}` }).click();
       }
       await page.keyboard.press('ArrowUp');
       await expect(page.getByRole('menuitem', { name: 'Delete' })).toBeFocused({ timeout: 2_000 });
-    }).toPass({ timeout: 15_000 });
-    // Deleting asks with the browser's own confirm().
-    page.once('dialog', (dialog) => void dialog.accept());
-    await page.keyboard.press('Enter');
-    await expect(row(page, name)).toHaveCount(0);
+      await page.keyboard.press('Enter');
+      await expect(row(page, name)).toHaveCount(0, { timeout: 5_000 });
+    }).toPass({ timeout: 20_000 });
     await expect
       .poll(async () => (await db.from('inventory').select('id').eq('id', id)).data)
       .toEqual([]);

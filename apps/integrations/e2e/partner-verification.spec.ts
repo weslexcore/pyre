@@ -90,7 +90,7 @@ test.describe('partner verification', { tag: DESKTOP_ONLY_TAG }, () => {
 
     const [pending] = await requestsFor(db, customer.email);
     expect(pending).toMatchObject({ status: 'pending', notified_count: 1 });
-    const { confirm, html } = await deskLinks(customer);
+    const { confirm, deny, html } = await deskLinks(customer);
     expect(html).toContain('8045550142');
 
     const page = await request.get(confirm);
@@ -115,6 +115,37 @@ test.describe('partner verification', { tag: DESKTOP_ONLY_TAG }, () => {
     const again = await request.get(confirm);
     expect(await again.text()).toContain('Already handled');
     expect(await emailsTo(customer.email, 'partner-verified')).toHaveLength(1);
+    expect(await (await request.get(deny)).text()).toContain('Already handled');
+    expect((await requestsFor(db, customer.email))[0].status).toBe('confirmed');
+    expect(await emailsTo(customer.email, 'partner-denied')).toHaveLength(0);
+  });
+
+  test('a customer already in Momence is tagged on their own record, not created again', async ({
+    request,
+    db,
+  }, testInfo) => {
+    const customer = customerFor(testInfo);
+    // On Momence already (a past visitor), with no phone on file.
+    const { id } = await momence.addMember({
+      email: customer.email,
+      firstName: customer.firstName,
+      lastName: customer.lastName,
+    });
+    expect((await submit(request, customer)).status()).toBe(200);
+    const { confirm } = await deskLinks(customer);
+    expect(await (await request.get(confirm)).text()).toContain('Confirmed');
+
+    const [confirmed] = await requestsFor(db, customer.email);
+    expect(confirmed.status).toBe('confirmed');
+    expect(Number(confirmed.momence_member_id)).toBe(id);
+    expect(await momence.member(id)).toMatchObject({
+      phoneNumber: '8045550142',
+      tags: [PARTNER.tagName],
+    });
+    const created = (await upstreamRequests('POST', MEMBERS)).filter((r) =>
+      JSON.stringify(r.body).includes(customer.email)
+    );
+    expect(created).toEqual([]);
   });
 
   test('the partner denies: no tag, and the customer is told', async ({

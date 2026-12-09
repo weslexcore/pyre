@@ -83,6 +83,16 @@ function resendProblem(headers: MockRequest['headers'], email: unknown): MockRes
 }
 
 let emailId = 0;
+/** `batch-fail-once` addresses whose batch has already failed once. */
+const failedOnce = new Set<string>();
+/** `batch-lose-answer-once` addresses whose batch has already lost its answer. */
+const answerLostOnce = new Set<string>();
+/**
+ * Batches Resend took, by Idempotency-Key, as Resend keeps them: the same key
+ * with the same body gets the first answer again and nothing is sent; the same
+ * key with another body is a 409.
+ */
+const batchesByKey = new Map<string, { body: string; json: unknown }>();
 
 await runMockServer({
   port: MOCK_PORT,
@@ -124,10 +134,45 @@ await runMockServer({
           const problem = resendProblem(headers, email);
           if (problem) return problem;
         }
-        return { json: { data: body.map(() => ({ id: `e2e-email-${++emailId}` })) } };
+        const key = headers['idempotency-key'];
+        const taken = typeof key === 'string' ? batchesByKey.get(key) : undefined;
+        if (taken) {
+          return taken.body === JSON.stringify(body)
+            ? { json: taken.json }
+            : {
+                status: 409,
+                json: {
+                  name: 'invalid_idempotent_request',
+                  message: 'Same idempotency key used with a different request payload.',
+                },
+              };
+        }
+        const addresses = body
+          .flatMap((email) => [(email as { to?: unknown }).to].flat())
+          .filter((to): to is string => typeof to === 'string');
+        // A batch with a `batch-fail-once` address in it fails outright the
+        // first time (a Resend outage mid-send); the same batch then succeeds.
+        const marker = body
+          .flatMap((email) => [(email as { to?: unknown }).to].flat())
+          .find((to): to is string => typeof to === 'string' && to.includes('batch-fail-once'));
+        if (marker && !failedOnce.has(marker)) {
+          failedOnce.add(marker);
+          return { status: 500, json: { name: 'application_error', message: 'E2E outage' } };
+        }
+        const json = { data: body.map(() => ({ id: `e2e-email-${++emailId}` })) };
+        if (typeof key === 'string') batchesByKey.set(key, { body: JSON.stringify(body), json });
+        // A batch with a `batch-lose-answer-once` address is taken (and would
+        // be delivered), but the first answer never reaches the app.
+        const lost = addresses.find((to) => to.includes('batch-lose-answer-once'));
+        if (lost && !answerLostOnce.has(lost)) {
+          answerLostOnce.add(lost);
+          return { status: 500, json: { name: 'application_error', message: 'E2E lost answer' } };
+        }
+        return { json };
       },
     },
-    // Audience contacts: the unsubscribe and suppression paths mark them.
+    // The suppression path marks contacts created before the mailing list
+    // moved to Supabase as unsubscribed.
     {
       method: 'PATCH',
       path: /^\/resend\/contacts\/[^/]+$/,

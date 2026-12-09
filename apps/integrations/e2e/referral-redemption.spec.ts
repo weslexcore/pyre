@@ -6,7 +6,7 @@
 
 import type { APIRequestContext } from '@playwright/test';
 import { DESKTOP_ONLY_TAG, uniqueEmail } from '@pyre/e2e-utils';
-import { momence } from './momence';
+import { momence, sessionAround } from './momence';
 import { REFERRAL_TIER } from './partners';
 import {
   ensureReferralTags,
@@ -111,6 +111,45 @@ test.describe('referral redemption', { tag: DESKTOP_ONLY_TAG }, () => {
       expect(await redemptionsFor(db, friend.email)).toEqual([]);
       expect((await momence.member(id))?.tags).toEqual([]);
       expect(await emailsTo(friend.email)).toEqual([]);
+    });
+
+    // Momence's visit counters can lag; the booking history is the
+    // authoritative check behind them.
+    test('someone with a booking but no visits counted yet is turned away', async ({
+      request,
+      db,
+    }, testInfo) => {
+      const referrer = await seedReferrer(db, testInfo);
+      const friend = friendFor(testInfo, 'booked');
+      const { id } = await momence.addMember(friend);
+      const session = await momence.addSession({ name: 'Social', ...sessionAround(60 * 24) });
+      await momence.addBooking({ sessionId: session.id, memberId: id });
+
+      const response = await redeem(request, referrer.code, friend);
+      expect(response.status()).toBe(409);
+      expect(await response.json()).toEqual({ ok: false, result: 'existing-customer' });
+      expect(await redemptionsFor(db, friend.email)).toEqual([]);
+      expect((await momence.member(id))?.tags).toEqual([]);
+    });
+
+    test('someone already on Momence who never booked is tagged on their own record', async ({
+      request,
+      db,
+    }, testInfo) => {
+      const referrer = await seedReferrer(db, testInfo);
+      // A newsletter sign-up, say: on Momence with no bookings.
+      const friend = friendFor(testInfo, 'listed');
+      const { id } = await momence.addMember(friend);
+
+      const response = await redeem(request, referrer.code, friend);
+      expect(response.status(), await response.text()).toBe(200);
+      const [row] = await redemptionsFor(db, friend.email);
+      expect(Number(row.friend_momence_member_id)).toBe(id);
+      expect((await momence.member(id))?.tags).toEqual([REFERRAL_TIER.tagName]);
+      const created = (await upstreamRequests('POST', MEMBERS)).filter((r) =>
+        JSON.stringify(r.body).includes(friend.email)
+      );
+      expect(created).toEqual([]);
     });
 
     test('a switched-off referrer gives nothing', async ({ request, db }, testInfo) => {

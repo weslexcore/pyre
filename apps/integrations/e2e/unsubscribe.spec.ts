@@ -31,3 +31,20 @@ test('a forged link is refused', { tag: DESKTOP_ONLY_TAG }, async ({ request, db
   expect(data).toEqual([]);
   expect(await upstreamRequests('PATCH', `/resend/contacts/${email}`)).toEqual([]);
 });
+
+// Gmail's and Yahoo's one-click unsubscribe (RFC 8058) POSTs to the
+// List-Unsubscribe link every newsletter carries; it never opens the page.
+test('a one-click POST unsubscribes the address', { tag: DESKTOP_ONLY_TAG }, async ({
+  request,
+  db,
+}, testInfo) => {
+  const email = uniqueEmail(testInfo, 'one-click');
+  const response = await request.post(`/api/unsubscribe?token=${tokenFor(email)}`, {
+    form: { 'List-Unsubscribe': 'One-Click' },
+  });
+  expect(response.status()).toBe(200);
+
+  const { data } = await db.from('email_suppressions').select('reason, source').eq('email', email);
+  expect(data).toEqual([{ reason: 'unsubscribe', source: 'unsubscribe-link' }]);
+  await expectUnsubscribeMirrored(email);
+});

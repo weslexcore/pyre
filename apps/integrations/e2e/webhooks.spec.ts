@@ -101,6 +101,38 @@ test.describe('webhooks', { tag: DESKTOP_ONLY_TAG }, () => {
       expect(await checkInsFor(db, booking.id)).toEqual([row]);
     });
 
+    test('a check-in recorded on the floor is left alone', async ({ request, db }, testInfo) => {
+      const guest = await momence.addMember({
+        firstName: 'Gale',
+        lastName: uniqueTag(testInfo, 'Guest'),
+        email: uniqueEmail(testInfo, 'floor-checkin'),
+      });
+      const session = await momence.addSession({ name: 'Social', ...sessionAround(-10) });
+      const booking = await momence.addBooking({ sessionId: session.id, memberId: guest.id });
+      const onTheFloor = new Date(Date.now() - 20 * 60_000).toISOString();
+      await db
+        .from('guest_floor_checkins')
+        .insert({
+          booking_id: String(booking.id),
+          session_id: String(session.id),
+          member_id: String(guest.id),
+          checked_in_at: onTheFloor,
+          updated_by: 'staff@pyresauna.com',
+        })
+        .throwOnError();
+      const [before] = await checkInsFor(db, booking.id);
+
+      // Momence's own check-in arrives later, with a later time.
+      const delivery = momenceDelivery('session-booking-checked-in', {
+        sessionBookingId: booking.id,
+        sessionId: session.id,
+        memberId: guest.id,
+        checkedInAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+      });
+      expect((await request.post(MOMENCE_HOOK, delivery)).status()).toBe(200);
+      expect(await checkInsFor(db, booking.id)).toEqual([before]);
+    });
+
     test("a referred friend's first booking converts the referral and rewards the referrer, once", async ({
       request,
       db,
@@ -252,6 +284,20 @@ test.describe('webhooks', { tag: DESKTOP_ONLY_TAG }, () => {
       await expectUnsubscribeMirrored(email);
     });
 
+    test('a soft bounce does not suppress the address', async ({ request, db }, testInfo) => {
+      const email = uniqueEmail(testInfo, 'soft-bounce');
+      const delivery = resendDelivery({
+        type: 'email.bounced',
+        created_at: new Date().toISOString(),
+        data: { email_id: 'e2e', to: [email], bounce: { type: 'Transient' } },
+      });
+      expect((await request.post('/api/webhooks/resend', delivery)).status()).toBe(200);
+
+      const { data, error } = await db.from('email_suppressions').select('id').eq('email', email);
+      expect(error).toBeNull();
+      expect(data).toEqual([]);
+    });
+
     test('refuses a bad signature', async ({ request }) => {
       const delivery = resendDelivery(
         { type: 'email.bounced', data: { to: ['x@e2e.test'] } },
@@ -281,6 +327,7 @@ test.describe('webhooks', { tag: DESKTOP_ONLY_TAG }, () => {
       'sop-run-expiry',
       'pyre-agent-routines',
       'weekly-shifts',
+      'newsletter-send',
     ];
 
     /**
@@ -341,6 +388,7 @@ test.describe('webhooks', { tag: DESKTOP_ONLY_TAG }, () => {
         expect(jobs[name], name).toMatchObject({ dryRun: true });
       }
       expect(jobs['journey-advance']).toMatchObject({ sent: 0, wouldSend: expect.any(Array) });
+      expect(jobs['newsletter-send']).toMatchObject({ dryRun: true, issues: expect.any(Array) });
     });
 
     test('partner maintenance expires a request nobody answered, and tells the customer', async ({
