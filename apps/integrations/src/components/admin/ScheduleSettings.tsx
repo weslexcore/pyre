@@ -8,6 +8,7 @@
 //                      far ahead shifts are planned and how far they are locked
 //   Duties           — the jobs handed out on and off shift, and who is trained
 //   Employee actions — what staff may ask for themselves
+//   Pay              — overtime (special-day pay is set on each special day)
 //
 // Schedule managers edit the opening hours and duties. The rest has always
 // been admin-only (each route checks requireAdmin); a manager who isn't an
@@ -47,6 +48,7 @@ const SECTIONS = [
   { id: 'hours', label: 'Hours & shifts' },
   { id: 'duties', label: 'Duties' },
   { id: 'employee-actions', label: 'Employee actions' },
+  { id: 'pay', label: 'Pay' },
 ] as const;
 
 const headingClass = 'font-mono text-sm font-bold uppercase tracking-wide text-white/80';
@@ -160,7 +162,7 @@ export function ScheduleSettings({ isAdmin }: { isAdmin: boolean }) {
         description="When you are open, the shifts that staff it, special days like closures and Payday, and how far ahead the schedule is planned and locked."
       >
         <div id="opening-hours" className="scroll-mt-24">
-          <OpeningHours />
+          <OpeningHours isAdmin={isAdmin} />
         </div>
         {isAdmin ? (
           <>
@@ -278,7 +280,163 @@ export function ScheduleSettings({ isAdmin }: { isAdmin: boolean }) {
           <AdminsOnly what="Employee actions" />
         )}
       </Section>
+
+      <Section
+        id="pay"
+        title="Pay"
+        description="Hours that pay more than each person's own rate, as the timesheet, insights and labor cost price them. Holidays and other special days get their own pay on the special day itself (Hours & shifts, above)."
+      >
+        {isAdmin ? <OvertimeSettings /> : <AdminsOnly what="Pay settings" />}
+      </Section>
     </div>
+  );
+}
+
+interface Overtime {
+  enabled: boolean;
+  afterHours: number;
+  mode: 'multiplier' | 'rate';
+  value: number;
+}
+
+interface OvertimeDraft {
+  enabled: boolean;
+  afterHours: string;
+  mode: Overtime['mode'];
+  value: string;
+}
+
+const PAY_SETTINGS_URL = '/api/admin/pay-settings';
+
+const overtimeDraft = (o: Overtime): OvertimeDraft => ({
+  enabled: o.enabled,
+  afterHours: String(o.afterHours),
+  mode: o.mode,
+  value: String(o.value),
+});
+
+/** Weekly overtime: on or off, the threshold, and a multiplier or a set rate. */
+function OvertimeSettings() {
+  const res = useCachedJson<{ overtime?: Overtime; error?: string }>(PAY_SETTINGS_URL);
+  const saved = res.data?.overtime ?? null;
+  const [draft, setDraft] = useState<OvertimeDraft | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (saved && !draft) setDraft(overtimeDraft(saved));
+  }, [saved, draft]);
+
+  if (!draft) {
+    return (
+      <Card title="Overtime">
+        <p className={helpClass}>{res.error ?? res.data?.error ?? 'Loading…'}</p>
+      </Card>
+    );
+  }
+
+  const dirty =
+    !saved ||
+    draft.enabled !== saved.enabled ||
+    Number(draft.afterHours) !== saved.afterHours ||
+    draft.mode !== saved.mode ||
+    Number(draft.value) !== saved.value;
+
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const body = await sendJson<{ overtime: Overtime }>(PAY_SETTINGS_URL, 'PUT', {
+        enabled: draft.enabled,
+        afterHours: Number(draft.afterHours),
+        mode: draft.mode,
+        value: Number(draft.value),
+      });
+      res.setData({ overtime: body.overtime });
+      setDraft(overtimeDraft(body.overtime));
+      invalidateJson('/api/admin/schedule-board');
+      setNotice('Saved. The timesheet and insights price every week with it, past weeks included.');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not save overtime');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const multiplier = draft.mode === 'multiplier';
+  return (
+    <Card
+      title="Overtime"
+      description="Hours a person works past the threshold in a Monday–Sunday week (stipend hours count) pay more. A multiplier applies to each person's own rate; a set rate never lowers anyone's pay. Founders on $0 stay at $0. An overtime hour on a special day with its own pay gets whichever rate is higher, not both."
+    >
+      {error && <ErrorBanner>{error}</ErrorBanner>}
+      <label className="flex items-center gap-2 font-mono text-xs text-white/70">
+        <input
+          type="checkbox"
+          checked={draft.enabled}
+          disabled={busy}
+          onChange={(e) => setDraft({ ...draft, enabled: e.target.checked })}
+        />
+        Pay overtime
+      </label>
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="font-mono text-xs text-white/70">
+          <span className="block">After this many hours a week</span>
+          <input
+            type="number"
+            min={0.5}
+            max={80}
+            step={0.5}
+            inputMode="decimal"
+            className={`${inputClass} w-24`}
+            disabled={busy || !draft.enabled}
+            value={draft.afterHours}
+            onChange={(e) => setDraft({ ...draft, afterHours: e.target.value })}
+          />
+        </label>
+        <label className="font-mono text-xs text-white/70">
+          <span className="block">Pay</span>
+          <select
+            className={inputClass}
+            disabled={busy || !draft.enabled}
+            value={draft.mode}
+            onChange={(e) => {
+              const mode = e.target.value as Overtime['mode'];
+              setDraft({ ...draft, mode, value: mode === 'multiplier' ? '1.5' : '' });
+            }}
+          >
+            <option value="multiplier">Multiplier of each rate</option>
+            <option value="rate">Set hourly rate</option>
+          </select>
+        </label>
+        <label className="font-mono text-xs text-white/70">
+          <span className="block">{multiplier ? 'Times their rate' : 'Dollars an hour'}</span>
+          <input
+            type="number"
+            min={multiplier ? 1 : 0.01}
+            max={multiplier ? 5 : 9999.99}
+            step={multiplier ? 0.05 : 0.25}
+            inputMode="decimal"
+            className={`${inputClass} w-24`}
+            disabled={busy || !draft.enabled}
+            placeholder={multiplier ? '1.5' : '30.00'}
+            value={draft.value}
+            onChange={(e) => setDraft({ ...draft, value: e.target.value })}
+          />
+        </label>
+        <button
+          type="button"
+          className={buttonClass}
+          disabled={busy || !dirty || draft.afterHours === '' || draft.value === ''}
+          onClick={() => void save()}
+        >
+          {busy ? 'Saving…' : 'Save overtime'}
+        </button>
+      </div>
+      {notice && <p className="font-mono text-xs text-[var(--pyre-gold)]">{notice}</p>}
+    </Card>
   );
 }
 

@@ -9,6 +9,7 @@ export * from "./insights";
 export * from "./labels";
 export * from "./leads";
 export * from "./on-call";
+export * from "./pay";
 export * from "./payday";
 export * from "./repeats";
 export * from "./rest";

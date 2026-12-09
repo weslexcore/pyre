@@ -12,7 +12,7 @@
 
 import {
   addDays,
-  amountsDue,
+  applyPay,
   applyStipends,
   type ConsistencyRow,
   completedWeekStarts,
@@ -40,6 +40,7 @@ import {
   type SubRequestRow,
 } from '@/lib/db';
 import { dbError, json } from '@/lib/http/route';
+import { loadPayRules } from '@/lib/schedule/pay-rules';
 
 export const prerender = false;
 
@@ -184,6 +185,11 @@ export const GET: APIRoute = async ({ cookies, url }) => {
   const forecastEnd = addDays(currentPeriodStart, 27);
   const rangeEnd = displayEnd > forecastEnd ? displayEnd : forecastEnd;
 
+  // Overtime and special-day pay price the cost figures like the timesheet.
+  // (Caught here so an early return below never leaves a rejection unhandled.)
+  const payRulesPromise = loadPayRules(db, rangeStart, rangeEnd).catch((e: unknown) =>
+    e instanceof Error ? e : new Error('Could not load pay rules')
+  );
   const [staffRes, shiftsRes, stipendsRes, stipendOverridesRes] = await Promise.all([
     db.from('staff').select('*').order('display_name'),
     db
@@ -248,15 +254,18 @@ export const GET: APIRoute = async ({ cookies, url }) => {
     rangeEnd
   );
   const rates = payRatesOf(staff);
+  const payRules = await payRulesPromise;
+  if (payRules instanceof Error) return json({ error: payRules.message }, 500);
+  const priced = applyPay(withStipends, rates, payRules);
   const openHours = openHoursByWeek(shifts);
 
   // Chart weeks stay inside the selected window; the wider fetch exists only
   // for the always-on forecast tiles (periods below).
   const displaySet = new Set(displayWeekStarts);
-  const weeks: InsightsWeek[] = withStipends
+  const weeks: InsightsWeek[] = priced
     .filter((week) => displaySet.has(week.weekStart))
     .map((week) => {
-      const cost = amountsDue(week.byStaff, rates).total;
+      const cost = week.pay?.total ?? 0;
       const founderHours = (week.founderShare ?? 0) * week.total;
       const open = openHours[week.weekStart] ?? 0;
       return {
@@ -272,12 +281,12 @@ export const GET: APIRoute = async ({ cookies, url }) => {
       };
     });
 
-  const periods: InsightsPeriod[] = groupIntoPayPeriods(withStipends).map((p) => ({
+  const periods: InsightsPeriod[] = groupIntoPayPeriods(priced).map((p) => ({
     periodStart: p.periodStart,
     periodEnd: p.periodEnd,
     payday: p.payday,
     total: p.total,
-    cost: amountsDue(p.byStaff, rates).total,
+    cost: p.pay?.total ?? 0,
     founderShare: p.founderShare,
     weekCount: p.weekCount,
     status:

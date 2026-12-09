@@ -2,6 +2,8 @@
 // date and by week, plus the sheet's "% founders" coverage metric. Weeks run
 // Monday–Sunday. Pure functions, pinned down in hours.test.ts.
 
+import type { PeriodPay, WeekPay } from './pay';
+import { sumPay } from './pay';
 import type { StaffRow, ShiftAssignmentRow } from './types';
 import { timeToMinutes } from './availability';
 
@@ -43,6 +45,8 @@ export interface WeekHours {
    * already included in byStaff/total, kept separately for display.
    */
   stipendByStaff?: Record<string, number>;
+  /** The week priced with overtime and special-day pay, set by applyPay() (pay.ts). */
+  pay?: WeekPay;
 }
 
 /**
@@ -157,6 +161,8 @@ export interface PayPeriod {
   weekCount: number;
   /** Stipend portion of byStaff, present when any input week carried one. */
   stipendByStaff?: Record<string, number>;
+  /** Sum of the weeks' pay, present when the input weeks were priced (applyPay). */
+  pay?: PeriodPay;
 }
 
 /** Monday starting the bi-weekly pay period containing `date`. */
@@ -213,6 +219,9 @@ export function groupIntoPayPeriods(weeks: WeekHours[], anchor = PAY_PERIOD_ANCH
         founderShare: total > 0 ? founderHours / total : null,
         weekCount: periodWeeks.length,
         ...(stipendByStaff !== undefined ? { stipendByStaff } : {}),
+        ...(periodWeeks.some((w) => w.pay)
+          ? { pay: sumPay(periodWeeks.flatMap((w) => (w.pay ? [w.pay] : []))) }
+          : {}),
       };
     });
 }

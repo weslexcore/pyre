@@ -31,7 +31,6 @@
 
 import {
   addDays,
-  amountsDue,
   applyStipends,
   assignmentHours,
   busyIntervalOn,
@@ -42,6 +41,8 @@ import {
   dutyLabel,
   type HoursChangeRequestRow,
   offShiftOccurrences,
+  type PayRules,
+  priceWeek,
   rollupHours,
   type ShiftAssignmentRow,
   type ShiftRequestRow,
@@ -66,6 +67,7 @@ import { normalizeEmail } from '@/lib/email/address';
 import type { ChangeEntityType, ScheduleChangeRow } from '@/lib/schedule/change-log';
 import { loadScheduleEventDates } from '@/lib/schedule/core-hours';
 import { loadDutyCatalog, loadDutyTrainingRows } from '@/lib/schedule/duties';
+import { loadPayRules } from '@/lib/schedule/pay-rules';
 
 export const SCHEDULE_HREF = '/admin/schedule';
 export const TIMESHEET_HREF = '/admin/schedule/timesheet';
@@ -947,6 +949,8 @@ interface TimesheetRows {
   assignments: Array<{ assignment: ShiftAssignmentRow; shiftDate: string }>;
   stipends: StaffStipendRow[];
   overrides: StipendOverrideRow[];
+  /** Overtime and special-day pay; absent = every hour at the base rate. */
+  payRules?: PayRules;
 }
 
 /** Hours by Monday week per person, with stipends and (where visible) pay. Pure. */
@@ -987,20 +991,37 @@ export function shapeTimesheet(
 
   const people = new Map<
     string,
-    { hours: number; stipendHours: number; shifts: number; pay: number | null }
+    {
+      hours: number;
+      stipendHours: number;
+      shifts: number;
+      pay: number | null;
+      overtimeHours: number;
+      specialDayHours: number;
+    }
   >();
   const shapedWeeks = weeks.map((week) => {
-    const due = amountsDue(week.byStaff, rates);
+    const due = priceWeek(week, rates, rows.payRules ?? { overtime: null, days: {} });
     const rowsOut = Object.entries(week.byStaff)
       .map(([staffId, hours]) => {
         const stipendHours = week.stipendByStaff?.[staffId] ?? 0;
         const shifts = shiftsByWeekStaff.get(`${week.weekStart}|${staffId}`) ?? 0;
-        const pay = staffId in due.byStaff ? due.byStaff[staffId] : null;
-        const total = people.get(staffId) ?? { hours: 0, stipendHours: 0, shifts: 0, pay: null };
+        const priced = due.byStaff[staffId];
+        const pay = priced ? priced.amount : null;
+        const total = people.get(staffId) ?? {
+          hours: 0,
+          stipendHours: 0,
+          shifts: 0,
+          pay: null,
+          overtimeHours: 0,
+          specialDayHours: 0,
+        };
         total.hours += hours;
         total.stipendHours += stipendHours;
         total.shifts += shifts;
         if (pay !== null) total.pay = (total.pay ?? 0) + pay;
+        total.overtimeHours += priced?.overtimeHours ?? 0;
+        total.specialDayHours += priced?.specialDayHours ?? 0;
         people.set(staffId, total);
         return {
           person: name.id(staffId),
@@ -1009,6 +1030,8 @@ export function shapeTimesheet(
           shifts,
           stipendHours: stipendHours > 0 ? round1(stipendHours) : undefined,
           pay: pay ?? undefined,
+          overtimeHours: priced?.overtimeHours ? round1(priced.overtimeHours) : undefined,
+          specialDayHours: priced?.specialDayHours ? round1(priced.specialDayHours) : undefined,
         };
       })
       .sort((a, b) => b.hours - a.hours);
@@ -1048,6 +1071,8 @@ export function shapeTimesheet(
         shifts: t.shifts,
         stipendHours: t.stipendHours > 0 ? round1(t.stipendHours) : undefined,
         pay: t.pay !== null ? round2(t.pay) : undefined,
+        overtimeHours: t.overtimeHours > 0 ? round1(t.overtimeHours) : undefined,
+        specialDayHours: t.specialDayHours > 0 ? round1(t.specialDayHours) : undefined,
         payRate: rates[staffId],
       }))
       .sort((a, b) => b.hours - a.hours),
@@ -1090,7 +1115,7 @@ export async function scheduleTimesheetForAgent(
   // Whole Monday–Sunday weeks, like the timesheet.
   const window = { from: weekStartOf(raw.from), to: addDays(weekStartOf(raw.to), 6) };
 
-  const [shiftsRes, stipendsRes, overridesRes, specialDays] = await Promise.all([
+  const [shiftsRes, stipendsRes, overridesRes, specialDays, payRules] = await Promise.all([
     db
       .from('shifts')
       .select('id, shift_date')
@@ -1102,6 +1127,9 @@ export async function scheduleTimesheetForAgent(
     db.from('stipend_overrides').select('*'),
     // Paydays are the Payday label's dates (the schedule settings' special days).
     loadScheduleEventDates(db, window.from, addDays(window.to, 28)).catch(() => []),
+    // Overtime and special-day pay; a failed read fails the tool rather than
+    // quoting base-rate pay as if it were the real amount.
+    loadPayRules(db, window.from, window.to),
   ]);
   for (const res of [shiftsRes, stipendsRes, overridesRes]) {
     if (res.error) throw new Error(res.error.message);
@@ -1131,7 +1159,7 @@ export async function scheduleTimesheetForAgent(
         ? 'Everyone’s hours and pay.'
         : 'Everyone’s hours; pay only for their own (other people’s pay needs timesheet access).'
       : 'Only their own hours and pay.',
-    note: 'Scheduled hours from live (non-draft) assignments on active shifts, Monday–Sunday weeks, plus stipend hours. Pay is hours × hourly rate, before tax.',
+    note: 'Scheduled hours from live (non-draft) assignments on active shifts, Monday–Sunday weeks, plus stipend hours. Pay is hours × hourly rate, before tax, with overtime (hours past the weekly threshold) and special-day pay (holidays and other special days with a pay rule) at their higher rates; overtimeHours and specialDayHours say how many hours were paid that way.',
     ...shapeTimesheet(
       {
         assignments: assignments.map((a) => ({
@@ -1140,6 +1168,7 @@ export async function scheduleTimesheetForAgent(
         })),
         stipends: (stipendsRes.data ?? []) as StaffStipendRow[],
         overrides: (overridesRes.data ?? []) as StipendOverrideRow[],
+        payRules,
       },
       staff,
       viewer,

@@ -7,9 +7,12 @@
 // Each day can also hold shift slots: the exact shifts to run that day (time,
 // head count, the people who usually work it). A day with slots gets its
 // shifts from them instead of from padding its hours.
+// Admins can also give a special day a pay rule (a multiplier or a set
+// hourly rate) for hours worked on it; the timesheet prices those hours.
 
 import {
   type CoreHoursRule,
+  describePayRule,
   describeRepeat,
   formatClock,
   nextOccurrence,
@@ -97,7 +100,7 @@ function fmtDate(date: string): string {
   });
 }
 
-export function OpeningHours() {
+export function OpeningHours({ isAdmin = false }: { isAdmin?: boolean }) {
   const { data, error: loadError, setData } = useCachedJson<HoursState>(API);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -206,6 +209,7 @@ export function OpeningHours() {
                   <li key={event.id} className="py-2">
                     <EventForm
                       event={event}
+                      isAdmin={isAdmin}
                       busy={busy}
                       onCancel={() => setEditingEvent(null)}
                       onSave={async (fields) => {
@@ -243,6 +247,11 @@ export function OpeningHours() {
                         needs {event.staffNeeded}
                       </span>
                     )}
+                    {event.pay && (
+                      <span className="ml-2 font-mono text-xs text-[var(--pyre-gold)]">
+                        pays {describePayRule(event.pay)}
+                      </span>
+                    )}
                     {repeat && (
                       <span className="block font-mono text-xs text-white/50">
                         Repeats {repeat}
@@ -273,7 +282,11 @@ export function OpeningHours() {
           </ul>
         )}
         <div className="border-t border-white/10 pt-3">
-          <EventForm busy={busy} onSave={(fields) => post({ action: 'create-event', ...fields })} />
+          <EventForm
+            isAdmin={isAdmin}
+            busy={busy}
+            onSave={(fields) => post({ action: 'create-event', ...fields })}
+          />
         </div>
       </section>
     </div>
@@ -485,11 +498,13 @@ type Repeat = 'none' | 'week' | 'month' | 'year';
 /** The add form, or, given `event`, the same form editing that special day in place. */
 function EventForm({
   event,
+  isAdmin,
   busy,
   onSave,
   onCancel,
 }: {
   event?: ScheduleEvent;
+  isAdmin: boolean;
   busy: boolean;
   onSave: (fields: Record<string, unknown>) => Promise<boolean>;
   onCancel?: () => void;
@@ -515,6 +530,10 @@ function EventForm({
   const [businessDayRule, setBusinessDayRule] = useState<'none' | 'before' | 'after'>(
     r?.businessDayRule ?? 'none'
   );
+  const [payMode, setPayMode] = useState<'none' | 'multiplier' | 'rate'>(
+    event?.pay?.mode ?? 'none'
+  );
+  const [payValue, setPayValue] = useState(event?.pay ? String(event.pay.value) : '');
 
   const timed = kind === 'open' || !allDay;
   const shownColor = color ?? eventColor({ kind, color: null });
@@ -532,6 +551,10 @@ function EventForm({
       endsAt: timed ? endsAt : null,
       staffNeeded: kind === 'open' && staffNeeded !== '' ? Number(staffNeeded) : null,
       color,
+      // Only admins send pay; the route keeps the saved pay on anyone else's edit.
+      ...(isAdmin
+        ? { pay: payMode === 'none' ? null : { mode: payMode, value: Number(payValue) } }
+        : {}),
       repeat:
         repeat === 'none'
           ? null
@@ -638,6 +661,51 @@ function EventForm({
         )}
       </div>
 
+      {isAdmin && (
+        <div className="flex flex-wrap items-end gap-2">
+          <label>
+            <span className={microLabelClass}>Pay for hours worked that day</span>
+            <select
+              className={compactSelectClass}
+              value={payMode}
+              onChange={(e) => {
+                const mode = e.target.value as 'none' | 'multiplier' | 'rate';
+                setPayMode(mode);
+                setPayValue(mode === 'multiplier' ? '1.5' : '');
+              }}
+            >
+              <option value="none">Normal pay</option>
+              <option value="multiplier">Multiplier of each rate</option>
+              <option value="rate">Set hourly rate</option>
+            </select>
+          </label>
+          {payMode !== 'none' && (
+            <>
+              <label>
+                <span className={microLabelClass}>
+                  {payMode === 'multiplier' ? 'Times their rate' : 'Dollars an hour'}
+                </span>
+                <input
+                  type="number"
+                  min={payMode === 'multiplier' ? 1 : 0.01}
+                  max={payMode === 'multiplier' ? 5 : 9999.99}
+                  step={payMode === 'multiplier' ? 0.05 : 0.25}
+                  inputMode="decimal"
+                  className={`${compactInputClass} w-24`}
+                  placeholder={payMode === 'multiplier' ? '1.5' : '30.00'}
+                  value={payValue}
+                  onChange={(e) => setPayValue(e.target.value)}
+                />
+              </label>
+              <span className="pb-2 font-mono text-xs text-white/40">
+                {payMode === 'rate' ? 'Anyone paid more keeps their own rate. ' : ''}
+                Founders on $0 stay at $0. Overtime that day pays whichever rate is higher.
+              </span>
+            </>
+          )}
+        </div>
+      )}
+
       <label className="block">
         <span className={microLabelClass}>Notes (optional)</span>
         <input
@@ -740,7 +808,9 @@ function EventForm({
           <button
             type="button"
             className={goldButtonClass}
-            disabled={busy || !date || !title.trim()}
+            disabled={
+              busy || !date || !title.trim() || (isAdmin && payMode !== 'none' && payValue === '')
+            }
             onClick={() => void submit()}
           >
             {event ? 'Save' : 'Add'}

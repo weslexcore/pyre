@@ -9,6 +9,7 @@ import {
   addDays,
   type DutyAssignmentRow,
   HOURS_CHANGE_LOOKBACK_DAYS,
+  type PayRules,
   type ScheduleEvent,
   utcToEastern,
 } from '@pyre/schedule-core';
@@ -38,6 +39,7 @@ import {
 } from '@/lib/db';
 import { dbError, json } from '@/lib/http/route';
 import { loadScheduleEventDates } from '@/lib/schedule/core-hours';
+import { loadPayRules } from '@/lib/schedule/pay-rules';
 import { getScheduleSettings, type ScheduleSettings } from '@/lib/schedule/settings';
 import { loadSwapCandidates, type SwapCandidate } from '@/lib/schedule/swap';
 
@@ -136,6 +138,13 @@ export interface ScheduleBoardPayload {
    * Everyone sees them — a closure is news to the whole crew.
    */
   scheduleEvents: ScheduleEvent[];
+  /**
+   * Overtime and the special-day pay rules for the dates in range, so the
+   * timesheet prices hours the way payroll pays them. Rules, not anyone's
+   * pay: shipped to everyone. Null when they couldn't be read (the timesheet
+   * then warns that amounts are at base rates).
+   */
+  payRules: PayRules | null;
   /**
    * Who does each off-shift duty (fill the carboys, weigh the propane) on the
    * days in range. Everyone sees them, like the shift crews. Days a duty runs
@@ -290,6 +299,11 @@ export const GET: APIRoute = async ({ cookies, url }) => {
   const scheduleEventsPromise = loadScheduleEventDates(db, start, end).catch((error: unknown) => {
     console.warn('[schedule-board] schedule events unavailable:', error);
     return [] as ScheduleEvent[];
+  });
+
+  const payRulesPromise = loadPayRules(db, start, end).catch((error: unknown) => {
+    console.warn('[schedule-board] pay rules unavailable:', error);
+    return null;
   });
 
   const [
@@ -539,6 +553,7 @@ export const GET: APIRoute = async ({ cookies, url }) => {
     pendingRequestCount,
     settings,
     scheduleEvents: await scheduleEventsPromise,
+    payRules: await payRulesPromise,
     dutyAssignments: (dutyRes.data ?? []) as DutyAssignmentRow[],
     neighborAssignments,
   };

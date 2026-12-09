@@ -14,6 +14,7 @@
 import { dayOfWeek, minutesToTime, timeToMinutes } from './availability';
 import { DOW_LABELS } from './constants';
 import { addDays } from './hours';
+import { describePayRule, type PayRule, parsePayRule } from './pay';
 import type { CoverageEvent } from './windows';
 
 export interface CoreHoursRule {
@@ -74,6 +75,8 @@ export interface ScheduleEvent {
   color?: ScheduleEventColor | null;
   /** Null = this date only. */
   repeat?: EventRepeat | null;
+  /** Extra pay for hours worked on the days it lands on (pay.ts); null = normal pay. */
+  pay?: PayRule | null;
 }
 
 /** What a core hours span is called in shift notes when it has no label. */
@@ -262,10 +265,11 @@ export function describeScheduleEvent(event: ScheduleEvent): string {
   const verb = event.kind === 'open' ? 'Open' : event.kind === 'closed' ? 'Closed' : 'Label';
   const staff =
     event.kind === 'open' && event.staffNeeded !== null ? `, needs ${event.staffNeeded}` : '';
+  const pay = event.pay ? `, pays ${describePayRule(event.pay)}` : '';
   const repeat = describeRepeat(event);
   return repeat
-    ? `${verb} ${when}: ${event.title}${staff} (repeats ${repeat})`
-    : `${event.date} ${verb} ${when}: ${event.title}${staff}`;
+    ? `${verb} ${when}: ${event.title}${staff}${pay} (repeats ${repeat})`
+    : `${event.date} ${verb} ${when}: ${event.title}${staff}${pay}`;
 }
 
 // --- Parsing (shared by the API routes and the agent proposals) ---
@@ -370,7 +374,9 @@ export function parseScheduleEventInput(raw: unknown): Omit<ScheduleEvent, 'id'>
   }
   const repeat = parseRepeat(body.repeat, date);
   if (typeof repeat === 'string') return repeat;
-  return { date, kind, startsAt, endsAt, title, staffNeeded, notes, color, repeat };
+  const pay = parsePayRule(body.pay);
+  if (typeof pay === 'string') return pay;
+  return { date, kind, startsAt, endsAt, title, staffNeeded, notes, color, repeat, pay };
 }
 
 /** A repeat from an API body: null / absent for none, else { unit, every?, daysOfMonth?, until?, businessDayRule? }. */
