@@ -8,6 +8,7 @@ import type { APIRoute } from 'astro';
 import { requireAdmin } from '@/lib/auth/admin';
 import { getDb } from '@/lib/db';
 import { dbError, json } from '@/lib/http/route';
+import { steersFromJson } from '@/lib/knowledge/history';
 import { trailFromJson } from '@/lib/knowledge/trail';
 import { getPeopleNames } from '@/lib/sops/people';
 
@@ -32,6 +33,7 @@ export interface KnowledgeQueryRow {
   answer: string | null;
   tool_calls: Array<{ tool: string; input: Record<string, unknown> }>;
   trail: unknown;
+  steers: unknown;
   status: 'pending' | 'answered' | 'failed' | 'cancelled';
   error: string | null;
   asked_at: string;
@@ -56,7 +58,7 @@ export const GET: APIRoute = async ({ cookies, request }) => {
   let query = db
     .from('knowledge_queries')
     .select(
-      'id, session_id, turn_id, asked_by, viewer_scope, question, answer, tool_calls, trail, status, error, asked_at, answered_at'
+      'id, session_id, turn_id, asked_by, viewer_scope, question, answer, tool_calls, trail, steers, status, error, asked_at, answered_at'
     )
     .order('asked_at', { ascending: false })
     .limit(limit + 1);
@@ -67,7 +69,11 @@ export const GET: APIRoute = async ({ cookies, request }) => {
   if (error) return dbError(error);
 
   const rows = (data ?? []) as KnowledgeQueryRow[];
-  const page = rows.slice(0, limit).map((row) => ({ ...row, trail: trailFromJson(row.trail) }));
+  const page = rows.slice(0, limit).map((row) => ({
+    ...row,
+    trail: trailFromJson(row.trail),
+    steers: steersFromJson(row.steers),
+  }));
   const people = await getPeopleNames(page.map((r) => r.asked_by));
 
   // Everyone who has asked, for the filter — distinct askers over the log.

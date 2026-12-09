@@ -6,10 +6,12 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const postAgentApi = vi.fn(async (_path: string, _body: Record<string, unknown>) => ({
+const postAgentApi = vi.fn(
+  async (_path: string, _body: Record<string, unknown>, _signal?: AbortSignal) => ({
   status: 200,
   body: { ok: true } as Record<string, unknown>,
-}));
+})
+);
 vi.mock('../agent/lib/api', () => ({ postAgentApi }));
 
 const { areaOf } = await import('../agent/lib/knowledge/boards');
@@ -53,13 +55,18 @@ describe('schedule reads', () => {
   });
 
   it('go to /api/agent/pyre as the person in the scope', async () => {
-    await getScheduleRequests(EMPLOYEE, { status: 'decided', person: 'me' });
-    expect(postAgentApi).toHaveBeenCalledWith('/api/agent/pyre', {
-      email: 'sam@pyresauna.com',
-      sessionId: null,
-      op: 'schedule_requests',
-      input: { status: 'decided', person: 'me' },
-    });
+    const signal = new AbortController().signal;
+    await getScheduleRequests(EMPLOYEE, { status: 'decided', person: 'me' }, signal);
+    expect(postAgentApi).toHaveBeenCalledWith(
+      '/api/agent/pyre',
+      {
+        email: 'sam@pyresauna.com',
+        sessionId: null,
+        op: 'schedule_requests',
+        input: { status: 'decided', person: 'me' },
+      },
+      signal
+    );
   });
 
   it('need no manage grant for the reads', async () => {

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  cancelEveTurn,
   classifyTailEvent,
   countEveSessionEvents,
   firstEventLine,
@@ -84,6 +85,67 @@ describe('sendEveFollowUp', () => {
     expect(await sent).toEqual({ ok: true });
     expect(fetch).toHaveBeenCalledTimes(2);
     vi.useRealTimers();
+  });
+});
+
+describe('sendEveFollowUp turn policy', () => {
+  const config = { baseUrl: 'https://agents.test', channelSecret: 'secret' };
+  afterEach(() => vi.restoreAllMocks());
+
+  it('sends turnPolicy only when asked, so a plain follow-up keeps the channel default', async () => {
+    const fetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () => new Response('{"ok":true}', { status: 202 }));
+    await sendEveFollowUp(config, 'sess_1', 'Only upstairs', { turnPolicy: 'steer' });
+    await sendEveFollowUp(config, 'sess_1', 'Next question');
+    const bodies = fetch.mock.calls.map(([, init]) =>
+      JSON.parse((init as RequestInit).body as string)
+    );
+    expect(bodies).toEqual([
+      { message: 'Only upstairs', turnPolicy: 'steer' },
+      { message: 'Next question' },
+    ]);
+  });
+});
+
+describe('cancelEveTurn', () => {
+  const config = { baseUrl: 'https://agents.test', channelSecret: 'secret' };
+  afterEach(() => vi.restoreAllMocks());
+
+  it('posts the observed turn to the cancel route, never background tasks', async () => {
+    const fetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(
+        Response.json({ ok: true, sessionId: 'sess_1', status: 'accepted' }, { status: 202 })
+      );
+    expect(await cancelEveTurn(config, 'sess_1', 'turn-4')).toEqual({
+      ok: true,
+      status: 'accepted',
+    });
+    const [url, init] = fetch.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('https://agents.test/eve/v1/session/sess_1/cancel');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body as string)).toEqual({ turnId: 'turn-4' });
+  });
+
+  it('treats no active turn as success', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      Response.json({ ok: true, status: 'no_active_turn' }, { status: 200 })
+    );
+    expect(await cancelEveTurn(config, 'sess_1')).toEqual({ ok: true, status: 'no_active_turn' });
+  });
+
+  it('reports a refusal or a network failure', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response('nope', { status: 500 }));
+    expect(await cancelEveTurn(config, 'sess_1', 'turn-1')).toEqual({
+      ok: false,
+      detail: 'HTTP 500: nope',
+    });
+    vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new Error('offline'));
+    expect(await cancelEveTurn(config, 'sess_1', 'turn-1')).toEqual({
+      ok: false,
+      detail: 'offline',
+    });
   });
 });
 

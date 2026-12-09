@@ -165,6 +165,57 @@ describe('reduceStreamEvent', () => {
     });
   });
 
+  it('names the turn when it starts and carries its id to the boundary', () => {
+    const state = createStreamReducerState();
+    expect(
+      reduceStreamEvent({ type: 'turn.started', data: { turnId: 'turn-7' } }, 1, state)
+    ).toEqual({ type: 'turn', turnId: 'turn-7' });
+    expect(reduceStreamEvent({ type: 'session.waiting' }, 4, state)).toEqual({
+      type: 'done',
+      status: 'waiting',
+      nextIndex: 4,
+      turnId: 'turn-7',
+    });
+  });
+
+  it('picks the turn id up from any turn-scoped event when the stream starts mid-turn', () => {
+    const state = createStreamReducerState();
+    reduceStreamEvent(
+      { type: 'message.appended', data: { turnId: 'turn-3', messageDelta: 'Hi' } },
+      12,
+      state
+    );
+    expect(reduceStreamEvent({ type: 'turn.failed', data: { message: 'x' } }, 13, state)).toEqual({
+      type: 'done',
+      status: 'failed',
+      nextIndex: 13,
+      turnId: 'turn-3',
+      error: 'x',
+    });
+  });
+
+  it('ends a stopped turn as cancelled on the waiting event that follows it', () => {
+    const state = createStreamReducerState();
+    reduceStreamEvent({ type: 'turn.started', data: { turnId: 'turn-2' } }, 1, state);
+    reduceStreamEvent({ type: 'message.appended', data: { messageDelta: 'Half an' } }, 2, state);
+    // Not done yet: eve's session.waiting is the turn's real boundary.
+    expect(
+      reduceStreamEvent({ type: 'turn.cancelled', data: { turnId: 'turn-2' } }, 3, state)
+    ).toBeNull();
+    expect(reduceStreamEvent({ type: 'session.waiting' }, 4, state)).toEqual({
+      type: 'done',
+      status: 'cancelled',
+      nextIndex: 4,
+      turnId: 'turn-2',
+    });
+    // The next turn starts clean.
+    reduceStreamEvent({ type: 'turn.started', data: { turnId: 'turn-3' } }, 5, state);
+    expect(reduceStreamEvent({ type: 'session.waiting' }, 6, state)).toMatchObject({
+      status: 'waiting',
+      turnId: 'turn-3',
+    });
+  });
+
   it('ignores everything else', () => {
     expect(
       reduceStreamEvent({ type: 'reasoning.appended', data: { reasoningSoFar: 'hmm' } }, 1)
@@ -230,6 +281,24 @@ describe('catchUpEvent', () => {
     expect(out[2]).toEqual([
       { type: 'message', text: 'Old answer', finishReason: 'stop' },
       { type: 'done', status: 'waiting', nextIndex: 3 },
+    ]);
+  });
+
+  it('keeps the newest turn’s id and replays a stopped turn as cancelled', () => {
+    const events: UpstreamEvent[] = [
+      { type: 'turn.started', data: { turnId: 'turn-1' } },
+      { type: 'message.completed', data: { message: 'Old answer', finishReason: 'stop' } },
+      { type: 'session.waiting' },
+      { type: 'turn.started', data: { turnId: 'turn-2' } },
+      { type: 'message.appended', data: { messageDelta: 'Half an answ' } },
+      { type: 'turn.cancelled', data: { turnId: 'turn-2' } },
+      { type: 'session.waiting' },
+    ];
+    const out = replay(events, events.length);
+    expect(out[out.length - 1]).toEqual([
+      { type: 'turn', turnId: 'turn-2' },
+      { type: 'delta', text: 'Half an answ' },
+      { type: 'done', status: 'cancelled', nextIndex: 7, turnId: 'turn-2' },
     ]);
   });
 

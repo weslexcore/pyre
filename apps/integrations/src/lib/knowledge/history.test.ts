@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { conversationTitle, groupConversations, TITLE_MAX_LENGTH } from './history';
+import { conversationTitle, groupConversations, steersFromJson, TITLE_MAX_LENGTH } from './history';
 
 describe('conversationTitle', () => {
   it('keeps a short one-line question as is', () => {
@@ -69,5 +69,19 @@ describe('groupConversations', () => {
 
   it('is empty for no rows', () => {
     expect(groupConversations([])).toEqual([]);
+  });
+});
+
+describe('steersFromJson', () => {
+  it('reads the steer texts in order and skips anything malformed', () => {
+    expect(
+      steersFromJson([
+        { text: ' Only upstairs ', at: '2026-12-09T10:00:00Z' },
+        { at: 'no text' },
+        null,
+        { text: 'And the bucket', at: '2026-12-09T10:01:00Z' },
+      ])
+    ).toEqual(['Only upstairs', 'And the bucket']);
+    expect(steersFromJson(null)).toEqual([]);
   });
 });

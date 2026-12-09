@@ -202,21 +202,34 @@ const NOT_READY_RETRIES = 4;
 const NOT_READY_DELAY_MS = 500;
 
 /**
+ * How a follow-up meets a running turn: 'queue' waits for it to finish
+ * (pyre-agents' channel default), 'steer' joins it under the same turnId.
+ */
+export type TurnPolicy = 'queue' | 'steer';
+
+/**
  * Send a follow-up message into an existing session. pyre-agents queues
  * follow-ups behind an active turn (turnPolicy "queue" on its channel), so a
- * send that races another only waits its turn; callers still check the tail
- * first so a person is told the assistant is busy rather than left queued.
+ * send that races another only waits its turn. That queue is not the Pyre
+ * Agent chat's: eve may fold queued messages into one turn, and the chat
+ * wants one reply per message, so it keeps its own queue and the Ask route
+ * refuses a plain send while a turn runs. `turnPolicy: 'steer'` (the chat's
+ * "Send now") is the exception: the message joins the running turn.
  */
 export async function sendEveFollowUp(
   config: EveConfig,
   sessionId: string,
-  message: string
+  message: string,
+  options: { turnPolicy?: TurnPolicy } = {}
 ): Promise<FollowUpResult> {
   for (let attempt = 0; ; attempt++) {
     const response = await fetch(sessionUrl(config, `/${sessionId}`), {
       method: 'POST',
       headers: headers(config),
-      body: JSON.stringify({ message }),
+      body: JSON.stringify({
+        message,
+        ...(options.turnPolicy ? { turnPolicy: options.turnPolicy } : {}),
+      }),
     });
     if (response.ok) return { ok: true };
     const detail = (await response.text()).slice(0, 300);
@@ -233,5 +246,44 @@ export async function sendEveFollowUp(
     }
     if (response.status === 409) return { ok: false, reason: 'running' };
     return { ok: false, reason: 'error', detail: `HTTP ${response.status}: ${detail}` };
+  }
+}
+
+export type CancelResult =
+  /**
+   * eve took the request ('accepted'), or there was no turn to stop
+   * ('no_active_turn'). Both are success: the stream confirms a cancel as
+   * `turn.cancelled` then `session.waiting`.
+   */
+  { ok: true; status: 'accepted' | 'no_active_turn' } | { ok: false; detail: string };
+
+/**
+ * Stop the turn a session is running (the Pyre Agent chat's Stop). `turnId`
+ * is the turn the caller saw, so a late cancel never stops a newer turn.
+ * Background work the turn started (a schedule draft) is not cancelled:
+ * `tasks` is never sent.
+ */
+export async function cancelEveTurn(
+  config: EveConfig,
+  sessionId: string,
+  turnId?: string | null
+): Promise<CancelResult> {
+  try {
+    const response = await fetch(sessionUrl(config, `/${sessionId}/cancel`), {
+      method: 'POST',
+      headers: headers(config),
+      body: JSON.stringify(turnId ? { turnId } : {}),
+    });
+    const detail = (await response.text()).slice(0, 300);
+    if (!response.ok) return { ok: false, detail: `HTTP ${response.status}: ${detail}` };
+    let status: unknown;
+    try {
+      status = (JSON.parse(detail) as { status?: unknown }).status;
+    } catch {
+      status = undefined;
+    }
+    return { ok: true, status: status === 'no_active_turn' ? 'no_active_turn' : 'accepted' };
+  } catch (error) {
+    return { ok: false, detail: error instanceof Error ? error.message : String(error) };
   }
 }

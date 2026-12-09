@@ -51,6 +51,11 @@ export interface ConversationTurn {
   error: string | null;
   /** What the assistant said to itself and looked at on the way to the answer. */
   trail: TrailStep[];
+  /**
+   * Messages the person sent into this turn while it was being answered
+   * ("Send now"), oldest first. The question is always the turn's first.
+   */
+  steers?: string[];
   askedAt: string;
   /**
    * Set on the first question a new session took after the conversation's
@@ -64,6 +69,18 @@ export interface HistoryRow {
   session_id: string;
   question: string;
   asked_at: string;
+}
+
+/** The steer texts out of knowledge_queries.steers ([{ text, at }]), oldest first. */
+export function steersFromJson(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((entry) =>
+      entry && typeof entry === 'object' && typeof (entry as { text?: unknown }).text === 'string'
+        ? (entry as { text: string }).text.trim()
+        : ''
+    )
+    .filter(Boolean);
 }
 
 /** Sidebar rows are one line; anything past this is cut with an ellipsis. */

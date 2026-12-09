@@ -66,6 +66,21 @@ export const eve = {
     });
     expect(response.ok, `move ${id} to ${state}`).toBe(true);
   },
+  /** Finish a held turn (ScriptTurn.hold) with its scripted answer. */
+  async release(id: string): Promise<void> {
+    const response = await fetch(
+      `${MOCK_URL}${AGENTS_PATH}/__sessions/${encodeURIComponent(id)}/release`,
+      { method: 'POST' }
+    );
+    expect(response.ok, `release the held turn of ${id}`).toBe(true);
+  },
+  /** The one knowledge session opened for `match`, once the app has opened it. */
+  async knowledgeSession(match: string): Promise<EveSessionView> {
+    await expect
+      .poll(async () => (await eve.knowledgeSessions(match)).length, { timeout: 15_000 })
+      .toBe(1);
+    return (await eve.knowledgeSessions(match))[0] as EveSessionView;
+  },
   /** Release the real completion callback after the routine start has returned. */
   async reportRoutine(id: string): Promise<void> {
     const response = await fetch(
@@ -240,6 +255,10 @@ async function clearConversations(db: SupabaseClient, marker: string): Promise<v
   check(
     (await db.from('knowledge_queries').delete().in('session_id', sessionIds)).error,
     'clear the audit log'
+  );
+  check(
+    (await db.from('pyre_agent_queued_messages').delete().in('conversation_id', sessionIds)).error,
+    'clear queued chat messages'
   );
   for (const id of sessionIds) {
     check(

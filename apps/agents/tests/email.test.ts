@@ -6,10 +6,12 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const postAgentApi = vi.fn(async (_path: string, _body: Record<string, unknown>) => ({
+const postAgentApi = vi.fn(
+  async (_path: string, _body: Record<string, unknown>, _signal?: AbortSignal) => ({
   status: 200,
   body: { subject: 's', sentTo: ['Wes'], alreadySent: [], notSent: [] } as Record<string, unknown>,
-}));
+})
+);
 vi.mock('../agent/lib/api', () => ({ postAgentApi }));
 
 const { areaOf } = await import('../agent/lib/knowledge/boards');
@@ -31,12 +33,17 @@ describe('send_email', () => {
   it('sends as the scope email, with the routine run from the session', async () => {
     const result = await sendEmail(STAFF, 'session-1', RUN, EMAIL);
     expect(result).toMatchObject({ sentTo: ['Wes'] });
-    expect(postAgentApi).toHaveBeenCalledWith('/api/agent/pyre', {
-      email: 'sam@pyresauna.com',
-      sessionId: 'session-1',
-      op: 'email',
-      input: { ...EMAIL, routineRunId: RUN },
-    });
+    // No abort signal: Stop in the chat never cuts a send off halfway.
+    expect(postAgentApi).toHaveBeenCalledWith(
+      '/api/agent/pyre',
+      {
+        email: 'sam@pyresauna.com',
+        sessionId: 'session-1',
+        op: 'email',
+        input: { ...EMAIL, routineRunId: RUN },
+      },
+      undefined
+    );
   });
 
   it('leaves the routine out of a live conversation', async () => {
