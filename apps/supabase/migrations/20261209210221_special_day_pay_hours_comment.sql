@@ -1,6 +1,6 @@
 -- Special-day pay covers the special day's hours, not the whole date.
 --
--- 20261209164445 described schedule_events.pay_mode as extra pay for every
+-- 20261209210220 described schedule_events.pay_mode as extra pay for every
 -- hour worked on the days a special day lands on. The rule is narrower: a
 -- special day with times (starts_at / ends_at) pays its rule only for the
 -- hours worked between them; one without times (all day) pays it for every
