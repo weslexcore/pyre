@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { BlockContent } from '@/lib/email/journeys/schema';
-import { newsletterProblems, toTemplateContent, UNSUBSCRIBE_PLACEHOLDER } from './content';
+import {
+  hasPlaceholderInAddress,
+  newsletterProblems,
+  toTemplateContent,
+  UNSUBSCRIBE_PLACEHOLDER,
+} from './content';
 import { NewsletterContentError, personalize, renderNewsletter } from './render';
 
 const content = (over: Partial<BlockContent> = {}): BlockContent => ({
@@ -82,6 +87,24 @@ describe('newsletterProblems', () => {
         const problems = newsletterProblems(content({ blocks: [block] }));
         expect(problems.join(' '), `${block.type}: ${text}`).toContain("can't go in");
       }
+    }
+    // A field written with spaces is the same field: it must not cut the
+    // address short and slip past. Nor may a space earlier in an address in
+    // angle brackets.
+    const spaced = [
+      '[Book](<https://pyresauna.com/events?name={{ firstName|friend }}>)',
+      '[Book](<https://pyresauna.com/events?name={{firstName|my friend}}>)',
+      '[Book](https://pyresauna.com/events?name={{ firstName | friend }})',
+      '[Book](<https://pyresauna.com/our events?name={{firstName|friend}}>)',
+      '![photo](<https://example.com/{{ firstName|x }}.jpg>)',
+      'Visit <https://pyresauna.com/?n={{ firstName|x }}>',
+      'Visit https://pyresauna.com/?n={{ firstName|x }} today',
+      '[see you][1]\n\n[1]: <https://pyresauna.com/our events?n={{ firstName|x }}>',
+      '[see you][1]\n\n[1]: https://pyresauna.com/?n={{ firstName|x }}',
+    ];
+    for (const text of spaced) {
+      const problems = newsletterProblems(content({ blocks: [{ type: 'paragraph', text }] }));
+      expect(problems.join(' '), text).toContain("can't go in");
     }
     // The name in a link's text is fine.
     expect(
@@ -169,6 +192,35 @@ describe('renderNewsletter', () => {
     await expect(
       renderNewsletter(content({ blocks: [] }), 'newsletter-2026-12')
     ).rejects.toBeInstanceOf(NewsletterContentError);
+  });
+
+  it('never renders a name placeholder into a link, whatever the Markdown check made of it', async () => {
+    const text = '[Book](<https://pyresauna.com/events?name={{ firstName|friend }}>)';
+    const blocks: BlockContent['blocks'] = [{ type: 'paragraph', text }];
+    await expect(
+      renderNewsletter(content({ blocks }), 'newsletter-2026-12')
+    ).rejects.toBeInstanceOf(NewsletterContentError);
+
+    // The renderer itself is the second check. The preview renders problem
+    // content as written, which shows what the send would have put in the
+    // link: an encoded placeholder no name is ever filled into.
+    const preview = await renderNewsletter(content({ blocks }), 'newsletter-2026-12', {
+      allowProblems: true,
+    });
+    expect(preview.html).toMatch(/href="[^"]*%7B%7B%7Bfirst_name/);
+    expect(hasPlaceholderInAddress(preview.html)).toBe(true);
+    expect(hasPlaceholderInAddress('<a href="https://x.test/?n={{{first_name|x}}}">x</a>')).toBe(
+      true
+    );
+    // The same placeholder in the text of a link is where it belongs.
+    const fine = await renderNewsletter(
+      content({
+        blocks: [{ type: 'paragraph', text: '[Hi {{ firstName|there }}](https://pyresauna.com)' }],
+      }),
+      'newsletter-2026-12'
+    );
+    expect(hasPlaceholderInAddress(fine.html)).toBe(false);
+    expect(fine.html).toContain('{{{first_name|there}}}');
   });
 });
 

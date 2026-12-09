@@ -266,6 +266,12 @@ export async function approveSend(
 /**
  * Stops a send. Copies already sent stay sent; the job stops at its next
  * batch. A scheduled issue that hasn't started goes back to being a draft.
+ *
+ * "Hasn't started" is decided by the write itself, not by a read before it:
+ * the send job starts an issue by setting started_at only while it is still
+ * unstarted and sending (claimIssue in ./send-job.ts), and this unschedules
+ * only while started_at is still empty. One of the two writes matches nothing,
+ * so an issue reported here as a draft again can't then be sent.
  */
 export async function cancelSend(db: SupabaseClient, id: string): Promise<StoreResult> {
   const issue = await getIssue(db, id);
@@ -273,20 +279,29 @@ export async function cancelSend(db: SupabaseClient, id: string): Promise<StoreR
   if (issue.status !== 'sending') {
     return { ok: false, status: 409, error: `This newsletter is ${issue.status}, not sending.` };
   }
-  const backToDraft = !issue.startedAt;
-  const { data, error } = await db
+
+  const unscheduled = await db
     .from('newsletters')
-    .update(
-      backToDraft
-        ? { status: 'draft', send_after: null }
-        : { status: 'cancelled', finished_at: new Date().toISOString() }
-    )
+    .update({ status: 'draft', send_after: null })
     .eq('id', id)
     .eq('status', 'sending')
+    .is('started_at', null)
     .select(COLUMNS)
     .maybeSingle();
-  if (error) return { ok: false, status: 500, error: error.message };
-  if (!data)
+  if (unscheduled.error) return { ok: false, status: 500, error: unscheduled.error.message };
+  if (unscheduled.data) return { ok: true, issue: toDto(unscheduled.data as Row) };
+
+  // It has started (perhaps a moment ago): stop it where it is.
+  const stopped = await db
+    .from('newsletters')
+    .update({ status: 'cancelled', finished_at: new Date().toISOString() })
+    .eq('id', id)
+    .eq('status', 'sending')
+    .not('started_at', 'is', null)
+    .select(COLUMNS)
+    .maybeSingle();
+  if (stopped.error) return { ok: false, status: 500, error: stopped.error.message };
+  if (!stopped.data)
     return { ok: false, status: 409, error: 'The send finished before it could be stopped.' };
-  return { ok: true, issue: toDto(data as Row) };
+  return { ok: true, issue: toDto(stopped.data as Row) };
 }

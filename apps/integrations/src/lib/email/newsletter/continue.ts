@@ -16,7 +16,10 @@ import { type NewsletterSendSummary, runNewsletterSends } from './send-job';
 //
 // The chain can't run away: a run that made no progress (Resend down, the
 // content broken) doesn't queue another, so a stuck issue is retried by the
-// hourly tick, not every few seconds. QStash runs the continuations one at a
+// hourly tick, not every few seconds. Progress is something that lasts: a copy
+// sent or closed, or the cursor further down the list. Finding copies an
+// earlier run sent is not progress: behind a batch Resend keeps refusing, the
+// batches after it are found sent on every run, with the cursor where it was. QStash runs the continuations one at a
 // time (flow control), and the send lock in send-job.ts covers the rest.
 
 /** The time a continuation run sends for, under the function's 60s limit. */
@@ -43,11 +46,9 @@ export async function sendNewsletters(
   return { ...summary, continued: await continueIfUnfinished(summary) };
 }
 
-/** Whether this run moved any issue forward: sent, skipped, or found sent. */
+/** Whether this run left any issue further along than it found it. */
 export function madeProgress(summary: NewsletterSendSummary): boolean {
-  return summary.issues.some(
-    (i) => i.finished || i.sent + i.failed + i.alreadySent + i.suppressed > 0
-  );
+  return summary.issues.some((i) => i.finished || i.advanced);
 }
 
 async function continueIfUnfinished(summary: NewsletterSendSummary): Promise<ContinueOutcome> {

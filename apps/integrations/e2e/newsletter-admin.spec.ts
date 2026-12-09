@@ -262,6 +262,59 @@ test.describe('an email photo upload', { tag: DESKTOP_ONLY_TAG }, () => {
     await expect(page.getByRole('img', { name: 'Your logo' })).toBeVisible();
   });
 
+  test('an upload that finishes after its button is gone changes nothing', async ({
+    page,
+  }, testInfo) => {
+    await open(page, '/admin/newsletters');
+    await page.getByRole('button', { name: 'New newsletter' }).click();
+    await expect(page).toHaveURL(/\/admin\/newsletters\/[0-9a-f-]{36}$/);
+    const subject = page.getByPlaceholder(/How was your first session/);
+    await subject.fill(uniqueTag(testInfo, 'Before the upload'));
+    const logo = page.getByLabel('Logo', { exact: true });
+    await logo.selectOption('own');
+
+    let finishUpload = () => {};
+    const held = new Promise<void>((resolve) => {
+      finishUpload = resolve;
+    });
+    await page.route('**/api/admin/email-media', async (route) => {
+      await held;
+      await route.continue();
+    });
+    const uploading = page.waitForRequest(
+      (req) => req.method() === 'POST' && req.url().endsWith('/api/admin/email-media')
+    );
+    await page.getByLabel('Upload a logo').setInputFiles({
+      name: 'logo.png',
+      mimeType: 'image/png',
+      buffer: PNG,
+    });
+    await uploading;
+    await expect(page.getByRole('button', { name: 'Uploading...' })).toBeVisible();
+
+    // They change their mind: no logo after all, which takes the upload
+    // button off the page, and then carry on writing.
+    await logo.selectOption('none');
+    await expect(page.getByRole('button', { name: 'Uploading...' })).toHaveCount(0);
+    const revised = uniqueTag(testInfo, 'Revised after changing my mind');
+    await subject.fill(revised);
+
+    const uploaded = page.waitForResponse(
+      (res) => res.request().method() === 'POST' && res.url().endsWith('/api/admin/email-media')
+    );
+    finishUpload();
+    expect((await uploaded).ok()).toBe(true);
+
+    // The finished upload is dropped: still no logo, and the subject as typed.
+    await expect(page.getByText('All changes saved')).toBeVisible();
+    await expect(logo).toHaveValue('none');
+    await expect(page.getByRole('img', { name: 'Your logo' })).toHaveCount(0);
+    await expect(subject).toHaveValue(revised);
+    await page.reload();
+    await expect(page.getByLabel('Logo', { exact: true })).toHaveValue('none');
+    await expect(page.getByPlaceholder(/How was your first session/)).toHaveValue(revised);
+  });
+
   test('refuses a format some mail clients cannot show', async ({ request }) => {
     const response = await request.post('/api/admin/email-media', {
       multipart: { file: { name: 'a.webp', mimeType: 'image/webp', buffer: PNG } },

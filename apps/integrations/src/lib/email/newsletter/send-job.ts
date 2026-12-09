@@ -18,6 +18,7 @@ import {
   NEWSLETTER_TEMPLATE,
   newBatchKey,
   newsletterSendKey,
+  newsletterSendKeyPrefix,
 } from './batch';
 import { NewsletterContentError, renderNewsletter } from './render';
 
@@ -39,8 +40,19 @@ import { NewsletterContentError, renderNewsletter } from './render';
 // timeout, a 5xx, a run that died mid-call) keeps its claims: the next run
 // sends the same people again under the same key before anything else, so
 // Resend either repeats its first answer or sends the batch now, whoever has
-// joined or left the list since. A single address Resend refuses is logged as
-// failed and not retried.
+// joined the list since. Anyone who opted out in the meantime is left out of
+// that second call (see settleBatch). A single address Resend refuses is
+// logged as failed and not retried.
+//
+// An issue is only sent once this job has claimed it: started_at is set in the
+// same statement that checks the issue is still approved and due, and
+// unscheduling (cancelSend in ./admin.ts) only puts back an issue with no
+// started_at. Whichever write lands first wins, so an issue an admin was told
+// is a draft again is never sent from a list of due issues read earlier.
+//
+// sent_count and failed_count are counted from email_sends, never added up
+// run by run: a copy is recorded there before the issue's progress is saved,
+// and a run can die, or the save fail, in between.
 //
 // Like every marketing send: anyone on email_suppressions is skipped (read in
 // full at the start of a run; without it nothing goes out), every copy has its
@@ -99,6 +111,12 @@ export interface IssueSummary {
   failed: number;
   /** Already had this issue (a run before this one sent it). */
   alreadySent: number;
+  /**
+   * Whether the issue is further along than when the run began: a copy went
+   * out or was closed, or the cursor moved down the list. A run that only
+   * found copies an earlier run sent has not moved.
+   */
+  advanced: boolean;
   /** Dry run: how many would be sent in this run. */
   wouldSend?: number;
   finished: boolean;
@@ -202,6 +220,7 @@ async function sendIssue(row: NewsletterRow, deps: SendDeps): Promise<IssueSumma
     suppressed: 0,
     failed: 0,
     alreadySent: 0,
+    advanced: false,
     ...(ctx.dryRun && { wouldSend: 0 }),
     finished: false,
   };
@@ -230,39 +249,50 @@ async function sendIssue(row: NewsletterRow, deps: SendDeps): Promise<IssueSumma
     );
   }
 
-  if (!ctx.dryRun && !row.started_at) {
-    await db
-      .from('newsletters')
-      .update({ started_at: new Date().toISOString() })
-      .eq('id', row.id)
-      .is('started_at', null);
+  // `row` was read before the issues ahead of this one were sent, which can be
+  // most of a minute ago: an admin may have stopped or unscheduled it since.
+  if (!ctx.dryRun) {
+    const claimed = await claimIssue(db, row);
+    if ('error' in claimed) return stop(claimed.error);
+    if (!claimed.live) return { ...issue, error: 'cancelled' };
   }
 
   let cursor = row.cursor_email;
-  const totals = {
-    sent: row.sent_count,
-    suppressed: row.suppressed_count,
-    failed: row.failed_count,
-  };
+  const suppressedBefore = row.suppressed_count;
 
   // Progress is saved after every round, and only while the issue is still
   // sending: an admin who cancels mid-send stops it at the next one. Returns
   // the summary to stop with, or null to carry on.
   const saveProgress = async (): Promise<IssueSummary | null> => {
+    const counts = await deliveredCounts(db, row.id);
+    if ('error' in counts) return stop(`Could not count the copies sent: ${counts.error}`);
     const { data: still, error: saveError } = await db
       .from('newsletters')
       .update({
         cursor_email: cursor,
-        sent_count: totals.sent + issue.sent,
-        suppressed_count: totals.suppressed + issue.suppressed,
-        failed_count: totals.failed + issue.failed,
+        sent_count: counts.sent,
+        suppressed_count: suppressedBefore + issue.suppressed,
+        failed_count: counts.failed,
         last_error: null,
       })
       .eq('id', row.id)
       .eq('status', 'sending')
       .select('id');
     if (saveError) return stop(`Could not save progress: ${saveError.message}`);
-    if (!still || still.length === 0) return { ...issue, error: 'cancelled' };
+    if (!still || still.length === 0) {
+      // Stopped while this round was going out. Its copies were sent all the
+      // same, so the issue's counts still say so.
+      const { error: countError } = await db
+        .from('newsletters')
+        .update({ sent_count: counts.sent, failed_count: counts.failed })
+        .eq('id', row.id);
+      if (countError) {
+        console.error(
+          `[Newsletter] Could not save a stopped issue's counts: ${countError.message}`
+        );
+      }
+      return { ...issue, error: 'cancelled' };
+    }
     return null;
   };
 
@@ -273,7 +303,8 @@ async function sendIssue(row: NewsletterRow, deps: SendDeps): Promise<IssueSumma
     const settled = await settlePending(row, template, deps);
     issue.sent += settled.sent;
     issue.failed += settled.failed;
-    if (settled.sent + settled.failed > 0) {
+    if (settled.sent + settled.failed + settled.closed > 0) {
+      issue.advanced = true;
       const stopped = await saveProgress();
       if (stopped) return stopped;
     }
@@ -332,10 +363,12 @@ async function sendIssue(row: NewsletterRow, deps: SendDeps): Promise<IssueSumma
         issue.sent += outcome.sent;
         issue.failed += outcome.failed;
         issue.alreadySent += outcome.alreadySent;
+        if (outcome.sent + outcome.failed > 0) issue.advanced = true;
         if (failure === undefined) {
           const chunk = chunks[i];
           issue.suppressed += chunk.length - targetsOf(chunk).length;
           cursor = chunk[chunk.length - 1].email;
+          issue.advanced = true;
         }
       });
 
@@ -351,16 +384,84 @@ async function sendIssue(row: NewsletterRow, deps: SendDeps): Promise<IssueSumma
   }
 
   if (issue.finished && !ctx.dryRun) {
-    await db
+    // Counted once more, so the finished issue shows what the send log holds
+    // even when an earlier run's progress was never saved.
+    const counts = await deliveredCounts(db, row.id);
+    if ('error' in counts) return stop(`Could not count the copies sent: ${counts.error}`);
+    const { error: finishError } = await db
       .from('newsletters')
-      .update({ status: 'sent', finished_at: new Date().toISOString() })
+      .update({
+        status: 'sent',
+        finished_at: new Date().toISOString(),
+        sent_count: counts.sent,
+        failed_count: counts.failed,
+      })
       .eq('id', row.id)
       .eq('status', 'sending');
+    if (finishError) return stop(`Could not mark the issue as sent: ${finishError.message}`);
     console.info(
-      `[Newsletter] ${row.campaign} finished: ${totals.sent + issue.sent} sent, ${totals.suppressed + issue.suppressed} suppressed, ${totals.failed + issue.failed} failed`
+      `[Newsletter] ${row.campaign} finished: ${counts.sent} sent, ${suppressedBefore + issue.suppressed} suppressed, ${counts.failed} failed`
     );
   }
   return issue;
+}
+
+/**
+ * Takes an issue for sending, or finds it is no longer this job's to send.
+ * One that hasn't started is started here, in a single statement that also
+ * checks it is still approved and due: cancelSend only unschedules an issue
+ * with no started_at, so either that write wins and this one matches nothing,
+ * or this one wins and the admin is told the issue has started.
+ */
+async function claimIssue(
+  db: SupabaseClient,
+  row: NewsletterRow
+): Promise<{ live: boolean } | { error: string }> {
+  if (!row.started_at) {
+    const now = new Date().toISOString();
+    const { data: started, error } = await db
+      .from('newsletters')
+      .update({ started_at: now })
+      .eq('id', row.id)
+      .eq('status', 'sending')
+      .is('started_at', null)
+      .or(`send_after.is.null,send_after.lte.${now}`)
+      .select('id');
+    if (error) return { error: `Could not start the issue: ${error.message}` };
+    if (started && started.length > 0) return { live: true };
+  }
+  // Already started (by an earlier run, or one a moment ago): send on only
+  // while it is still sending.
+  const { data: sending, error } = await db
+    .from('newsletters')
+    .select('id')
+    .eq('id', row.id)
+    .eq('status', 'sending')
+    .not('started_at', 'is', null);
+  if (error) return { error: `Could not check the issue: ${error.message}` };
+  return { live: Boolean(sending && sending.length > 0) };
+}
+
+/**
+ * How many copies of an issue went out and how many were refused, from the
+ * send log itself. email_sends is written before the issue's progress, so it
+ * is the record that survives a run dying between the two.
+ */
+async function deliveredCounts(
+  db: SupabaseClient,
+  newsletterId: string
+): Promise<{ sent: number; failed: number } | { error: string }> {
+  const countOf = (status: 'sent' | 'failed') =>
+    db
+      .from('email_sends')
+      .select('id', { count: 'exact', head: true })
+      .eq('template', NEWSLETTER_TEMPLATE)
+      .like('send_key', `${newsletterSendKeyPrefix(newsletterId)}%`)
+      .eq('status', status);
+  const [sent, failed] = await Promise.all([countOf('sent'), countOf('failed')]);
+  const error = sent.error ?? failed.error;
+  if (error) return { error: error.message };
+  return { sent: sent.count ?? 0, failed: failed.count ?? 0 };
 }
 
 type BatchOutcome = { sent: number; failed: number; alreadySent: number } | { error: string };
@@ -456,14 +557,15 @@ async function sendBatch(
 /**
  * Settles the batches of this issue an earlier run left pending: sent, but
  * with no answer from Resend (or none that was recorded). Each goes out again
- * to the people it was claimed for, under its own key.
+ * to the people it was claimed for, under its own key. `closed` counts the
+ * claims of people who opted out while their batch was unanswered.
  */
 async function settlePending(
   row: NewsletterRow,
   template: Template,
   deps: SendDeps
-): Promise<{ sent: number; failed: number; error?: string }> {
-  const done = { sent: 0, failed: 0 };
+): Promise<{ sent: number; failed: number; closed: number; error?: string }> {
+  const done = { sent: 0, failed: 0, closed: 0 };
   // In email order, the order the batch was first sent in: Resend only
   // repeats its first answer for the same body.
   const { data, error } = await deps.db
@@ -488,6 +590,7 @@ async function settlePending(
   );
   let failure: string | undefined;
   for (const outcome of outcomes) {
+    done.closed += outcome.closed;
     if ('error' in outcome) {
       failure ??= outcome.error;
     } else {
@@ -507,6 +610,53 @@ interface PendingRow {
 }
 
 async function settleBatch(
+  row: NewsletterRow,
+  template: Template,
+  batchKey: string,
+  pending: PendingRow[],
+  deps: SendDeps
+): Promise<Delivered & { closed: number }> {
+  const { db } = deps;
+
+  // Nobody is mailed after they opt out. Whether this batch reached Resend
+  // the first time is not known, so sending it again as it was could be the
+  // first copy someone gets, after they unsubscribed. Their claims are closed
+  // before anything is sent, and the batch goes out again without them, still
+  // under its key. Resend then settles the question either way:
+  //   - it never had the key: it sends the batch now, to the people left;
+  //   - it has the key: the body no longer matches, it sends nothing and says
+  //     so (key-used in deliver), which tells us the first call got through
+  //     and everyone left was sent to then.
+  // A closed claim keeps its send_key, so no later round picks the person up.
+  // Only if the first call did get through did they receive a copy, sent
+  // before they opted out; that can't be told apart here, and the note on
+  // the claim says so.
+  const optedOut = pending.filter((r) => deps.suppressed.has(r.email));
+  const rows = pending.filter((r) => !deps.suppressed.has(r.email));
+  if (optedOut.length > 0) {
+    const { error } = await db
+      .from('email_sends')
+      .update({
+        status: 'suppressed',
+        error:
+          'Opted out while Resend had not answered for their batch, so left out when it was sent again. If the first attempt reached Resend, it was delivered before they opted out.',
+      })
+      .in(
+        'id',
+        optedOut.map((r) => r.id)
+      )
+      .eq('status', 'pending');
+    if (error) return { error: `Could not close an opted-out copy: ${error.message}`, closed: 0 };
+  }
+  const closed = optedOut.length;
+  if (rows.length === 0) return { sent: 0, failed: 0, closed };
+
+  const settled = await settleRemaining(row, template, batchKey, rows, deps);
+  return { ...settled, closed };
+}
+
+/** Sends an unanswered batch again to the people still wanted, or gives up on it. */
+async function settleRemaining(
   row: NewsletterRow,
   template: Template,
   batchKey: string,
@@ -532,8 +682,8 @@ async function settleBatch(
     return { sent: 0, failed: rows.length };
   }
 
-  // The same people, on the list or not by now: someone who unsubscribed
-  // after their copy was claimed is in the batch Resend may already have.
+  // The same people, on the list or not by now (leaving a list is not an
+  // opt-out: those are on email_suppressions, and were taken out above).
   const emails = rows.map((r) => r.email);
   const { data: people, error } = await db
     .from('newsletter_subscribers')

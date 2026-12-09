@@ -14,7 +14,12 @@ export const BATCH_SIZE = 100;
 
 /** One person's copy of one issue, claimed in email_sends before it is sent. */
 export function newsletterSendKey(newsletterId: string, email: string): string {
-  return `newsletter:${newsletterId}:${email.toLowerCase()}`;
+  return `${newsletterSendKeyPrefix(newsletterId)}${email.toLowerCase()}`;
+}
+
+/** What the send_key of every copy of one issue starts with. */
+export function newsletterSendKeyPrefix(newsletterId: string): string {
+  return `newsletter:${newsletterId}:`;
 }
 
 /**

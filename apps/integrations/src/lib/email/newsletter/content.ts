@@ -23,16 +23,40 @@ type Located = { where: string; text: string; isAddress?: boolean };
 // Link and image addresses written inside Markdown text: [x](url) and
 // ![x](url), reference definitions ([x]: url), <autolinks>, and bare URLs
 // (GFM links those too). A field in any of them would end up in an href.
+// An address in <angle brackets> may hold spaces, so those run to the bracket.
 const MARKDOWN_ADDRESS_RES = [
+  /\]\(\s*<([^>\n]*)>/g,
   /\]\(\s*<?([^\s)>]+)/g,
+  /^\s{0,3}\[[^\]]+\]:\s*<([^>\n]*)>/gm,
   /^\s{0,3}\[[^\]]+\]:\s*<?(\S+?)>?(?:\s|$)/gm,
   /<((?:https?:\/\/|mailto:)[^\s>]+)>/g,
   /((?:https?:\/\/|www\.)[^\s<)\]]+)/g,
 ];
 
-/** Every address Markdown text links to, so fields in them can be refused. */
+/**
+ * Every address Markdown text links to, so fields in them can be refused.
+ * Fields are read as the send reads them (TOKEN_RE, spaces and fallback
+ * included) and written back bare before the addresses are picked out: a
+ * field with a space in it, {{ firstName|my friend }}, would otherwise cut the
+ * address short at the space and hide the field from the check.
+ */
 function markdownAddresses(text: string): string[] {
-  return MARKDOWN_ADDRESS_RES.flatMap((re) => [...text.matchAll(re)].map((m) => m[1]));
+  const bare = text.replace(TOKEN_RE, (_, key: string) => `{{${key}}}`);
+  return MARKDOWN_ADDRESS_RES.flatMap((re) => [...bare.matchAll(re)].map((m) => m[1]));
+}
+
+/**
+ * Whether a rendered issue has a name placeholder inside a link or image
+ * address, as written or URL-encoded. The check above reads Markdown with
+ * patterns; this reads what the Markdown renderer actually produced, so
+ * whatever the patterns miss is still refused before anything is sent. An
+ * encoded placeholder is never filled in: it would go out as it is.
+ */
+export function hasPlaceholderInAddress(html: string): boolean {
+  return (
+    /(?:%7B){2,3}first_name/i.test(html) ||
+    /\b(?:href|src)\s*=\s*"[^"]*(?:\{|&#x7B;|&#123;){2,3}first_name/i.test(html)
+  );
 }
 
 /** A run of Markdown text: the text itself, and each address it links to. */

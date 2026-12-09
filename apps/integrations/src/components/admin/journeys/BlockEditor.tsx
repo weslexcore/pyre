@@ -2,7 +2,7 @@
 // background, and an ordered list of blocks. Merge-field chips insert
 // {{field}} at the cursor of whichever field was focused last.
 
-import { type ReactNode, useId, useLayoutEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { isTaggedHost, journeyLink, journeyLinkContent } from '@/emails/components/utm';
 import { uploadEmailImage } from '@/lib/client/emailMedia';
 import { MERGE_FIELD_KEYS, MERGE_FIELDS } from '@/lib/email/journeys/merge-fields';
@@ -436,19 +436,36 @@ function UploadButton({ label, onUploaded }: { label: string; onUploaded: (url: 
   useLayoutEffect(() => {
     latestOnUploaded.current = onUploaded;
   });
+  // The newest callback is only the newest while this button is on the page.
+  // Once it is gone (another logo was picked, the block was removed) the ref
+  // stops being updated, and an upload finishing then would write the email
+  // back as it was when the button left. So a finished upload counts only if
+  // its button is still here and no later upload has replaced it.
+  const mounted = useRef(false);
+  const latestUpload = useRef(0);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const upload = async (file: File | undefined) => {
     if (!file) return;
+    const thisUpload = ++latestUpload.current;
+    const current = () => mounted.current && latestUpload.current === thisUpload;
     setBusy(true);
     setError(null);
     try {
       const url = await uploadEmailImage(file);
-      latestOnUploaded.current(url);
+      if (current()) latestOnUploaded.current(url);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      if (current()) setError(e instanceof Error ? e.message : String(e));
     } finally {
-      setBusy(false);
-      if (input.current) input.current.value = '';
+      if (current()) {
+        setBusy(false);
+        if (input.current) input.current.value = '';
+      }
     }
   };
 
