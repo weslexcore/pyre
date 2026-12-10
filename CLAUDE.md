@@ -181,6 +181,7 @@ All database operations are managed through the Supabase workspace.
 - **CRITICAL**: Always use Node.js 22 LTS. The root `mise.toml` pins Node and Yarn
 - Run `mise install` once; with mise activated in your shell the pinned versions apply inside the repo
 - In a shell without mise activated (scripts, agents), prefix commands with `mise exec --`
+- If `mise` is not installed at all (some agent sandboxes ship only a system Node), `mise exec --` fails and plain commands run on that Node. Install mise (https://mise.jdx.dev/installing-mise.html) and run `mise install`, or at least check that `node -v` reports v22 before building or testing, and say so in your report if it does not
 
 ### Installation
 ```bash
