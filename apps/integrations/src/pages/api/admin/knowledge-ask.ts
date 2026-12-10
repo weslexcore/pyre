@@ -10,7 +10,27 @@
 //                                  nextIndex only for a
 //                                  conversation reopened from the history
 //                                  sidebar (session.resume), which the island
-//                                  otherwise has no stream position for
+//                                  otherwise has no stream position for.
+//                                  A plain send while a turn is running is
+//                                  refused (409): the chat queues it and sends
+//                                  it once the turn ends (knowledge-queue.ts)
+//   POST { question, session, turnPolicy: 'steer' }
+//                                → "Send now": the message joins the running
+//                                  turn (same turnId) and the reply says
+//                                  { steered: true }; with no turn running,
+//                                  409 { code: 'not_running' }, and the chat
+//                                  sends it as the next turn instead
+//   POST { action: 'cancel', session, turnId? }
+//                                → Stop: cancels the running turn (the turn
+//                                  the caller saw, when it names one). No
+//                                  turn running is success too. Work the
+//                                  turn started (a schedule draft, an email
+//                                  sent) is not undone
+//   POST { action: 'stopped', session, turnId, partial }
+//                                → saves the answer text streamed before
+//                                  Stop onto the cancelled turn's log row
+//                                  (eve keeps no unfinished output), so the
+//                                  history shows it, labelled Stopped
 //   GET  ?sessionId&token&startIndex → proxies the session's event stream
 //                                  as a reduced NDJSON feed the island renders
 //   GET  ?sessionId&token&resume=1 → the same feed for a conversation the
@@ -36,6 +56,7 @@ import { buildCarryOver } from '@/lib/knowledge/carry';
 import { conversationOf, conversationTurns, linkSession } from '@/lib/knowledge/conversation';
 import {
   buildAskMessage,
+  buildSteerMessage,
   knowledgeHeaders,
   knowledgeScopeFor,
   MAX_QUESTION_LENGTH,
@@ -51,6 +72,7 @@ import {
 } from '@/lib/knowledge/stream';
 import type { EveConfig } from '@/lib/schedule/eve-session';
 import {
+  cancelEveTurn,
   countEveSessionEvents,
   openEveSessionStream,
   readEveSessionTail,
@@ -63,6 +85,28 @@ export const prerender = false;
 const PAGE = '/admin/ask';
 
 const AGENT_BUSY_ERROR = 'The assistant is still answering your last question — give it a moment';
+const NOT_RUNNING_ERROR = 'The answer had already finished, so this was not sent into it';
+
+/** The most answer text kept for a stopped turn; answers are far shorter. */
+const MAX_PARTIAL_LENGTH = 40_000;
+
+/** The caller's own session from a request body, when its token checks out. */
+function verifiedSession(raw: unknown, email: string): { id: string; token: string } | null {
+  const session = raw as { id?: unknown; token?: unknown } | undefined;
+  if (
+    session &&
+    typeof session.id === 'string' &&
+    typeof session.token === 'string' &&
+    verifyAskSessionToken(session.token, session.id, email)
+  ) {
+    return { id: session.id, token: session.token };
+  }
+  return null;
+}
+
+function turnIdOf(raw: unknown): string | null {
+  return typeof raw === 'string' && raw.trim() && raw.length <= 200 ? raw.trim() : null;
+}
 
 export const POST: APIRoute = async ({ cookies, request }) => {
   const gate = await requirePage(cookies, PAGE);
@@ -85,16 +129,49 @@ export const POST: APIRoute = async ({ cookies, request }) => {
     return json({ error: 'Invalid JSON body' }, 400);
   }
 
+  const email = normalizeEmail(gate.user.email);
+
+  if (body.action === 'cancel') {
+    const own = verifiedSession(body.session, email);
+    if (!own) return json({ error: 'Not your conversation' }, 403);
+    const cancelled = await cancelEveTurn(config, own.id, turnIdOf(body.turnId));
+    if (!cancelled.ok)
+      return json({ error: `Could not stop the answer: ${cancelled.detail}` }, 502);
+    return json({ ok: true, status: cancelled.status });
+  }
+
+  if (body.action === 'stopped') {
+    const own = verifiedSession(body.session, email);
+    if (!own) return json({ error: 'Not your conversation' }, 403);
+    const turnId = turnIdOf(body.turnId);
+    if (!turnId) return json({ error: 'turnId is required' }, 400);
+    const partial = typeof body.partial === 'string' ? body.partial.trim() : '';
+    if (!partial) return json({ ok: true, recorded: false });
+    const db = getDb();
+    if (!db) return json({ error: 'Storage unavailable' }, 503);
+    // Only a turn that never finished: a full answer is never overwritten.
+    const { data, error } = await db
+      .from('knowledge_queries')
+      .update({ answer: partial.slice(0, MAX_PARTIAL_LENGTH), status: 'cancelled' })
+      .eq('session_id', own.id)
+      .eq('turn_id', turnId)
+      .eq('asked_by', email)
+      .in('status', ['pending', 'cancelled'])
+      .select('id');
+    if (error) return json({ error: `Could not save the stopped answer: ${error.message}` }, 502);
+    return json({ ok: true, recorded: (data ?? []).length > 0 });
+  }
+
   if (typeof body.question !== 'string') return json({ error: 'question is required' }, 400);
   if (body.question.length > MAX_QUESTION_LENGTH * 2) {
     return json({ error: `question must be ${MAX_QUESTION_LENGTH} characters or fewer` }, 400);
   }
   const question = sanitizeQuestion(body.question);
   if (!question) return json({ error: 'question is required' }, 400);
+  const steer = body.turnPolicy === 'steer';
 
   const db = getDb();
   if (!db) return json({ error: 'Storage unavailable' }, 503);
-  const email = normalizeEmail(gate.user.email);
   const scope = await knowledgeScopeFor(gate);
   const sessionConfig: EveConfig = { ...config, headers: knowledgeHeaders(scope) };
 
@@ -103,41 +180,61 @@ export const POST: APIRoute = async ({ cookies, request }) => {
   // island holds no stream position for it, so the reply carries the index
   // to stream from (the session's event count before this follow-up).
   const session = body.session as { id?: unknown; token?: unknown; resume?: unknown } | undefined;
-  if (
-    session &&
-    typeof session.id === 'string' &&
-    typeof session.token === 'string' &&
-    verifyAskSessionToken(session.token, session.id, email)
-  ) {
-    const tail = await readEveSessionTail(sessionConfig, session.id);
-    if (tail.state === 'running') return json({ error: AGENT_BUSY_ERROR }, 409);
+  const own = verifiedSession(session, email);
+
+  // "Send now": into the running turn, or not at all — the chat then sends it
+  // as the next turn, so nothing is lost and nothing jumps the queue twice.
+  if (steer) {
+    const tail = own ? await readEveSessionTail(sessionConfig, own.id) : null;
+    if (!own || tail?.state !== 'running') {
+      return json({ error: NOT_RUNNING_ERROR, code: 'not_running' }, 409);
+    }
+    const sent = await sendEveFollowUp(sessionConfig, own.id, buildSteerMessage(question), {
+      turnPolicy: 'steer',
+    });
+    if (sent.ok) {
+      return json(
+        {
+          ok: true,
+          sessionId: own.id,
+          conversationId: await conversationOf(db, email, own.id),
+          token: own.token,
+          fresh: false,
+          steered: true,
+        },
+        202
+      );
+    }
+    if (sent.reason === 'error') {
+      return json({ error: `Assistant follow-up failed: ${sent.detail}` }, 502);
+    }
+    return json({ error: NOT_RUNNING_ERROR, code: 'not_running' }, 409);
+  }
+
+  if (own && session) {
+    const tail = await readEveSessionTail(sessionConfig, own.id);
+    if (tail.state === 'running') return json({ error: AGENT_BUSY_ERROR, code: 'busy' }, 409);
     if (tail.state === 'waiting') {
       const nextIndex =
-        session.resume === true
-          ? await countEveSessionEvents(sessionConfig, session.id)
-          : undefined;
+        session.resume === true ? await countEveSessionEvents(sessionConfig, own.id) : undefined;
       // A resume whose log could not be measured is treated as gone: a
       // fresh session beats streaming the new answer from a guessed index.
       if (nextIndex !== null) {
-        const sent = await sendEveFollowUp(
-          sessionConfig,
-          session.id,
-          buildAskMessage(question, true)
-        );
+        const sent = await sendEveFollowUp(sessionConfig, own.id, buildAskMessage(question, true));
         if (sent.ok) {
           return json(
             {
               ok: true,
-              sessionId: session.id,
-              conversationId: await conversationOf(db, email, session.id),
-              token: session.token,
+              sessionId: own.id,
+              conversationId: await conversationOf(db, email, own.id),
+              token: own.token,
               fresh: false,
               ...(nextIndex !== undefined ? { nextIndex } : {}),
             },
             202
           );
         }
-        if (sent.reason === 'running') return json({ error: AGENT_BUSY_ERROR }, 409);
+        if (sent.reason === 'running') return json({ error: AGENT_BUSY_ERROR, code: 'busy' }, 409);
         if (sent.reason === 'error') {
           return json({ error: `Assistant follow-up failed: ${sent.detail}` }, 502);
         }

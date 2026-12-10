@@ -25,6 +25,17 @@
 // mid-question; absolute dashboard links are made relative first so they
 // qualify.
 //
+// While an answer is being written the person is not stuck waiting. Stop
+// cancels the turn (the ask route's cancel); what was already written stays,
+// labelled Stopped, and is saved to the log so it is still there after a
+// reload. Anything the turn already did (an email sent, a draft started, a
+// suggestion filed) is not undone. Messages typed meanwhile queue above the
+// composer (lib/pyre-agent/queue, stored per conversation so they survive
+// leaving the page) and go one at a time, each as its own turn, once the
+// answer ends; the queue pauses after Stop or a failure. "Send now" on a
+// queued message steers it into the answer being written instead (eve's
+// turnPolicy "steer"), and it shows inside that turn.
+//
 // History comes from the assistant's own audit log, read back for the
 // caller by /api/admin/knowledge-history. Reopening a conversation loads its
 // questions, answers and trails and a token to continue it; the next
@@ -55,6 +66,12 @@ import {
   writeStored,
 } from '@/lib/pyre-agent/conversation';
 import {
+  isLocalId,
+  pausesQueue,
+  type QueuedMessage,
+  type TurnOutcome,
+} from '@/lib/pyre-agent/queue';
+import {
   type ActionView,
   isProposeTool,
   isSuggestTool,
@@ -84,6 +101,12 @@ interface Turn {
   /** 'empty' is a logged question the assistant never answered (cancelled, or lost). */
   status: 'pending' | 'streaming' | 'done' | 'error' | 'empty';
   error?: string;
+  /** eve's id for the turn, once its stream names it; what Stop cancels. */
+  turnId?: string;
+  /** Stopped before it finished: whatever was written stays, labelled Stopped. */
+  stopped?: boolean;
+  /** Messages sent into this turn while it was being answered ("Send now"). */
+  steers?: string[];
   /** Set when the session had ended and the conversation could not be carried over. */
   fresh?: boolean;
   /**
@@ -164,6 +187,15 @@ export function RoutineBanner({ routine }: { routine: RoutineRunOrigin }) {
 
 const HISTORY_URL = '/api/admin/knowledge-history';
 const ACTIONS_URL = '/api/admin/agent-actions';
+const ASK_URL = '/api/admin/knowledge-ask';
+const QUEUE_URL = '/api/admin/knowledge-queue';
+
+/** Stop's tooltip: it ends the reply, not what the reply already set going. */
+export const STOP_TOOLTIP =
+  'Stops the reply. Anything already done (emails sent, drafts started, suggestions filed) stays.';
+
+/** Why the queue is waiting instead of sending. */
+type QueuePause = 'stopped' | 'failed' | null;
 
 /** Put the open conversation in the URL (or take it out) without a navigation. */
 function writeConversationParam(sessionId: string | null): void {
@@ -279,6 +311,9 @@ const COMPOSER_MAX_HEIGHT_PX = 160;
 /** Within this many pixels of the bottom counts as "reading the latest". */
 const STICK_THRESHOLD_PX = 80;
 
+const queueButtonClass =
+  'rounded border border-white/10 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wide text-white/55 transition-colors hover:border-white/30 hover:text-white disabled:opacity-40';
+
 const smallButtonClass =
   'rounded border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-mono uppercase tracking-wide text-white/70 hover:border-white/30 hover:text-white transition-colors disabled:opacity-40';
 
@@ -298,6 +333,8 @@ export function turnFromHistory(turn: ConversationTurn): Turn {
     trail: turn.trail,
     trailOpen: false,
     status: answer ? 'done' : turn.status === 'failed' ? 'error' : 'empty',
+    ...(turn.status === 'cancelled' ? { stopped: true } : {}),
+    ...(turn.steers && turn.steers.length > 0 ? { steers: turn.steers } : {}),
     ...(turn.continuesConversation ? { continued: true } : {}),
     error:
       !answer && turn.status === 'failed'
@@ -351,6 +388,20 @@ export function SopAsk({
   const [routine, setRoutine] = useState<RoutineRunOrigin | null>(null);
   const [routineRequestOpen, setRoutineRequestOpen] = useState(false);
   const session = useRef<AskSession | null>(null);
+  /** The turn being streamed: its chat id, its session, and eve's turnId once known. */
+  const running = useRef<{ localId: string; session: AskSession; turnId: string | null } | null>(
+    null
+  );
+  /** Whether there is a streaming turn Stop can reach (it needs the session). */
+  const [stoppable, setStoppable] = useState(false);
+  const [stopping, setStopping] = useState(false);
+  /** Messages waiting to be sent, oldest first (lib/pyre-agent/queue). */
+  const [queue, setQueue] = useState<QueuedMessage[]>([]);
+  const queueRef = useRef<QueuedMessage[]>([]);
+  queueRef.current = queue;
+  const [queuePaused, setQueuePaused] = useState<QueuePause>(null);
+  /** The queued message being edited, and its draft. */
+  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const nextId = useRef(1);
   const scrollRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
@@ -472,121 +523,280 @@ export function SopAsk({
     [docked]
   );
 
+  /** Save a stopped turn's text to the log, so a reload still shows it (best-effort). */
+  const recordStopped = useCallback(
+    async (current: AskSession, turnId: string | undefined, partial: string) => {
+      if (!turnId || !partial.trim()) return;
+      try {
+        await fetch(ASK_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'stopped',
+            session: { id: current.id, token: current.token },
+            turnId,
+            partial,
+          }),
+        });
+      } catch {
+        // The chat still shows it; only a reload would lose the text.
+      }
+    },
+    []
+  );
+
+  /**
+   * Stream one turn's answer into `turnId`, and say how it ended: answered,
+   * stopped (Stop), or failed — which decides whether the queue carries on.
+   */
   const streamAnswer = useCallback(
-    async (turnId: string, current: AskSession, options: { resume?: boolean } = {}) => {
-      // The function budget may cut a long answer short; resume from where
-      // the proxy said it stopped, a few times at most. Reattaching to a
-      // conversation (options.resume) has no position yet: the first read
-      // replays its newest turn from the start, and says where it got to.
-      for (let attempt = 0; attempt < 4; attempt++) {
-        const reattach = options.resume === true && attempt === 0;
-        const params = new URLSearchParams({
-          sessionId: current.id,
-          token: current.token,
-          ...(reattach ? { resume: '1' } : { startIndex: String(current.nextIndex ?? 0) }),
-        });
-        const res = await fetch(`/api/admin/knowledge-ask?${params}`, {
-          headers: { Accept: 'application/x-ndjson' },
-        });
-        if (!res.ok || !res.body) throw new Error(await readError(res));
+    async (
+      turnId: string,
+      current: AskSession,
+      options: { resume?: boolean } = {}
+    ): Promise<TurnOutcome> => {
+      running.current = { localId: turnId, session: current, turnId: null };
+      setStoppable(true);
+      // The answer as written so far, for saving it if the turn is stopped.
+      let answerText = '';
+      let liveText = '';
+      try {
+        // The function budget may cut a long answer short; resume from where
+        // the proxy said it stopped, a few times at most. Reattaching to a
+        // conversation (options.resume) has no position yet: the first read
+        // replays its newest turn from the start, and says where it got to.
+        for (let attempt = 0; attempt < 4; attempt++) {
+          const reattach = options.resume === true && attempt === 0;
+          const params = new URLSearchParams({
+            sessionId: current.id,
+            token: current.token,
+            ...(reattach ? { resume: '1' } : { startIndex: String(current.nextIndex ?? 0) }),
+          });
+          const res = await fetch(`${ASK_URL}?${params}`, {
+            headers: { Accept: 'application/x-ndjson' },
+          });
+          if (!res.ok || !res.body) throw new Error(await readError(res));
 
-        const reader = res.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = '';
-        let outcome: Extract<AskStreamEvent, { type: 'done' }> | null = null;
+          const reader = res.body.getReader();
+          const decoder = new TextDecoder();
+          let buffer = '';
+          let outcome: Extract<AskStreamEvent, { type: 'done' }> | null = null;
 
-        while (!outcome) {
-          const { value, done } = await reader.read();
-          if (value) buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split('\n');
-          buffer = lines.pop() ?? '';
-          for (const line of lines) {
-            if (!line.trim()) continue;
-            let event: AskStreamEvent;
-            try {
-              event = JSON.parse(line) as AskStreamEvent;
-            } catch {
-              continue;
-            }
-            switch (event.type) {
-              case 'delta':
-                patchTurn(turnId, { live: event.text, status: 'streaming' });
-                break;
-              case 'message':
-                // Narration before a tool call joins the trail; the final block is the answer.
-                if (event.finishReason === 'stop' || event.finishReason === 'length') {
-                  patchTurn(turnId, { answer: event.text, live: '' });
-                } else {
+          while (!outcome) {
+            const { value, done } = await reader.read();
+            if (value) buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split('\n');
+            buffer = lines.pop() ?? '';
+            for (const line of lines) {
+              if (!line.trim()) continue;
+              let event: AskStreamEvent;
+              try {
+                event = JSON.parse(line) as AskStreamEvent;
+              } catch {
+                continue;
+              }
+              switch (event.type) {
+                case 'turn':
+                  if (running.current?.localId === turnId) running.current.turnId = event.turnId;
+                  patchTurn(turnId, { turnId: event.turnId });
+                  break;
+                case 'delta':
+                  liveText = event.text;
+                  patchTurn(turnId, { live: event.text, status: 'streaming' });
+                  break;
+                case 'message':
+                  liveText = '';
+                  // Narration before a tool call joins the trail; the final block is the answer.
+                  if (event.finishReason === 'stop' || event.finishReason === 'length') {
+                    answerText = event.text;
+                    patchTurn(turnId, { answer: event.text, live: '' });
+                  } else {
+                    patchTurn(turnId, (t) => ({
+                      live: '',
+                      trail: trailWithThought(t.trail, event.text),
+                    }));
+                  }
+                  break;
+                case 'thought':
+                  patchTurn(turnId, (t) => ({ trail: trailWithThought(t.trail, event.text) }));
+                  break;
+                case 'activity':
+                  liveText = '';
                   patchTurn(turnId, (t) => ({
                     live: '',
-                    trail: trailWithThought(t.trail, event.text),
+                    trail: trailWithCalls(t.trail, event.calls),
                   }));
-                }
-                break;
-              case 'thought':
-                patchTurn(turnId, (t) => ({ trail: trailWithThought(t.trail, event.text) }));
-                break;
-              case 'activity':
-                patchTurn(turnId, (t) => ({
-                  live: '',
-                  trail: trailWithCalls(t.trail, event.calls),
-                }));
-                break;
-              case 'result':
-                patchTurn(turnId, (t) => ({ trail: trailWithResult(t.trail, event) }));
-                // A proposal or suggestion just landed: draw its card now, not after the answer.
-                if (proposalIdOf(event.output) || suggestionIdOf(event.output)) {
-                  void refreshActions(conversationRef.current ?? current.id);
-                }
-                break;
-              case 'done':
-                outcome = event;
-                break;
+                  break;
+                case 'result':
+                  patchTurn(turnId, (t) => ({ trail: trailWithResult(t.trail, event) }));
+                  // A proposal or suggestion just landed: draw its card now, not after the answer.
+                  if (proposalIdOf(event.output) || suggestionIdOf(event.output)) {
+                    void refreshActions(conversationRef.current ?? current.id);
+                  }
+                  break;
+                case 'done':
+                  outcome = event;
+                  break;
+              }
+              if (outcome) break;
             }
-            if (outcome) break;
+            if (done && !outcome)
+              outcome = { type: 'done', status: 'timeout', nextIndex: current.nextIndex ?? 0 };
           }
-          if (done && !outcome)
-            outcome = { type: 'done', status: 'timeout', nextIndex: current.nextIndex ?? 0 };
-        }
 
-        current.nextIndex = outcome.nextIndex;
-        if (outcome.status === 'waiting') {
-          patchTurn(turnId, (t) => ({
-            status: 'done',
-            answer: t.answer || t.live,
-            live: '',
-          }));
-          return;
+          current.nextIndex = outcome.nextIndex;
+          if (outcome.status === 'waiting') {
+            patchTurn(turnId, (t) => ({
+              status: 'done',
+              answer: t.answer || t.live,
+              live: '',
+            }));
+            return 'answered';
+          }
+          if (outcome.status === 'cancelled') {
+            // Stopped: what was written stays, and goes into the log with the turn.
+            const partial = answerText || liveText;
+            patchTurn(turnId, (t) => ({
+              status: t.answer || t.live ? 'done' : 'empty',
+              answer: t.answer || t.live,
+              live: '',
+              stopped: true,
+            }));
+            void recordStopped(
+              current,
+              outcome.turnId ?? running.current?.turnId ?? undefined,
+              partial
+            );
+            return 'stopped';
+          }
+          if (outcome.status === 'failed') {
+            patchTurn(turnId, {
+              status: 'error',
+              error: outcome.error ?? 'The assistant hit an error',
+            });
+            return 'failed';
+          }
+          if (outcome.status === 'gone') {
+            session.current = null;
+            patchTurn(turnId, (t) => ({
+              status: t.answer ? 'done' : 'error',
+              error: t.answer ? undefined : 'The conversation ended before an answer arrived',
+            }));
+            return answerText ? 'answered' : 'failed';
+          }
+          // 'timeout': loop and resume.
         }
-        if (outcome.status === 'failed') {
-          patchTurn(turnId, {
-            status: 'error',
-            error: outcome.error ?? 'The assistant hit an error',
-          });
-          return;
-        }
-        if (outcome.status === 'gone') {
-          session.current = null;
-          patchTurn(turnId, (t) => ({
-            status: t.answer ? 'done' : 'error',
-            error: t.answer ? undefined : 'The conversation ended before an answer arrived',
-          }));
-          return;
-        }
-        // 'timeout': loop and resume.
+        patchTurn(turnId, {
+          status: 'error',
+          error: 'The answer took too long — try asking again',
+        });
+        return 'failed';
+      } finally {
+        if (running.current?.localId === turnId) running.current = null;
+        setStoppable(false);
       }
-      patchTurn(turnId, {
-        status: 'error',
-        error: 'The answer took too long — try asking again',
-      });
     },
-    [patchTurn, refreshActions]
+    [patchTurn, refreshActions, recordStopped]
+  );
+
+  // -- The queue ------------------------------------------------------------
+  // Local state is what the chat shows; the server copy (per conversation) is
+  // what survives leaving the page and what other tabs see. A message queued
+  // before its conversation exists (the first answer's request still in
+  // flight) is stored once it does.
+
+  /** Local ids whose store request is in flight, so none is stored twice. */
+  const storing = useRef(new Set<string>());
+
+  /** Store a local message in the conversation's queue and adopt its server id. */
+  const storeQueued = useCallback(
+    async (message: QueuedMessage, conversationId: string, front = false) => {
+      if (!isLocalId(message.id) || storing.current.has(message.id)) return;
+      storing.current.add(message.id);
+      try {
+        const res = await fetch(QUEUE_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ conversationId, text: message.text, ...(front ? { front } : {}) }),
+        });
+        if (!res.ok) throw new Error(await readError(res));
+        const { item } = (await res.json()) as { item: QueuedMessage };
+        // Taken off the queue (sent, removed, or edited) meanwhile: follow it.
+        const local = queueRef.current.find((m) => m.id === message.id);
+        if (!local) {
+          void fetch(`${QUEUE_URL}?id=${encodeURIComponent(item.id)}`, { method: 'DELETE' });
+          return;
+        }
+        if (local.text !== item.text) {
+          void fetch(QUEUE_URL, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: item.id, text: local.text }),
+          });
+        }
+        setQueue((prev) => prev.map((m) => (m.id === message.id ? { ...m, id: item.id } : m)));
+      } catch (error) {
+        setNotice(
+          `A queued message was not saved (${error instanceof Error ? error.message : 'unknown error'}). It still sends from this tab.`
+        );
+      } finally {
+        storing.current.delete(message.id);
+        // The queue may have been waiting on this one before sending on.
+        setQueue((prev) => [...prev]);
+      }
+    },
+    []
+  );
+
+  /** The conversation's stored queue, replacing what is shown. */
+  const loadQueue = useCallback(async (conversationId: string) => {
+    try {
+      const res = await fetch(`${QUEUE_URL}?conversationId=${encodeURIComponent(conversationId)}`);
+      if (!res.ok) return;
+      const { items } = (await res.json()) as { items: QueuedMessage[] };
+      if (conversationRef.current !== conversationId) return;
+      // Keep anything typed here that is not stored yet.
+      setQueue((prev) => [...items, ...prev.filter((m) => isLocalId(m.id))]);
+    } catch {
+      // The queue shows what this tab has; the next load catches up.
+    }
+  }, []);
+
+  /**
+   * Take a message off the queue to send it. A stored one is deleted first,
+   * and only the request that deletes it sends it, so two tabs never send the
+   * same message; when another tab got there first, the queue is reloaded.
+   */
+  const claimQueued = useCallback(
+    async (message: QueuedMessage): Promise<boolean> => {
+      setQueue((prev) => prev.filter((m) => m.id !== message.id));
+      if (isLocalId(message.id)) return true;
+      try {
+        const res = await fetch(`${QUEUE_URL}?id=${encodeURIComponent(message.id)}`, {
+          method: 'DELETE',
+        });
+        if (!res.ok) throw new Error(await readError(res));
+        const { deleted } = (await res.json()) as { deleted: boolean };
+        if (!deleted && conversationRef.current) void loadQueue(conversationRef.current);
+        return deleted;
+      } catch (error) {
+        // Could not claim it: put it back rather than risk sending it twice,
+        // and pause, so the queue does not retry in a loop.
+        setQueue((prev) => [message, ...prev]);
+        setQueuePaused('failed');
+        setNotice(
+          `Could not send a queued message: ${error instanceof Error ? error.message : 'unknown error'}`
+        );
+        return false;
+      }
+    },
+    [loadQueue]
   );
 
   const ask = useCallback(
-    async (raw: string) => {
+    async (raw: string): Promise<TurnOutcome | null> => {
       const text = raw.trim();
-      if (!text || busy || openingSessionId) return;
+      if (!text || busy || openingSessionId) return null;
       setBusy(true);
       setNotice(null);
       setQuestion('');
@@ -660,15 +870,21 @@ export function SopAsk({
         // reopens this conversation and picks the answer up where it is.
         writeStored({ sessionId: current.id, conversationId, token: current.token, pending: text });
         syncParam(conversationId);
+        // Anything queued before the conversation existed is stored with it now.
+        for (const message of queueRef.current) void storeQueued(message, conversationId);
 
-        await streamAnswer(id, current);
+        const outcome = await streamAnswer(id, current);
         writeStored({ sessionId: current.id, conversationId, token: current.token });
         void refreshActions(conversationId);
+        if (pausesQueue(outcome)) setQueuePaused(outcome === 'stopped' ? 'stopped' : 'failed');
+        return outcome;
       } catch (error) {
         patchTurn(id, {
           status: 'error',
           error: error instanceof Error ? error.message : 'Something went wrong',
         });
+        setQueuePaused('failed');
+        return 'failed';
       } finally {
         setBusy(false);
         // The agent writes the log row as the turn runs; give it a beat, then
@@ -685,8 +901,159 @@ export function SopAsk({
       resizeComposer,
       refreshActions,
       syncParam,
+      storeQueued,
     ]
   );
+
+  /** Queue a message typed while an answer is being written; it sends after. */
+  const enqueue = useCallback(
+    (raw: string) => {
+      const text = raw.trim().slice(0, MAX_QUESTION_LENGTH);
+      if (!text) return;
+      const message: QueuedMessage = { id: `local-${nextId.current++}`, text };
+      queueRef.current = [...queueRef.current, message];
+      setQueue(queueRef.current);
+      setQuestion('');
+      requestAnimationFrame(resizeComposer);
+      if (conversationRef.current) void storeQueued(message, conversationRef.current);
+    },
+    [resizeComposer, storeQueued]
+  );
+
+  const removeQueued = useCallback((message: QueuedMessage) => {
+    setQueue((prev) => prev.filter((m) => m.id !== message.id));
+    setEditing((e) => (e?.id === message.id ? null : e));
+    if (!isLocalId(message.id)) {
+      void fetch(`${QUEUE_URL}?id=${encodeURIComponent(message.id)}`, { method: 'DELETE' });
+    }
+  }, []);
+
+  const saveQueuedEdit = useCallback(async () => {
+    if (!editing) return;
+    const text = editing.text.trim().slice(0, MAX_QUESTION_LENGTH);
+    setEditing(null);
+    if (!text) return;
+    setQueue((prev) => prev.map((m) => (m.id === editing.id ? { ...m, text } : m)));
+    if (isLocalId(editing.id)) return;
+    try {
+      const res = await fetch(QUEUE_URL, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: editing.id, text }),
+      });
+      // Sent or removed in another tab meanwhile: show the queue as it is.
+      if (res.status === 404 && conversationRef.current) {
+        setQueue((prev) => prev.filter((m) => m.id !== editing.id));
+        void loadQueue(conversationRef.current);
+      }
+    } catch {
+      // This tab still sends the edited text.
+    }
+  }, [editing, loadQueue]);
+
+  /** Stop the answer being written. What it already wrote stays; the queue pauses. */
+  const stop = useCallback(async () => {
+    const turn = running.current;
+    if (!turn || stopping) return;
+    setStopping(true);
+    try {
+      const res = await fetch(ASK_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'cancel',
+          session: { id: turn.session.id, token: turn.session.token },
+          ...(turn.turnId ? { turnId: turn.turnId } : {}),
+        }),
+      });
+      if (!res.ok) throw new Error(await readError(res));
+      // The stream confirms it: the turn ends as stopped within a few seconds.
+    } catch (error) {
+      setStopping(false);
+      setNotice(
+        `Could not stop the answer: ${error instanceof Error ? error.message : 'unknown error'}`
+      );
+    }
+  }, [stopping]);
+
+  // A new answer can be stopped again.
+  useEffect(() => {
+    if (!busy) setStopping(false);
+  }, [busy]);
+
+  /**
+   * "Send now": steer a queued message into the answer being written, so the
+   * agent takes it into account straight away. It shows inside that turn.
+   * With no answer running (it just ended), it goes back to the front of
+   * the queue and is sent next, as its own turn.
+   */
+  const sendNow = useCallback(
+    async (message: QueuedMessage) => {
+      setEditing(null);
+      const turn = running.current;
+      if (!busy || !turn) {
+        // Nothing to steer into: send it now as the next turn.
+        if (busy || openingSessionId) return;
+        if (await claimQueued(message)) void ask(message.text);
+        return;
+      }
+      if (!(await claimQueued(message))) return;
+      const putBack = () => {
+        const back: QueuedMessage = { id: `local-${nextId.current++}`, text: message.text };
+        queueRef.current = [back, ...queueRef.current];
+        setQueue(queueRef.current);
+        if (conversationRef.current) void storeQueued(back, conversationRef.current, true);
+      };
+      try {
+        const res = await fetch(ASK_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            question: message.text,
+            session: { id: turn.session.id, token: turn.session.token },
+            turnPolicy: 'steer',
+          }),
+        });
+        if (res.status === 409) {
+          putBack();
+          return;
+        }
+        if (!res.ok) throw new Error(await readError(res));
+        patchTurn(turn.localId, (t) => ({ steers: [...(t.steers ?? []), message.text] }));
+      } catch (error) {
+        putBack();
+        setNotice(
+          `Could not send it into the answer: ${error instanceof Error ? error.message : 'unknown error'}`
+        );
+      }
+    },
+    [ask, busy, claimQueued, openingSessionId, patchTurn, storeQueued]
+  );
+
+  // Send the queue, one message per turn, oldest first, whenever no answer is
+  // being written — unless it is paused after Stop or a failure.
+  const draining = useRef(false);
+  useEffect(() => {
+    if (busy || openingSessionId || queuePaused || draining.current) return;
+    const next = queue[0];
+    if (!next || storing.current.has(next.id)) return;
+    draining.current = true;
+    void (async () => {
+      try {
+        if (await claimQueued(next)) void ask(next.text);
+      } finally {
+        draining.current = false;
+      }
+    })();
+  }, [ask, busy, claimQueued, openingSessionId, queue, queuePaused]);
+
+  /** Whether leaving this conversation would drop queued messages not stored yet. */
+  const confirmLeavingQueue = useCallback((): boolean => {
+    if (!queueRef.current.some((m) => isLocalId(m.id))) return true;
+    return window.confirm(
+      'Some queued messages are not saved yet and will be lost if you leave this conversation. Leave anyway?'
+    );
+  }, []);
 
   // Arriving from the global search's "Ask Pyre Agent" row: ?q= is the
   // question, asked once on mount as a new conversation. The param is dropped
@@ -712,7 +1079,11 @@ export function SopAsk({
   }, [ask, docked]);
 
   const startNew = () => {
-    if (busy) return;
+    if (busy || !confirmLeavingQueue()) return;
+    // The queue stays stored with the conversation it was typed in.
+    setQueue([]);
+    setQueuePaused(null);
+    setEditing(null);
     session.current = null;
     conversationRef.current = null;
     setTurns([]);
@@ -747,8 +1118,13 @@ export function SopAsk({
     ) => {
       setOpeningSessionId(sessionId);
       setNotice(null);
+      // The queue on screen is the conversation's own, loaded below.
+      setQueue([]);
+      setEditing(null);
       let reattach: { turnId: string; current: AskSession } | null = null;
       let token: string | null = null;
+      // A queue left waiting after its last answer was stopped or failed stays paused.
+      let pause: QueuePause = null;
       // The live session and the conversation it belongs to; they differ
       // once a conversation carried on after its first session ended.
       let live = sessionId;
@@ -787,6 +1163,8 @@ export function SopAsk({
           token = body.token ?? stored?.token ?? null;
           const loaded = body.turns.map(turnFromHistory);
           const last = body.turns[body.turns.length - 1];
+          const lastTurn = loaded[loaded.length - 1];
+          pause = lastTurn?.stopped ? 'stopped' : lastTurn?.status === 'error' ? 'failed' : null;
           setRoutine(body.routine ?? null);
           setRoutineRequestOpen(false);
           const opening = stored?.pending ?? body.routine?.prompt ?? body.routine?.title;
@@ -847,6 +1225,10 @@ export function SopAsk({
         setActions([]);
         setSuggestions(NO_SUGGESTIONS);
         void refreshActions(conversationId);
+        // Messages still waiting from last time: they send from here (once
+        // any answer still being written has finished), unless paused.
+        setQueuePaused(reattach ? null : pause);
+        await loadQueue(conversationId);
         if (token) {
           const pending = reattach ? opts.stored?.pending : undefined;
           writeStored({
@@ -874,24 +1256,26 @@ export function SopAsk({
       setBusy(true);
       try {
         session.current = reattach.current;
-        await streamAnswer(reattach.turnId, reattach.current, { resume: true });
+        const outcome = await streamAnswer(reattach.turnId, reattach.current, { resume: true });
         writeStored({
           sessionId: reattach.current.id,
           conversationId,
           token: reattach.current.token,
         });
         void refreshActions(conversationId);
+        if (pausesQueue(outcome)) setQueuePaused(outcome === 'stopped' ? 'stopped' : 'failed');
       } catch (error) {
         patchTurn(reattach.turnId, {
           status: 'error',
           error: error instanceof Error ? error.message : 'Could not reconnect to the answer',
         });
+        setQueuePaused('failed');
       } finally {
         setBusy(false);
         setTimeout(() => void history.reload(), 800);
       }
     },
-    [patchTurn, refreshActions, streamAnswer, history.reload, syncParam]
+    [patchTurn, refreshActions, streamAnswer, history.reload, syncParam, loadQueue]
   );
 
   const openConversation = useCallback(
@@ -899,9 +1283,10 @@ export function SopAsk({
       if (busy || openingSessionId) return;
       setHistoryOpen(false);
       if (sessionId === activeSessionId) return;
+      if (!confirmLeavingQueue()) return;
       await loadConversation(sessionId);
     },
-    [activeSessionId, busy, openingSessionId, loadConversation]
+    [activeSessionId, busy, openingSessionId, loadConversation, confirmLeavingQueue]
   );
 
   // Coming back: reopen the conversation in the URL, else the one this
@@ -933,6 +1318,11 @@ export function SopAsk({
   );
 
   const canSend = !busy && !openingSessionId && question.trim().length > 0;
+  const canQueue = busy && question.trim().length > 0;
+  const submit = () => {
+    if (busy) enqueue(question);
+    else void ask(question);
+  };
 
   // Each proposal and suggestion sits under the answer whose trail made it.
   const actionsByTurn = placeByTurn(turns, actions, proposalIdsOf);
@@ -1081,7 +1471,21 @@ export function SopAsk({
                           {turn.question}
                         </p>
                       )}
-                      {turn.status === 'done' && !(routine && index === 0) && (
+                      {(turn.steers ?? []).map((steer, i) => (
+                        <div
+                          // biome-ignore lint/suspicious/noArrayIndexKey: steers are positional
+                          key={i}
+                          className="mt-2 flex max-w-[85%] flex-col items-end"
+                        >
+                          <p className="whitespace-pre-wrap rounded-2xl rounded-br-sm border border-dashed border-[var(--pyre-gold)]/40 bg-[var(--pyre-gold)]/5 px-4 py-2 text-sm text-[var(--pyre-creme)]">
+                            {steer}
+                          </p>
+                          <span className="mt-0.5 font-mono text-[10px] uppercase tracking-wide text-white/35">
+                            Sent while answering
+                          </span>
+                        </div>
+                      ))}
+                      {turn.status === 'done' && !turn.stopped && !(routine && index === 0) && (
                         <a
                           href={`/admin/ask/routines?prompt=${encodeURIComponent(turn.question)}`}
                           className="mt-1 font-mono text-[10px] uppercase tracking-wide text-white/30 hover:text-[var(--pyre-gold)]"
@@ -1107,7 +1511,11 @@ export function SopAsk({
                         {turn.status === 'error' ? (
                           <p className="text-sm text-[var(--pyre-red)]">{turn.error}</p>
                         ) : turn.status === 'empty' ? (
-                          <p className="text-sm text-white/40">No answer was recorded.</p>
+                          <p className="text-sm text-white/40">
+                            {turn.stopped
+                              ? 'Stopped before an answer was written.'
+                              : 'No answer was recorded.'}
+                          </p>
                         ) : turn.answer ? (
                           <div className="text-sm">
                             <SopMarkdown
@@ -1130,6 +1538,11 @@ export function SopAsk({
                         {turn.status === 'streaming' && turn.answer === '' && turn.live !== '' && (
                           <p className="mt-2 font-mono text-[10px] uppercase tracking-wide text-white/40">
                             Writing…
+                          </p>
+                        )}
+                        {turn.stopped && turn.status === 'done' && (
+                          <p className="mt-2 font-mono text-[10px] uppercase tracking-wide text-white/45">
+                            Stopped
                           </p>
                         )}
                         {(draftsByTurn.get(turn.id) ?? []).map((week) => (
@@ -1163,10 +1576,107 @@ export function SopAsk({
           className={`shrink-0 border-t border-white/10 px-3 py-3 ${docked ? '' : 'sm:px-5'}`}
           onSubmit={(e) => {
             e.preventDefault();
-            void ask(question);
+            submit();
           }}
         >
           <div className="mx-auto max-w-3xl">
+            {queue.length > 0 && (
+              <section aria-label="Queued messages" className="mb-2">
+                <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-mono text-[10px] uppercase tracking-wide text-white/45">
+                    {queuePaused === 'stopped'
+                      ? 'Queue paused after Stop'
+                      : queuePaused === 'failed'
+                        ? 'Queue paused after an error'
+                        : busy
+                          ? 'Queued — each sends when the answer before it finishes'
+                          : 'Sending queued messages'}
+                  </p>
+                  {queuePaused && !busy && (
+                    <button
+                      type="button"
+                      className={smallButtonClass}
+                      onClick={() => setQueuePaused(null)}
+                    >
+                      Send queued messages
+                    </button>
+                  )}
+                </div>
+                <ol className="space-y-1.5">
+                  {queue.map((message, index) => (
+                    <li
+                      key={message.id}
+                      aria-label={`Queued message ${index + 1}`}
+                      className="flex items-start gap-2 rounded-lg border border-dashed border-white/15 bg-white/[0.03] px-3 py-1.5"
+                    >
+                      {editing?.id === message.id ? (
+                        <textarea
+                          aria-label="Edit queued message"
+                          className="min-h-[1.5rem] flex-1 resize-none bg-transparent text-sm leading-6 text-[var(--pyre-creme)] focus:outline-none"
+                          rows={2}
+                          maxLength={MAX_QUESTION_LENGTH}
+                          value={editing.text}
+                          // biome-ignore lint/a11y/noAutofocus: the person just pressed Edit
+                          autoFocus
+                          onChange={(e) => setEditing({ id: message.id, text: e.target.value })}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && !e.shiftKey) {
+                              e.preventDefault();
+                              void saveQueuedEdit();
+                            } else if (e.key === 'Escape') {
+                              setEditing(null);
+                            }
+                          }}
+                        />
+                      ) : (
+                        <p className="flex-1 whitespace-pre-wrap text-sm leading-6 text-white/75">
+                          {message.text}
+                        </p>
+                      )}
+                      <div className="flex shrink-0 gap-1">
+                        {editing?.id === message.id ? (
+                          <button
+                            type="button"
+                            className={queueButtonClass}
+                            onClick={() => void saveQueuedEdit()}
+                          >
+                            Save
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className={queueButtonClass}
+                            onClick={() => setEditing({ id: message.id, text: message.text })}
+                          >
+                            Edit
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className={queueButtonClass}
+                          onClick={() => removeQueued(message)}
+                        >
+                          Remove
+                        </button>
+                        <button
+                          type="button"
+                          className={queueButtonClass}
+                          title={
+                            busy
+                              ? 'Sends this into the answer being written, so it is taken into account now'
+                              : 'Sends this now'
+                          }
+                          disabled={busy ? !stoppable : openingSessionId !== null}
+                          onClick={() => void sendNow(message)}
+                        >
+                          Send now
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              </section>
+            )}
             <label htmlFor={docked ? 'ask-question-dock' : 'ask-question'} className="sr-only">
               Your question
             </label>
@@ -1177,11 +1687,13 @@ export function SopAsk({
                 className="max-h-40 min-h-[1.5rem] flex-1 resize-none bg-transparent text-sm leading-6 text-[var(--pyre-creme)] placeholder-white/30 focus:outline-none"
                 rows={1}
                 placeholder={
-                  turns.length > 0
-                    ? 'Ask a follow-up…'
-                    : hasBoards
-                      ? 'Ask about the sauna, your shifts, or our goals…'
-                      : 'Ask anything about how we run the sauna…'
+                  busy
+                    ? 'Queue a follow-up…'
+                    : turns.length > 0
+                      ? 'Ask a follow-up…'
+                      : hasBoards
+                        ? 'Ask about the sauna, your shifts, or our goals…'
+                        : 'Ask anything about how we run the sauna…'
                 }
                 value={question}
                 maxLength={MAX_QUESTION_LENGTH}
@@ -1193,27 +1705,57 @@ export function SopAsk({
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault();
-                    void ask(question);
+                    submit();
                   }
                 }}
               />
-              <button
-                type="submit"
-                className="shrink-0 rounded-lg border border-[var(--pyre-gold)]/50 bg-[var(--pyre-gold)]/10 px-3 py-1.5 text-xs font-mono uppercase tracking-wide text-[var(--pyre-gold)] transition-colors hover:border-[var(--pyre-gold)] disabled:opacity-40"
-                disabled={!canSend}
-              >
-                {busy ? 'Answering…' : 'Send'}
-              </button>
+              {busy ? (
+                <>
+                  {canQueue && (
+                    <button
+                      type="submit"
+                      className="shrink-0 rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-mono uppercase tracking-wide text-white/75 transition-colors hover:border-white/40 hover:text-white"
+                    >
+                      Queue
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="shrink-0 rounded-lg border border-[var(--pyre-red)]/50 bg-[var(--pyre-red)]/10 px-3 py-1.5 text-xs font-mono uppercase tracking-wide text-[var(--pyre-red)] transition-colors hover:border-[var(--pyre-red)] disabled:opacity-40"
+                    title={STOP_TOOLTIP}
+                    disabled={!stoppable || stopping}
+                    onClick={() => void stop()}
+                  >
+                    {stopping ? 'Stopping…' : 'Stop'}
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="submit"
+                  className="shrink-0 rounded-lg border border-[var(--pyre-gold)]/50 bg-[var(--pyre-gold)]/10 px-3 py-1.5 text-xs font-mono uppercase tracking-wide text-[var(--pyre-gold)] transition-colors hover:border-[var(--pyre-gold)] disabled:opacity-40"
+                  disabled={!canSend}
+                >
+                  Send
+                </button>
+              )}
             </div>
             {docked ? (
               <p className="mt-1.5 text-[11px] text-white/35">
-                Enter sends. Close this or change pages — the answer keeps coming.
+                {busy
+                  ? 'Enter queues it for when this answer finishes. Stop ends the answer.'
+                  : 'Enter sends. Close this or change pages — the answer keeps coming.'}
               </p>
             ) : (
               <p className="mt-1.5 text-[11px] text-white/35">
-                Enter sends, Shift+Enter for a new line. Answers link to their sources
-                {hasBoards ? ', and board changes wait for you to apply them' : ''}. You can leave
-                and come back — the conversation stays open.
+                {busy ? (
+                  'Enter queues your message; each queued message sends as its own question when the answer before it finishes. Stop ends this answer. You can leave and come back — the queue is kept.'
+                ) : (
+                  <>
+                    Enter sends, Shift+Enter for a new line. Answers link to their sources
+                    {hasBoards ? ', and board changes wait for you to apply them' : ''}. You can
+                    leave and come back — the conversation stays open.
+                  </>
+                )}
               </p>
             )}
           </div>

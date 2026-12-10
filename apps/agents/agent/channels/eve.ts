@@ -83,7 +83,9 @@ export default eveChannel({
   auth: [channelSecretAuth(), vercelOidc(), localDev()],
   // A follow-up that lands mid-turn waits for the turn to finish instead of
   // steering it (eve's default since 0.33). A refinement or a second question
-  // is a new request, not a correction to the answer being written.
+  // is a new request, not a correction to the answer being written. The Pyre
+  // Agent chat's "Send now" overrides this per message with
+  // `turnPolicy: "steer"`, and its queue is its own (README, "Turn policy").
   turnPolicy: 'queue',
   onMessage(ctx) {
     const caller = defaultEveAuth(ctx);

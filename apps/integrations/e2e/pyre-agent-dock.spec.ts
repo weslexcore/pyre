@@ -7,7 +7,10 @@
 // storage.
 //
 // The agent is the mock Eve app (mock-server/eve.ts), scripted per question.
+// While it answers, the chat can stop the reply, queue follow-ups (one turn
+// each, in order, kept across page loads) and steer one into the reply.
 
+import type { Locator, Page } from '@playwright/test';
 import { allowConsole } from '@pyre/e2e-utils';
 import { eve, expect, test } from './pyre-agent-helpers';
 import { ADMIN, STAFF } from './roles';
@@ -107,6 +110,190 @@ test.describe('the Pyre Agent dock', () => {
     await expect(dock).toBeHidden();
     // The page reopened the conversation the dock had open.
     await expect(page.getByRole('main').getByText(answer)).toBeVisible({ timeout: 15_000 });
+  });
+});
+
+// While an answer is being written: Stop, a queue of follow-ups, and Send
+// now. The mock holds a scripted turn open after its first words (hold),
+// streaming live like a model still writing, until it is cancelled, steered
+// or released.
+test.describe('while Pyre Agent is answering', () => {
+  test.use({ storageState: ADMIN.storageState as string });
+
+  /** Open the dock on a page and ask `question` in it. */
+  async function askInDock(page: Page, question: string): Promise<Locator> {
+    await open(page, '/admin/water');
+    const dock = page.getByRole('dialog', { name: 'Pyre Agent' });
+    await page.getByRole('button', { name: 'Pyre Agent' }).click();
+    await expect(dock).toBeVisible();
+    await dock.getByLabel('Your question').fill(question);
+    await expect(dock.getByLabel('Your question')).toHaveValue(question);
+    await dock.getByRole('button', { name: 'Send', exact: true }).click();
+    return dock;
+  }
+
+  test('Stop halts the reply; what it wrote stays, labelled Stopped, after a reload', async ({
+    page,
+    marker,
+  }) => {
+    const partial = `The first steps for ${marker} are`;
+    await eve.script(marker, [{ answer: `Never sent ${marker}`, hold: { partial } }]);
+
+    const dock = await askInDock(page, `How do I close ${marker}?`);
+    await expect(dock.getByText(partial)).toBeVisible({ timeout: 30_000 });
+
+    // While answering, Send is Stop, and it says what it does not undo.
+    await expect(dock.getByRole('button', { name: 'Send', exact: true })).toHaveCount(0);
+    const stop = dock.getByRole('button', { name: 'Stop', exact: true });
+    await expect(stop).toHaveAttribute('title', /Anything already done .* stays/);
+    const saved = page.waitForResponse(
+      (r) =>
+        r.url().includes('/api/admin/knowledge-ask') &&
+        r.request().method() === 'POST' &&
+        (r.request().postData() ?? '').includes('"stopped"')
+    );
+    await stop.click();
+
+    await expect(dock.getByText('Stopped', { exact: true })).toBeVisible({ timeout: 15_000 });
+    await expect(dock.getByText(partial)).toBeVisible();
+    await expect(dock.getByText(`Never sent ${marker}`)).toHaveCount(0);
+    await expect(dock.getByRole('button', { name: 'Send', exact: true })).toBeVisible();
+    expect((await saved).ok()).toBe(true);
+
+    const session = await eve.knowledgeSession(marker);
+    expect(session.cancels).toEqual(['turn-1']);
+
+    // A fresh load of the full page reopens it from the log: still there, still Stopped.
+    await open(page, '/admin/ask');
+    const main = page.getByRole('main');
+    await expect(main.getByText(partial)).toBeVisible({ timeout: 15_000 });
+    await expect(main.getByText('Stopped', { exact: true })).toBeVisible();
+  });
+
+  test('queued messages each get their own reply, in order', async ({ page, marker }) => {
+    const partial = `Looking into ${marker}`;
+    await eve.script(marker, [
+      { answer: `First answer ${marker}`, hold: { partial } },
+      { answer: `Second answer ${marker}` },
+      { answer: `Third answer ${marker}` },
+    ]);
+
+    await open(page, '/admin/ask');
+    const main = page.getByRole('main');
+    const composer = main.getByLabel('Your question');
+    await composer.fill(`Opening question ${marker}`);
+    await main.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(main.getByText(partial)).toBeVisible({ timeout: 30_000 });
+
+    // Enter queues while answering; so does the Queue button.
+    await composer.fill(`Follow-up one ${marker}`);
+    await composer.press('Enter');
+    await composer.fill(`Follow-up two ${marker}`);
+    await main.getByRole('button', { name: 'Queue', exact: true }).click();
+    const queued = main.getByRole('region', { name: 'Queued messages' });
+    await expect(queued.getByRole('listitem')).toHaveCount(2);
+    await expect(queued.getByRole('listitem').first()).toContainText(`Follow-up one ${marker}`);
+
+    const session = await eve.knowledgeSession(marker);
+    await eve.release(session.id);
+
+    await expect(main.getByText(`Third answer ${marker}`)).toBeVisible({ timeout: 30_000 });
+    await expect(main.getByText(`First answer ${marker}`)).toBeVisible();
+    await expect(main.getByText(`Second answer ${marker}`)).toBeVisible();
+    await expect(queued).toHaveCount(0);
+    // One turn per message, in the order they were queued.
+    const { messages } = await eve.session(session.id);
+    expect(messages).toHaveLength(3);
+    expect(messages[1]).toContain(`Follow-up one ${marker}`);
+    expect(messages[2]).toContain(`Follow-up two ${marker}`);
+  });
+
+  test('a queued message survives leaving the page and sends when the answer ends', async ({
+    page,
+    marker,
+  }) => {
+    const partial = `Checking ${marker}`;
+    await eve.script(marker, [
+      { answer: `First answer ${marker}`, hold: { partial } },
+      { answer: `Queued answer ${marker}` },
+    ]);
+
+    const dock = await askInDock(page, `Where is ${marker}?`);
+    await expect(dock.getByText(partial)).toBeVisible({ timeout: 30_000 });
+    const stored = page.waitForResponse(
+      (r) =>
+        r.url().includes('/api/admin/knowledge-queue') &&
+        r.request().method() === 'POST' &&
+        r.status() === 201
+    );
+    await dock.getByLabel('Your question').fill(`And after that, ${marker}?`);
+    await dock.getByLabel('Your question').press('Enter');
+    await expect(
+      dock.getByRole('region', { name: 'Queued messages' }).getByRole('listitem')
+    ).toHaveCount(1);
+    await stored;
+
+    // A full page load elsewhere: the dock's React state is gone.
+    await open(page, '/admin/ask');
+    const main = page.getByRole('main');
+    const queued = main.getByRole('region', { name: 'Queued messages' });
+    await expect(queued.getByText(`And after that, ${marker}?`)).toBeVisible({ timeout: 15_000 });
+
+    const session = await eve.knowledgeSession(marker);
+    await eve.release(session.id);
+    await expect(main.getByText(`Queued answer ${marker}`)).toBeVisible({ timeout: 30_000 });
+    await expect(queued).toHaveCount(0);
+    const { messages } = await eve.session(session.id);
+    expect(messages).toHaveLength(2);
+    expect(messages[1]).toContain(`And after that, ${marker}?`);
+  });
+
+  test('Send now steers a queued message into the running reply', async ({ page, db, marker }) => {
+    const partial = `Drafting ${marker}`;
+    const question = `Which tub for ${marker}?`;
+    const steer = `Only the left tub, ${marker}`;
+    await eve.script(marker, [{ answer: `Left tub answer ${marker}`, hold: { partial } }]);
+
+    const dock = await askInDock(page, question);
+    await expect(dock.getByText(partial)).toBeVisible({ timeout: 30_000 });
+    await dock.getByLabel('Your question').fill(steer);
+    await dock.getByLabel('Your question').press('Enter');
+    const queued = dock.getByRole('region', { name: 'Queued messages' });
+    await queued.getByRole('button', { name: 'Send now', exact: true }).click();
+
+    // It joins the running turn: shown inside it, and the answer takes it in.
+    await expect(queued).toHaveCount(0);
+    await expect(dock.getByText(steer)).toBeVisible();
+    await expect(dock.getByText('Sent while answering')).toBeVisible();
+    await expect(dock.getByText(`Left tub answer ${marker}`)).toBeVisible({ timeout: 30_000 });
+    const session = await eve.knowledgeSession(marker);
+    expect(session.messages).toHaveLength(2);
+    expect(session.messages[1]).toContain('While you were answering');
+    expect(session.messages[1]).toContain(steer);
+
+    // The log keeps the original question; the steer is recorded with the turn.
+    await expect
+      .poll(async () => {
+        const { data } = await db
+          .from('knowledge_queries')
+          .select('question, steers, status')
+          .eq('session_id', session.id);
+        return data;
+      })
+      .toEqual([
+        {
+          question,
+          steers: [expect.objectContaining({ text: steer })],
+          status: 'answered',
+        },
+      ]);
+
+    // Reopened from the history, the steer still shows inside its turn.
+    await open(page, '/admin/ask');
+    const main = page.getByRole('main');
+    await expect(main.getByText(`Left tub answer ${marker}`)).toBeVisible({ timeout: 15_000 });
+    await expect(main.getByText(steer, { exact: true })).toBeVisible();
+    await expect(main.getByText('Sent while answering')).toBeVisible();
   });
 });
 

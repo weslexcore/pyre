@@ -37,6 +37,12 @@ export interface MockResponse {
   status?: number;
   json?: unknown;
   text?: string;
+  /**
+   * A body written chunk by chunk as it is produced, for upstreams that hold
+   * a response open and stream (an NDJSON event stream). The signal aborts
+   * when the client disconnects; the iterable should then finish.
+   */
+  stream?: (signal: AbortSignal) => AsyncIterable<string>;
   headers?: Record<string, string>;
 }
 
@@ -125,7 +131,21 @@ export function createMockServer(options: MockServerOptions) {
     const method = (req.method ?? 'GET').toUpperCase();
     const body = await readBody(req);
 
-    const send = ({ status = 200, json, text, headers = {} }: MockResponse) => {
+    const send = async ({ status = 200, json, text, stream, headers = {} }: MockResponse) => {
+      if (stream) {
+        const abort = new AbortController();
+        res.on('close', () => abort.abort());
+        res.writeHead(status, { 'Content-Type': 'text/plain', ...headers });
+        try {
+          for await (const chunk of stream(abort.signal)) {
+            if (abort.signal.aborted) break;
+            res.write(chunk);
+          }
+        } finally {
+          res.end();
+        }
+        return;
+      }
       if (json !== undefined) {
         res.writeHead(status, { 'Content-Type': 'application/json', ...headers });
         res.end(JSON.stringify(json));
@@ -200,7 +220,7 @@ export function createMockServer(options: MockServerOptions) {
     }
 
     try {
-      send(
+      await send(
         await route.handler({
           method,
           path: url.pathname,
@@ -211,7 +231,9 @@ export function createMockServer(options: MockServerOptions) {
       );
     } catch (error) {
       console.error('[mock] handler failed', error);
-      send({ status: 500, json: { error: String(error) } });
+      // A stream that failed part-way has sent its headers already.
+      if (res.headersSent) res.end();
+      else void send({ status: 500, json: { error: String(error) } });
     }
   });
 

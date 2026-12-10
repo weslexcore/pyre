@@ -13,8 +13,12 @@
 import type { KnowledgeScope } from '../role';
 import { callPyre, propose } from './boards';
 
-export function getScheduleDraft(scope: KnowledgeScope, weekStart: string) {
-  return callPyre(scope, null, 'schedule_draft', { weekStart });
+export function getScheduleDraft(
+  scope: KnowledgeScope,
+  weekStart: string,
+  signal?: AbortSignal
+) {
+  return callPyre(scope, null, 'schedule_draft', { weekStart }, signal);
 }
 
 export async function startScheduleDraft(
@@ -46,8 +50,12 @@ export async function reviseScheduleDraft(
 }
 
 /** The core hours and one-off open days/closures the shifts are planned from, with ids. */
-export function getOpeningHours(scope: KnowledgeScope, input: { from?: string; to?: string }) {
-  return callPyre(scope, null, 'schedule_opening_hours', input);
+export function getOpeningHours(
+  scope: KnowledgeScope,
+  input: { from?: string; to?: string },
+  signal?: AbortSignal
+) {
+  return callPyre(scope, null, 'schedule_opening_hours', input, signal);
 }
 
 export function proposeOpeningHours(

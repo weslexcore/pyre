@@ -9,10 +9,17 @@ export function postProposal(body: Record<string, unknown>): Promise<{
   return postAgentApi('/api/agent/proposals', body);
 }
 
-/** POST to one of the integrations app's /api/agent/* routes. */
+/**
+ * POST to one of the integrations app's /api/agent/* routes. `signal` is the
+ * tool's `ctx.abortSignal`, passed only by read-only calls: Stop in the chat
+ * cancels the turn, and a slow read should not hold that up. Calls that
+ * change something (proposals, suggestions, emails, schedule drafts) are left
+ * to finish, so a stopped turn never leaves one half-done.
+ */
 export async function postAgentApi(
   path: string,
-  body: Record<string, unknown>
+  body: Record<string, unknown>,
+  signal?: AbortSignal
 ): Promise<{
   status: number;
   body: Record<string, unknown>;
@@ -37,6 +44,7 @@ export async function postAgentApi(
       ...(bypass ? { 'x-vercel-protection-bypass': bypass } : {}),
     },
     body: JSON.stringify(body),
+    signal,
   });
 
   let parsed: Record<string, unknown>;

@@ -32,6 +32,8 @@ interface LogRow {
   answer: string | null;
   tool_calls: Array<{ tool: string; input: Record<string, unknown> }>;
   trail: TrailStep[];
+  /** Messages sent into the turn while it was being answered ("Send now"). */
+  steers: string[];
   status: 'pending' | 'answered' | 'failed' | 'cancelled';
   error: string | null;
   asked_at: string;
@@ -216,6 +218,11 @@ export function KnowledgeLog() {
                 <span className="text-sm text-[var(--pyre-creme)]">
                   {row.question || <span className="text-white/40">(question not recorded)</span>}
                 </span>
+                {row.steers.length > 0 && (
+                  <span className="text-xs text-white/55">
+                    Added while answering: {row.steers.join(' · ')}
+                  </span>
+                )}
               </button>
 
               {expanded && (
@@ -262,6 +269,11 @@ export function KnowledgeLog() {
                           content={relativizeDashboardLinks(row.answer)}
                           onSopLink={setPeekSlug}
                         />
+                        {row.status === 'cancelled' && (
+                          <p className="mt-2 font-mono text-[11px] uppercase tracking-wide text-white/45">
+                            Stopped before it finished
+                          </p>
+                        )}
                       </div>
                     ) : (
                       <p className="text-sm text-white/40">

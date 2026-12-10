@@ -38,22 +38,42 @@ export interface ScheduleChangesQuery {
   limit?: number;
 }
 
-export function getScheduleRequests(scope: KnowledgeScope, input: ScheduleRequestsQuery) {
-  return callPyre(scope, null, 'schedule_requests', { ...input });
+export function getScheduleRequests(
+  scope: KnowledgeScope,
+  input: ScheduleRequestsQuery,
+  signal?: AbortSignal
+) {
+  return callPyre(scope, null, 'schedule_requests', { ...input }, signal);
 }
 
-export function getAvailability(scope: KnowledgeScope, input: ScheduleWindow) {
-  return callPyre(scope, null, 'schedule_availability', { ...input });
+export function getAvailability(
+  scope: KnowledgeScope,
+  input: ScheduleWindow,
+  signal?: AbortSignal
+) {
+  return callPyre(scope, null, 'schedule_availability', { ...input }, signal);
 }
 
-export function getDuties(scope: KnowledgeScope, input: ScheduleWindow) {
-  return callPyre(scope, null, 'schedule_duties', { ...input });
+export function getDuties(
+  scope: KnowledgeScope,
+  input: ScheduleWindow,
+  signal?: AbortSignal
+) {
+  return callPyre(scope, null, 'schedule_duties', { ...input }, signal);
 }
 
-export function getTimesheet(scope: KnowledgeScope, input: ScheduleWindow) {
-  return callPyre(scope, null, 'schedule_timesheet', { ...input });
+export function getTimesheet(
+  scope: KnowledgeScope,
+  input: ScheduleWindow,
+  signal?: AbortSignal
+) {
+  return callPyre(scope, null, 'schedule_timesheet', { ...input }, signal);
 }
 
-export function getScheduleChanges(scope: KnowledgeScope, input: ScheduleChangesQuery) {
-  return callPyre(scope, null, 'schedule_changes', { ...input });
+export function getScheduleChanges(
+  scope: KnowledgeScope,
+  input: ScheduleChangesQuery,
+  signal?: AbortSignal
+) {
+  return callPyre(scope, null, 'schedule_changes', { ...input }, signal);
 }

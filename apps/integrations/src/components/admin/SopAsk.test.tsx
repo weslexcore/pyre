@@ -77,6 +77,21 @@ describe('turnFromHistory', () => {
     expect(turnFromHistory({ ...base, status }).status).toBe('empty');
   });
 
+  it('shows a stopped turn’s saved text, marked Stopped', () => {
+    const turn = turnFromHistory({ ...base, status: 'cancelled', answer: 'The first steps are' });
+    expect(turn).toMatchObject({ status: 'done', answer: 'The first steps are', stopped: true });
+    const empty = turnFromHistory({ ...base, status: 'cancelled' });
+    expect(empty).toMatchObject({ status: 'empty', stopped: true });
+    expect(turnFromHistory({ ...base, answer: 'x' }).stopped).toBeUndefined();
+  });
+
+  it('keeps the question and carries messages sent while it was answered', () => {
+    const turn = turnFromHistory({ ...base, answer: 'x', steers: ['Only the left tub'] });
+    expect(turn.question).toBe(base.question);
+    expect(turn.steers).toEqual(['Only the left tub']);
+    expect(turnFromHistory({ ...base, answer: 'x', steers: [] }).steers).toBeUndefined();
+  });
+
   it('labels a row whose question was never recorded', () => {
     expect(turnFromHistory({ ...base, question: '' }).question).toBe('(question not recorded)');
   });

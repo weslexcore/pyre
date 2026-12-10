@@ -7,10 +7,12 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const postAgentApi = vi.fn(async (_path: string, _body: Record<string, unknown>) => ({
+const postAgentApi = vi.fn(
+  async (_path: string, _body: Record<string, unknown>, _signal?: AbortSignal) => ({
   status: 200,
   body: { ok: true } as Record<string, unknown>,
-}));
+})
+);
 vi.mock('../agent/lib/api', () => ({ postAgentApi }));
 
 const { AREA_READS, readArea } = await import('../agent/lib/knowledge/area-reads');
@@ -32,14 +34,24 @@ describe('readArea', () => {
     expect(postAgentApi).not.toHaveBeenCalled();
   });
 
-  it('sends the filters as the person in the scope', async () => {
-    await readArea(SCOPE, 'checklist_runs', { sop: 'closing', from: '2026-11-30', gaps: true });
-    expect(postAgentApi).toHaveBeenCalledWith('/api/agent/pyre', {
-      email: 'sam@pyresauna.com',
-      sessionId: null,
-      op: 'checklist_runs',
-      input: { sop: 'closing', from: '2026-11-30', gaps: true },
-    });
+  it('sends the filters as the person in the scope, abortable by Stop', async () => {
+    const signal = new AbortController().signal;
+    await readArea(
+      SCOPE,
+      'checklist_runs',
+      { sop: 'closing', from: '2026-11-30', gaps: true },
+      signal
+    );
+    expect(postAgentApi).toHaveBeenCalledWith(
+      '/api/agent/pyre',
+      {
+        email: 'sam@pyresauna.com',
+        sessionId: null,
+        op: 'checklist_runs',
+        input: { sop: 'closing', from: '2026-11-30', gaps: true },
+      },
+      signal
+    );
   });
 
   it('passes the integrations app’s refusal through as an error', async () => {

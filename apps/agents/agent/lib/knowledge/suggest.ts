@@ -14,13 +14,14 @@ export type SuggestionKind = 'sop.edit' | 'sop.create' | 'message.create' | 'mes
 
 export function getMessages(
   scope: KnowledgeScope,
-  input: { query?: string; limit?: number; includeArchived?: boolean }
+  input: { query?: string; limit?: number; includeArchived?: boolean },
+  signal?: AbortSignal
 ) {
-  return callPyre(scope, null, 'messages', input as Record<string, unknown>);
+  return callPyre(scope, null, 'messages', input as Record<string, unknown>, signal);
 }
 
-export function readMessage(scope: KnowledgeScope, id: string) {
-  return callPyre(scope, null, 'message', { id });
+export function readMessage(scope: KnowledgeScope, id: string, signal?: AbortSignal) {
+  return callPyre(scope, null, 'message', { id }, signal);
 }
 
 /**

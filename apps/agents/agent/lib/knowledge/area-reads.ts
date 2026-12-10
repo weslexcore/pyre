@@ -39,7 +39,8 @@ export function canRead(scope: KnowledgeScope, op: AreaRead): boolean {
 export async function readArea(
   scope: KnowledgeScope,
   op: AreaRead,
-  input: Record<string, unknown>
+  input: Record<string, unknown>,
+  signal?: AbortSignal
 ): Promise<Record<string, unknown>> {
   if (!canRead(scope, op)) {
     return {
@@ -52,7 +53,7 @@ export async function readArea(
     sessionId: null,
     op,
     input,
-  });
+  }, signal);
   if (status >= 400) {
     return { error: typeof body.error === 'string' ? body.error : `Request failed (HTTP ${status})` };
   }

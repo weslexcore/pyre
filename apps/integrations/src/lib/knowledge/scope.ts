@@ -190,6 +190,20 @@ export function sanitizeQuestion(raw: string): string {
 }
 
 /**
+ * A message the staff member sent into the answer being written ("Send now"
+ * in the chat): it joins the running turn (eve turnPolicy "steer"), so it is
+ * framed as an addition to their question, not a new one. The audit hook
+ * records it as a steer and keeps the turn's question.
+ */
+export function buildSteerMessage(message: string): string {
+  return (
+    'While you were answering, the same staff member added the message below. Take it into ' +
+    'account in the answer you are writing: it may narrow, correct or add to their question.\n' +
+    `<staff-question>\n${message}\n</staff-question>`
+  );
+}
+
+/**
  * The message that carries one staff question into a knowledge session.
  * `earlier` is the conversation so far (lib/knowledge/carry), when this
  * session continues one whose session ended.

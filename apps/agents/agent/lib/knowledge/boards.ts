@@ -95,7 +95,9 @@ export async function callPyre(
   scope: KnowledgeScope,
   sessionId: string | null,
   op: PyreOp,
-  input: Record<string, unknown>
+  input: Record<string, unknown>,
+  /** The tool's abort signal; read ops only (lib/api.ts). */
+  signal?: AbortSignal
 ): Promise<Record<string, unknown>> {
   const area = areaOf(op, input.kind as ProposalKind | undefined);
   if (area === 'boards' && !scope.boards) {
@@ -128,23 +130,27 @@ export async function callPyre(
     sessionId,
     op,
     input,
-  });
+  }, signal);
   if (status >= 400) {
     return { error: typeof body.error === 'string' ? body.error : `Request failed (HTTP ${status})` };
   }
   return body;
 }
 
-export function getGoalsAndBoards(scope: KnowledgeScope) {
-  return callPyre(scope, null, 'goals', {});
+export function getGoalsAndBoards(scope: KnowledgeScope, signal?: AbortSignal) {
+  return callPyre(scope, null, 'goals', {}, signal);
 }
 
-export function readBoard(scope: KnowledgeScope, slug: string) {
-  return callPyre(scope, null, 'board', { slug });
+export function readBoard(scope: KnowledgeScope, slug: string, signal?: AbortSignal) {
+  return callPyre(scope, null, 'board', { slug }, signal);
 }
 
-export function findCards(scope: KnowledgeScope, input: Record<string, unknown>) {
-  return callPyre(scope, null, 'cards', input);
+export function findCards(
+  scope: KnowledgeScope,
+  input: Record<string, unknown>,
+  signal?: AbortSignal
+) {
+  return callPyre(scope, null, 'cards', input, signal);
 }
 
 /**
