@@ -329,7 +329,16 @@ test.describe('event page', () => {
     ).toHaveAttribute('href', new RegExp(`momence\\.com/s/${E.guided.id}`));
 
     const schema = await page.locator('script[type="application/ld+json"]').allTextContents();
-    expect(schema.some((json) => json.includes('"@type":"Event"'))).toBe(true);
+    const eventSchema = schema
+      .map((json) => JSON.parse(json))
+      .find((item) => item['@type'] === 'Event');
+    expect(eventSchema).toBeTruthy();
+    // The fields Search Console reports when they're missing.
+    expect(eventSchema.image).toMatch(/^https?:\/\//);
+    expect(eventSchema.performer).toBeTruthy();
+    if (eventSchema.offers) {
+      expect(eventSchema.offers.url).toMatch(/\/events\/.+/);
+    }
   });
 
   test('Share opens the share sheet with a tagged link to the page', async ({ page }) => {

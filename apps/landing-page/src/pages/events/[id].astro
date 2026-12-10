@@ -246,6 +246,15 @@ const groupPrices = groupEvents
   .map((item) => item.priceUsd)
   .filter((price): price is number => typeof price === 'number' && price > 0);
 
+const siteOrigin = Astro.site?.toString() ?? 'https://pyresauna.com';
+const organizationSchema = {
+  '@type': 'Organization',
+  name: 'Pyre Sauna + Cold Plunge',
+  url: 'https://pyresauna.com',
+};
+// Where the offer is bought: this page, which carries every booking link.
+const offerUrl = event ? new URL(eventPath(event), siteOrigin).toString() : undefined;
+
 const eventSchema =
   event && event.isoDate
     ? {
@@ -257,7 +266,9 @@ const eventSchema =
         ...(groupEnd ? { endDate: new Date(groupEnd).toISOString() } : {}),
         eventStatus: 'https://schema.org/EventScheduled',
         eventAttendanceMode: 'https://schema.org/OfflineEventAttendanceMode',
-        ...(event.image ? { image: event.image.src } : {}),
+        // Always present, like og:image: the banner, else the host's headshot,
+        // else the generic sauna image (a local path, so made absolute).
+        image: new URL(ogImage, siteOrigin).toString(),
         location: {
           '@type': 'Place',
           name: event.location,
@@ -269,11 +280,16 @@ const eventSchema =
             addressCountry: 'US',
           },
         },
-        organizer: {
-          '@type': 'Organization',
-          name: 'Pyre Sauna + Cold Plunge',
-          url: 'https://pyresauna.com',
-        },
+        organizer: organizationSchema,
+        // Guest-led events credit their practitioners; house sessions are run
+        // by Pyre itself.
+        performer:
+          practitioners.length > 0
+            ? practitioners.map((practitioner) => ({
+                '@type': 'Person',
+                name: practitioner.name,
+              }))
+            : organizationSchema,
         // An evening sold by the hour has a price range, not a price.
         ...(groupPrices.length > 0
           ? {
@@ -283,6 +299,7 @@ const eventSchema =
                       '@type': 'Offer',
                       price: String(groupPrices[0]),
                       priceCurrency: 'USD',
+                      url: offerUrl,
                       availability:
                         bookableSlots.length > 0
                           ? 'https://schema.org/InStock'
@@ -293,6 +310,7 @@ const eventSchema =
                       lowPrice: String(Math.min(...groupPrices)),
                       highPrice: String(Math.max(...groupPrices)),
                       priceCurrency: 'USD',
+                      url: offerUrl,
                       offerCount: groupPrices.length,
                     },
             }
@@ -300,7 +318,6 @@ const eventSchema =
       }
     : null;
 
-const siteOrigin = Astro.site?.toString() ?? 'https://pyresauna.com';
 const breadcrumbSchema = event
   ? {
       '@context': 'https://schema.org',
