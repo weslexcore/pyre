@@ -12,8 +12,10 @@
 //     delete-hours  { id }
 //     replace-day   { dayOfWeek, spans: [{ opensAt, closesAt, label? }], startsOn?, endsOn? }
 //                   — a weekday's open-ended core hours become exactly `spans`
-//     create-event  { date, kind: open|closed, title, startsAt?, endsAt?, staffNeeded?, notes? }
-//     update-event  { id, ...same }
+//     create-event  { date, kind: open|closed|label, title, startsAt?, endsAt?, staffNeeded?,
+//                     notes?, color?, repeat?, pay? } — pay { mode: multiplier|rate, value }
+//                     is extra pay for hours worked that day, admins only
+//     update-event  { id, ...same } — a non-admin's update keeps the saved pay
 //     delete-event  { id }
 //     create-slot   { dayOfWeek, label, startsAt, endsAt, staffNeeded?, regularStaffIds?,
 //                     notes?, startsOn?, endsOn? } — a shift slot (see shift_slots)
@@ -128,7 +130,11 @@ export const POST: APIRoute = async ({ cookies, request }) => {
   if (body instanceof Response) return body;
 
   const email = (gate.user.email ?? '').toLowerCase() || null;
+  const isAdmin = gate.access.isAdmin;
   const action = body.action;
+  // Pay on a special day is a payroll setting: only admins set or change it.
+  const payForbidden = () =>
+    json({ error: 'Only an admin can set the pay for a special day' }, 403);
   let outcome: Outcome | Response;
 
   const fetchHours = async (id: unknown) => {
@@ -287,6 +293,7 @@ export const POST: APIRoute = async ({ cookies, request }) => {
     case 'create-event': {
       const fields = parseScheduleEventInput(body);
       if (typeof fields === 'string') return json({ error: fields }, 400);
+      if (fields.pay && !isAdmin) return payForbidden();
       const { data, error } = await db
         .from('schedule_events')
         .insert({ ...scheduleEventToRow(fields), created_by: email, updated_by: email })
@@ -306,6 +313,13 @@ export const POST: APIRoute = async ({ cookies, request }) => {
       if (!before) return json({ error: 'That event was not found' }, 404);
       const fields = parseScheduleEventInput({ ...before, ...body });
       if (typeof fields === 'string') return json({ error: fields }, 400);
+      if (
+        !isAdmin &&
+        body.pay !== undefined &&
+        JSON.stringify(fields.pay ?? null) !== JSON.stringify(before.pay ?? null)
+      ) {
+        return payForbidden();
+      }
       const { data, error } = await db
         .from('schedule_events')
         .update({ ...scheduleEventToRow(fields), updated_by: email })
