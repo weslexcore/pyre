@@ -14,7 +14,7 @@ This is a Turborepo monorepo with Yarn workspaces containing multiple applicatio
 
 ### Core Technologies
 - **Monorepo**: Turborepo for build orchestration and workspace management
-- **Package Manager**: Yarn 4.18.0 (pinned in root `mise.toml` and `package.json#packageManager`)
+- **Package Manager**: Yarn 4.18.0 (pinned in root `mise.toml`, `package.json#packageManager` and `.yarnrc.yml`'s `yarnPath`, which decides the Yarn that runs; bump all three together)
 - **Node.js**: Version 22 LTS (pinned in root `mise.toml`, managed with [mise](https://mise.jdx.dev))
 - **TypeScript**: Used across all applications
 - **Database**: Supabase (PostgreSQL) with migrations and RLS policies
