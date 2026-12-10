@@ -6,6 +6,7 @@
 import type {
   BusinessDayRule,
   CoreHoursRule,
+  PayMode,
   RepeatUnit,
   ScheduleEvent,
   ScheduleEventColor,
@@ -43,11 +44,13 @@ export interface ScheduleEventRow {
   repeat_days_of_month: number[] | null;
   repeat_until: string | null;
   business_day_rule: BusinessDayRule;
+  pay_mode: PayMode | null;
+  pay_value: number | string | null;
 }
 
 const CORE_COLUMNS = 'id, day_of_week, opens_at, closes_at, label, starts_on, ends_on, notes';
 const EVENT_COLUMNS =
-  'id, event_date, kind, starts_at, ends_at, title, staff_needed, notes, color, repeat_unit, repeat_every, repeat_days_of_month, repeat_until, business_day_rule';
+  'id, event_date, kind, starts_at, ends_at, title, staff_needed, notes, color, repeat_unit, repeat_every, repeat_days_of_month, repeat_until, business_day_rule, pay_mode, pay_value';
 
 export function coreHoursFromRow(row: CoreHoursRow): CoreHoursRule {
   return {
@@ -82,6 +85,11 @@ export function scheduleEventFromRow(row: ScheduleEventRow): ScheduleEvent {
           businessDayRule: row.business_day_rule ?? 'none',
         }
       : null,
+    // numeric comes back from PostgREST as a number, or a string past JS precision.
+    pay:
+      row.pay_mode && row.pay_value !== null && row.pay_value !== undefined
+        ? { mode: row.pay_mode, value: Number(row.pay_value) }
+        : null,
   };
 }
 
@@ -112,6 +120,8 @@ export function scheduleEventToRow(event: Omit<ScheduleEvent, 'id'>) {
     repeat_days_of_month: event.repeat?.daysOfMonth ?? [],
     repeat_until: event.repeat?.until ?? null,
     business_day_rule: event.repeat?.businessDayRule ?? 'none',
+    pay_mode: event.pay?.mode ?? null,
+    pay_value: event.pay?.value ?? null,
   };
 }
 
