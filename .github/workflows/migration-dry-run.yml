@@ -20,6 +20,13 @@
 #
 # The job runs on every PR and passes straight away when nothing under
 # apps/supabase changed, so `Migration dry run` can be a required check.
+#
+# Branches don't have to be up to date with master to merge, so this job
+# can't rely on the merge commit GitHub made when the PR was last pushed.
+# It merges the PR head with master as it is *now*, checks the new
+# migrations' timestamps against that, then does the dry run. When
+# migrations land on master, migration-recheck.yml re-runs this job on every
+# open PR that changes migrations, and the re-run sees the new master.
 
 name: Migration dry run
 
@@ -40,7 +47,12 @@ jobs:
     name: Migration dry run
     runs-on: ubuntu-latest
     steps:
+      # Full history, and the PR's own head rather than GitHub's merge commit:
+      # the merge with master is made below, against master as it is now.
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
 
       - id: filter
         if: ${{ github.event_name == 'pull_request' }}
@@ -74,8 +86,28 @@ jobs:
         with:
           version: 3.5.0
 
-      # The PR is checked out as its merge with the base branch, so this is
-      # exactly the set of migration files the push after merge would see.
+      # A re-run fetches master again, so the result is never older than the
+      # run. A PR that conflicts with master fails here; GitHub blocks that
+      # merge anyway.
+      - name: Merge with the current base branch
+        if: ${{ github.event_name == 'pull_request' && steps.filter.outputs.supabase == 'true' }}
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          git fetch --no-tags origin "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF" "+refs/heads/staging:refs/remotes/origin/staging" || git fetch --no-tags origin "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF"
+          git -c user.name=ci -c user.email=ci@localhost merge --no-edit "origin/$BASE_REF"
+
+      # db push refuses a migration older than one already applied. Another
+      # PR's migration may have merged since this branch was pushed, and may
+      # not have reached production yet, so the dry run alone can miss it.
+      - name: Check migration timestamps against the current base branch
+        if: ${{ github.event_name == 'pull_request' && steps.filter.outputs.supabase == 'true' }}
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: bash apps/supabase/scripts/check-migration-timestamps.sh "origin/$BASE_REF"
+
+      # The tree is now the PR merged with the current base branch: exactly
+      # the set of migration files the push after merge would see.
       - name: Dry run against production
         if: ${{ github.event_name != 'pull_request' || steps.filter.outputs.supabase == 'true' }}
         env:
