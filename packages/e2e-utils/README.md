@@ -41,6 +41,10 @@ into a warning annotation per flaky test (failed, then passed on a retry) and a
 table in the job summary. A flaky test never fails the job, but it no longer
 goes unnoticed, and its first-retry trace is in the uploaded report.
 
+The workflow runs a suite only on PRs that touch its app or what it depends on,
+on Chromium and WebKit. The `E2E` check is required on master and covers every
+suite.
+
 ## Two stubbing layers
 
 - **Browser calls** (third parties the page talks to directly, or the app's own

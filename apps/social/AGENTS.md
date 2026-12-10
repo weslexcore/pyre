@@ -58,7 +58,8 @@ These are the source-of-truth files. Open them only if the skill file points you
 - `shared/brand.css` — color and font tokens, plus the 8px spacing scale.
 - `shared/tailwind.css` — Tailwind v4 theme tokens (brand colors as utilities).
 - `shared/logos/` — `pyre_logo.svg` (the only logo). Footer chrome on every post.
-- `shared/dividers/<color>/` — 11 brand-colored sets (`black`, `blue`, `blue-red`, `creme`, `gold`, `muted-gold`, `rainbow`, `red`, `red-gold`, `sage`, `sky`), 5 shapes each (`blob`, `squiggle`, `torn`, `wave`, `zigzag`) as both SVG and PNG. Use to break up stats lists, tip lists, and quote blocks — see `posts/cold-plunge-for-beginners/style.css` for the `::before` pseudo-element pattern.
+- `shared/dividers/<color>/` — 11 brand-colored sets (`black`, `blue`, `blue-red`, `creme`, `gold`, `muted-gold`, `rainbow`, `red`, `red-gold`, `sage`, `sky`), 5 shapes each (`blob`, `squiggle`, `torn`, `wave`, `zigzag`) as both SVG and PNG. Use to break up stats lists, tip lists, and quote blocks — see `posts/closed-sign/style.css` for the pattern (a divider drawn as the background of a heading's `::after`).
 - `templates/<name>/README.md` — slot reference for each template.
-- `posts/example-summer-launch/` — minimal single-page reference post.
-- `posts/cold-plunge-womens-health/` — multi-page reference post with hero images and CSS animations.
+- `posts/closed-sign/` — minimal single-page reference post.
+- `posts/menu-credits-sheet/` — multi-page reference post (four pages).
+- `posts/bft-voucher-15-off/` — two-page reference post with image assets.
