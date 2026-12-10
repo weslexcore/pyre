@@ -282,6 +282,15 @@ describe('planShiftSync', () => {
     ]);
   });
 
+  it('leaves a shift that runs to midnight alone: it is stored as 23:59', () => {
+    const late = { startMin: min('21:00'), endMin: 24 * 60, sessionsStartMin: null, sessionsEndMin: null };
+    const stored = { starts_at: '21:00:00', ends_at: '23:59:00', sessions_start_at: null, sessions_end_at: null };
+    expect(planShiftSync([window(late)], [shift(stored)])).toMatchObject({ create: [], update: [] });
+    // And when something else changed, the end still goes out as 23:59, never 00:00.
+    const moved = planShiftSync([window({ ...late, startMin: min('20:30') })], [shift(stored)]);
+    expect(moved.update).toMatchObject([{ startsAt: '20:30', endsAt: '23:59' }]);
+  });
+
   it('refreshes notes when a session was renamed or added under a matching window', () => {
     // A special event dropped into an evening of Open Hours: same window,
     // same refs once matched, but the shift still reads the old title.
