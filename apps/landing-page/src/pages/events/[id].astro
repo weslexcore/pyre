@@ -51,6 +51,7 @@ import {
   transformToEventItem,
 } from '@/lib/momence';
 import { loadMomenceCalendar } from '@/lib/momence-cache';
+import { withBase } from '@/lib/paths';
 import { specialEventPractitioners } from '@/lib/practitioners';
 import privateEventNotice from '@/lib/private-events';
 import { durationRowLabel, spotsColor, spotsLabel } from '@/lib/spots';
@@ -214,13 +215,27 @@ const description = event
 
 const practitioners = event ? specialEventPractitioners(event) : [];
 
+const siteOrigin = Astro.site?.toString() ?? 'https://pyresauna.com';
+// A malformed URL from Momence would make `new URL` throw when the layout and
+// the schema make the image absolute, taking the page down with it; skip it
+// for the next image in line instead.
+function resolvesAsUrl(src: string | undefined): src is string {
+  if (!src) return false;
+  try {
+    new URL(src, siteOrigin);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // Social preview: the event banner when Momence has one, else the host's
 // headshot (a shared link for a guest-led event should show the guest), else
 // the generic sauna image. Banners and headshots are URLs of unknown size, so
 // they ship without og:image:width/height; only the local fallback knows its
 // own dimensions.
 const practitionerPhoto = practitioners.find((p) => p.photo?.src)?.photo?.src;
-const remoteImage = event?.image?.src ?? practitionerPhoto;
+const remoteImage = [event?.image?.src, practitionerPhoto].find(resolvesAsUrl);
 const ogImage = remoteImage ?? ogFallback.src;
 const ogDimensions = remoteImage
   ? {}
@@ -246,14 +261,15 @@ const groupPrices = groupEvents
   .map((item) => item.priceUsd)
   .filter((price): price is number => typeof price === 'number' && price > 0);
 
-const siteOrigin = Astro.site?.toString() ?? 'https://pyresauna.com';
+// Absolute URL of a page on this site, under the configured base path.
+const siteUrl = (path: string) => new URL(withBase(path), siteOrigin).toString();
 const organizationSchema = {
   '@type': 'Organization',
   name: 'Pyre Sauna + Cold Plunge',
   url: 'https://pyresauna.com',
 };
 // Where the offer is bought: this page, which carries every booking link.
-const offerUrl = event ? new URL(eventPath(event), siteOrigin).toString() : undefined;
+const offerUrl = event ? siteUrl(eventPath(event)) : undefined;
 
 const eventSchema =
   event && event.isoDate
@@ -327,19 +343,19 @@ const breadcrumbSchema = event
           '@type': 'ListItem',
           position: 1,
           name: 'Home',
-          item: new URL('/', siteOrigin).toString(),
+          item: siteUrl('/'),
         },
         {
           '@type': 'ListItem',
           position: 2,
           name: 'Events',
-          item: new URL(EVENTS_PATH, siteOrigin).toString(),
+          item: siteUrl(EVENTS_PATH),
         },
         {
           '@type': 'ListItem',
           position: 3,
           name: event.title,
-          item: new URL(eventPath(event), siteOrigin).toString(),
+          item: siteUrl(eventPath(event)),
         },
       ],
     }
