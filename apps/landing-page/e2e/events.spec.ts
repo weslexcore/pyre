@@ -8,6 +8,7 @@ import {
   momenceEvents,
   OPEN_HOURS as OH,
   SHARED_CAPACITY_EVENT as SC,
+  TEACHER,
 } from './mock-server/momence-fixtures';
 import { clickAfterScroll, expect, expectNoSidewaysScroll, test } from './test';
 
@@ -25,6 +26,16 @@ function richmondTimeRange(id: number): string {
       timeZone: 'America/New_York',
     });
   return `${format(start)} - ${format(end)}`;
+}
+
+/** The page's schema.org Event, parsed from its JSON-LD. */
+async function eventJsonLd(page: import('@playwright/test').Page) {
+  const blocks = await page.locator('script[type="application/ld+json"]').allTextContents();
+  const eventSchema = blocks
+    .map((json) => JSON.parse(json))
+    .find((item) => item['@type'] === 'Event');
+  expect(eventSchema).toBeTruthy();
+  return eventSchema;
 }
 
 const row = (page: import('@playwright/test').Page, title: string) =>
@@ -328,8 +339,29 @@ test.describe('event page', () => {
       page.getByRole('link', { name: `Book ${E.guided.title}` }).first()
     ).toHaveAttribute('href', new RegExp(`momence\\.com/s/${E.guided.id}`));
 
-    const schema = await page.locator('script[type="application/ld+json"]').allTextContents();
-    expect(schema.some((json) => json.includes('"@type":"Event"'))).toBe(true);
+    // The fields Search Console reports when they're missing. A house session
+    // at one price: Pyre performs, sold as a single Offer.
+    const eventSchema = await eventJsonLd(page);
+    expect(eventSchema.image).toMatch(/^https?:\/\//);
+    expect(eventSchema.performer).toEqual(expect.objectContaining({ '@type': 'Organization' }));
+    expect(eventSchema.offers['@type']).toBe('Offer');
+    expect(new URL(eventSchema.offers.url).pathname).toBe(new URL(page.url()).pathname);
+  });
+
+  test('a guest-led evening credits its host and is sold as a price range', async ({ page }) => {
+    await page.goto(`/events/${SC.firstHour.id}`);
+    await expect(page.locator('h1')).toHaveText(SC.title);
+
+    const eventSchema = await eventJsonLd(page);
+    expect(eventSchema.performer).toEqual([
+      { '@type': 'Person', name: `${TEACHER.firstName} ${TEACHER.lastName}` },
+    ]);
+    // The host has no headshot, so the generic sauna image stands in.
+    expect(eventSchema.image).toMatch(/^https?:\/\//);
+    expect(eventSchema.offers).toEqual(
+      expect.objectContaining({ '@type': 'AggregateOffer', lowPrice: '25', highPrice: '45' })
+    );
+    expect(new URL(eventSchema.offers.url).pathname).toBe(new URL(page.url()).pathname);
   });
 
   test('Share opens the share sheet with a tagged link to the page', async ({ page }) => {
