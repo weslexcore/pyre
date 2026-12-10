@@ -13,6 +13,8 @@ export interface AskToolCall {
 }
 
 export type AskStreamEvent =
+  /** A turn started; its id is what Stop cancels (eve's `turnId`). */
+  | { type: 'turn'; turnId: string }
   /** The text so far of the assistant block being written (accumulated from deltas). */
   | { type: 'delta'; text: string }
   /** One assistant block finished; 'stop' marks the answer, anything else is narration before a tool call. */
@@ -31,14 +33,16 @@ export type AskStreamEvent =
     }
   /**
    * The proxy stopped. 'waiting' = the answer is complete and the session
-   * takes follow-ups; 'failed' = the turn errored; 'gone' = the session
-   * ended; 'timeout' = the function budget ran out mid-answer — resume from
-   * nextIndex.
+   * takes follow-ups; 'cancelled' = the turn was stopped (Stop) and the
+   * session takes follow-ups; 'failed' = the turn errored; 'gone' = the
+   * session ended; 'timeout' = the function budget ran out mid-answer —
+   * resume from nextIndex. `turnId` is the turn that ended, when known.
    */
   | {
       type: 'done';
-      status: 'waiting' | 'failed' | 'gone' | 'timeout';
+      status: 'waiting' | 'cancelled' | 'failed' | 'gone' | 'timeout';
       nextIndex: number;
+      turnId?: string;
       error?: string;
     };
 
@@ -64,10 +68,18 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  */
 export interface StreamReducerState {
   blockText: string;
+  /** The turn being streamed, from its `turn.started` (or any turn-scoped event). */
+  turnId: string | null;
+  /**
+   * Set by `turn.cancelled`. eve follows it with `session.waiting`, and the
+   * turn ends there — as cancelled — so the next read starts after both and
+   * a follow-up's stream never opens on the stopped turn's waiting event.
+   */
+  cancelled: boolean;
 }
 
 export function createStreamReducerState(): StreamReducerState {
-  return { blockText: '' };
+  return { blockText: '', turnId: null, cancelled: false };
 }
 
 /** Reduce one upstream Eve event to what the island needs, or null to skip it. */
@@ -77,6 +89,8 @@ export function reduceStreamEvent(
   state: StreamReducerState = createStreamReducerState()
 ): AskStreamEvent | null {
   const data = event.data ?? {};
+  if (typeof data.turnId === 'string' && data.turnId) state.turnId = data.turnId;
+  const turnId = state.turnId ? { turnId: state.turnId } : {};
   switch (event.type) {
     case 'message.appended': {
       if (typeof data.messageDelta !== 'string' || !data.messageDelta) return null;
@@ -130,9 +144,17 @@ export function reduceStreamEvent(
     }
     case 'turn.started':
       state.blockText = '';
+      state.cancelled = false;
+      return state.turnId ? { type: 'turn', turnId: state.turnId } : null;
+    case 'turn.cancelled':
+      state.cancelled = true;
       return null;
     case 'session.waiting':
-      return { type: 'done', status: 'waiting', nextIndex };
+      if (state.cancelled) {
+        state.cancelled = false;
+        return { type: 'done', status: 'cancelled', nextIndex, ...turnId };
+      }
+      return { type: 'done', status: 'waiting', nextIndex, ...turnId };
     case 'turn.failed':
     case 'session.failed':
     case 'input.requested':
@@ -140,10 +162,11 @@ export function reduceStreamEvent(
         type: 'done',
         status: 'failed',
         nextIndex,
+        ...turnId,
         error: typeof data.message === 'string' ? data.message : 'The assistant hit an error',
       };
     case 'session.completed':
-      return { type: 'done', status: 'gone', nextIndex };
+      return { type: 'done', status: 'gone', nextIndex, ...turnId };
     default:
       return null;
   }
@@ -181,7 +204,8 @@ export function catchUpEvent(
 ): AskStreamEvent[] {
   if (state.caughtUp) return reduced ? [reduced] : [];
   if (event.type === 'turn.started') {
-    state.buffer = [];
+    // A newer turn: drop the older one, keeping this turn's id.
+    state.buffer = reduced ? [reduced] : [];
   } else if (reduced) {
     const last = state.buffer[state.buffer.length - 1];
     if (reduced.type === 'delta' && last?.type === 'delta') {

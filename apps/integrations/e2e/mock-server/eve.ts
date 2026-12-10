@@ -20,9 +20,21 @@
 // (recorded from its headers, with the record it is about).
 //
 //   POST /agents/eve/v1/session               open a session ({ message })
-//   POST /agents/eve/v1/session/:id           a follow-up ({ message })
+//   POST /agents/eve/v1/session/:id           a follow-up ({ message,
+//                                             turnPolicy? }) — 'steer' joins
+//                                             a held turn (see below)
+//   POST /agents/eve/v1/session/:id/cancel    stop the running turn ({ turnId? })
 //   GET  /agents/eve/v1/session/:id/stream    the event log as NDJSON
 //                                             (?startIndex=-1: the newest event)
+//
+// A scripted turn with `hold` plays like a model still writing: it streams
+// `hold.partial` and then waits, with the session running and the stream
+// held open (live NDJSON), until one of three things ends it. A cancel ends
+// it as eve does (`turn.cancelled`, `session.waiting`, the log row marked
+// cancelled, no answer). A steer follow-up joins it: the message is
+// recorded on the row's `steers` the way the agent's audit hook does, and
+// the turn finishes with its scripted answer. The spec's release
+// (control API) finishes it with its answer.
 //
 // Control API for specs (e2e/pyre-agent-helpers.ts):
 //   POST /agents/__scripts                    { match, turns } — a knowledge
@@ -34,6 +46,7 @@
 //                                             it ('gone')
 //   POST /agents/__sessions/:id/report-routine report completion after the
 //                                             app has stored the session id
+//   POST /agents/__sessions/:id/release       finish a held turn with its answer
 
 import type { MockRequest, MockResponse, MockRoute } from '@pyre/e2e-utils/server';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
@@ -51,6 +64,8 @@ export interface ScriptCall {
 export interface ScriptTurn {
   calls?: ScriptCall[];
   answer: string;
+  /** Hold the turn open after streaming `partial`, until it is cancelled, steered or released. */
+  hold?: { partial?: string };
 }
 
 export interface EveSessionView {
@@ -67,6 +82,10 @@ export interface EveSessionView {
   messages: string[];
   /** Each scripted call's output, in order, for knowledge sessions. */
   outputs: Array<{ tool: string; output: unknown }>;
+  /** Cancel requests received, by the turnId each named ('' for none). */
+  cancels: string[];
+  /** Whether a held turn is waiting right now. */
+  holding: boolean;
 }
 
 interface EveEvent {
@@ -74,10 +93,38 @@ interface EveEvent {
   data?: Record<string, unknown>;
 }
 
-interface Session extends EveSessionView {
+type HoldEnd = 'cancel' | 'steer' | 'release';
+
+interface Session extends Omit<EveSessionView, 'holding'> {
   events: EveEvent[];
   turns: ScriptTurn[];
   turnCount: number;
+  /** The held turn, and how to end it. */
+  held: { turnId: string; end: (how: HoldEnd) => void } | null;
+  /** Streams waiting for the next event. */
+  waiters: Array<() => void>;
+}
+
+/** Record an event and wake every live stream of the session. */
+function emit(session: Session, event: EveEvent): void {
+  session.events.push(event);
+  const waiters = session.waiters;
+  session.waiters = [];
+  for (const wake of waiters) wake();
+}
+
+/** Until the session's next event, the timeout, or the client going away. */
+function nextEvent(session: Session, signal: AbortSignal, timeoutMs: number): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', done);
+      resolve();
+    };
+    const timer = setTimeout(done, timeoutMs);
+    signal.addEventListener('abort', done);
+    session.waiters.push(done);
+  });
 }
 
 const SESSION_BASE = `${AGENTS_PATH}/eve/v1/session`;
@@ -196,28 +243,49 @@ async function audit(session: Session, turnId: string, fields: Record<string, un
   if (error) throw new Error(`[mock eve] audit failed: ${error.message}`);
 }
 
-/** Play the session's next scripted turn to the end, as one agent turn. */
-async function runKnowledgeTurn(session: Session, message: string): Promise<void> {
+/** Record a steer on the turn's row, as the agent's audit hook does (questionUpdate). */
+async function auditSteer(session: Session, turnId: string, text: string) {
+  const { data, error } = await db()
+    .from('knowledge_queries')
+    .select('steers')
+    .eq('session_id', session.id)
+    .eq('turn_id', turnId)
+    .single();
+  if (error) throw new Error(`[mock eve] steer read failed: ${error.message}`);
+  const steers = Array.isArray(data.steers) ? data.steers : [];
+  await audit(session, turnId, { steers: [...steers, { text, at: new Date().toISOString() }] });
+}
+
+/**
+ * Play the session's next scripted turn to the end, as one agent turn.
+ * `onHeld` is called when a held turn starts waiting, so the request that
+ * started it can answer while the turn runs on.
+ */
+async function runKnowledgeTurn(
+  session: Session,
+  message: string,
+  onHeld: () => void = () => {}
+): Promise<void> {
   const turn = session.turns[session.turnCount];
   if (!turn) throw new Error(`No scripted turn ${session.turnCount + 1} for ${session.id}`);
   session.turnCount += 1;
   const turnId = `turn-${session.turnCount}`;
   const question = questionOf(message);
   session.state = 'running';
-  session.events.push({ type: 'turn.started', data: { turnId } });
+  emit(session, { type: 'turn.started', data: { turnId } });
   await audit(session, turnId, { question, status: 'pending' });
 
   const trail: Record<string, unknown>[] = [];
   const toolCalls: Record<string, unknown>[] = [];
   for (const [index, call] of (turn.calls ?? []).entries()) {
     const callId = `${turnId}-call-${index + 1}`;
-    session.events.push({
+    emit(session, {
       type: 'actions.requested',
       data: { actions: [{ kind: 'tool-call', toolName: call.tool, callId, input: call.input }] },
     });
     const output = await runTool(session, call);
     session.outputs.push({ tool: call.tool, output });
-    session.events.push({
+    emit(session, {
       type: 'action.result',
       data: { status: 'completed', result: { kind: 'tool-result', callId, output } },
     });
@@ -232,20 +300,46 @@ async function runKnowledgeTurn(session: Session, message: string): Promise<void
     });
   }
 
-  session.events.push({
+  if (turn.hold) {
+    if (turn.hold.partial) {
+      emit(session, {
+        type: 'message.appended',
+        data: { turnId, messageDelta: turn.hold.partial },
+      });
+    }
+    const how = await new Promise<HoldEnd>((end) => {
+      session.held = { turnId, end };
+      onHeld();
+    });
+    session.held = null;
+    if (how === 'cancel') {
+      // eve: the turn ends without an answer; the agent marks the row cancelled.
+      emit(session, { type: 'turn.cancelled', data: { turnId } });
+      await audit(session, turnId, {
+        status: 'cancelled',
+        trail,
+        tool_calls: toolCalls,
+        answered_at: new Date().toISOString(),
+      });
+      session.state = 'waiting';
+      emit(session, { type: 'session.waiting' });
+      return;
+    }
+  }
+
+  emit(session, {
     type: 'message.completed',
-    data: { message: turn.answer, finishReason: 'stop' },
+    data: { turnId, message: turn.answer, finishReason: 'stop' },
   });
   await audit(session, turnId, {
-    question,
     answer: turn.answer,
     trail,
     tool_calls: toolCalls,
     status: 'answered',
     answered_at: new Date().toISOString(),
   });
-  session.events.push({ type: 'session.waiting' });
   session.state = 'waiting';
+  emit(session, { type: 'session.waiting' });
 
   // The spec releases a routine's completion through the control API once
   // the app has persisted its session id. Never guess that ordering with a
@@ -279,13 +373,16 @@ async function openSession(request: MockRequest): Promise<MockResponse> {
     createdAt: Date.now(),
     messages: [message],
     outputs: [],
+    cancels: [],
     events: [],
     turns: script?.turns ?? [],
     turnCount: 0,
+    held: null,
+    waiters: [],
   };
   sessions.set(id, session);
   if (role === 'knowledge') {
-    await runKnowledgeTurn(session, message);
+    await startKnowledgeTurn(session, message);
   } else {
     // A scheduler (or suggester) turn: the spec plays it through the app's
     // agent API; the session parks waiting for a follow-up.
@@ -295,17 +392,40 @@ async function openSession(request: MockRequest): Promise<MockResponse> {
   return { json: { sessionId: id }, headers: { 'x-eve-session-id': id } };
 }
 
+/**
+ * Run a knowledge turn; answer once it has finished, or, for a held turn,
+ * once it is holding (it runs on in the background, as an agent turn does).
+ */
+async function startKnowledgeTurn(session: Session, message: string): Promise<void> {
+  let held: () => void = () => {};
+  const holding = new Promise<void>((resolve) => {
+    held = resolve;
+  });
+  const run = runKnowledgeTurn(session, message, held);
+  run.catch((error) => console.error('[mock eve] turn failed', error));
+  await Promise.race([run, holding]);
+}
+
 async function followUp(request: MockRequest): Promise<MockResponse> {
   if (!authorized(request)) return unauthorized;
   const session = sessions.get(sessionIdOf(request.path));
   if (!session || session.state === 'gone') {
     return { status: 409, json: { code: 'session_not_active' } };
   }
+  const body = (request.body ?? {}) as { message?: unknown; turnPolicy?: unknown };
+  const message = String(body.message ?? '');
+  // Steer: the message joins the held turn (same turnId) and it finishes.
+  if (body.turnPolicy === 'steer' && session.held) {
+    const { turnId, end } = session.held;
+    session.messages.push(message);
+    await auditSteer(session, turnId, questionOf(message));
+    end('steer');
+    return { status: 202, json: { ok: true, sessionId: session.id, status: 'accepted' } };
+  }
   if (session.state === 'running') return { status: 409, json: { code: 'session_busy' } };
-  const message = String((request.body as { message?: unknown })?.message ?? '');
   session.messages.push(message);
   if (session.role === 'knowledge') {
-    await runKnowledgeTurn(session, message);
+    await startKnowledgeTurn(session, message);
   } else {
     session.events.push({
       type: 'turn.started',
@@ -325,14 +445,61 @@ function stateEvent(state: EveState): EveEvent {
       : { type: 'session.waiting' };
 }
 
+function cancel(request: MockRequest): MockResponse {
+  if (!authorized(request)) return unauthorized;
+  const session = sessions.get(decodeURIComponent(request.path.split('/').at(-2) ?? ''));
+  const turnId = (request.body as { turnId?: unknown } | undefined)?.turnId;
+  session?.cancels.push(typeof turnId === 'string' ? turnId : '');
+  // As eve: a cancel naming an older turn never stops the current one.
+  if (!session?.held || (typeof turnId === 'string' && turnId !== session.held.turnId)) {
+    return { json: { ok: true, status: 'no_active_turn' } };
+  }
+  session.held.end('cancel');
+  return { status: 202, json: { ok: true, sessionId: session.id, status: 'accepted' } };
+}
+
+/**
+ * A held turn's stream stays open and sends each event as it happens, until
+ * the session is waiting again: what the chat sees while an answer is
+ * written, and what Stop and Send now act on.
+ */
+function liveStream(session: Session, start: number) {
+  return async function* (signal: AbortSignal): AsyncGenerator<string> {
+    yield '\n';
+    let index = Math.max(0, start);
+    while (!signal.aborted) {
+      while (index < session.events.length) {
+        yield `${JSON.stringify(session.events[index])}\n`;
+        index += 1;
+      }
+      if (session.state !== 'running') return;
+      await nextEvent(session, signal, 30_000);
+    }
+  };
+}
+
 function stream(request: MockRequest): MockResponse {
   if (!authorized(request)) return unauthorized;
   const session = sessions.get(sessionIdOf(request.path));
   if (!session) return { status: 404, json: { code: 'session_not_found' } };
+  const start = Number.parseInt(request.query.get('startIndex') ?? '0', 10);
+  if (session.held) {
+    // Mid-answer: the newest event (a text delta) already reads as running.
+    const tailIndex = String(session.events.length - 1);
+    if (start < 0) {
+      return {
+        text: `\n${JSON.stringify(session.events[session.events.length - 1])}\n`,
+        headers: { 'Content-Type': 'application/x-ndjson', 'x-eve-stream-tail-index': tailIndex },
+      };
+    }
+    return {
+      stream: liveStream(session, start),
+      headers: { 'Content-Type': 'application/x-ndjson', 'x-eve-stream-tail-index': tailIndex },
+    };
+  }
   const events = [...session.events];
   const last = events[events.length - 1];
   if (!last || last.type !== stateEvent(session.state).type) events.push(stateEvent(session.state));
-  const start = Number.parseInt(request.query.get('startIndex') ?? '0', 10);
   const lines = start < 0 ? events.slice(-1) : events.slice(Math.max(0, start));
   return {
     // Eve opens the stream with a keep-alive line before the first event.
@@ -356,6 +523,7 @@ function view(session: Session): EveSessionView {
     createdAt,
     messages,
     outputs,
+    cancels,
   } = session;
   return {
     id,
@@ -368,6 +536,8 @@ function view(session: Session): EveSessionView {
     createdAt,
     messages,
     outputs,
+    cancels,
+    holding: session.held !== null,
   };
 }
 
@@ -376,11 +546,24 @@ export function eveRoutes(): MockRoute[] {
   const streamPath = new RegExp(`^${SESSION_BASE}/[^/]+/stream$`);
   const controlPath = new RegExp(`^${AGENTS_PATH}/__sessions/[^/]+$`);
   const reportPath = new RegExp(`^${AGENTS_PATH}/__sessions/[^/]+/report-routine$`);
+  const cancelPath = new RegExp(`^${SESSION_BASE}/[^/]+/cancel$`);
+  const releasePath = new RegExp(`^${AGENTS_PATH}/__sessions/[^/]+/release$`);
   return [
     { method: 'POST', path: SESSION_BASE, handler: openSession },
     { method: 'POST', path: sessionPath, handler: followUp },
+    { method: 'POST', path: cancelPath, handler: cancel },
     { path: streamPath, handler: stream },
     // -- Control API ---------------------------------------------------------
+    {
+      method: 'POST',
+      path: releasePath,
+      handler: ({ path }) => {
+        const session = sessions.get(decodeURIComponent(path.split('/').at(-2) ?? ''));
+        if (!session?.held) return { status: 409, json: { error: 'No held turn to release' } };
+        session.held.end('release');
+        return { json: view(session) };
+      },
+    },
     {
       method: 'POST',
       path: reportPath,

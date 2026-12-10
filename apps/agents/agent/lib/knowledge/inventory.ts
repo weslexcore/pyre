@@ -19,8 +19,8 @@ export interface InventoryQuery {
   limit?: number;
 }
 
-export function getInventory(scope: KnowledgeScope, input: InventoryQuery) {
-  return callPyre(scope, null, 'inventory', input as Record<string, unknown>);
+export function getInventory(scope: KnowledgeScope, input: InventoryQuery, signal?: AbortSignal) {
+  return callPyre(scope, null, 'inventory', input as Record<string, unknown>, signal);
 }
 
 export interface InventoryOrdersQuery {
@@ -32,6 +32,10 @@ export interface InventoryOrdersQuery {
   limit?: number;
 }
 
-export function getInventoryOrders(scope: KnowledgeScope, input: InventoryOrdersQuery) {
-  return callPyre(scope, null, 'inventory_orders', input as Record<string, unknown>);
+export function getInventoryOrders(
+  scope: KnowledgeScope,
+  input: InventoryOrdersQuery,
+  signal?: AbortSignal
+) {
+  return callPyre(scope, null, 'inventory_orders', input as Record<string, unknown>, signal);
 }

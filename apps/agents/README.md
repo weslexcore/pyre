@@ -283,11 +283,41 @@ riskier access should graduate to its own Eve app + Vercel project.
 ## Session protocol (eve ≥ 0.31)
 
 Sessions are addressed by id alone: follow-ups `POST /eve/v1/session/:id`
-with `{ message }` (no continuation token), an ended session answers `409
-session_not_active`, and the channel sets `turnPolicy: "queue"` so a
-follow-up waits for an active turn instead of steering it. Stream text
-appends are deltas (`messageDelta`); the integrations Ask proxy accumulates
-them. See `apps/integrations/src/lib/schedule/eve-session.ts`.
+with `{ message }` (no continuation token), and an ended session answers
+`409 session_not_active`. Stream text appends are deltas (`messageDelta`);
+the integrations Ask proxy accumulates them. See
+`apps/integrations/src/lib/schedule/eve-session.ts`.
+
+### Turn policy, Stop, and the chat's queue
+
+The channel's default is `turnPolicy: "queue"`: a follow-up that lands
+mid-turn waits for the turn to finish instead of steering it. The Pyre Agent
+chat never relies on it for queueing, though. eve may fold several queued
+messages into one turn and does not promise a durable FIFO, and the chat
+wants one reply per message. So the chat keeps its own queue
+(`public.pyre_agent_queued_messages`, via `/api/admin/knowledge-queue`) and
+sends the next message only once the running turn has ended; the Ask route
+still answers a plain send into a running turn with 409.
+
+- **Send now (steer).** A queued message sent with `turnPolicy: "steer"`
+  joins the running turn under the same `turnId`: eve interrupts pending
+  model generation (a running tool finishes first; once answer text has
+  started, it waits for the next boundary). The audit hook keeps the turn's
+  first message as its `question` and records later ones in `steers`
+  (`questionUpdate` in `lib/knowledge/audit.ts`), so the history, the review
+  log and the chat's reattach matching keep the original question.
+- **Stop.** `POST /eve/v1/session/:id/cancel` with the observed `turnId`
+  (so a late cancel never stops a newer turn). The stream shows
+  `turn.cancelled` then `session.waiting`, and the session takes the next
+  message as usual. The `turn.cancelled` handler records the row as
+  `cancelled`. The answer text streamed so far is not in eve's durable
+  history, so the chat, which has it, saves it onto the cancelled row, and
+  the history shows it labelled Stopped. Read-only tools that call the
+  integrations app pass `ctx.abortSignal`, so a slow read doesn't hold up
+  the cancel. Tools that change something are left to finish. Stop does not
+  cancel background work (`tasks` is not sent), so a schedule draft the turn
+  started keeps running. Routines and suggester runs report a cancelled
+  turn as a cancelled run, as before.
 
 ## Local dev (Node 24)
 

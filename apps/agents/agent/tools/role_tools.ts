@@ -21,6 +21,12 @@
 // step. Every entry is wrapped in defineTool with an inline execute, as the
 // dynamic-tools contract requires.
 //
+// The read-only knowledge tools that call the integrations app pass
+// ctx.abortSignal, which aborts when the person presses Stop in the chat, so
+// a slow read does not hold up the cancel. Tools that change something
+// (propose_*, suggest_*, send_email, draft_schedule, revise_schedule_draft)
+// do not: they finish, so a stopped turn never leaves one half-done.
+//
 // The defineTool calls must sit lexically inside a block-bodied handler:
 // eve's bundler transform only hoists executes it finds by walking the
 // handler's own body, and it skips expression-bodied arrows. Tools built in a
@@ -325,7 +331,7 @@ export default defineDynamic({
             limit: z.number().int().min(1).max(200).optional().describe('Max rows per kind (default 60).'),
           }),
           execute(input, ctx) {
-            return getScheduleRequests(scopeOf(ctx), input);
+            return getScheduleRequests(scopeOf(ctx), input, ctx.abortSignal);
           },
         }),
         get_availability: defineTool({
@@ -343,7 +349,7 @@ export default defineDynamic({
               .describe('Last day, inclusive (day-by-day lists stop after 31 days).'),
           }),
           execute(input, ctx) {
-            return getAvailability(scopeOf(ctx), input);
+            return getAvailability(scopeOf(ctx), input, ctx.abortSignal);
           },
         }),
         get_duties: defineTool({
@@ -359,7 +365,7 @@ export default defineDynamic({
             to: dateString.optional().describe('Last day, inclusive (at most 31 days).'),
           }),
           execute(input, ctx) {
-            return getDuties(scopeOf(ctx), input);
+            return getDuties(scopeOf(ctx), input, ctx.abortSignal);
           },
         }),
         get_timesheet: defineTool({
@@ -375,7 +381,7 @@ export default defineDynamic({
             to: dateString.optional().describe('A day in the last week.'),
           }),
           execute(input, ctx) {
-            return getTimesheet(scopeOf(ctx), input);
+            return getTimesheet(scopeOf(ctx), input, ctx.abortSignal);
           },
         }),
         get_schedule_changes: defineTool({
@@ -410,7 +416,7 @@ export default defineDynamic({
             limit: z.number().int().min(1).max(200).optional().describe('Max entries (default 40).'),
           }),
           execute(input, ctx) {
-            return getScheduleChanges(scopeOf(ctx), input);
+            return getScheduleChanges(scopeOf(ctx), input, ctx.abortSignal);
           },
         }),
         get_checklist_runs: defineTool({
@@ -439,7 +445,7 @@ export default defineDynamic({
             limit: z.number().int().min(1).max(100).optional().describe('Max runs (default 20; 3 with detail).'),
           }),
           execute(input, ctx) {
-            return readArea(scopeOf(ctx), 'checklist_runs', input);
+            return readArea(scopeOf(ctx), 'checklist_runs', input, ctx.abortSignal);
           },
         }),
         get_my_notifications: defineTool({
@@ -457,7 +463,7 @@ export default defineDynamic({
             limit: z.number().int().min(1).max(100).optional().describe('Max notifications (default 20).'),
           }),
           execute(input, ctx) {
-            return readArea(scopeOf(ctx), 'my_notifications', input);
+            return readArea(scopeOf(ctx), 'my_notifications', input, ctx.abortSignal);
           },
         }),
         get_lost_found: defineTool({
@@ -478,7 +484,7 @@ export default defineDynamic({
             limit: z.number().int().min(1).max(100).optional().describe('Max items (default 25).'),
           }),
           execute(input, ctx) {
-            return readArea(scopeOf(ctx), 'lost_found', input);
+            return readArea(scopeOf(ctx), 'lost_found', input, ctx.abortSignal);
           },
         }),
         get_suggestions: defineTool({
@@ -502,7 +508,7 @@ export default defineDynamic({
             limit: z.number().int().min(1).max(100).optional().describe('Max suggestions (default 25).'),
           }),
           execute(input, ctx) {
-            return readArea(scopeOf(ctx), 'suggestions', input);
+            return readArea(scopeOf(ctx), 'suggestions', input, ctx.abortSignal);
           },
         }),
         get_schedule_lint: defineTool({
@@ -525,7 +531,7 @@ export default defineDynamic({
             limit: z.number().int().min(1).max(100).optional().describe('Max findings (default 25).'),
           }),
           execute(input, ctx) {
-            return readArea(scopeOf(ctx), 'schedule_lint', input);
+            return readArea(scopeOf(ctx), 'schedule_lint', input, ctx.abortSignal);
           },
         }),
         find_a_time: defineTool({
@@ -549,7 +555,7 @@ export default defineDynamic({
             limit: z.number().int().min(1).max(50).optional().describe('Max slots (default 10).'),
           }),
           execute(input, ctx) {
-            return readArea(scopeOf(ctx), 'find_a_time', input);
+            return readArea(scopeOf(ctx), 'find_a_time', input, ctx.abortSignal);
           },
         }),
         get_guest_sessions: defineTool({
@@ -567,7 +573,7 @@ export default defineDynamic({
             guestLimit: z.number().int().min(1).max(80).optional().describe('Max guests per session (default 30).'),
           }),
           execute(input, ctx) {
-            return readArea(scopeOf(ctx), 'guest_sessions', input);
+            return readArea(scopeOf(ctx), 'guest_sessions', input, ctx.abortSignal);
           },
         }),
         get_guest_checkins: defineTool({
@@ -588,7 +594,7 @@ export default defineDynamic({
             limit: z.number().int().min(1).max(100).optional().describe('Max guests (default 40).'),
           }),
           execute(input, ctx) {
-            return readArea(scopeOf(ctx), 'guest_checkins', input);
+            return readArea(scopeOf(ctx), 'guest_checkins', input, ctx.abortSignal);
           },
         }),
         get_guest_profile: defineTool({
@@ -606,7 +612,7 @@ export default defineDynamic({
             limit: z.number().int().min(1).max(20).optional().describe('Max matches when the name is ambiguous (default 8).'),
           }),
           execute(input, ctx) {
-            return readArea(scopeOf(ctx), 'guest_profile', input);
+            return readArea(scopeOf(ctx), 'guest_profile', input, ctx.abortSignal);
           },
         }),
         get_campaigns: defineTool({
@@ -625,7 +631,7 @@ export default defineDynamic({
             limit: z.number().int().min(1).max(150).optional().describe('Max campaigns (default 25) or links (default 40).'),
           }),
           execute(input, ctx) {
-            return readArea(scopeOf(ctx), 'campaigns', input);
+            return readArea(scopeOf(ctx), 'campaigns', input, ctx.abortSignal);
           },
         }),
         get_campaign_performance: defineTool({
@@ -658,7 +664,7 @@ export default defineDynamic({
             limit: z.number().int().min(1).max(100).optional().describe('Max rows (default 20).'),
           }),
           execute(input, ctx) {
-            return readArea(scopeOf(ctx), 'campaign_performance', input);
+            return readArea(scopeOf(ctx), 'campaign_performance', input, ctx.abortSignal);
           },
         }),
         get_email_stats: defineTool({
@@ -682,7 +688,7 @@ export default defineDynamic({
             errors: z.number().int().min(0).max(50).optional().describe('Recent failures to list (default 10; 0 for none).'),
           }),
           execute(input, ctx) {
-            return readArea(scopeOf(ctx), 'email_stats', input);
+            return readArea(scopeOf(ctx), 'email_stats', input, ctx.abortSignal);
           },
         }),
         get_schedule_draft: defineTool({
@@ -692,7 +698,7 @@ export default defineDynamic({
             weekStart: dateString.describe('Monday of the week.'),
           }),
           execute(input, ctx) {
-            return getScheduleDraft(scopeOf(ctx), input.weekStart);
+            return getScheduleDraft(scopeOf(ctx), input.weekStart, ctx.abortSignal);
           },
         }),
         draft_schedule: defineTool({
@@ -729,7 +735,7 @@ export default defineDynamic({
             to: dateString.optional().describe('Last date; default four months on.'),
           }),
           execute(input, ctx) {
-            return getOpeningHours(scopeOf(ctx), input);
+            return getOpeningHours(scopeOf(ctx), input, ctx.abortSignal);
           },
         }),
         propose_opening_hours: defineTool({
@@ -939,7 +945,7 @@ export default defineDynamic({
             "Every goal the person can see, open ones first, with where each stands: status, owner, target date and days left, pace (ahead, on track, behind, overdue), task tally (open, done, dropped, % done), and each KPI with its id, start, target, current value and when it was measured. Plus every board they can open, with its slug, goal, and open/total card counts, and whether they may create boards (canManageBoards). Call this first for any status update or planning question. Available only when the person holds the Boards tool or a board.",
           inputSchema: z.object({}),
           execute(_input, ctx) {
-            return getGoalsAndBoards(scopeOf(ctx));
+            return getGoalsAndBoards(scopeOf(ctx), ctx.abortSignal);
           },
         }),
         read_board: defineTool({
@@ -949,7 +955,7 @@ export default defineDynamic({
             slug: z.string().min(1).max(60).describe('The board slug from get_goals_and_boards.'),
           }),
           execute(input, ctx) {
-            return readBoard(scopeOf(ctx), input.slug);
+            return readBoard(scopeOf(ctx), input.slug, ctx.abortSignal);
           },
         }),
         find_cards: defineTool({
@@ -969,7 +975,7 @@ export default defineDynamic({
             limit: z.number().int().min(1).max(80).optional().describe('Max cards (default 30).'),
           }),
           execute(input, ctx) {
-            return findCards(scopeOf(ctx), input);
+            return findCards(scopeOf(ctx), input, ctx.abortSignal);
           },
         }),
         propose_card: defineTool({
@@ -1103,7 +1109,7 @@ export default defineDynamic({
             includeArchived: z.boolean().optional().describe('Include archived messages (admins only see them).'),
           }),
           execute(input, ctx) {
-            return getMessages(scopeOf(ctx), input);
+            return getMessages(scopeOf(ctx), input, ctx.abortSignal);
           },
         }),
         read_message: defineTool({
@@ -1113,7 +1119,7 @@ export default defineDynamic({
             id: z.string().uuid().describe('The message id from get_messages.'),
           }),
           execute(input, ctx) {
-            return readMessage(scopeOf(ctx), input.id);
+            return readMessage(scopeOf(ctx), input.id, ctx.abortSignal);
           },
         }),
         suggest_sop_edit: defineTool({
@@ -1263,7 +1269,7 @@ export default defineDynamic({
             limit: z.number().int().min(1).max(120).optional().describe('Max items (default 120).'),
           }),
           execute(input, ctx) {
-            return getInventory(scopeOf(ctx), input);
+            return getInventory(scopeOf(ctx), input, ctx.abortSignal);
           },
         }),
         propose_inventory_update: defineTool({
@@ -1403,7 +1409,7 @@ export default defineDynamic({
             limit: z.number().int().min(1).max(40).optional().describe('Max orders (default 40).'),
           }),
           execute(input, ctx) {
-            return getInventoryOrders(scopeOf(ctx), input);
+            return getInventoryOrders(scopeOf(ctx), input, ctx.abortSignal);
           },
         }),
         propose_inventory_order: defineTool({

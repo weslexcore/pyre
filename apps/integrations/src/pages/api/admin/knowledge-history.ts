@@ -41,6 +41,7 @@ import {
   groupConversations,
   type HistoryRow,
   type RoutineRunOrigin,
+  steersFromJson,
 } from '@/lib/knowledge/history';
 import { trailFromJson } from '@/lib/knowledge/trail';
 import { describeCadence } from '@/lib/pyre-agent/cadence';
@@ -65,6 +66,7 @@ interface TurnRow {
   status: ConversationTurn['status'];
   error: string | null;
   trail: unknown;
+  steers: unknown;
   asked_at: string;
 }
 
@@ -125,7 +127,7 @@ export const GET: APIRoute = async ({ cookies, request }) => {
 
   const { data, error } = await db
     .from('knowledge_queries')
-    .select('id, session_id, question, answer, status, error, trail, asked_at')
+    .select('id, session_id, question, answer, status, error, trail, steers, asked_at')
     .eq('asked_by', email)
     .in('session_id', sessions)
     .order('asked_at', { ascending: true })
@@ -144,6 +146,7 @@ export const GET: APIRoute = async ({ cookies, request }) => {
     status: row.status,
     error: row.error,
     trail: trailFromJson(row.trail),
+    steers: steersFromJson(row.steers),
     askedAt: row.asked_at,
     // The first question a new session took, after the one before it ended.
     ...(index > 0 && row.session_id !== rows[index - 1].session_id

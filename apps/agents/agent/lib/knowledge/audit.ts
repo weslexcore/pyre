@@ -103,11 +103,42 @@ export async function auditTurnStarted(
   }
 }
 
+/** A message the person sent into a turn already running ("Send now" in the chat). */
+export interface AuditSteer {
+  text: string;
+  at: string;
+}
+
+/** Steer messages kept per turn. */
+const STEERS_MAX = 20;
+
+/**
+ * What to write for an inbound message, given the turn's row as it stands:
+ * the first message is the turn's question; any later one in the same turn
+ * was steered into it (eve keeps the turnId for a `turnPolicy: "steer"`
+ * send), so it is added to `steers` and the question stays the original.
+ * A message already recorded either way (a replayed hook) changes nothing.
+ * Exported for tests.
+ */
+export function questionUpdate(
+  row: { question: string | null; steers: unknown },
+  question: string,
+  at: string
+): { question: string } | { steers: AuditSteer[] } | null {
+  const current = (row.question ?? '').trim();
+  if (!current) return question ? { question } : null;
+  if (current === question) return null;
+  const steers = Array.isArray(row.steers) ? (row.steers as AuditSteer[]) : [];
+  if (steers.some((s) => s?.text === question)) return null;
+  return { steers: [...steers, { text: question, at }].slice(0, STEERS_MAX) };
+}
+
 /**
  * The inbound message for a turn. Update-only: the hook that calls this
  * cannot see the session's role, and a scheduler session has no row to
  * update, so the update simply matches nothing there. One short retry covers
- * the handlers landing in the other order.
+ * the handlers landing in the other order. The first message is the
+ * question; a later one in the same turn is a steer (questionUpdate).
  */
 export async function auditQuestion(
   sessionId: string,
@@ -117,14 +148,25 @@ export async function auditQuestion(
   const question = extractQuestion(message);
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const { data, error } = await getDb()
+      const db = getDb();
+      const { data, error } = await db
         .from(TABLE)
-        .update({ question })
+        .select('id, question, steers')
         .eq('session_id', sessionId)
         .eq('turn_id', turnId)
-        .select('id');
+        .maybeSingle();
       if (error) throw new Error(error.message);
-      if ((data ?? []).length > 0) return;
+      if (data) {
+        const change = questionUpdate(
+          data as { question: string | null; steers: unknown },
+          question,
+          new Date().toISOString()
+        );
+        if (!change) return;
+        const { error: updateError } = await db.from(TABLE).update(change).eq('id', data.id);
+        if (updateError) throw new Error(updateError.message);
+        return;
+      }
     } catch (error) {
       warn('question', error);
       return;
