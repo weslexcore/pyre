@@ -32,7 +32,7 @@ Public marketing site plus member and partner pages. Astro 7 with `output: 'serv
 - Tailwind classes before custom CSS.
 - `src/styles/global.css` is the source of truth for colour and font tokens; read it rather than trusting any list.
 - No more than two brand colours on one surface.
-- Fonts: headings `--font-sans` (PP Neue Montreal), body `--font-mono` (PP Neue Montreal Mono), labels and numbers `--font-mono-bold` (PP Fraktion Mono). `--font-logo` (Eckmannpsych) is for the PYRE wordmark only.
+- Fonts: headings `--font-sans` (PP Neue Montreal, usually through `.font-primary-semibold`), body `--font-mono` (PP Neue Montreal Mono), labels and numbers `--font-mono-bold` (PP Fraktion Mono). `--font-logo` (Eckmannpsych) is for the PYRE wordmark only.
 - Logos come in `creme`, `gray` and `red` sets under `src/assets/logos/`. The symbols in `src/assets/symbols/` are imported as modules and shown large.
 - Always give images alt text and keep visible focus rings.
 
