@@ -49,8 +49,7 @@ triggers:
   - "csr"
   - "node"
   - "nodejs"
-  - "nvm"
-  - "nvmrc"
+  - "mise"
   - "version"
   - "runtime"
   - "environment"
@@ -76,7 +75,7 @@ This project uses the following technology stack. Always follow these guidelines
 - **Canvas Confetti** - For interactive effects and animations
 
 ## Development Tools
-- **Node.js 22** - JavaScript runtime (specified in .nvmrc)
+- **Node.js 22** - JavaScript runtime (specified in the root `mise.toml`)
 - **Vite** - Fast build tool (via Astro)
 - **ESLint** - Code linting
 - **PostCSS** - CSS processing
@@ -129,8 +128,8 @@ src/
 - Follow the daisyUI design patterns and conventions
 
 ## Environment Setup
-- **ALWAYS use Node.js version** specified in `.nvmrc`
-- Run `nvm use` to automatically switch to the correct Node.js version
+- **ALWAYS use Node.js version** specified in the root `mise.toml`
+- Run `mise install` to install the pinned Node.js and Yarn versions; mise switches to them automatically inside the repo
 - Ensure all dependencies are installed: `yarn install`
 - Configure Tailwind CSS properly
 - Set up Astro configuration as needed
@@ -151,9 +150,9 @@ src/
 - Follow daisyUI's component patterns and styling conventions
 
 ## Node.js Version Management
-- **CRITICAL**: This project requires Node.js version specified in `.nvmrc`
-- **ALWAYS run `nvm use`** when starting development to ensure correct Node.js version
+- **CRITICAL**: This project requires Node.js version specified in the root `mise.toml`
+- **ALWAYS use mise** when starting development to ensure correct Node.js version (`mise activate` in your shell, or prefix commands with `mise exec --`)
 - **NEVER use a different Node.js version** - this will cause build failures and compatibility issues
-- If you don't have Node.js version installed, run `nvm install` first
+- If you don't have Node.js version installed, run `mise install` first
 - Verify the correct version is active with `node --version`
-- The `.nvmrc` file ensures consistent Node.js versions across all development environments
+- The `mise.toml` file ensures consistent Node.js versions across all development environments

@@ -14,8 +14,8 @@ This is a Turborepo monorepo with Yarn workspaces containing multiple applicatio
 
 ### Core Technologies
 - **Monorepo**: Turborepo for build orchestration and workspace management
-- **Package Manager**: Yarn 4.18.0 (configured via Corepack)
-- **Node.js**: Version 22 LTS (specified in root .nvmrc)
+- **Package Manager**: Yarn 4.18.0 (pinned in root `mise.toml` and `package.json#packageManager`)
+- **Node.js**: Version 22 LTS (pinned in root `mise.toml`, managed with [mise](https://mise.jdx.dev))
 - **TypeScript**: Used across all applications
 - **Database**: Supabase (PostgreSQL) with migrations and RLS policies
 
@@ -178,22 +178,19 @@ All database operations are managed through the Supabase workspace.
 ## Development Setup
 
 ### Node.js Version Management
-- **CRITICAL**: Always use Node.js 22 LTS (specified in root .nvmrc)
-- Run `nvm use` when starting development
-- Enable Corepack: `corepack enable`
+- **CRITICAL**: Always use Node.js 22 LTS. The root `mise.toml` pins Node and Yarn
+- Run `mise install` once; with mise activated in your shell the pinned versions apply inside the repo
+- In a shell without mise activated (scripts, agents), prefix commands with `mise exec --`
 
 ### Installation
 ```bash
-# 1. Switch to correct Node version
-nvm use
+# 1. Install the pinned Node and Yarn versions
+mise install
 
-# 2. Enable Corepack for Yarn 4
-corepack enable
-
-# 3. Install dependencies
+# 2. Install dependencies
 yarn install --immutable
 
-# 4. Start development
+# 3. Start development
 yarn dev
 ```
 
@@ -239,7 +236,7 @@ Landing page uses:
 - Include comprehensive comments in migration files
 
 ### Tech Stack Guidelines
-- Use Node.js 22 specified in `.nvmrc`. Use `nvm use` to set proper node version.
+- Use Node.js 22 pinned in `mise.toml`. Use `mise install` (and `mise exec --` where mise is not activated) to get the proper node version.
 - Follow Astro's zero-JS by default philosophy for landing page
 - Leverage Next.js App Router patterns for booking system
 - Create proper TypeScript interfaces and types
@@ -273,7 +270,7 @@ Landing page uses:
 - Generate database types: `yarn workspace @pyre/supabase gen:types`
 - Ensure type safety across all workspaces
 - Where possible, use tailwind css classes instead of css to style elements.
-- use nvm to select the proper node version
+- use mise to select the proper node version
 
 ## Git & Attribution
 - Commit your work to your worktree branch when a task is done.

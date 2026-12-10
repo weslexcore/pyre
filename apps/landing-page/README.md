@@ -8,7 +8,7 @@ Public marketing/landing site for Pyre. Communicates brand, story, and offerings
 - **Styling**: Tailwind CSS `^4` via `@tailwindcss/vite` (no DaisyUI). A guard runs during build: `yarn run check:no-daisyui`.
 - **UI**: Astro components with optional React islands via `@astrojs/react`.
 - **Languages/Types**: TypeScript (see `src/env.d.ts`).
-- **Package manager**: Yarn 4 (Corepack), pinned in `package.json#packageManager`.
+- **Package manager**: Yarn 4, pinned in `mise.toml` and `package.json#packageManager`.
 - **Tooling**: Prettier with `prettier-plugin-astro` and `prettier-plugin-tailwindcss`.
 - **Images**: Sharp image service configured in `astro.config.mjs`.
 - **Pages/Layout**: `src/pages/index.astro` and `src/layouts/main.astro`.
@@ -30,11 +30,11 @@ Public marketing/landing site for Pyre. Communicates brand, story, and offerings
   - [`docs/commands/bugfix_review.md`](docs/commands/bugfix_review.md)
 - **Feature plans and reviews**: [`docs/features/`](docs/features/) (e.g., `0001_PLAN.md`, `0004_REVIEW.md`, ...)
 - **Briefs archive**: [`docs/briefs/`](docs/briefs/)
-- **Internal rules to reference**: `012-copy-configs`, `tailwind_first`, `design_system`, `component_usage`, `nvm-node-setup`, `package_manager`.
+- **Internal rules to reference**: `012-copy-configs`, `tailwind_first`, `design_system`, `component_usage`, `mise-node-setup`, `package_manager`.
 
 ### Development and scripts
 
-- **Node setup**: Use Node 22 LTS with `nvm`, and enable Corepack (aligns with internal `nvm-node-setup`).
+- **Node setup**: Use [mise](https://mise.jdx.dev); the root `mise.toml` pins Node 22 LTS and Yarn 4 (aligns with internal `mise-node-setup`).
 - **Install**: `yarn install --immutable`
 - **Scripts**:
   - `yarn dev` — start dev server
@@ -56,10 +56,8 @@ Public marketing/landing site for Pyre. Communicates brand, story, and offerings
 ### Getting started
 
 ```bash
-# 1) Ensure Node 22 LTS and enable Corepack
-nvm install 22
-nvm use 22
-corepack enable
+# 1) Install Node 22 LTS and Yarn 4 (pinned in mise.toml)
+mise install
 
 # 2) Install dependencies (Yarn 4)
 yarn install --immutable

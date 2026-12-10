@@ -42,7 +42,7 @@ Routes (all admin-gated by the Momence session):
 ## Run it
 
 ```sh
-nvm use && yarn install --immutable
+mise install && yarn install --immutable
 yarn dev:integrations   # or: yarn workspace @pyre/integrations dev
 ```
 

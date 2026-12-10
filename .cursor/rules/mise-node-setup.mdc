@@ -1,0 +1,98 @@
+---
+description: "mise + Node setup: ensure the correct Node and Yarn via mise for dev/build and on version errors"
+globs:
+  - "package.json"
+  - "mise.toml"
+  - ".cursor/**/*"
+alwaysApply: false
+triggers:
+  - "node"
+  - "mise"
+  - "yarn"
+  - "npm"
+  - "pnpm"
+  - "astro"
+---
+
+<rule>
+name: mise_node_setup
+description: Ensure Node.js and Yarn come from mise before running dev/build commands and when Node version errors occur
+
+filters:
+  # Trigger before common dev/build commands
+  - type: event
+    pattern: "terminal_pre_run"
+  - type: content
+    pattern: "\\b((yarn|pnpm)\\s+(dev|build|preview|start|lint)|npm\\s+run\\s+(dev|build|preview|start|lint)|npx\\s+astro\\s+(dev|build|preview)|astro\\s+(dev|build|preview))\\b"
+
+actions:
+  - type: suggest
+    message: |
+      Before running dev/build commands, install the project's tools with mise. The root `mise.toml` pins Node and Yarn.
+
+      Setup (safe to paste in terminal, from the repo root):
+
+      ```sh
+      if ! command -v mise >/dev/null 2>&1; then
+        echo "mise not found. Install it first (macOS: brew install mise; see https://mise.jdx.dev/getting-started.html)."
+        return 1 2>/dev/null || exit 1
+      fi
+
+      # Install the Node and Yarn versions pinned in mise.toml
+      mise trust
+      mise install
+
+      echo "Using Node $(mise exec -- node -v)"
+      mise exec -- yarn -v
+      ```
+
+      With mise activated in your shell (`mise activate`), the pinned versions are on PATH whenever you are inside the repo. Without it, prefix commands with `mise exec --`, e.g. `mise exec -- yarn dev`.
+
+examples:
+  - input: |
+      yarn dev
+    output: |
+      Installs the tools pinned in mise.toml and runs the command with them.
+
+metadata:
+  priority: high
+  version: 2.0
+</rule>
+
+<rule>
+name: mise_on_node_version_error
+description: Detect Node version errors and suggest installing the pinned tools with mise
+
+filters:
+  # Detect common Node.js version errors from tools
+  - type: event
+    pattern: "terminal_error"
+  - type: content
+    pattern: "Node\.js v.* is not supported|Please upgrade Node\.js|Engines\\s+\\"node\\"|Expected version|mise: command not found|command not found: astro|ERR_OSSL|SyntaxError: Unexpected token 'export'"
+
+actions:
+  - type: suggest
+    message: |
+      It looks like there's a Node.js environment/version issue. Install the versions pinned in `mise.toml`, then retry your command through mise.
+
+      ```sh
+      if ! command -v mise >/dev/null 2>&1; then
+        echo "mise not found. Install it first (macOS: brew install mise; see https://mise.jdx.dev/getting-started.html)."
+        return 1 2>/dev/null || exit 1
+      fi
+
+      mise trust
+      mise install
+      echo "Using Node $(mise exec -- node -v)"
+      ```
+
+examples:
+  - input: |
+      Node.js v18.19.0 is not supported by Astro!
+    output: |
+      Suggests installing the pinned tools with mise and rerunning the previous command with `mise exec -- yarn ...`.
+
+metadata:
+  priority: high
+  version: 2.0
+</rule>

@@ -68,7 +68,7 @@ jobs:
               - 'packages/webhook-core/**'
               - 'packages/e2e-utils/**'
               - 'package.json'
-              - '.nvmrc'
+              - 'mise.toml'
               - '.yarnrc.yml'
               - '.github/workflows/e2e.yml'
             integrations:
@@ -82,7 +82,7 @@ jobs:
               - 'packages/schedule-core/**'
               - 'packages/signals-core/**'
               - 'package.json'
-              - '.nvmrc'
+              - 'mise.toml'
               - '.yarnrc.yml'
               - '.github/workflows/e2e.yml'
 
@@ -101,12 +101,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-
-      - name: Enable Corepack
-        run: corepack enable
+      # Node and Yarn, at the versions pinned in mise.toml.
+      - uses: jdx/mise-action@v5
 
       - name: Get Yarn cache directory
         id: yarn-cache

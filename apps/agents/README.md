@@ -322,8 +322,7 @@ still answers a plain send into a running turn with 409.
 ## Local dev (Node 24)
 
 ```bash
-nvm use 24
-yarn workspace pyre-agents dev          # eve dev (schedules never auto-fire locally)
+mise exec node@24 -- yarn workspace pyre-agents dev          # eve dev (schedules never auto-fire locally)
 ```
 
 Point `INTEGRATIONS_BASE_URL` at a local integrations dev server. For evals

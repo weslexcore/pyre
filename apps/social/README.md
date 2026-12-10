@@ -7,8 +7,7 @@ Author Instagram posts in plain HTML/CSS, preview them at every Instagram aspect
 From the monorepo root:
 
 ```bash
-nvm use            # Node 22 LTS
-corepack enable
+mise install       # Node 22 LTS and Yarn 4, pinned in mise.toml
 yarn install
 yarn workspace @pyre/social playwright install chromium
 ```
