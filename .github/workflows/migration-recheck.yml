@@ -1,0 +1,64 @@
+# Keep `Migration dry run` current on open PRs.
+#
+# PRs can merge without being up to date with master, so a dry run that
+# passed yesterday says nothing about a migration that merged today. When
+# migrations change on master, this re-runs the dry run on every open PR
+# that changes migrations. The re-run merges with the new master and checks
+# timestamps (see migration-dry-run.yml), so a PR whose migration is now too
+# old turns red and can't merge until it is renamed.
+#
+# A PR that doesn't touch migrations can't be made wrong by a migration
+# landing on master, so those are left alone.
+
+name: Migration recheck
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'apps/supabase/migrations/**'
+      - 'apps/supabase/config.toml'
+  workflow_dispatch:
+
+concurrency:
+  group: migration-recheck
+  cancel-in-progress: false
+
+permissions:
+  actions: write
+  contents: read
+  pull-requests: read
+
+jobs:
+  recheck:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Re-run the dry run on open PRs that change migrations
+        run: |
+          failed=0
+          for pr in $(gh pr list --base master --state open --limit 200 --json number --jq '.[].number'); do
+            if ! gh api --paginate "repos/$GH_REPO/pulls/$pr/files" --jq '.[].filename' \
+                | grep -qE '^apps/supabase/(migrations/|config\.toml$)'; then
+              continue
+            fi
+            sha="$(gh pr view "$pr" --json headRefOid --jq .headRefOid)"
+            run="$(gh run list --workflow migration-dry-run.yml --commit "$sha" --event pull_request --limit 1 --json databaseId,status --jq '.[0] | "\(.databaseId) \(.status)"')"
+            id="${run%% *}"; status="${run##* }"
+            if [ -z "$id" ] || [ "$id" = "null" ]; then
+              echo "::error::PR #$pr changes migrations but has no Migration dry run for $sha; push to it or re-run the check by hand."
+              failed=1
+            elif [ "$status" != "completed" ]; then
+              # Cancel and re-run so it can't finish against the old master.
+              gh run cancel "$id" || true
+              gh run watch "$id" >/dev/null 2>&1 || true
+              gh run rerun "$id" || { echo "::error::Could not re-run the dry run for PR #$pr (run $id)."; failed=1; }
+              echo "PR #$pr: restarted run $id"
+            else
+              gh run rerun "$id" || { echo "::error::Could not re-run the dry run for PR #$pr (run $id); runs older than 30 days can't be re-run. Push to the PR to refresh it."; failed=1; }
+              echo "PR #$pr: re-running run $id"
+            fi
+          done
+          exit "$failed"
