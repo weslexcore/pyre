@@ -58,6 +58,10 @@ Public marketing/landing site for Pyre. Communicates brand, story, and offerings
 ```bash
 # 1) Install Node 22 LTS and Yarn 4 (pinned in mise.toml)
 mise install
+# Activate mise in your shell once, so `node` and `yarn` resolve to the pinned
+# versions inside the repo (https://mise.jdx.dev/getting-started.html), e.g.:
+#   echo 'eval "$(mise activate bash)"' >> ~/.bashrc   # or zsh/fish
+# Without activation, prefix each command below with `mise exec --`.
 
 # 2) Install dependencies (Yarn 4)
 yarn install --immutable

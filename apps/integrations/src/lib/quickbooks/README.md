@@ -46,6 +46,10 @@ mise install && yarn install --immutable
 yarn dev:integrations   # or: yarn workspace @pyre/integrations dev
 ```
 
+This assumes mise is activated in your shell (`eval "$(mise activate bash)"`, see the
+[mise docs](https://mise.jdx.dev/getting-started.html)); otherwise prefix the `yarn`
+commands with `mise exec --`.
+
 Then, signed in as an admin:
 
 1. Open `http://localhost:4321/api/quickbooks/connect`, sign in to the Intuit
