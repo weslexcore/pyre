@@ -9,7 +9,7 @@ pre-existing component library). Source lives in `packages/design-system/`.
   generates previews from them and verifies each against the reference storybook render.
 - Reference storybook is built to `.design-sync/sb-reference` (gitignored). Rebuild it when
   stories or DS source change:
-  `corepack yarn workspace @pyre/design-system exec storybook build -o <repo>/.design-sync/sb-reference`
+  `yarn workspace @pyre/design-system exec storybook build -o <repo>/.design-sync/sb-reference`
 - `cfg.storybookConfigDir` = `packages/design-system/.storybook`; `cfg.storybookStatic` =
   `.design-sync/sb-reference` (both cwd-relative, run converter from repo root).
 - Known build warn: `! preview decorator bundle failed: No loader for ".woff2"` — the

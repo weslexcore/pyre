@@ -19,8 +19,10 @@ Before working in a workspace, read its guide from the table.
 
 ## Toolchain
 
-- Node 22 via `nvm use` (reads `.nvmrc`). `apps/agents` alone needs Node 24.
-- Yarn 4 via `corepack enable`, then `yarn install --immutable`.
+- Node 22 and Yarn 4, pinned in the root `mise.toml` ([mise](https://mise.jdx.dev)). Run `mise install` once, then `yarn install --immutable`. `apps/agents` alone needs Node 24 (`mise exec node@24 -- ...`).
+- With mise activated in your shell the pinned versions apply inside the repo; in a shell without it (scripts, agents), prefix commands with `mise exec --`.
+- If `mise` is not installed at all (some agent sandboxes ship only a system Node), `mise exec --` fails and plain commands run on that Node. Install mise (https://mise.jdx.dev/installing-mise.html) and run `mise install`, or at least check that `node -v` reports v22 before building or testing, and say so in your report if it does not.
+- The Yarn version is pinned in three places: `mise.toml`, `package.json#packageManager` and `.yarnrc.yml`'s `yarnPath` (which decides the Yarn that runs). Bump all three together.
 - Yarn only: never npm or pnpm.
 
 ## Root commands

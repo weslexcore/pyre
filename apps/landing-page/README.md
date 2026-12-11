@@ -8,7 +8,7 @@ Public marketing/landing site for Pyre. Communicates brand, story, and offerings
 - **Styling**: Tailwind CSS `^4` via `@tailwindcss/vite` (no DaisyUI). A guard runs during build: `yarn run check:no-daisyui`.
 - **UI**: Astro components with optional React islands via `@astrojs/react`.
 - **Languages/Types**: TypeScript (see `src/env.d.ts`).
-- **Package manager**: Yarn 4 (Corepack), pinned in `package.json#packageManager`.
+- **Package manager**: Yarn 4, pinned in `mise.toml` and `package.json#packageManager`.
 - **Tooling**: Prettier with `prettier-plugin-astro` and `prettier-plugin-tailwindcss`.
 - **Images**: Sharp image service configured in `astro.config.mjs`.
 - **Pages/Layout**: `src/pages/index.astro` and `src/layouts/main.astro`.
@@ -25,7 +25,7 @@ Public marketing/landing site for Pyre. Communicates brand, story, and offerings
 
 ### Development and scripts
 
-- **Node setup**: Use Node 22 LTS with `nvm`, and enable Corepack.
+- **Node setup**: Use [mise](https://mise.jdx.dev); the root `mise.toml` pins Node 22 LTS and Yarn 4.
 - **Install**: `yarn install --immutable`
 - **Scripts**:
   - `yarn dev` — start dev server
@@ -47,10 +47,12 @@ Public marketing/landing site for Pyre. Communicates brand, story, and offerings
 ### Getting started
 
 ```bash
-# 1) Ensure Node 22 LTS and enable Corepack
-nvm install 22
-nvm use 22
-corepack enable
+# 1) Install Node 22 LTS and Yarn 4 (pinned in mise.toml)
+mise install
+# Activate mise in your shell once, so `node` and `yarn` resolve to the pinned
+# versions inside the repo (https://mise.jdx.dev/getting-started.html), e.g.:
+#   echo 'eval "$(mise activate bash)"' >> ~/.bashrc   # or zsh/fish
+# Without activation, prefix each command below with `mise exec --`.
 
 # 2) Install dependencies (Yarn 4)
 yarn install --immutable

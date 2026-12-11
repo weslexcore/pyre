@@ -42,9 +42,13 @@ Routes (all admin-gated by the Momence session):
 ## Run it
 
 ```sh
-nvm use && yarn install --immutable
+mise install && yarn install --immutable
 yarn dev:integrations   # or: yarn workspace @pyre/integrations dev
 ```
+
+This assumes mise is activated in your shell (`eval "$(mise activate bash)"`, see the
+[mise docs](https://mise.jdx.dev/getting-started.html)); otherwise prefix the `yarn`
+commands with `mise exec --`.
 
 Then, signed in as an admin:
 

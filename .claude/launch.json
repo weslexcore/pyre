@@ -4,27 +4,27 @@
     {
       "name": "integrations",
       "runtimeExecutable": "bash",
-      "runtimeArgs": ["-c", ". \"$HOME/.nvm/nvm.sh\" && nvm use 22 && CRON_SECRET=local-test-secret EMAIL_DEV_MODE=true yarn workspace @pyre/integrations dev --port \"${PORT:-4330}\""],
+      "runtimeArgs": ["-c", "CRON_SECRET=local-test-secret EMAIL_DEV_MODE=true mise exec -- yarn workspace @pyre/integrations dev --port \"${PORT:-4330}\""],
       "port": 4330,
       "autoPort": true
     },
     {
       "name": "integrations-email-preview",
       "runtimeExecutable": "bash",
-      "runtimeArgs": ["-c", ". \"$HOME/.nvm/nvm.sh\" && nvm use 22 && yarn workspace @pyre/integrations email"],
+      "runtimeArgs": ["-c", "mise exec -- yarn workspace @pyre/integrations email"],
       "port": 3030
     },
     {
       "name": "social",
       "runtimeExecutable": "bash",
-      "runtimeArgs": ["-c", ". \"$HOME/.nvm/nvm.sh\" && nvm use 22 && cd apps/social && yarn exec vite --port \"${PORT:-5175}\""],
+      "runtimeArgs": ["-c", "cd apps/social && mise exec -- yarn exec vite --port \"${PORT:-5175}\""],
       "port": 5175,
       "autoPort": true
     },
     {
       "name": "landing-page",
       "runtimeExecutable": "bash",
-      "runtimeArgs": ["-c", ". \"$HOME/.nvm/nvm.sh\" && nvm use 22 && yarn workspace @pyre/landing-page dev --port \"${PORT:-4321}\""],
+      "runtimeArgs": ["-c", "mise exec -- yarn workspace @pyre/landing-page dev --port \"${PORT:-4321}\""],
       "port": 4321,
       "autoPort": true
     }
