@@ -94,7 +94,14 @@ export function PerformancePanel({
     { maxAgeMs: 60_000 }
   );
   const campaign = campaignSlug ? campaigns.find((c) => c.slug === campaignSlug) : undefined;
-  const eventTriggered = trigger === 'session-booked' || trigger === 'purchased';
+  const eventTriggered =
+    trigger === 'session-booked' || trigger === 'purchased' || trigger === 'mailing-list-joined';
+  const handedBy =
+    trigger === 'purchased'
+      ? 'a purchase'
+      : trigger === 'session-booked'
+        ? 'a booking'
+        : 'a sign-up';
 
   return (
     <div className="flex flex-col gap-4">
@@ -205,8 +212,8 @@ export function PerformancePanel({
               title="Turned away at the door"
               description={
                 eventTriggered
-                  ? `People a ${trigger === 'purchased' ? 'purchase' : 'booking'} handed to this journey that it did not enroll, and why. Find them on the People tab to add them by hand.`
-                  : 'From when this journey was triggered by purchases or bookings.'
+                  ? `People ${handedBy} handed to this journey that it did not enroll, and why. Find them on the People tab to add them by hand.`
+                  : 'From when this journey was triggered by purchases, bookings or sign-ups.'
               }
             >
               <p className="font-mono text-2xl text-[var(--pyre-creme)]">{data.turnedAway}</p>

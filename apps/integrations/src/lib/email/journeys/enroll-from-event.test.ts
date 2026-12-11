@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { definitionSchema, type JourneyRecord } from './schema';
 
-// enrollFromEvent / enrollFromPurchase: a Momence event hands a member to a
-// journey and the journey either enrolls them or writes down why not
-// (journey_step_events, kind not-enrolled). Momence and Supabase are faked.
+// enrollFromEvent / enrollFromPurchase / enrollFromMailingList: a Momence
+// event or a mailing-list sign-up hands someone to a journey and the journey
+// either enrolls them or writes down why not (journey_step_events, kind
+// not-enrolled). Momence and Supabase are faked.
 
 const inserts: Record<string, Record<string, unknown>[]> = {};
 const results: Record<string, { data: unknown; error: unknown }> = {};
@@ -37,7 +38,11 @@ function fakeTable(table: string) {
 const loadJourneys = vi.fn<() => Promise<JourneyRecord[]>>();
 const isAllowed = vi.fn<(email: string) => boolean>();
 const fetchHostMember = vi.fn();
+const findMemberByEmail = vi.fn();
+const assignMemberTag = vi.fn();
 const isMemberFirstBooking = vi.fn();
+const lookupSuppression = vi.fn<(email: string) => Promise<boolean | null>>();
+const sendTemplate = vi.fn();
 
 vi.mock('@pyre/webhook-core', () => ({
   createWebhookLogger: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn() }),
@@ -50,17 +55,22 @@ vi.mock('@/lib/db', () => ({
 vi.mock('@/lib/email/dev-mode', () => ({
   getEmailGate: async () => ({ isAllowed, isLive: () => true, overrides: {} }),
 }));
-vi.mock('@/lib/email/send', () => ({ sendTemplate: vi.fn() }));
+vi.mock('@/lib/email/send', () => ({
+  sendTemplate: (...args: unknown[]) => sendTemplate(...args),
+}));
+vi.mock('@/lib/email/suppression', () => ({
+  lookupSuppression: (email: string) => lookupSuppression(email),
+}));
 vi.mock('@/lib/momence/host-api', () => ({
-  assignMemberTag: vi.fn(),
+  assignMemberTag: (...args: unknown[]) => assignMemberTag(...args),
   fetchHostMember: (...args: unknown[]) => fetchHostMember(...args),
   fetchMembersFiltered: vi.fn(),
   fetchMemberActivePacks: vi.fn(async () => []),
   fetchMemberBoughtMemberships: vi.fn(async () => []),
   fetchSessionBookings: vi.fn(async () => []),
-  findMemberByEmail: vi.fn(),
+  findMemberByEmail: (...args: unknown[]) => findMemberByEmail(...args),
   getIntroOfferMembershipIds: vi.fn(async () => []),
-  getTagIdByName: vi.fn(),
+  getTagIdByName: vi.fn(async () => 7),
   removeMemberTag: vi.fn(),
 }));
 vi.mock('@/lib/momence/members', () => ({
@@ -68,7 +78,7 @@ vi.mock('@/lib/momence/members', () => ({
 }));
 vi.mock('./store', () => ({ loadJourneys: () => loadJourneys() }));
 
-const { enrollFromEvent } = await import('./engine');
+const { enrollFromEvent, runStepNow } = await import('./engine');
 
 function journey(
   id: string,
@@ -131,7 +141,11 @@ beforeEach(() => {
   dbAvailable = true;
   isAllowed.mockReset().mockReturnValue(true);
   fetchHostMember.mockReset().mockResolvedValue({ id: forest.memberId, customerTags: [] });
+  findMemberByEmail.mockReset().mockResolvedValue(null);
+  assignMemberTag.mockReset();
   isMemberFirstBooking.mockReset();
+  lookupSuppression.mockReset().mockResolvedValue(false);
+  sendTemplate.mockReset().mockResolvedValue({ status: 'sent' });
   loadJourneys.mockReset();
 });
 
@@ -264,5 +278,241 @@ describe('enrollFromEvent (session booked)', () => {
     await enrollFromEvent(booking);
 
     expect(notEnrolledRows().map((r) => r.detail)).toEqual(['enroll-if:has-tag']);
+  });
+});
+
+const signup = {
+  type: 'mailing-list-joined' as const,
+  email: 'new@example.com',
+  lists: ['newsletter' as const],
+  source: 'website_form',
+};
+
+const welcome = (trigger: Record<string, unknown> = {}, extra = {}) =>
+  journey('welcome', { type: 'mailing-list-joined', ...trigger }, extra);
+
+describe('enrollFromMailingList', () => {
+  it('enrolls a new address that is not a Momence customer by email', async () => {
+    results['journey_enrollments.insert'] = { data: { id: 'e1' }, error: null };
+    loadJourneys.mockResolvedValue([welcome()]);
+
+    await enrollFromEvent(signup);
+
+    expect(findMemberByEmail).toHaveBeenCalledWith('new@example.com');
+    expect(inserts.journey_enrollments).toHaveLength(1);
+    expect(inserts.journey_enrollments[0]).toMatchObject({
+      journey_id: 'welcome',
+      member_id: null,
+      email: 'new@example.com',
+      cycle: 0,
+    });
+    expect(inserts.journey_step_events?.map((r) => [r.kind, r.member_id])).toEqual([
+      ['enrolled', null],
+    ]);
+  });
+
+  it('enrolls an address that belongs to a Momence customer as that member', async () => {
+    findMemberByEmail.mockResolvedValue({
+      id: forest.memberId,
+      email: 'new@example.com',
+      firstName: 'Forest',
+      lastName: 'Schmidt',
+      customerTags: [],
+    });
+    results['journey_enrollments.insert'] = { data: { id: 'e1' }, error: null };
+    loadJourneys.mockResolvedValue([welcome()]);
+
+    await enrollFromEvent(signup);
+
+    expect(inserts.journey_enrollments?.[0]).toMatchObject({ member_id: forest.memberId });
+  });
+
+  it('enrolls by email when Momence cannot be reached', async () => {
+    findMemberByEmail.mockRejectedValue(new Error('Momence 503'));
+    results['journey_enrollments.insert'] = { data: { id: 'e1' }, error: null };
+    loadJourneys.mockResolvedValue([welcome()]);
+
+    await enrollFromEvent(signup);
+
+    expect(inserts.journey_enrollments?.[0]).toMatchObject({ member_id: null });
+  });
+
+  it('never enrolls a suppressed address, and never looks it up in Momence', async () => {
+    lookupSuppression.mockResolvedValue(true);
+    loadJourneys.mockResolvedValue([welcome()]);
+
+    await enrollFromEvent(signup);
+
+    expect(inserts.journey_enrollments).toBeUndefined();
+    expect(findMemberByEmail).not.toHaveBeenCalled();
+    expect(notEnrolledRows()).toEqual([
+      {
+        enrollment_id: null,
+        journey_id: 'welcome',
+        member_id: null,
+        email: 'new@example.com',
+        step_key: null,
+        kind: 'not-enrolled',
+        detail: 'suppressed',
+      },
+    ]);
+  });
+
+  it('enrolls nobody when the suppression list cannot be read', async () => {
+    lookupSuppression.mockResolvedValue(null);
+    loadJourneys.mockResolvedValue([welcome()]);
+
+    await enrollFromEvent(signup);
+
+    expect(inserts.journey_enrollments).toBeUndefined();
+    expect(notEnrolledRows().map((r) => r.detail)).toEqual([
+      'check-failed:the suppression list could not be read',
+    ]);
+  });
+
+  it('does not restart the journey for someone who went through it', async () => {
+    results['journey_enrollments.select'] = {
+      data: {
+        status: 'completed',
+        cycle: 0,
+        ended_at: '2026-11-01T00:00:00Z',
+        updated_at: '2026-11-01T00:00:00Z',
+      },
+      error: null,
+    };
+    loadJourneys.mockResolvedValue([welcome()]);
+
+    await enrollFromEvent(signup);
+
+    expect(inserts.journey_enrollments).toBeUndefined();
+    expect(notEnrolledRows().map((r) => r.detail)).toEqual(['already-enrolled']);
+  });
+
+  it('ignores Momence customers and imported lists, whatever the trigger names', async () => {
+    loadJourneys.mockResolvedValue([welcome({ sources: ['momence', 'mailchimp-import'] })]);
+
+    await enrollFromEvent({ ...signup, source: 'momence' });
+    await enrollFromEvent({ ...signup, source: 'mailchimp-import' });
+
+    expect(loadJourneys).not.toHaveBeenCalled();
+    expect(inserts.journey_enrollments).toBeUndefined();
+    expect(inserts.journey_step_events).toBeUndefined();
+  });
+
+  it('only enrolls from the list and sources the trigger names', async () => {
+    results['journey_enrollments.insert'] = { data: { id: 'e1' }, error: null };
+    loadJourneys.mockResolvedValue([
+      journey('volunteers', { type: 'mailing-list-joined', list: 'volunteer' }),
+      journey('popup-only', { type: 'mailing-list-joined', sources: ['promo_popup'] }),
+      journey('footer', { type: 'mailing-list-joined', sources: ['website_form'] }),
+      journey('switched-off', { type: 'mailing-list-joined' }, { enabled: false }),
+    ]);
+
+    await enrollFromEvent(signup);
+
+    expect(inserts.journey_enrollments?.map((r) => r.journey_id)).toEqual(['footer']);
+    expect(notEnrolledRows()).toEqual([]);
+  });
+
+  it('reads Momence conditions as "no" for someone who is not a customer', async () => {
+    results['journey_enrollments.insert'] = { data: { id: 'e1' }, error: null };
+    loadJourneys.mockResolvedValue([
+      journey(
+        'members-only',
+        { type: 'mailing-list-joined' },
+        { enrollIf: [{ type: 'has-tag', tag: 'vip' }] }
+      ),
+      journey(
+        'not-yet-members',
+        { type: 'mailing-list-joined' },
+        { enrollIf: [{ type: 'has-active-membership', negate: true }] }
+      ),
+    ]);
+
+    await enrollFromEvent(signup);
+
+    expect(fetchHostMember).not.toHaveBeenCalled();
+    expect(notEnrolledRows().map((r) => [r.journey_id, r.detail])).toEqual([
+      ['members-only', 'enroll-if:has-tag'],
+    ]);
+    expect(inserts.journey_enrollments?.map((r) => r.journey_id)).toEqual(['not-yet-members']);
+  });
+});
+
+describe('a step for someone enrolled by email', () => {
+  const definition = definitionSchema.parse({
+    trigger: { type: 'mailing-list-joined' },
+    steps: [
+      {
+        key: 'hello',
+        timing: { anchor: 'trigger', offsetHours: 0 },
+        sendImmediately: true,
+        actions: [{ type: 'add-tag', tag: 'Welcomed' }],
+        content: {
+          type: 'blocks',
+          subject: 'Welcome',
+          blocks: [{ type: 'heading', text: 'Hi {{firstName|there}}' }],
+        },
+      },
+    ],
+  });
+  const record: JourneyRecord = {
+    ...journey('welcome', { type: 'mailing-list-joined' }),
+    definition,
+  };
+  const row = {
+    id: 'e1',
+    journey_id: 'welcome',
+    member_id: null,
+    email: 'new@example.com',
+    step: 0,
+    current_step_key: 'hello',
+    cycle: 0,
+    next_at: '2026-12-01T00:00:00Z',
+    status: 'active',
+    exit_reason: null,
+    anchor_at: '2026-12-01T00:00:00Z',
+    context: {},
+    last_step_at: null,
+    ended_at: null,
+    enrolled_at: '2026-12-01T00:00:00Z',
+    updated_at: '2026-12-01T00:00:00Z',
+  };
+
+  it('sends under an email send key and skips tag actions while they are not a customer', async () => {
+    results['journey_enrollments.select'] = { data: row, error: null };
+
+    const result = await runStepNow(record, 'e1');
+
+    expect(result).toMatchObject({ ok: true, outcome: { kind: 'sent' } });
+    expect(sendTemplate).toHaveBeenCalledTimes(1);
+    expect(sendTemplate.mock.calls[0][0]).toMatchObject({
+      to: 'new@example.com',
+      sendKey: 'journey:welcome:email:new@example.com:hello',
+      memberId: undefined,
+      props: { firstName: '', blocks: [{ type: 'heading', text: 'Hi there' }] },
+    });
+    expect(fetchHostMember).not.toHaveBeenCalled();
+    expect(assignMemberTag).not.toHaveBeenCalled();
+  });
+
+  it('uses their Momence account once they have one, keeping the email send key', async () => {
+    findMemberByEmail.mockResolvedValue({
+      id: 99,
+      email: 'new@example.com',
+      firstName: 'Nia',
+      lastName: 'Lee',
+      customerTags: [],
+    });
+    results['journey_enrollments.select'] = { data: row, error: null };
+
+    await runStepNow(record, 'e1');
+
+    expect(sendTemplate.mock.calls[0][0]).toMatchObject({
+      sendKey: 'journey:welcome:email:new@example.com:hello',
+      memberId: 99,
+      props: { firstName: 'Nia' },
+    });
+    expect(assignMemberTag).toHaveBeenCalledWith(99, 7);
   });
 });
