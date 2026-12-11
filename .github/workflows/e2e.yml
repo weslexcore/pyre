@@ -101,8 +101,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Node and Yarn, at the versions pinned in mise.toml.
+      # Node and Yarn, at the versions pinned in mise.toml. mise itself is
+      # pinned too, so a new mise release cannot break this required check.
       - uses: jdx/mise-action@v5
+        with:
+          version: 2026.12.6
 
       - name: Get Yarn cache directory
         id: yarn-cache
