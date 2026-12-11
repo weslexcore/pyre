@@ -156,6 +156,15 @@ describe('sendKeyFor', () => {
     );
     expect(sendKeyFor('win-back', 42, 'offer', 2)).toBe('journey:win-back:42:offer:c2');
   });
+
+  it('keys an enrollment with no member id on its email', () => {
+    expect(sendKeyFor('welcome', 'New@Example.com', 'hello', 0)).toBe(
+      'journey:welcome:email:new@example.com:hello'
+    );
+    expect(sendKeyFor('welcome', 'new@example.com', 'hello', 1)).toBe(
+      'journey:welcome:email:new@example.com:hello:c1'
+    );
+  });
 });
 
 describe('merge fields', () => {

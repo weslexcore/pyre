@@ -31,7 +31,11 @@ export interface EnrollmentContext {
 }
 
 export interface MemberIdentity {
-  memberId: number;
+  /**
+   * Their Momence member id; null for someone who is not a customer (a
+   * mailing-list sign-up). See guestMember().
+   */
+  memberId: number | null;
   email: string;
   firstName: string;
   lastName: string;
@@ -49,6 +53,37 @@ export interface JourneyContext extends MemberIdentity {
   enrollment: EnrollmentContext;
 }
 
+/**
+ * Who someone with no Momence account is, as far as conditions are concerned:
+ * no tags, no visits, never seen. With no packs and no purchase history either,
+ * every condition reads as "no" (and its negated form as "yes"), the expiry
+ * anchors have nothing to count from, and the Momence merge fields are empty.
+ */
+export function guestMember(
+  identity: Pick<MemberIdentity, 'email' | 'firstName' | 'lastName'>
+): HostMember {
+  return {
+    id: 0,
+    firstName: identity.firstName,
+    lastName: identity.lastName,
+    email: identity.email,
+    phoneNumber: null,
+    firstSeen: '',
+    lastSeen: '',
+    visits: {
+      appointments: 0,
+      appointmentsVisits: 0,
+      bookings: 0,
+      bookingsVisits: 0,
+      openAreaVisits: 0,
+      total: 0,
+      totalVisits: 0,
+    },
+    customerFields: [],
+    customerTags: [],
+  };
+}
+
 export function buildContext(
   identity: MemberIdentity,
   {
@@ -64,6 +99,22 @@ export function buildContext(
     freshPacks?: boolean;
   } = {}
 ): JourneyContext {
+  const { memberId } = identity;
+  if (memberId === null) {
+    // Not a Momence customer: nothing to fetch.
+    const guest = Promise.resolve(guestMember(identity));
+    const none = Promise.resolve<BoughtMembership[]>([]);
+    return {
+      ...identity,
+      enrolledAt,
+      enrollment,
+      member: () => guest,
+      activePacks: () => none,
+      freshActivePacks: () => none,
+      boughtMemberships: () => none,
+    };
+  }
+
   let memberPromise: Promise<HostMember> | null = member ? Promise.resolve(member) : null;
   let packsPromise: Promise<BoughtMembership[]> | null = null;
   let boughtPromise: Promise<BoughtMembership[] | null> | null = null;
@@ -74,24 +125,24 @@ export function buildContext(
     enrolledAt,
     enrollment,
     member() {
-      memberPromise ??= fetchHostMember(identity.memberId);
+      memberPromise ??= fetchHostMember(memberId);
       return memberPromise;
     },
     activePacks() {
-      packsPromise ??= fetchMemberActivePacks(identity.memberId, { fresh: freshPacks });
+      packsPromise ??= fetchMemberActivePacks(memberId, { fresh: freshPacks });
       return packsPromise;
     },
     freshActivePacks() {
       // Already fresh: the one activePacks() read is the live one.
       if (freshPacks) return this.activePacks();
       if (!freshPromise) {
-        freshPromise = fetchMemberActivePacks(identity.memberId, { fresh: true });
+        freshPromise = fetchMemberActivePacks(memberId, { fresh: true });
         packsPromise = freshPromise;
       }
       return freshPromise;
     },
     boughtMemberships() {
-      boughtPromise ??= fetchMemberBoughtMemberships(identity.memberId);
+      boughtPromise ??= fetchMemberBoughtMemberships(memberId);
       return boughtPromise;
     },
   };

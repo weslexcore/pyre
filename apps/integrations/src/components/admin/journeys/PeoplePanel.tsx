@@ -3,8 +3,8 @@
 // a step-by-step log. Also where to add someone by hand or take someone out,
 // and, for whitelisted test addresses, walk them through the journey without
 // waiting (run the next step now, move to a step, start over). At the bottom:
-// the newest people a purchase or booking handed to the journey that it
-// turned away, with why, each one a click from being added by hand.
+// the newest people a purchase, booking or sign-up handed to the journey that
+// it turned away, with why, each one a click from being added by hand.
 
 import { useState } from 'react';
 import { confirmAction } from '@/components/admin/ConfirmDialog';
@@ -31,6 +31,11 @@ import {
 
 type StatusFilter = 'all' | 'active' | 'completed' | 'exited';
 
+/** Who to add: a Momence customer, or (mailing-list journeys) any address. */
+type AddTarget = { memberId: number } | { email: string };
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 export function PeoplePanel({
   journeyId,
   definition,
@@ -43,6 +48,7 @@ export function PeoplePanel({
   const [status, setStatus] = useState<StatusFilter>('active');
   const [query, setQuery] = useState('');
   const [toAdd, setToAdd] = useState<PickedCustomer | null>(null);
+  const [addressToAdd, setAddressToAdd] = useState('');
   const [adding, setAdding] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [open, setOpen] = useState<string | null>(null);
@@ -57,17 +63,24 @@ export function PeoplePanel({
   const stepName = (key: string | null) =>
     key ? definition.steps.find((s) => s.key === key)?.name || key : '';
 
-  const enroll = async (memberId: number) => {
+  const signupTrigger = definition.trigger.type === 'mailing-list-joined';
+  const eventTrigger =
+    definition.trigger.type === 'session-booked' ||
+    definition.trigger.type === 'purchased' ||
+    signupTrigger;
+
+  const enroll = async (who: AddTarget) => {
     setMessage(null);
     setAdding(true);
     try {
       const result = await sendJson<{ message: string }>(
         `/api/admin/journeys/${journeyId}/enrollments`,
         'POST',
-        { action: 'enroll', memberId }
+        { action: 'enroll', ...who }
       );
       setMessage({ ok: true, text: result.message });
       setToAdd(null);
+      setAddressToAdd('');
       invalidateJson(`/api/admin/journeys/${journeyId}`);
       await reload();
     } catch (e) {
@@ -123,12 +136,41 @@ export function PeoplePanel({
           <button
             type="button"
             className={buttonClass}
-            onClick={() => toAdd && void enroll(toAdd.memberId)}
+            onClick={() => toAdd && void enroll({ memberId: toAdd.memberId })}
             disabled={!toAdd || adding}
           >
             {adding ? 'Adding...' : 'Add to journey'}
           </button>
         </div>
+        {signupTrigger && (
+          <form
+            className="flex flex-wrap items-center gap-1.5"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const email = addressToAdd.trim().toLowerCase();
+              if (EMAIL_RE.test(email)) void enroll({ email });
+            }}
+          >
+            <label htmlFor="journey-add-address" className="text-xs text-white/50">
+              Or an address that is not a customer
+            </label>
+            <input
+              id="journey-add-address"
+              type="email"
+              className={`${compactInputClass} min-w-0 flex-1`}
+              placeholder="name@example.com"
+              value={addressToAdd}
+              onChange={(e) => setAddressToAdd(e.target.value)}
+            />
+            <button
+              type="submit"
+              className={buttonClass}
+              disabled={!EMAIL_RE.test(addressToAdd.trim()) || adding}
+            >
+              Add address
+            </button>
+          </form>
+        )}
         {message &&
           (message.ok ? (
             <p className="text-xs text-emerald-400">{message.text}</p>
@@ -194,7 +236,10 @@ export function PeoplePanel({
             {open === row.id && (
               <div className="border-t border-white/10 px-3 py-2">
                 <p className="font-mono text-[11px] text-white/40">
-                  Enrolled {fmtDateTime(row.enrolledAt)} · Momence member {row.memberId}
+                  Enrolled {fmtDateTime(row.enrolledAt)} ·{' '}
+                  {row.memberId !== null
+                    ? `Momence member ${row.memberId}`
+                    : 'Not a Momence customer when they enrolled'}
                 </p>
                 {row.status === 'active' && (
                   <TestControls
@@ -264,26 +309,23 @@ export function PeoplePanel({
         <p className="text-xs text-white/40">Showing the newest 200. Search to narrow.</p>
       )}
 
-      {data &&
-        (data.notEnrolled.length > 0 ||
-          definition.trigger.type === 'session-booked' ||
-          definition.trigger.type === 'purchased') && (
-          <TurnedAway
-            rows={data.notEnrolled}
-            open={showRefused}
-            onToggle={() => setShowRefused(!showRefused)}
-            adding={adding}
-            onAdd={(memberId) => void enroll(memberId)}
-          />
-        )}
+      {data && (data.notEnrolled.length > 0 || eventTrigger) && (
+        <TurnedAway
+          rows={data.notEnrolled}
+          open={showRefused}
+          onToggle={() => setShowRefused(!showRefused)}
+          adding={adding}
+          onAdd={(who) => void enroll(who)}
+        />
+      )}
     </div>
   );
 }
 
 /**
- * People a purchase or booking handed to the journey that it did not enroll:
- * the entry rule did not hold, test mode, not their first booking, already in
- * it. Each one can be added by hand from here (the same manual add as above,
+ * People a purchase, booking or sign-up handed to the journey that it did not
+ * enroll: the entry rule did not hold, test mode, not their first booking,
+ * already in it, on the suppression list. Each one can be added by hand from here (the same manual add as above,
  * so the journey's re-entry rule does not apply).
  */
 function TurnedAway({
@@ -297,7 +339,7 @@ function TurnedAway({
   open: boolean;
   onToggle: () => void;
   adding: boolean;
-  onAdd: (memberId: number) => void;
+  onAdd: (who: AddTarget) => void;
 }) {
   return (
     <div className="rounded border border-white/10 bg-white/[0.03]">
@@ -317,8 +359,8 @@ function TurnedAway({
       {open && (
         <div className="border-t border-white/10 px-3 py-2">
           <p className="text-xs text-white/50">
-            Handed to this journey by a purchase or booking and not enrolled. Adding someone starts
-            them at the first step now, whatever the reason was.
+            Handed to this journey by a purchase, booking or sign-up and not enrolled. Adding
+            someone starts them at the first step now, whatever the reason was.
           </p>
           {rows.length === 0 ? (
             <p className="mt-2 text-xs text-white/40">Nobody has been turned away.</p>
@@ -326,7 +368,7 @@ function TurnedAway({
             <ul className="mt-2 flex flex-col gap-0.5 text-xs">
               {rows.map((r) => (
                 <li
-                  key={`${r.memberId}-${r.at}`}
+                  key={`${r.memberId ?? r.email}-${r.at}`}
                   className="flex flex-wrap items-center gap-x-2 gap-y-1"
                 >
                   <span className="w-28 shrink-0 font-mono text-[11px] text-white/35">
@@ -340,7 +382,9 @@ function TurnedAway({
                     type="button"
                     className={buttonClass}
                     disabled={adding}
-                    onClick={() => onAdd(r.memberId)}
+                    onClick={() =>
+                      onAdd(r.memberId !== null ? { memberId: r.memberId } : { email: r.email })
+                    }
                   >
                     Add to journey
                   </button>

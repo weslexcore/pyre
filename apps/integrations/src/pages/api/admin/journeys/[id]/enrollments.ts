@@ -1,6 +1,6 @@
 // Who is in a journey: GET lists enrollments (newest first, filterable by
 // status and email) with each person's sends and step log from this journey,
-// plus the newest people a purchase or booking handed to it that it turned
+// plus the newest people a purchase, booking or sign-up handed to it that it turned
 // away (so an admin can find one and add them by hand); POST enrolls someone, takes someone out, or — for whitelisted test
 // addresses only — runs their next step now, moves them to a step, or
 // restarts their run.
@@ -88,22 +88,24 @@ export const GET: APIRoute = async ({ cookies, params, url }) => {
     if (refusedRes.error) throw new Error(refusedRes.error.message);
 
     const rows = (rowsRes.data as JourneyEnrollmentRow[]).slice(0, LIMIT);
-    const memberIds = [...new Set(rows.map((r) => r.member_id))];
-    const sendsByMember = new Map<number, EmailSendRow[]>();
-    if (memberIds.length > 0) {
+    // By address: an enrollment keyed on email (a mailing-list sign-up) has no
+    // member id, and every send records the address it went to.
+    const emails = [...new Set(rows.map((r) => r.email))];
+    const sendsByEmail = new Map<string, EmailSendRow[]>();
+    if (emails.length > 0) {
       const { data, error } = await ready.db
         .from('email_sends')
         .select('*')
         .eq('journey_id', journeyId)
-        .in('member_id', memberIds)
+        .in('email', emails)
         .order('sent_at', { ascending: true })
         .limit(5_000);
       if (error) throw new Error(error.message);
       for (const send of data as EmailSendRow[]) {
-        if (send.member_id === null) continue;
-        const list = sendsByMember.get(send.member_id) ?? [];
+        const key = send.email.toLowerCase();
+        const list = sendsByEmail.get(key) ?? [];
         list.push(send);
-        sendsByMember.set(send.member_id, list);
+        sendsByEmail.set(key, list);
       }
     }
 
@@ -155,7 +157,7 @@ export const GET: APIRoute = async ({ cookies, params, url }) => {
         exitReason: r.exit_reason ? describeReason(r.exit_reason) : null,
         enrolledAt: r.enrolled_at,
         endedAt: r.ended_at,
-        sends: (sendsByMember.get(r.member_id) ?? [])
+        sends: (sendsByEmail.get(r.email) ?? [])
           .filter((s) => {
             const at = Date.parse(s.sent_at);
             return at >= runStart - 60_000 && at <= runEnd;
@@ -178,7 +180,7 @@ export const GET: APIRoute = async ({ cookies, params, url }) => {
 
     const notEnrolled: NotEnrolledDto[] = (
       refusedRes.data as {
-        member_id: number;
+        member_id: number | null;
         email: string | null;
         detail: string | null;
         created_at: string;

@@ -121,7 +121,13 @@ export const CONDITIONS: Record<ConditionType, ConditionMeta> = {
 
 // --- Triggers ---
 
-export const TRIGGER_TYPES = ['session-booked', 'purchased', 'sweep', 'manual'] as const;
+export const TRIGGER_TYPES = [
+  'session-booked',
+  'purchased',
+  'mailing-list-joined',
+  'sweep',
+  'manual',
+] as const;
 export type TriggerType = (typeof TRIGGER_TYPES)[number];
 
 /** What a purchase trigger can be limited to (lib/purchases/classify kinds; renewals never enroll). */
@@ -133,6 +139,46 @@ export const PURCHASE_TRIGGER_KIND_LABELS: Record<PurchaseTriggerKind, string> =
   membership: 'Membership',
   credit_pack: 'Credit pack',
 };
+
+/** The mailing lists a sign-up can join (lib/mailing-list/subscribe MAILING_LISTS). */
+export const MAILING_LIST_TRIGGER_LISTS = ['newsletter', 'volunteer'] as const;
+export type MailingListTriggerList = (typeof MAILING_LIST_TRIGGER_LISTS)[number];
+
+export const MAILING_LIST_TRIGGER_LIST_LABELS: Record<MailingListTriggerList, string> = {
+  newsletter: 'Newsletter',
+  volunteer: 'Volunteer list',
+};
+
+/** The sign-up sources the website forms send, offered as suggestions in the editor. */
+export const WEBSITE_SIGNUP_SOURCES = [
+  'website_form',
+  'promo_popup',
+  'volunteer',
+  'volunteer_empty_state',
+  'hi',
+  'referral',
+  'bft',
+  'embody',
+  'humble-haven',
+] as const;
+
+const SIGNUP_SOURCE_RE = /^[a-z0-9_-]{1,60}$/;
+
+/**
+ * Whether a sign-up came through one of the website's forms. Every Momence
+ * customer is added to the newsletter (source momence), and old lists were
+ * imported (mailchimp, *-import): neither is someone choosing to join, so
+ * neither ever starts a journey, whatever the trigger lists.
+ */
+export function isWebsiteSignupSource(source: string): boolean {
+  const s = source.toLowerCase();
+  return (
+    SIGNUP_SOURCE_RE.test(s) &&
+    s !== 'momence' &&
+    !s.startsWith('mailchimp') &&
+    !s.includes('import')
+  );
+}
 
 export const triggerSchema = z.discriminatedUnion('type', [
   z.object({
@@ -160,6 +206,22 @@ export const triggerSchema = z.discriminatedUnion('type', [
     /** Only members holding an active membership or credit pack. */
     withActivePurchase: z.boolean().default(false),
   }),
+  z.object({
+    type: z.literal('mailing-list-joined'),
+    /** The list they joined (a volunteer joins the newsletter too). */
+    list: z.enum(MAILING_LIST_TRIGGER_LISTS).default('newsletter'),
+    /** Only sign-ups from these sources enroll; empty means any website form. */
+    sources: z
+      .array(
+        z
+          .string()
+          .trim()
+          .toLowerCase()
+          .regex(SIGNUP_SOURCE_RE, 'a source is lowercase letters, numbers, _ and -')
+      )
+      .max(20)
+      .default([]),
+  }),
   z.object({ type: z.literal('manual') }),
 ]);
 
@@ -175,6 +237,11 @@ export const TRIGGERS: Record<TriggerType, { label: string; description: string 
     label: 'Makes a purchase',
     description:
       'Enrolls the moment Momence reports a purchase: an intro offer, membership or credit pack. Renewals do not count.',
+  },
+  'mailing-list-joined': {
+    label: 'Joins the mailing list',
+    description:
+      'Enrolls the moment someone signs up on the website with an address new to the list. Most are not Momence customers yet: Momence conditions read as "no" for them, and tag actions wait until they are.',
   },
   sweep: {
     label: 'Matches an audience',

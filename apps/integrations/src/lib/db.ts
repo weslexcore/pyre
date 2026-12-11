@@ -11,7 +11,8 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 export interface JourneyEnrollmentRow {
   id: string;
   journey_id: string;
-  member_id: number;
+  /** Null: not a Momence customer when they enrolled (a mailing-list sign-up); keyed on email. */
+  member_id: number | null;
   email: string;
   /** Legacy position index — superseded by current_step_key, no longer written. */
   step: number;
