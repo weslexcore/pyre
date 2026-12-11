@@ -12,7 +12,7 @@ yarn install
 yarn workspace @pyre/social playwright install chromium
 ```
 
-These commands assume mise is activated in your shell (`eval "$(mise activate bash)"`, see the [mise docs](https://mise.jdx.dev/getting-started.html)). Otherwise prefix them with `mise exec --`.
+The `yarn` commands assume mise is activated in your shell (`eval "$(mise activate bash)"`, see the [mise docs](https://mise.jdx.dev/getting-started.html)). Otherwise prefix each `yarn` command with `mise exec --`; `mise install` needs no prefix.
 
 ## Two commands
 
