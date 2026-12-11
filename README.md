@@ -16,25 +16,16 @@ Public marketing/landing site for Pyre. Communicates brand, story, and offerings
 
 ### Content configuration and styling location
 
-- **Copy/config** is centralized in `src/lib/*.ts` per internal rule "012-copy-configs".
+- **Copy/config** is centralized in `src/lib/*.ts` (see [`apps/landing-page/AGENTS.md`](apps/landing-page/AGENTS.md)).
 - **Styling** lives in `src/styles/global.css` with a Tailwind-first approach.
 
 ### Commands and documentation pointers
 
-- **Authoring workflow commands** (`docs/commands/`):
-  - [`docs/commands/create_brief.md`](docs/commands/create_brief.md)
-  - [`docs/commands/plan_feature.md`](docs/commands/plan_feature.md)
-  - [`docs/commands/create_bugfix_brief.md`](docs/commands/create_bugfix_brief.md)
-  - [`docs/commands/plan_bugfix.md`](docs/commands/plan_bugfix.md)
-  - [`docs/commands/code_review.md`](docs/commands/code_review.md)
-  - [`docs/commands/bugfix_review.md`](docs/commands/bugfix_review.md)
-- **Feature plans and reviews**: [`docs/features/`](docs/features/) (e.g., `0001_PLAN.md`, `0004_REVIEW.md`, ...)
-- **Briefs archive**: [`docs/briefs/`](docs/briefs/)
-- **Internal rules to reference**: `012-copy-configs`, `tailwind_first`, `design_system`, `component_usage`, `mise-node-setup`, `package_manager`.
+- **Agent and contributor guide**: [`apps/landing-page/AGENTS.md`](apps/landing-page/AGENTS.md) (stack, commands, copy and brand rules, e2e tests).
 
 ### Development and scripts
 
-- **Node setup**: Use [mise](https://mise.jdx.dev); the root `mise.toml` pins Node 22 LTS and Yarn 4 (aligns with internal `mise-node-setup`).
+- **Node setup**: Use [mise](https://mise.jdx.dev); the root `mise.toml` pins Node 22 LTS and Yarn 4.
 - **Install**: `yarn install --immutable`
 - **Scripts**:
   - `yarn dev` — start dev server

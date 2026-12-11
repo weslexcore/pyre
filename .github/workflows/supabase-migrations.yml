@@ -3,6 +3,18 @@
 # and `supabase config push` that used to be run by hand from a laptop
 # (yarn workspace @pyre/supabase db:push).
 #
+# Vercel waits for this before it sends traffic to a merge. Each Vercel
+# project lists the `Migrations applied` job below as a required check
+# (Settings → Build and Deployment → Deployment Checks → GitHub), and holds a
+# production deployment off its domains until that check passes on the
+# deployed commit, so new code never goes live ahead of its schema. That is
+# why the workflow runs on every push to master, not only on ones that touch
+# migrations: a commit without the check would never be released. `db push`
+# with nothing new to apply is a no-op, and it also catches up a migration an
+# earlier failed run left behind. If this fails, fix it and re-run the job
+# (or merge the fix); "Force Promote" on the deployment in Vercel skips the
+# wait. Renaming the job means re-selecting the check in all three projects.
+#
 # Needs three secrets on the `supabase-production` environment (Settings →
 # Environments → supabase-production), with deployment branches restricted to
 # master so no other branch's workflow can read the database password. Its own
@@ -28,10 +40,6 @@ name: Supabase migrations
 on:
   push:
     branches: [master]
-    paths:
-      - 'apps/supabase/migrations/**'
-      - 'apps/supabase/config.toml'
-      - 'apps/supabase/templates/**'
   # Re-run by hand from the Actions tab, e.g. right after adding the secrets.
   workflow_dispatch:
 
@@ -45,6 +53,8 @@ permissions:
 
 jobs:
   deploy:
+    # The check Vercel's Deployment Checks wait for; see the header.
+    name: Migrations applied
     runs-on: ubuntu-latest
     # The secrets live on this environment, not the repository.
     environment: supabase-production
@@ -54,6 +64,18 @@ jobs:
       SUPABASE_PROJECT_ID: ${{ secrets.SUPABASE_PROJECT_ID }}
     steps:
       - uses: actions/checkout@v4
+
+      # The config is pushed only when it changed (or on a manual run); the
+      # migrations are pushed every time. On a push, the filter compares
+      # against the commit before the push.
+      - id: filter
+        if: ${{ github.event_name != 'workflow_dispatch' }}
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            config:
+              - 'apps/supabase/config.toml'
+              - 'apps/supabase/templates/**'
 
       - name: Check secrets
         run: |
@@ -87,4 +109,5 @@ jobs:
       # --yes answers it. Review the first push of a new section by hand
       # (from a laptop, without --yes) before relying on this step for it.
       - name: Push config
+        if: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.config == 'true' }}
         run: supabase config push --workdir apps --yes

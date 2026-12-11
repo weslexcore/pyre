@@ -554,13 +554,17 @@ export function planShiftSync(
     }
 
     const startsAt = minutesToTime(window.startMin);
-    const endsAt = minutesToTime(window.endMin);
+    // A window that runs to midnight is stored as 23:59 (ends_at must be after
+    // starts_at, and minutesToTime wraps 24:00 to 00:00), so compare and write
+    // it that way — otherwise every re-sync "changes" it to 00:00.
+    const storedEndMin = Math.min(window.endMin, DAY_MIN - 1);
+    const endsAt = minutesToTime(storedEndMin);
     const notes = notesForWindow(window);
     // A slot's label follows the slot; padded windows keep whatever the shift is called.
     const label = window.slotId && match.label !== undefined && match.label !== window.label ? window.label : undefined;
     const timesMatch =
       timeToMinutes(match.starts_at) === window.startMin &&
-      timeToMinutes(match.ends_at) === window.endMin;
+      timeToMinutes(match.ends_at) === storedEndMin;
     const refsMatch =
       match.momence_session_ids.length === window.sessionRefs.length &&
       match.momence_session_ids.every((ref) => windowRefs.has(refKey(ref)));
