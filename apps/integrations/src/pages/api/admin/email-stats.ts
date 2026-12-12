@@ -96,14 +96,14 @@ export const GET: APIRoute = async ({ cookies, url }) => {
     db.from('journey_enrollments').select('journey_id, status, next_at').limit(MAX_ENROLLMENT_ROWS),
     db
       .from('journey_enrollments')
-      .select('journey_id, email, member_id, current_step_key, next_at')
+      .select('id, journey_id, email, current_step_key, next_at')
       .eq('status', 'active')
       .not('next_at', 'is', null)
       .order('next_at', { ascending: true })
       .limit(15),
     db
       .from('journey_enrollments')
-      .select('journey_id, email, member_id, current_step_key, status, exit_reason, enrolled_at')
+      .select('id, journey_id, email, current_step_key, status, exit_reason, enrolled_at')
       .order('enrolled_at', { ascending: false })
       .limit(10),
   ]);
