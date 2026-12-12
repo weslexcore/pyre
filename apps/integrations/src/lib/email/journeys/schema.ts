@@ -163,10 +163,10 @@ export const WEBSITE_SIGNUP_SOURCES = [
 ] as const;
 
 const SIGNUP_SOURCE_RE = /^[a-z0-9_-]{1,60}$/;
-// An imported list: mailchimp-import, resend-import, … Matched as a whole
-// word at the end so a partner slug that merely contains it (important-co)
-// still enrolls.
-const IMPORT_SOURCE_RE = /(^|[-_])import$/;
+// An imported list: mailchimp-import, resend-import, import-2027, imported,
+// csv-import-v2… Matched as a whole word, anywhere, so a partner slug that
+// merely contains it (important-co) still enrolls.
+const IMPORT_SOURCE_RE = /(^|[-_])import(ed)?([-_]|$)/;
 
 /**
  * Whether a sign-up came through one of the website's forms. Every Momence
