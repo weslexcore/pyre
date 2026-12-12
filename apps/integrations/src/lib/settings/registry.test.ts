@@ -92,6 +92,45 @@ describe('intro offer products', () => {
   });
 });
 
+describe('lost and found claim alerts', () => {
+  it('saves recipients trimmed and lowercased, without repeats, in the order given', () => {
+    expect(
+      parseSettingValue('lost_found.claimAlertRecipients', [
+        ' Lead@Pyre.test ',
+        'admin@pyre.test',
+        'lead@pyre.test',
+      ])
+    ).toEqual({ ok: true, value: ['lead@pyre.test', 'admin@pyre.test'] });
+    expect(parseSettingValue('lost_found.claimAlertRecipients', [])).toEqual({
+      ok: true,
+      value: [],
+    });
+  });
+
+  it('refuses anything that is not a list of emails', () => {
+    expect(parseSettingValue('lost_found.claimAlertRecipients', ['not an email']).ok).toBe(false);
+    expect(parseSettingValue('lost_found.claimAlertRecipients', ['']).ok).toBe(false);
+    expect(parseSettingValue('lost_found.claimAlertRecipients', [42]).ok).toBe(false);
+    expect(parseSettingValue('lost_found.claimAlertRecipients', 'a@pyre.test').ok).toBe(false);
+    const tooMany = Array.from({ length: 51 }, (_, i) => `p${i}@pyre.test`);
+    expect(parseSettingValue('lost_found.claimAlertRecipients', tooMany).ok).toBe(false);
+  });
+
+  it('has no environment spelling for the recipients', () => {
+    expect(parseEnvValue('lost_found.claimAlertRecipients', 'a@pyre.test')).toBeUndefined();
+  });
+
+  it('needs at least one channel, and defaults to email', () => {
+    expect(SETTINGS['lost_found.claimAlertChannels'].default).toEqual(['email']);
+    expect(parseSettingValue('lost_found.claimAlertChannels', []).ok).toBe(false);
+    expect(parseSettingValue('lost_found.claimAlertChannels', ['in_app', 'email'])).toEqual({
+      ok: true,
+      value: ['email', 'in_app'],
+    });
+    expect(parseSettingValue('lost_found.claimAlertChannels', ['sms']).ok).toBe(false);
+  });
+});
+
 describe('the registry', () => {
   it('keeps every default valid', () => {
     for (const [key, def] of Object.entries(SETTINGS)) {

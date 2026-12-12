@@ -20,7 +20,13 @@ import {
 } from '@/lib/guests/floor-timing';
 import { DEFAULT_DUE_DAYS, type DueDays, parseDueDays } from '@/lib/suggestions/priority';
 
-export type SettingSection = 'suggestions' | 'sops' | 'navigation' | 'guests' | 'momence';
+export type SettingSection =
+  | 'suggestions'
+  | 'sops'
+  | 'navigation'
+  | 'guests'
+  | 'momence'
+  | 'lost_found';
 
 export const SETTING_SECTIONS: { key: SettingSection; label: string; description: string }[] = [
   {
@@ -40,6 +46,11 @@ export const SETTING_SECTIONS: { key: SettingSection; label: string; description
     label: 'Momence',
     description:
       'How the app reads what guests buy in Momence: which products are the intro offer, for email journeys, purchase reports, Check Ins and member counts.',
+  },
+  {
+    key: 'lost_found',
+    label: 'Lost & Found',
+    description: 'Who hears about it when a guest claims an item, and how.',
   },
   {
     key: 'suggestions',
@@ -102,6 +113,19 @@ export interface MembershipIdsSetting extends Base {
 
 export const MAX_MEMBERSHIP_IDS = 20;
 
+/**
+ * A list of staff, by email. The page offers active dashboard users who can
+ * open `page` (or are admins); someone who later loses that access is skipped
+ * by the reader rather than removed from the saved list.
+ */
+export interface StaffEmailsSetting extends Base {
+  type: 'staff_emails';
+  page: string;
+  default: readonly string[];
+}
+
+export const MAX_STAFF_EMAILS = 50;
+
 /** The id in a Momence checkout link (momence.com/m/966626, or …/membership/Name/966626), or the bare id. */
 export function membershipIdFrom(text: string): number | null {
   const trimmed = text.trim();
@@ -118,7 +142,8 @@ export type SettingDefinition =
   | MultiChoiceSetting
   | DueDaysSetting
   | CheckpointsSetting
-  | MinutesListSetting;
+  | MinutesListSetting
+  | StaffEmailsSetting;
 
 /** Any setting's value, untyped by key. */
 export type AnySettingValue = boolean | string[] | DueDays | Checkpoint[] | number[];
@@ -165,6 +190,27 @@ export const SETTINGS = {
       'The Momence products that count as the intro offer. Buying one starts the intro journeys, and the intro conditions, reports and Check Ins look for these. Add the number at the end of the product’s checkout link (momence.com/m/…). Keep a retired intro listed while guests who bought it are still on it.',
     default: [],
     env: 'MOMENCE_INTRO_OFFER_MEMBERSHIP_IDS',
+  },
+  'lost_found.claimAlertRecipients': {
+    type: 'staff_emails',
+    section: 'lost_found',
+    page: '/admin/lost-found',
+    label: 'Claim alert recipients',
+    description:
+      'Who is told when a guest claims an item. With nobody chosen, admins and everyone with the lost-found:manage permission are told.',
+    default: [],
+  },
+  'lost_found.claimAlertChannels': {
+    type: 'multi_choice',
+    section: 'lost_found',
+    label: 'Claim alert channels',
+    description: 'How the people above are told.',
+    options: [
+      { value: 'email', label: 'Email' },
+      { value: 'in_app', label: 'In-app notification' },
+    ],
+    default: ['email'],
+    min: 1,
   },
   'suggestions.enabled': {
     type: 'boolean',
@@ -258,6 +304,7 @@ export function parseSettingValue(
   if (def.type === 'checkpoints') return parseCheckpoints(raw);
   if (def.type === 'minutes_list') return parseSessionLengths(raw);
   if (def.type === 'membership_ids') return parseMembershipIds(def.label, raw);
+  if (def.type === 'staff_emails') return parseStaffEmails(def.label, raw);
   if (!Array.isArray(raw) || !raw.every((v) => typeof v === 'string')) {
     return { ok: false, error: `${def.label} must be a list of choices` };
   }
@@ -289,6 +336,27 @@ export function parseMembershipIds(
   return { ok: true, value };
 }
 
+const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** A list of staff emails: trimmed, lowercased, without repeats, in the order given. */
+export function parseStaffEmails(
+  label: string,
+  raw: unknown
+): { ok: true; value: string[] } | { ok: false; error: string } {
+  if (!Array.isArray(raw) || !raw.every((v) => typeof v === 'string')) {
+    return { ok: false, error: `${label} must be a list of email addresses` };
+  }
+  const emails = raw.map((v) => v.trim().toLowerCase());
+  const bad = emails.find((email) => !EMAIL_SHAPE.test(email));
+  if (bad !== undefined)
+    return { ok: false, error: `${label}: ${bad || '(blank)'} is not an email` };
+  const value = [...new Set(emails)];
+  if (value.length > MAX_STAFF_EMAILS) {
+    return { ok: false, error: `At most ${MAX_STAFF_EMAILS} people for ${label}` };
+  }
+  return { ok: true, value };
+}
+
 /** An env var's text as a setting's value, or undefined when it doesn't read as one. */
 export function parseEnvValue(
   key: SettingKey,
@@ -297,7 +365,12 @@ export function parseEnvValue(
   if (raw === undefined || raw.trim() === '') return undefined;
   const def = settingDefinition(key);
   // A grid or a list has no environment-variable spelling.
-  if (def.type === 'due_days' || def.type === 'checkpoints' || def.type === 'minutes_list') {
+  if (
+    def.type === 'due_days' ||
+    def.type === 'checkpoints' ||
+    def.type === 'minutes_list' ||
+    def.type === 'staff_emails'
+  ) {
     return undefined;
   }
   const text = raw.trim().toLowerCase();
