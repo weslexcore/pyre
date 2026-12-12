@@ -389,7 +389,10 @@ describe('enrollFromMailingList', () => {
   });
 
   it('records an enrollment that could not be saved, since a repeat sign-up fires nothing', async () => {
-    results['journey_enrollments.insert'] = { data: null, error: { code: '08006', message: 'down' } };
+    results['journey_enrollments.insert'] = {
+      data: null,
+      error: { code: '08006', message: 'down' },
+    };
     loadJourneys.mockResolvedValue([welcome()]);
 
     await enrollFromEvent(signup);

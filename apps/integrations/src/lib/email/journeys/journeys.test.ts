@@ -293,13 +293,26 @@ describe('definition validation', () => {
 
 describe('isWebsiteSignupSource', () => {
   it('accepts the website forms and partner slugs', () => {
-    for (const source of ['website_form', 'promo_popup', 'humble-haven', 'important-co', 'imports-r-us']) {
+    for (const source of [
+      'website_form',
+      'promo_popup',
+      'humble-haven',
+      'important-co',
+      'imports-r-us',
+    ]) {
       expect(isWebsiteSignupSource(source)).toBe(true);
     }
   });
 
   it('rejects Momence and imported lists', () => {
-    for (const source of ['momence', 'mailchimp', 'mailchimp-import', 'resend-import', 'csv_import', 'import']) {
+    for (const source of [
+      'momence',
+      'mailchimp',
+      'mailchimp-import',
+      'resend-import',
+      'csv_import',
+      'import',
+    ]) {
       expect(isWebsiteSignupSource(source)).toBe(false);
     }
   });
