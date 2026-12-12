@@ -979,7 +979,12 @@ export async function replayAction(
     // sync). When it failed but earlier ones went, re-plan once here; if that
     // fails too, the hourly sync catches up.
     if (row.kind === 'opening_hours.change' && outcome.lastFailed) {
-      await run({ method: 'POST', path: SHIFT_SYNC_API, body: {} });
+      try {
+        await run({ method: 'POST', path: SHIFT_SYNC_API, body: {} });
+      } catch (error) {
+        // The change is made; a failed re-plan must not put it back to pending.
+        console.error('[pyre-agent] shift sync after a partial apply failed:', error);
+      }
     }
     return {
       ok: true,
