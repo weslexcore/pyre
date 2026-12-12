@@ -78,6 +78,10 @@ const KIND_ALIASES: Record<string, NotificationKind> = {
   'low stock': 'inventory_low',
   routine: 'agent_routine',
   routines: 'agent_routine',
+  lost_found: 'lost_found_claim',
+  'lost found': 'lost_found_claim',
+  claim: 'lost_found_claim',
+  claims: 'lost_found_claim',
 };
 
 /** One kind name from the model: the stored key, its chip label, or a plain word. */

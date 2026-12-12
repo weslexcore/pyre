@@ -20,6 +20,7 @@ export const NOTIFICATION_KINDS: readonly NotificationKind[] = [
   'goal_activity',
   'agent_suggestion',
   'inventory_low',
+  'lost_found_claim',
   'agent_routine',
 ];
 
@@ -40,6 +41,7 @@ export const KIND_LABELS: Record<NotificationKind, string> = {
   agent_suggestion: 'Suggestion',
   inventory_low: 'Low stock',
   agent_routine: 'Pyre Agent',
+  lost_found_claim: 'Lost & found',
 };
 
 /**
@@ -97,6 +99,10 @@ export const KIND_DETAILS: Record<
     label: 'Low stock',
     description: 'Inventory items that have dropped to their re-order level.',
     adminOnly: true,
+  },
+  lost_found_claim: {
+    label: 'Lost & found claims',
+    description: 'A guest claimed a lost-and-found item. Sent to the people chosen in Settings.',
   },
   agent_routine: {
     label: 'Pyre Agent routines',

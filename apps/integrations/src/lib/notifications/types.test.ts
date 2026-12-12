@@ -154,6 +154,8 @@ describe('notification preferences', () => {
     expect(preferenceKinds(false)).not.toContain('inventory_low');
     expect(preferenceKinds(false)).not.toContain('agent_suggestion');
     expect(preferenceKinds(false)).toContain('schedule_change');
+    // Claim alerts reach whoever is on the list in Settings, admin or not.
+    expect(preferenceKinds(false)).toContain('lost_found_claim');
   });
 
   it('cleans a muted list: known, switchable, once each, in inbox order', () => {

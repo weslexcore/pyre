@@ -759,7 +759,8 @@ export type NotificationKind =
   | 'goal_activity'
   | 'agent_suggestion'
   | 'inventory_low'
-  | 'agent_routine';
+  | 'agent_routine'
+  | 'lost_found_claim';
 
 // One row in one person's inbox (see the staff notifications migration).
 // Written by the API routes that record the event; read/dismissed/expires
