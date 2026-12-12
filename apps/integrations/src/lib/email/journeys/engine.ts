@@ -540,9 +540,18 @@ async function enrollFromMailingList(event: MailingListTriggerEvent): Promise<vo
           who = resolved.identity;
           const ctx = buildContext(resolved.identity, { member: resolved.member });
           const failed = await firstFailing(ctx, journey.definition.enrollIf);
-          refusal = failed
-            ? `enroll-if:${conditionCode(failed)}`
-            : refusalFor(journey, await enrollMember(journey, resolved.identity, { ctx, gate }));
+          if (failed) {
+            refusal = `enroll-if:${conditionCode(failed)}`;
+          } else {
+            const outcome = await enrollMember(journey, resolved.identity, { ctx, gate });
+            // A sign-up fires once: a repeat finds the address already on the
+            // list and starts nothing. So an enrollment that could not be
+            // saved is recorded where an admin can see it and add them by hand.
+            refusal =
+              outcome === 'unavailable'
+                ? 'check-failed:the enrollment could not be saved'
+                : refusalFor(journey, outcome);
+          }
         }
       }
     } catch (error) {

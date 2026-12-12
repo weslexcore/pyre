@@ -388,6 +388,17 @@ describe('enrollFromMailingList', () => {
     expect(notEnrolledRows().map((r) => r.detail)).toEqual(['already-enrolled']);
   });
 
+  it('records an enrollment that could not be saved, since a repeat sign-up fires nothing', async () => {
+    results['journey_enrollments.insert'] = { data: null, error: { code: '08006', message: 'down' } };
+    loadJourneys.mockResolvedValue([welcome()]);
+
+    await enrollFromEvent(signup);
+
+    expect(notEnrolledRows().map((r) => [r.email, r.detail])).toEqual([
+      ['new@example.com', 'check-failed:the enrollment could not be saved'],
+    ]);
+  });
+
   it('ignores Momence customers and imported lists, whatever the trigger names', async () => {
     loadJourneys.mockResolvedValue([welcome({ sources: ['momence', 'mailchimp-import'] })]);
 
