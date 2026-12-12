@@ -50,7 +50,13 @@ import {
 } from '@/lib/inventory/types';
 import { OPENING_HOURS_API } from '@/lib/schedule/core-hours';
 import { cardHref } from '@/lib/suggestions/types';
-import { checkOpeningHoursChange, checkShiftCreate, replayAll, SHIFTS_API } from './opening-hours';
+import {
+  checkOpeningHoursChange,
+  checkShiftCreate,
+  replayAll,
+  SHIFT_SYNC_API,
+  SHIFTS_API,
+} from './opening-hours';
 import { proposeOrderCreate, proposeOrderReceive, proposeOrderUpdate } from './orders';
 import { checkScheduleReview, replayScheduleReview, SCHEDULE_REVIEW_API } from './schedule';
 import type { ActionKind, ActionRequest, ActionView, ApplyStep } from './types';
@@ -866,7 +872,11 @@ export interface StepResponse {
   body: Record<string, unknown>;
 }
 
-const ALLOWED_STEPS = new Set([
+/**
+ * Every call a stored proposal may hold. Each needs a handler in the apply
+ * route's ROUTES (pages/api/admin/agent-actions.ts); a test keeps them in step.
+ */
+export const ALLOWED_STEPS: ReadonlySet<string> = new Set([
   'POST /api/admin/board-cards',
   'PATCH /api/admin/board-cards',
   'POST /api/admin/board-events',
@@ -965,6 +975,12 @@ export async function replayAction(
     }
     const outcome = await replayAll(request.steps, run);
     if (!outcome.ok) return outcome;
+    // Only the last opening hours call re-plans the shifts (the rest skip the
+    // sync). When it failed but earlier ones went, re-plan once here; if that
+    // fails too, the hourly sync catches up.
+    if (row.kind === 'opening_hours.change' && outcome.lastFailed) {
+      await run({ method: 'POST', path: SHIFT_SYNC_API, body: {} });
+    }
     return {
       ok: true,
       label: request.target?.label ?? row.summary,
