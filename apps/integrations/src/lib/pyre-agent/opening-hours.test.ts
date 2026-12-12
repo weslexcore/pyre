@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { PyreAgentActionRow } from '@/lib/db';
 import { replayAction } from './actions';
 import { checkShiftCreate, replayAll, resolveRegulars } from './opening-hours';
@@ -134,6 +134,22 @@ describe('replayAction for opening hours and new shifts', () => {
       '/api/admin/opening-hours',
       '/api/admin/sync-shifts',
     ]);
+  });
+
+  it('keeps the change applied when the re-plan throws', async () => {
+    const statuses = [200, 404];
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const outcome = await replayAction(
+      {} as never,
+      row('opening_hours.change', hours(2)),
+      async (step) => {
+        if (step.path === '/api/admin/sync-shifts') throw new Error('down');
+        return { status: statuses.shift() ?? 200, body: { error: 'Not found' } };
+      }
+    );
+    expect(outcome.ok).toBe(true);
+    expect(error).toHaveBeenCalled();
+    error.mockRestore();
   });
 
   it('leaves the sync to the last call when it went', async () => {
