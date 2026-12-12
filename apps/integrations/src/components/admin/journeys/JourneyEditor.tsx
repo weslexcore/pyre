@@ -206,8 +206,8 @@ export function JourneyEditor({ journeyId }: { journeyId: string }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 flex-1">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0 sm:flex-1">
           <a
             href="/admin/journeys"
             className="font-mono text-xs uppercase tracking-wide text-white/40 hover:text-white/70"
