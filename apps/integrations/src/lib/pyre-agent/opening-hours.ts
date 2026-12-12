@@ -438,10 +438,13 @@ export function checkShiftCreate(input: Record<string, unknown>): Checked {
 /**
  * Replay a multi-call schedule change: run every call and say how many did
  * not go, and whether the last one (the one that re-plans the shifts) failed.
+ * Calls in `done` went on an earlier Apply and are not run again; `onDone`
+ * hears of each one that goes now. A call that throws counts as failed.
  */
 export async function replayAll(
   steps: ApplyStep[],
-  run: (step: ApplyStep) => Promise<{ status: number; body: Record<string, unknown> }>
+  run: (step: ApplyStep) => Promise<{ status: number; body: Record<string, unknown> }>,
+  progress: { done?: ReadonlySet<number>; onDone?: (index: number) => Promise<void> } = {}
 ): Promise<
   | { ok: true; failed: number; total: number; firstError: string | null; lastFailed: boolean }
   | { ok: false; error: string }
@@ -449,13 +452,27 @@ export async function replayAll(
   let failed = 0;
   let firstError: string | null = null;
   let lastFailed = false;
-  for (const step of steps) {
-    const response = await run(step);
-    lastFailed = response.status >= 300;
-    if (lastFailed) {
+  for (const [index, step] of steps.entries()) {
+    if (progress.done?.has(index)) {
+      lastFailed = false;
+      continue;
+    }
+    let error: string | null = null;
+    try {
+      const response = await run(step);
+      if (response.status >= 300) {
+        error =
+          typeof response.body.error === 'string' ? response.body.error : `HTTP ${response.status}`;
+      }
+    } catch (e) {
+      error = e instanceof Error ? e.message : 'The change failed';
+    }
+    lastFailed = error !== null;
+    if (error !== null) {
       failed += 1;
-      firstError ??=
-        typeof response.body.error === 'string' ? response.body.error : `HTTP ${response.status}`;
+      firstError ??= error;
+    } else {
+      await progress.onDone?.(index);
     }
   }
   if (failed === steps.length) return { ok: false, error: firstError ?? 'The change failed' };
