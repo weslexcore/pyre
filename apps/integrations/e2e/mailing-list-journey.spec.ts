@@ -116,16 +116,35 @@ test.describe('a mailing-list journey', { tag: DESKTOP_ONLY_TAG }, () => {
       // its chance to send too.
       expect(await sentTo(fresh)).toHaveLength(1);
       expect(await sentTo(optedOut)).toHaveLength(0);
-      // ...and was never dispatched: one the function wrongly reported as new
-      // would have been turned away as already-enrolled.
-      const { data: refused } = await db
-        .from('journey_step_events')
-        .select('detail')
-        .eq('journey_id', id)
-        .eq('kind', 'not-enrolled')
-        .eq('email', fresh)
+      // ...and was never dispatched: the database reports a repeat as adding
+      // no lists, which is what stops the dispatch.
+      const { data: addedAgain } = await db
+        .rpc('newsletter_subscribe', {
+          p_email: fresh,
+          p_lists: ['newsletter'],
+          p_source: 'website_form',
+          p_first_name: null,
+          p_last_name: null,
+        })
         .throwOnError();
-      expect(refused).toEqual([]);
+      expect(addedAgain).toEqual([]);
+      // A repeat dispatched anyway runs in the background and would be turned
+      // away as already-enrolled, possibly after the suppressed row above. So
+      // the row has to stay absent for a while, not just be absent once.
+      const refusedFresh = async () => {
+        const { data } = await db
+          .from('journey_step_events')
+          .select('detail')
+          .eq('journey_id', id)
+          .eq('kind', 'not-enrolled')
+          .eq('email', fresh)
+          .throwOnError();
+        return data;
+      };
+      for (const deadline = Date.now() + 3_000; Date.now() < deadline; ) {
+        expect(await refusedFresh()).toEqual([]);
+        await page.waitForTimeout(250);
+      }
       const { data: sends } = await db
         .from('email_sends')
         .select('email, send_key')
