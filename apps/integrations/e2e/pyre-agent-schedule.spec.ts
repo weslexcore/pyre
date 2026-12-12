@@ -1228,3 +1228,431 @@ test.describe('the weekly routine', { tag: DESKTOP_ONLY_TAG }, () => {
     }
   });
 });
+
+// Opening hours and new shifts from the chat. core_hours, schedule_events and
+// shift_slots are shared by every worker and the shift sync plans the whole
+// horizon, so every change here is bounded to the test's own week, every day
+// given hours also gets a slot labelled for the test (the sync then makes
+// only shifts with that label, which the week's cleanup removes), and the
+// test removes its rows before its shifts.
+
+/** A shift (and slot) label for this test: at most 40 characters, ending in the marker's random part. */
+const shiftLabel = (marker: string) => `E2E shift ${marker.slice(-24)}`;
+
+/** Remove a test's opening hours rows, then the shifts with its label in its week. */
+async function clearOpeningHours(
+  db: Db,
+  { marker, week, date }: { marker: string; week: string; date?: string }
+) {
+  const label = shiftLabel(marker);
+  if (date) {
+    expect(
+      (await db.from('core_hours').delete().eq('starts_on', date)).error,
+      'clear core hours'
+    ).toBeNull();
+  }
+  expect(
+    (await db.from('shift_slots').delete().eq('label', label)).error,
+    'clear slots'
+  ).toBeNull();
+  expect(
+    (await db.from('schedule_events').delete().like('title', `%${marker}%`)).error,
+    'clear special days'
+  ).toBeNull();
+  expect(
+    (
+      await db
+        .from('shifts')
+        .delete()
+        .eq('label', label)
+        .gte('shift_date', week)
+        .lte('shift_date', addDays(week, 6))
+    ).error,
+    'clear shifts'
+  ).toBeNull();
+}
+
+/** The shifts with a label in a week. */
+async function labelledShifts(db: Db, label: string, week: string) {
+  const { data, error } = await db
+    .from('shifts')
+    .select('id, shift_date, label, starts_at, ends_at, source')
+    .eq('label', label)
+    .gte('shift_date', week)
+    .lte('shift_date', addDays(week, 6))
+    .order('shift_date');
+  expect(error, 'read shifts').toBeNull();
+  return (data ?? []) as Array<{
+    id: string;
+    shift_date: string;
+    label: string;
+    starts_at: string;
+    ends_at: string;
+    source: string;
+  }>;
+}
+
+/** Wednesday 4pm–8pm and a 3:30pm–8:30pm slot, both on one Wednesday only. */
+function wednesdayChanges(wednesday: string, label: string) {
+  return [
+    {
+      op: 'setDay',
+      day: 'Wednesday',
+      spans: [{ opensAt: '16:00', closesAt: '20:00' }],
+      startsOn: wednesday,
+      endsOn: wednesday,
+    },
+    {
+      op: 'addSlot',
+      day: 'Wednesday',
+      label,
+      startsAt: '15:30',
+      endsAt: '20:30',
+      staffNeeded: 1,
+      startsOn: wednesday,
+      endsOn: wednesday,
+    },
+  ];
+}
+
+const outsideHorizon = (aheadDays: number) =>
+  `${aheadDays} days out is past the ${DEFAULT_PLANNING_HORIZON_DAYS}-day planning horizon, so the sync makes no shift there`;
+
+test.describe('opening hours and new shifts', { tag: DESKTOP_ONLY_TAG }, () => {
+  test.use({ storageState: SCHEDULER.storageState as string });
+
+  test('a manager applies an opening hours change from the chat', async ({
+    page,
+    db,
+    days,
+    week,
+    marker,
+    dayOf,
+  }) => {
+    test.skip(days.ahead(2) >= DEFAULT_PLANNING_HORIZON_DAYS, outsideHorizon(days.ahead(2)));
+    // The Apply re-plans every shift in the horizon.
+    test.slow();
+    const since = new Date(Date.now() - 1000).toISOString();
+    const wednesday = dayOf(2);
+    const label = shiftLabel(marker);
+    const closure = `Closed ${marker}`;
+    const [setDay, addSlot] = wednesdayChanges(wednesday, label);
+    await eve.script(marker, [
+      {
+        calls: [
+          {
+            tool: 'propose_opening_hours',
+            input: {
+              changes: [
+                setDay,
+                { op: 'addEvent', date: dayOf(3), kind: 'closed', title: closure },
+                addSlot,
+              ],
+              rationale: 'Late Wednesday, closed Thursday',
+            },
+          },
+        ],
+        answer: `The new hours are ready to apply ${marker}.`,
+      },
+    ]);
+
+    try {
+      await openChat(page);
+      await ask(
+        page,
+        `Open 4 to 8 on ${wednesday} and close ${dayOf(3)} ${marker}`,
+        `The new hours are ready to apply ${marker}.`
+      );
+      const proposed = page.getByRole('region', { name: 'Proposed changes' });
+      await expect(proposed).toContainText('Opening hours');
+      const applied = page.waitForResponse(
+        (response) => response.url().includes(ACTIONS_API) && response.request().method() === 'POST'
+      );
+      await proposed.getByRole('button', { name: 'Apply' }).click();
+      expect((await applied).status()).toBe(200);
+      await expect(proposed).toContainText('Applied', { timeout: 30_000 });
+      await expect(proposed.getByRole('link', { name: 'Opening hours' })).toHaveAttribute(
+        'href',
+        '/admin/schedule/settings#opening-hours'
+      );
+
+      // The three rows.
+      const hours = await db
+        .from('core_hours')
+        .select('day_of_week, opens_at, closes_at, starts_on, ends_on')
+        .eq('starts_on', wednesday);
+      expect(hours.error).toBeNull();
+      expect(hours.data).toEqual([
+        {
+          day_of_week: 3,
+          opens_at: expect.stringMatching(/^16:00/),
+          closes_at: expect.stringMatching(/^20:00/),
+          starts_on: wednesday,
+          ends_on: wednesday,
+        },
+      ]);
+      const events = await db
+        .from('schedule_events')
+        .select('event_date, kind, title')
+        .eq('title', closure);
+      expect(events.error).toBeNull();
+      expect(events.data).toEqual([{ event_date: dayOf(3), kind: 'closed', title: closure }]);
+      const slots = await db
+        .from('shift_slots')
+        .select('day_of_week, label, starts_at, ends_at, starts_on, ends_on')
+        .eq('label', label);
+      expect(slots.error).toBeNull();
+      expect(slots.data).toEqual([
+        {
+          day_of_week: 3,
+          label,
+          starts_at: expect.stringMatching(/^15:30/),
+          ends_at: expect.stringMatching(/^20:30/),
+          starts_on: wednesday,
+          ends_on: wednesday,
+        },
+      ]);
+
+      // Re-planned in the same request: the slot's shift is on Wednesday.
+      expect(await labelledShifts(db, label, week)).toEqual([
+        expect.objectContaining({
+          shift_date: wednesday,
+          label,
+          starts_at: expect.stringMatching(/^15:30/),
+          ends_at: expect.stringMatching(/^20:30/),
+        }),
+      ]);
+
+      // Logged under the person, once per change.
+      const log = await db
+        .from('schedule_changes')
+        .select('summary')
+        .eq('entity_type', 'opening_hours')
+        .eq('actor_email', SCHEDULER.email)
+        .gte('created_at', since);
+      expect(log.error).toBeNull();
+      const mine = ((log.data ?? []) as Array<{ summary: string }>).filter(
+        (row) =>
+          row.summary.includes(wednesday) ||
+          row.summary.includes(closure) ||
+          row.summary.includes(label)
+      );
+      expect(mine).toHaveLength(3);
+
+      // The settings page shows all three.
+      await open(page, '/admin/schedule/settings');
+      await expect(page.getByText(closure)).toBeVisible();
+      await expect(page.getByText(label, { exact: true })).toBeVisible();
+      await expect(
+        page
+          .locator('span')
+          .filter({ hasText: `(${wednesday} to ${wednesday})` })
+          .getByRole('button', { name: 'Remove Wednesday 4pm–8pm' })
+      ).toBeVisible();
+
+      // And the board has the new shift on Wednesday.
+      await open(page, `/admin/schedule?view=week&date=${week}`);
+      await expect(
+        page.locator(`section[data-date="${wednesday}"]`).getByText(label, { exact: true })
+      ).toBeVisible();
+    } finally {
+      await clearOpeningHours(db, { marker, week, date: wednesday });
+    }
+  });
+
+  test('a manager applies new shifts from the chat', async ({ page, db, week, marker, dayOf }) => {
+    const since = new Date(Date.now() - 1000).toISOString();
+    const label = shiftLabel(marker);
+    await eve.script(marker, [
+      {
+        calls: [
+          {
+            tool: 'propose_shifts',
+            input: {
+              shifts: [
+                { date: dayOf(1), label, startsAt: '10:00', endsAt: '14:00' },
+                { date: dayOf(5), label, startsAt: '10:00', endsAt: '14:00' },
+              ],
+              rationale: 'Two deep cleans',
+            },
+          },
+        ],
+        answer: `Two shifts are ready to add ${marker}.`,
+      },
+    ]);
+
+    try {
+      await openChat(page);
+      await ask(
+        page,
+        `Add deep cleans on ${dayOf(1)} and ${dayOf(5)} ${marker}`,
+        `Two shifts are ready to add ${marker}.`
+      );
+      const proposed = page.getByRole('region', { name: 'Proposed changes' });
+      await expect(proposed).toContainText('2 new shifts');
+      const applied = page.waitForResponse(
+        (response) => response.url().includes(ACTIONS_API) && response.request().method() === 'POST'
+      );
+      await proposed.getByRole('button', { name: 'Apply' }).click();
+      expect((await applied).status()).toBe(200);
+      await expect(proposed).toContainText('Applied', { timeout: 30_000 });
+      await expect(proposed.getByRole('link', { name: 'Staff schedule' })).toHaveAttribute(
+        'href',
+        '/admin/schedule'
+      );
+
+      const shifts = await labelledShifts(db, label, week);
+      expect(shifts).toEqual([
+        expect.objectContaining({ shift_date: dayOf(1), source: 'manual' }),
+        expect.objectContaining({ shift_date: dayOf(5), source: 'manual' }),
+      ]);
+
+      const log = await db
+        .from('schedule_changes')
+        .select('entity_id, entity_type, action, actor_email')
+        .in(
+          'entity_id',
+          shifts.map((s) => s.id)
+        )
+        .gte('created_at', since);
+      expect(log.error).toBeNull();
+      expect(log.data).toHaveLength(2);
+      expect(log.data).toEqual(
+        expect.arrayContaining(
+          shifts.map((s) => ({
+            entity_id: s.id,
+            entity_type: 'shift',
+            action: 'create',
+            actor_email: SCHEDULER.email,
+          }))
+        )
+      );
+
+      await open(page, `/admin/schedule?view=week&date=${week}`);
+      for (const date of [dayOf(1), dayOf(5)]) {
+        await expect(
+          page.locator(`section[data-date="${date}"]`).getByText(label, { exact: true })
+        ).toBeVisible();
+      }
+    } finally {
+      await clearOpeningHours(db, { marker, week });
+    }
+  });
+
+  test('a partly applied change still re-plans the shifts', async ({
+    as,
+    db,
+    request,
+    days,
+    week,
+    marker,
+    dayOf,
+  }) => {
+    test.skip(days.ahead(2) >= DEFAULT_PLANNING_HORIZON_DAYS, outsideHorizon(days.ahead(2)));
+    test.slow();
+    const scheduler = await as(SCHEDULER);
+    const wednesday = dayOf(2);
+    const label = shiftLabel(marker);
+    const title = `Gone ${marker}`;
+
+    try {
+      // A special day to remove, gone again before Apply.
+      const created = await scheduler.post('/api/admin/opening-hours', {
+        data: { action: 'create-event', date: dayOf(5), kind: 'label', title, skipSync: true },
+      });
+      expect(created.status(), await created.text()).toBe(200);
+      const found = await db.from('schedule_events').select('id').eq('title', title).single();
+      expect(found.error).toBeNull();
+      const eventId = (found.data as { id: string }).id;
+
+      const proposed = await pyreOp(
+        request,
+        SCHEDULER.email,
+        'propose',
+        {
+          kind: 'opening_hours.change',
+          changes: [...wednesdayChanges(wednesday, label), { op: 'removeEvent', id: eventId }],
+          rationale: 'Late Wednesday, drop the marker',
+        },
+        `${marker}-partial`
+      );
+      expect(proposed.status, JSON.stringify(proposed.body)).toBe(200);
+      const actionId = (proposed.body.proposal as { id: string }).id;
+      expect((await db.from('schedule_events').delete().eq('id', eventId)).error).toBeNull();
+
+      const applied = await scheduler.post(ACTIONS_API, {
+        data: { id: actionId, action: 'apply' },
+      });
+      expect(applied.status(), await applied.text()).toBe(200);
+      const action = ((await applied.json()) as { action: { status: string; error: string } })
+        .action;
+      expect(action.status).toBe('applied');
+      expect(action.error).toContain('1 of 3 could not be applied');
+
+      // The last call failed, and the shifts were still re-planned.
+      expect(await labelledShifts(db, label, week)).toEqual([
+        expect.objectContaining({ shift_date: wednesday, label }),
+      ]);
+    } finally {
+      await clearOpeningHours(db, { marker, week, date: wednesday });
+    }
+  });
+
+  test('someone whose grant is taken away cannot apply', async ({
+    as,
+    db,
+    request,
+    week,
+    marker,
+    dayOf,
+    revocableScheduler,
+  }) => {
+    const admin = await as(ADMIN);
+    const { id, email, client } = revocableScheduler;
+    const label = shiftLabel(marker);
+    const title = `Revoked ${marker}`;
+
+    try {
+      const proposals: string[] = [];
+      for (const input of [
+        {
+          kind: 'opening_hours.change',
+          changes: [{ op: 'addEvent', date: dayOf(6), kind: 'label', title }],
+          rationale: 'Mark Sunday',
+        },
+        {
+          kind: 'schedule_shift.create',
+          shifts: [{ date: dayOf(4), label, startsAt: '10:00', endsAt: '14:00' }],
+          rationale: 'A deep clean',
+        },
+      ]) {
+        const proposed = await pyreOp(request, email, 'propose', input, `${marker}-revoked`);
+        expect(proposed.status, JSON.stringify(proposed.body)).toBe(200);
+        proposals.push((proposed.body.proposal as { id: string }).id);
+      }
+
+      const revoked = await admin.patch('/api/admin/users', {
+        data: { id, pages: ['/admin/ask', '/admin/schedule'] },
+      });
+      expect(revoked.status(), await revoked.text()).toBe(200);
+
+      for (const actionId of proposals) {
+        const applied = await client.post(ACTIONS_API, {
+          data: { id: actionId, action: 'apply' },
+        });
+        expect(applied.status()).toBe(422);
+        expect((await applied.json()).action).toMatchObject({
+          status: 'pending',
+          error: 'Forbidden',
+        });
+      }
+
+      const events = await db.from('schedule_events').select('id').eq('title', title);
+      expect(events.error).toBeNull();
+      expect(events.data).toEqual([]);
+      expect(await labelledShifts(db, label, week)).toEqual([]);
+    } finally {
+      await clearOpeningHours(db, { marker, week });
+    }
+  });
+});
