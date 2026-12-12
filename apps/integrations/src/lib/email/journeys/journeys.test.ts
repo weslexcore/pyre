@@ -312,6 +312,10 @@ describe('isWebsiteSignupSource', () => {
       'resend-import',
       'csv_import',
       'import',
+      'import-2027',
+      'imported',
+      'csv-import-v2',
+      'old_imported_list',
     ]) {
       expect(isWebsiteSignupSource(source)).toBe(false);
     }
