@@ -175,7 +175,12 @@ export const POST: APIRoute = async ({ url }) => {
   // Best-effort: the claim is recorded either way, and a guest must never see
   // an error because our own alert failed.
   try {
-    await notifyStaffOfClaim((updated as LostFoundItemRow) ?? item, notice, new URL(url).origin);
+    await notifyStaffOfClaim(
+      db,
+      (updated as LostFoundItemRow) ?? item,
+      notice,
+      new URL(url).origin
+    );
   } catch (e) {
     console.error('[lost-found] claim alert failed:', e instanceof Error ? e.message : e);
   }

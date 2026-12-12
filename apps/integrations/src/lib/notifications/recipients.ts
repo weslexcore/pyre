@@ -10,7 +10,7 @@
 // read that SOP, and a schedule notice reaches the person scheduled either
 // way but links to the board only when they hold the schedule page.
 
-import { canViewPage } from '@/components/admin/adminTools';
+import { canViewPage, LOST_FOUND_MANAGE } from '@/components/admin/adminTools';
 import { canViewBoard } from '@/lib/boards/access';
 import { BOARDS_HREF } from '@/lib/boards/types';
 import type { StaffRow } from '@/lib/db';
@@ -117,4 +117,29 @@ export function adminsPlus(rows: RosterRow[], grant?: string): string[] {
   return dashboardRecipients(rows)
     .filter((row) => row.is_admin || (!!grant && (row.pages ?? []).includes(grant)))
     .map(emailOf);
+}
+
+/**
+ * Who may be chosen for a page's alerts in Settings: dashboard users who are
+ * admins or can open the page. The alert links there, and the in-app half
+ * needs a dashboard account to land in.
+ */
+export function pageAlertCandidates(rows: RosterRow[], page: string): RosterRow[] {
+  return dashboardRecipients(rows).filter(
+    (row) => row.is_admin || canViewPage(accessOf(row), page)
+  );
+}
+
+/**
+ * Who hears that a guest claimed a lost-and-found item: the people chosen in
+ * Settings who are still eligible. With nobody chosen, or nobody chosen still
+ * eligible, admins plus everyone with lost-found:manage, so a claim is never
+ * silently unannounced.
+ */
+export function claimAlertRecipients(rows: RosterRow[], configured: readonly string[]): string[] {
+  const wanted = new Set(configured.map((email) => normalizeEmail(email)).filter(Boolean));
+  const chosen = pageAlertCandidates(rows, '/admin/lost-found')
+    .map(emailOf)
+    .filter((email) => wanted.has(email));
+  return chosen.length > 0 ? chosen : adminsPlus(rows, LOST_FOUND_MANAGE);
 }

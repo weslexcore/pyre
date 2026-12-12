@@ -1,5 +1,7 @@
 // Asking people whether a found item is theirs, and telling staff when someone
-// says yes.
+// says yes. Who is told, and whether by email, in the bell or both, is chosen
+// on /admin/settings (Lost & Found); with nobody chosen, admins and everyone
+// with lost-found:manage are emailed, as before the setting existed.
 //
 // Two rules shape this module:
 //
@@ -12,14 +14,16 @@
 //     the item. Everything here runs after the row is saved.
 
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { LOST_FOUND_MANAGE } from '@/components/admin/adminTools';
 import { listStaff } from '@/lib/auth/access';
 import type { LostFoundItemRow, LostFoundNoticeRow } from '@/lib/db';
 import { firstNameOf } from '@/lib/email/address';
 import { sendTemplate } from '@/lib/email/send';
 import { deliveredTo, sendToEach } from '@/lib/email/send-each';
 import { isUniqueViolation } from '@/lib/http/json';
-import { adminsPlus } from '@/lib/notifications/recipients';
+import { createNotifications } from '@/lib/notifications/notify';
+import { claimAlertRecipients } from '@/lib/notifications/recipients';
+import { daysFromNow } from '@/lib/notifications/types';
+import { getSetting } from '@/lib/settings/store';
 import { buildClaimUrl } from './claim-token';
 import { logLostFoundEvent } from './log';
 import { DONATION_PARTNER } from './types';
@@ -202,22 +206,26 @@ export async function notifyAboutItem(
   return outcomes;
 }
 
-/** Admins plus anyone trusted with the lost-and-found queue. */
-async function listLostFoundManagers(): Promise<string[]> {
-  return adminsPlus((await listStaff()) ?? [], LOST_FOUND_MANAGE);
-}
-
 /**
- * Tell staff a guest claimed something, so it is set aside before they arrive.
+ * Tell staff a guest claimed something, so it is set aside before they arrive:
+ * the people chosen in Settings (else admins plus lost-found:manage), over the
+ * channels chosen there. Returns how many emails were delivered.
+ *
  * Best-effort: the claim is already recorded by the time this runs, and a
  * guest must never see an error because our own alert failed.
  */
 export async function notifyStaffOfClaim(
+  db: SupabaseClient,
   item: LostFoundItemRow,
   notice: LostFoundNoticeRow,
   origin: string
 ): Promise<number> {
-  const recipients = await listLostFoundManagers();
+  const [roster, configured, channels] = await Promise.all([
+    listStaff(),
+    getSetting('lost_found.claimAlertRecipients'),
+    getSetting('lost_found.claimAlertChannels'),
+  ]);
+  const recipients = claimAlertRecipients(roster ?? [], configured);
   if (recipients.length === 0) {
     console.warn(`[lost-found] ${item.reference} claimed but nobody is set up to be notified`);
     return 0;
@@ -229,10 +237,27 @@ export async function notifyStaffOfClaim(
       : notice.session_name
     : '';
 
+  const itemLabel = itemLabelFor(item);
+  const claimantLabel = notice.name?.trim() || notice.email;
+
+  if (channels.includes('in_app')) {
+    await createNotifications(db, recipients, {
+      kind: 'lost_found_claim',
+      title: `${claimantLabel} claimed the ${itemLabel.toLowerCase()}`,
+      body: `${item.reference}${sessionLabel ? ` · ${sessionLabel}` : ''}. Set it aside for their next visit.`,
+      href: `/admin/lost-found/${item.id}`,
+      source: { type: 'lost_found_notice', id: notice.id },
+      supersede: true,
+      expiresAt: daysFromNow(14),
+    });
+  }
+
+  if (!channels.includes('email')) return 0;
+
   const props = {
     reference: item.reference,
-    itemLabel: itemLabelFor(item),
-    claimantLabel: notice.name?.trim() || notice.email,
+    itemLabel,
+    claimantLabel,
     claimantEmail: notice.email,
     sessionLabel,
     itemUrl: `${origin}/admin/lost-found/${item.id}`,

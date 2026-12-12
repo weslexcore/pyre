@@ -3,7 +3,9 @@ import { button, EmailLayout, heading, text } from '../components/EmailLayout';
 import type { LostFoundClaimedProps } from '../types';
 
 // To staff the moment a guest clicks "this is mine", so the item is set aside
-// before they turn up for it. The claimant is whoever we emailed — the claim
+// before they turn up for it. It goes to the claim alert recipients chosen on
+// /admin/settings (else admins plus lost-found:manage), and only while email
+// is one of the claim alert channels there. The claimant is whoever we emailed — the claim
 // link carries a signed notice id, not a typed-in name — which is exactly what
 // the person at the desk checks against at handover.
 

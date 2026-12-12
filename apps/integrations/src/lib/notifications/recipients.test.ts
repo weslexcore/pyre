@@ -3,8 +3,10 @@ import {
   adminEmails,
   boardRecipients,
   canOpenSchedule,
+  claimAlertRecipients,
   dashboardRecipients,
   nameFor,
+  pageAlertCandidates,
   type RosterRow,
   sopUpdateRecipients,
 } from './recipients';
@@ -131,5 +133,50 @@ describe('boardRecipients', () => {
     expect(reached).not.toContain('attendant@pyre.test');
     expect(reached).not.toContain('bookkeeper@pyre.test');
     expect(reached).not.toContain('former@pyre.test');
+  });
+});
+
+describe('claimAlertRecipients', () => {
+  const lostFoundRoster: RosterRow[] = [
+    person({ id: 'owner', is_admin: true, pages: [] }),
+    person({ id: 'desk', pages: ['/admin/lost-found'] }),
+    person({ id: 'manager', pages: ['/admin/lost-found', 'lost-found:manage'] }),
+    // Can use the dashboard, but not the lost-and-found page.
+    person({ id: 'cook', pages: ['/admin/inventory'] }),
+    // Left: off the schedule and their grants taken away.
+    person({ id: 'former', pages: [], active: false }),
+  ];
+  const fallback = ['owner@pyre.test', 'manager@pyre.test'];
+
+  it('offers admins and people who can open the page', () => {
+    expect(pageAlertCandidates(lostFoundRoster, '/admin/lost-found').map((r) => r.id)).toEqual([
+      'owner',
+      'desk',
+      'manager',
+    ]);
+  });
+
+  it('reaches only the people chosen, leaving out unlisted admins and managers', () => {
+    expect(claimAlertRecipients(lostFoundRoster, [' Desk@pyre.test '])).toEqual(['desk@pyre.test']);
+  });
+
+  it('drops a chosen person who can no longer open the page or has left', () => {
+    expect(
+      claimAlertRecipients(lostFoundRoster, [
+        'desk@pyre.test',
+        'cook@pyre.test',
+        'former@pyre.test',
+      ])
+    ).toEqual(['desk@pyre.test']);
+  });
+
+  it('falls back to admins plus lost-found:manage with nobody chosen', () => {
+    expect(claimAlertRecipients(lostFoundRoster, [])).toEqual(fallback);
+  });
+
+  it('falls back when nobody chosen is still eligible', () => {
+    expect(
+      claimAlertRecipients(lostFoundRoster, ['cook@pyre.test', 'stranger@elsewhere.test'])
+    ).toEqual(fallback);
   });
 });
