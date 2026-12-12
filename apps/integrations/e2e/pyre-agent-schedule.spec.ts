@@ -1319,6 +1319,9 @@ const outsideHorizon = (aheadDays: number) =>
   `${aheadDays} days out is past the ${DEFAULT_PLANNING_HORIZON_DAYS}-day planning horizon, so the sync makes no shift there`;
 
 test.describe('opening hours and new shifts', { tag: DESKTOP_ONLY_TAG }, () => {
+  // One worker, one test at a time: two of these run a real shift sync, and
+  // two syncs at once can both plan the same slot's shift.
+  test.describe.configure({ mode: 'default' });
   test.use({ storageState: SCHEDULER.storageState as string });
 
   test('a manager applies an opening hours change from the chat', async ({
