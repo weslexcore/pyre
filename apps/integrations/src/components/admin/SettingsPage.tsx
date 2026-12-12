@@ -24,6 +24,7 @@ import {
 import {
   type AnySettingValue,
   MAX_MEMBERSHIP_IDS,
+  MAX_STAFF_EMAILS,
   membershipIdFrom,
   SETTING_SECTIONS,
   SETTINGS,
@@ -43,6 +44,15 @@ import {
 } from '@/lib/suggestions/priority';
 import { ADMIN_TOOL_SECTIONS, HIDEABLE_TOOLS } from './adminTools';
 import { Toggle } from './Toggle';
+
+/** A person a staff-list setting may name, as the page passes them in. */
+export interface StaffChoice {
+  email: string;
+  name: string;
+}
+
+/** The people each staff-list setting may name, by setting key. */
+export type StaffChoices = Partial<Record<SettingKey, StaffChoice[]>>;
 
 /** Settings that still live on the page they belong to. */
 const ELSEWHERE: { href: string; label: string; description: string }[] = [
@@ -66,6 +76,10 @@ function describeValue(def: SettingDefinition, value: AnySettingValue): string {
   if (def.type === 'membership_ids') {
     const ids = value as number[];
     return ids.length > 0 ? ids.join(', ') : 'none';
+  }
+  if (def.type === 'staff_emails') {
+    const count = (value as string[]).length;
+    return count === 0 ? 'nobody chosen' : `${count} ${count === 1 ? 'person' : 'people'}`;
   }
   const labels = def.options
     .filter((o) => (value as string[]).includes(o.value))
@@ -454,15 +468,71 @@ function MembershipIdsList({
   );
 }
 
+/**
+ * A checklist of the staff a setting may name. Someone saved who is no longer
+ * a choice (left, or lost the page) is dropped from what is shown and from
+ * the next save, so the list shown is the list that is used.
+ */
+function StaffEmailsList({
+  value,
+  choices,
+  disabled,
+  onChange,
+}: {
+  value: string[];
+  choices: StaffChoice[];
+  disabled: boolean;
+  onChange: (next: string[]) => void;
+}) {
+  const chosen = value.filter((email) => choices.some((person) => person.email === email));
+  const atLimit = chosen.length >= MAX_STAFF_EMAILS;
+  if (choices.length === 0) {
+    return <p className="text-xs text-white/40">Nobody can be chosen yet.</p>;
+  }
+  return (
+    <fieldset className="space-y-2">
+      <legend className="sr-only">People</legend>
+      {choices.map((person) => {
+        const checked = chosen.includes(person.email);
+        return (
+          <label key={person.email} className="flex items-start gap-2 text-sm text-white/80">
+            <input
+              type="checkbox"
+              className="mt-1"
+              checked={checked}
+              disabled={disabled || (atLimit && !checked)}
+              onChange={() =>
+                onChange(
+                  checked
+                    ? chosen.filter((email) => email !== person.email)
+                    : [...chosen, person.email]
+                )
+              }
+            />
+            <span className="min-w-0">
+              <span className="block text-[var(--pyre-creme)]">{person.name}</span>
+              <span className="block break-all font-mono text-xs text-white/40">
+                {person.email}
+              </span>
+            </span>
+          </label>
+        );
+      })}
+    </fieldset>
+  );
+}
+
 function SettingRow({
   view,
   people,
+  staffChoices,
   busy,
   onSave,
   onReset,
 }: {
   view: SettingView;
   people: PeopleNames;
+  staffChoices: StaffChoices;
   busy: boolean;
   onSave: (key: SettingKey, value: AnySettingValue) => void;
   onReset: (key: SettingKey) => void;
@@ -558,6 +628,14 @@ function SettingRow({
           onChange={(next) => onSave(view.key, next)}
         />
       )}
+      {def.type === 'staff_emails' && (
+        <StaffEmailsList
+          value={view.value as string[]}
+          choices={staffChoices[view.key] ?? []}
+          disabled={busy}
+          onChange={(next) => onSave(view.key, next)}
+        />
+      )}
       {def.type === 'checkpoints' && (
         <CheckpointsEditor
           value={view.value as Checkpoint[]}
@@ -615,7 +693,15 @@ function SettingRow({
   );
 }
 
-export function SettingsPage({ initial, people }: { initial: SettingView[]; people: PeopleNames }) {
+export function SettingsPage({
+  initial,
+  people,
+  staffChoices = {},
+}: {
+  initial: SettingView[];
+  people: PeopleNames;
+  staffChoices?: StaffChoices;
+}) {
   const [settings, setSettings] = useState<SettingView[]>(initial);
   const [busy, setBusy] = useState<SettingKey | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -702,6 +788,7 @@ export function SettingsPage({ initial, people }: { initial: SettingView[]; peop
                   key={view.key}
                   view={view}
                   people={people}
+                  staffChoices={staffChoices}
                   busy={busy === view.key}
                   onSave={save}
                   onReset={reset}

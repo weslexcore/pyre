@@ -4,8 +4,11 @@
 // and /api/admin/settings re-checks on every change. Rendered with the
 // current values so the switches are right on first paint.
 import { canViewPage, SETTINGS_TOOL } from '@/components/admin/adminTools';
-import { SettingsPage } from '@/components/admin/SettingsPage';
+import { SettingsPage, type StaffChoices } from '@/components/admin/SettingsPage';
 import AdminLayout from '@/layouts/AdminLayout.astro';
+import { listStaff } from '@/lib/auth/access';
+import { pageAlertCandidates } from '@/lib/notifications/recipients';
+import { SETTING_KEYS, settingDefinition } from '@/lib/settings/registry';
 import { getAllSettings } from '@/lib/settings/store';
 import { getPeopleNames } from '@/lib/sops/people';
 
@@ -15,11 +18,25 @@ const settings = allowed ? await getAllSettings() : [];
 const people = allowed
   ? await getPeopleNames(settings.map((s) => s.updatedBy).filter((e): e is string => !!e))
   : {};
+
+// Who each staff-list setting may name: dashboard users who can open its page.
+const roster = allowed ? ((await listStaff()) ?? []) : [];
+const staffChoices: StaffChoices = {};
+for (const key of SETTING_KEYS) {
+  const def = settingDefinition(key);
+  if (def.type !== 'staff_emails') continue;
+  staffChoices[key] = pageAlertCandidates(roster, def.page)
+    .map((row) => ({
+      email: row.email?.trim().toLowerCase() ?? '',
+      name: row.display_name?.trim() || (row.email ?? ''),
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
 ---
 
 <AdminLayout
   title="Settings"
   subtitle="Turn features on and off and adjust how they behave. Changes take effect within about 30 seconds, with no redeploy."
 >
-  <SettingsPage client:load initial={settings} people={people} />
+  <SettingsPage client:load initial={settings} people={people} staffChoices={staffChoices} />
 </AdminLayout>
