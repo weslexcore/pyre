@@ -193,6 +193,9 @@ describe('parseNotificationsInput', () => {
     expect(parseKind('Low stock')).toBe('inventory_low');
     expect(parseKind('shift-notes')).toBe('shift_note_reply');
     expect(parseKind('Pyre Agent')).toBe('agent_routine');
+    expect(parseKind('Lost & found')).toBe('lost_found_claim');
+    expect(parseKind('claims')).toBe('lost_found_claim');
+    expect(parseKind('lost-found')).toBe('lost_found_claim');
     expect(parseKind('nope')).toBeNull();
   });
 });
