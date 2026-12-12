@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { isSafeHref } from './inline-markdown';
 import { fillContent, fillText, unknownTokens } from './merge-fields';
-import { type BlockContent, definitionSchema, type JourneyStep, stepSchema } from './schema';
+import {
+  type BlockContent,
+  definitionSchema,
+  isWebsiteSignupSource,
+  type JourneyStep,
+  stepSchema,
+} from './schema';
 import { definitionProblems } from './store';
 import {
   clampToSendWindow,
@@ -282,5 +288,19 @@ describe('definition validation', () => {
       ],
     });
     expect(parsed.success).toBe(false);
+  });
+});
+
+describe('isWebsiteSignupSource', () => {
+  it('accepts the website forms and partner slugs', () => {
+    for (const source of ['website_form', 'promo_popup', 'humble-haven', 'important-co', 'imports-r-us']) {
+      expect(isWebsiteSignupSource(source)).toBe(true);
+    }
+  });
+
+  it('rejects Momence and imported lists', () => {
+    for (const source of ['momence', 'mailchimp', 'mailchimp-import', 'resend-import', 'csv_import', 'import']) {
+      expect(isWebsiteSignupSource(source)).toBe(false);
+    }
   });
 });
