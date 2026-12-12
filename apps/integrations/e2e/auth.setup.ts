@@ -10,7 +10,7 @@ import { ensureAuthUser, expect, supabaseAdmin, supabaseSessionCookies } from '@
 import { SESSION_COOKIE } from '../src/lib/supabase/server';
 import { APP_URL, SUPABASE } from './env';
 import { LIVE_TEMPLATES, PARTNER, PARTNER_OFF, REFERRAL_TIER } from './partners';
-import { OFF_SHIFT_DUTY, PASSWORD, ROLES } from './roles';
+import { ADMIN, LOST_FOUND_LEAD, OFF_SHIFT_DUTY, PASSWORD, ROLES } from './roles';
 
 setup('seed the staff roster and sign each role in', async () => {
   const db = supabaseAdmin(SUPABASE);
@@ -49,11 +49,21 @@ setup('seed the staff roster and sign each role in', async () => {
   // suggester (the mock Eve app, where it only parks) look at the note again
   // (shift-note-suggestions.spec.ts). Classification is off in the suite (no
   // AI Gateway key), so nothing else starts a run on its own.
+  // Lost & Found claim alerts go to a named list (the admin and the
+  // lost-found lead, not every lost-found:manage holder), by email and in the
+  // dashboard (lost-found-claims.spec.ts). The admin stays on the list, so
+  // the specs reading the admin's alert emails see them as before.
   const settings = await db.from('app_settings').upsert(
     [
       { key: 'guests.profiles', value: true, updated_by: 'e2e' },
       { key: 'suggestions.enabled', value: true, updated_by: 'e2e' },
       { key: 'suggestions.auto', value: true, updated_by: 'e2e' },
+      {
+        key: 'lost_found.claimAlertRecipients',
+        value: [ADMIN.email, LOST_FOUND_LEAD.email],
+        updated_by: 'e2e',
+      },
+      { key: 'lost_found.claimAlertChannels', value: ['email', 'in_app'], updated_by: 'e2e' },
     ],
     { onConflict: 'key' }
   );

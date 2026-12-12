@@ -8,6 +8,7 @@ import {
   ADMIN_TOOLS,
   GUESTS_MANAGE,
   INVENTORY_MANAGE,
+  LOST_FOUND_MANAGE,
   SCHEDULE_MANAGE,
 } from '../src/components/admin/adminTools';
 import { APP_PORT } from './ports';
@@ -137,6 +138,32 @@ export const ROSTER_ONLY: Role = {
   storageState: state('roster'),
 };
 
+/**
+ * Named in the "Claim alert recipients" setting (auth.setup.ts), with the
+ * Lost & Found page but not its manage grant: told about claims because the
+ * setting says so, not because of a role. Never signed in (storageState null),
+ * which also keeps them off the schedule roster the schedule specs clear.
+ */
+export const LOST_FOUND_LEAD: Role = {
+  email: 'e2e-lostfound-lead@e2e.test',
+  displayName: 'Lane Lostfound',
+  isAdmin: false,
+  pages: ['/admin/lost-found'],
+  storageState: null,
+};
+
+/**
+ * Manages Lost & Found but is not in the "Claim alert recipients" setting, so
+ * with a list saved they hear nothing about claims. Never signed in.
+ */
+export const LOST_FOUND_MANAGER: Role = {
+  email: 'e2e-lostfound-manager@e2e.test',
+  displayName: 'Logan Lostfound',
+  isAdmin: false,
+  pages: ['/admin/lost-found', LOST_FOUND_MANAGE],
+  storageState: null,
+};
+
 export type SignInPurpose = 'link' | 'code';
 
 /**
@@ -164,6 +191,8 @@ export const ROLES: Role[] = [
   SCHEDULE_VIEWER,
   NEWSLETTER_EDITOR,
   ROSTER_ONLY,
+  LOST_FOUND_LEAD,
+  LOST_FOUND_MANAGER,
   ...defaultProjects().flatMap((project) =>
     (['link', 'code'] as const).map((purpose) => signInRole(project.name ?? 'default', purpose))
   ),
