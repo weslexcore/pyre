@@ -32,6 +32,7 @@ import { FIELD_LIMITS } from '@/lib/lost-found/validate';
 import { type PeopleNames, personName } from '@/lib/sops/names';
 import { BackLink } from './BackLink';
 import { ConfirmDialog } from './ConfirmDialog';
+import { type PersonResult, useGuestSearch } from './GuestSearch';
 import {
   cardClass,
   formatDateTime,
@@ -88,6 +89,7 @@ const FIELD_LABELS: Record<string, string> = {
   title: 'Item',
   description: 'Details',
   storage_location: 'Kept',
+  owner_name: 'Owner',
 };
 
 /**
@@ -109,6 +111,34 @@ function describeEdit(detail: Record<string, unknown>): string[] {
     lines.push(`${label}: ${from || '—'} → ${to || '—'}`);
   }
   return lines;
+}
+
+/**
+ * Naming the owner after the item was logged — staff learn whose it is from a
+ * call, a message, or someone at the desk. Its own component so the guest
+ * search hook isn't called conditionally by the page.
+ */
+function OwnerPicker({
+  disabled,
+  onSelect,
+}: {
+  disabled: boolean;
+  onSelect: (person: PersonResult) => void;
+}) {
+  const { field } = useGuestSearch({
+    selected: null,
+    onSelect: (person) => {
+      if (person && !disabled) onSelect(person);
+    },
+  });
+  return (
+    <section className={cardClass}>
+      <SectionTitle note="Naming someone sends nothing. You can then ask just them.">
+        Know whose it is?
+      </SectionTitle>
+      {field}
+    </section>
+  );
 }
 
 /** Which part of the item is open for editing: just where it's kept, or all of it. */
@@ -223,6 +253,29 @@ export function LostFoundDetail({ itemId }: { itemId: string }) {
         confirmed
           ? 'Marked as theirs. No email went out.'
           : "Unmarked — it's back in the queue with everything else."
+      );
+    }
+  };
+
+  /** Name the owner, or (null) clear them. Sends nothing either way. */
+  const setOwner = async (person: PersonResult | null) => {
+    const ok = await patchItem(
+      {
+        ownerMemberId: person?.memberId ?? null,
+        ownerName: person?.name ?? null,
+        ownerEmail: person?.email ?? null,
+      },
+      person
+        ? {
+            owner_member_id: person.memberId,
+            owner_name: person.name,
+            owner_email: person.email.toLowerCase(),
+          }
+        : { owner_member_id: null, owner_name: null, owner_email: null, owner_confirmed: false }
+    );
+    if (ok) {
+      setNotice(
+        person ? 'Saved. Ask them below, or mark it as theirs.' : 'Cleared. Nobody is named now.'
       );
     }
   };
@@ -694,10 +747,22 @@ export function LostFoundDetail({ itemId }: { itemId: string }) {
                 >
                   They already told us — no email
                 </button>
+                <button
+                  type="button"
+                  className={formButtonClass}
+                  disabled={busy}
+                  onClick={() => void setOwner(null)}
+                >
+                  Not them
+                </button>
               </div>
             </>
           )}
         </section>
+      )}
+
+      {!closed && !item.owner_email && (
+        <OwnerPicker disabled={busy} onSelect={(person) => void setOwner(person)} />
       )}
 
       {/* No blast for an item we already know the owner of. */}
