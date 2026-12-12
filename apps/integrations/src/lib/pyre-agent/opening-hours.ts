@@ -37,6 +37,9 @@ import type { ApplyStep } from './types';
 
 export const SHIFTS_API = '/api/admin/shifts';
 
+/** The board's "Sync Momence": re-plans the shifts from the opening hours. */
+export const SHIFT_SYNC_API = '/api/admin/sync-shifts';
+
 const MAX_CHANGES = 30;
 const MAX_SHIFTS = 30;
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -432,24 +435,29 @@ export function checkShiftCreate(input: Record<string, unknown>): Checked {
   };
 }
 
-/** Replay a multi-call schedule change: run every call and say how many did not go. */
+/**
+ * Replay a multi-call schedule change: run every call and say how many did
+ * not go, and whether the last one (the one that re-plans the shifts) failed.
+ */
 export async function replayAll(
   steps: ApplyStep[],
   run: (step: ApplyStep) => Promise<{ status: number; body: Record<string, unknown> }>
 ): Promise<
-  | { ok: true; failed: number; total: number; firstError: string | null }
+  | { ok: true; failed: number; total: number; firstError: string | null; lastFailed: boolean }
   | { ok: false; error: string }
 > {
   let failed = 0;
   let firstError: string | null = null;
+  let lastFailed = false;
   for (const step of steps) {
     const response = await run(step);
-    if (response.status >= 300) {
+    lastFailed = response.status >= 300;
+    if (lastFailed) {
       failed += 1;
       firstError ??=
         typeof response.body.error === 'string' ? response.body.error : `HTTP ${response.status}`;
     }
   }
   if (failed === steps.length) return { ok: false, error: firstError ?? 'The change failed' };
-  return { ok: true, failed, total: steps.length, firstError };
+  return { ok: true, failed, total: steps.length, firstError, lastFailed };
 }
