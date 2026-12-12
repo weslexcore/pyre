@@ -163,6 +163,10 @@ export const WEBSITE_SIGNUP_SOURCES = [
 ] as const;
 
 const SIGNUP_SOURCE_RE = /^[a-z0-9_-]{1,60}$/;
+// An imported list: mailchimp-import, resend-import, … Matched as a whole
+// word at the end so a partner slug that merely contains it (important-co)
+// still enrolls.
+const IMPORT_SOURCE_RE = /(^|[-_])import$/;
 
 /**
  * Whether a sign-up came through one of the website's forms. Every Momence
@@ -176,7 +180,7 @@ export function isWebsiteSignupSource(source: string): boolean {
     SIGNUP_SOURCE_RE.test(s) &&
     s !== 'momence' &&
     !s.startsWith('mailchimp') &&
-    !s.includes('import')
+    !IMPORT_SOURCE_RE.test(s)
   );
 }
 
