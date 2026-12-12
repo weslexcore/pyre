@@ -10,11 +10,14 @@ import { sendJson } from '@/lib/client/api';
 import type { AudienceResponse } from '@/lib/email/journeys/api-types';
 import {
   type JourneyDefinition,
+  MAILING_LIST_TRIGGER_LIST_LABELS,
+  MAILING_LIST_TRIGGER_LISTS,
   PURCHASE_TRIGGER_KIND_LABELS,
   PURCHASE_TRIGGER_KINDS,
   TRIGGER_TYPES,
   TRIGGERS,
   type Trigger,
+  WEBSITE_SIGNUP_SOURCES,
 } from '@/lib/email/journeys/schema';
 import { Field, Section } from './Field';
 import { buttonClass, compactInputClass, compactSelectClass } from './journeyUi';
@@ -22,7 +25,11 @@ import { ActionList, ConditionList, TagListInput } from './RuleLists';
 
 const TIPS = {
   trigger:
-    'What puts someone into this journey. A booking or purchase enrolls them the moment Momence reports it; an audience is checked every hour against your Momence customers; "added by hand" only enrolls people you add on the People tab.',
+    'What puts someone into this journey. A booking or purchase enrolls them the moment Momence reports it; a mailing-list sign-up the moment a new address joins on the website; an audience is checked every hour against your Momence customers; "added by hand" only enrolls people you add on the People tab.',
+  signupList:
+    'Which list they joined. Volunteers join the newsletter too, so a newsletter journey also enrolls a new volunteer.',
+  signupSources:
+    'Only sign-ups from these website forms. Leave empty for any of them. Momence customers (added to the newsletter automatically) and imported lists never enroll.',
   purchaseKinds:
     'Which purchases enroll someone. Leave all unticked for any intro offer, membership or credit pack. Which products count as the intro offer is set on the Settings page, under Momence.',
   firstBooking:
@@ -108,7 +115,9 @@ export function OverviewPanel({
           ? { type, kinds: [] }
           : type === 'sweep'
             ? { type, withTags: [], withoutTags: [], withActivePurchase: false }
-            : { type };
+            : type === 'mailing-list-joined'
+              ? { type, list: 'newsletter', sources: [] }
+              : { type };
     set({ trigger: next });
   };
 
@@ -121,7 +130,7 @@ export function OverviewPanel({
       >
         <Field label="Starts when someone" tip={TIPS.trigger}>
           <div
-            className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4"
+            className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3"
             role="radiogroup"
             aria-label="Starts when someone"
           >
@@ -190,6 +199,42 @@ export function OverviewPanel({
               ))}
             </div>
           </Field>
+        )}
+
+        {trigger.type === 'mailing-list-joined' && (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Joins the list" tip={TIPS.signupList} htmlFor={`${ids}-list`}>
+              <select
+                id={`${ids}-list`}
+                className={`${compactSelectClass} w-full`}
+                value={trigger.list}
+                onChange={(e) =>
+                  set({
+                    trigger: {
+                      ...trigger,
+                      list: e.target.value as (typeof MAILING_LIST_TRIGGER_LISTS)[number],
+                    },
+                  })
+                }
+              >
+                {MAILING_LIST_TRIGGER_LISTS.map((list) => (
+                  <option key={list} value={list}>
+                    {MAILING_LIST_TRIGGER_LIST_LABELS[list]}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Only from these forms" tip={TIPS.signupSources}>
+              <TagListInput
+                value={trigger.sources}
+                onChange={(sources) =>
+                  set({ trigger: { ...trigger, sources: sources.map((s) => s.toLowerCase()) } })
+                }
+                tags={[...WEBSITE_SIGNUP_SOURCES]}
+                placeholder="Any website form"
+              />
+            </Field>
+          </div>
         )}
 
         {trigger.type === 'sweep' && (

@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { isSafeHref } from './inline-markdown';
 import { fillContent, fillText, unknownTokens } from './merge-fields';
-import { type BlockContent, definitionSchema, type JourneyStep, stepSchema } from './schema';
+import {
+  type BlockContent,
+  definitionSchema,
+  isWebsiteSignupSource,
+  type JourneyStep,
+  stepSchema,
+} from './schema';
 import { definitionProblems } from './store';
 import {
   clampToSendWindow,
@@ -156,6 +162,15 @@ describe('sendKeyFor', () => {
     );
     expect(sendKeyFor('win-back', 42, 'offer', 2)).toBe('journey:win-back:42:offer:c2');
   });
+
+  it('keys an enrollment with no member id on its email', () => {
+    expect(sendKeyFor('welcome', 'New@Example.com', 'hello', 0)).toBe(
+      'journey:welcome:email:new@example.com:hello'
+    );
+    expect(sendKeyFor('welcome', 'new@example.com', 'hello', 1)).toBe(
+      'journey:welcome:email:new@example.com:hello:c1'
+    );
+  });
 });
 
 describe('merge fields', () => {
@@ -273,5 +288,36 @@ describe('definition validation', () => {
       ],
     });
     expect(parsed.success).toBe(false);
+  });
+});
+
+describe('isWebsiteSignupSource', () => {
+  it('accepts the website forms and partner slugs', () => {
+    for (const source of [
+      'website_form',
+      'promo_popup',
+      'humble-haven',
+      'important-co',
+      'imports-r-us',
+    ]) {
+      expect(isWebsiteSignupSource(source)).toBe(true);
+    }
+  });
+
+  it('rejects Momence and imported lists', () => {
+    for (const source of [
+      'momence',
+      'mailchimp',
+      'mailchimp-import',
+      'resend-import',
+      'csv_import',
+      'import',
+      'import-2027',
+      'imported',
+      'csv-import-v2',
+      'old_imported_list',
+    ]) {
+      expect(isWebsiteSignupSource(source)).toBe(false);
+    }
   });
 });

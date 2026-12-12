@@ -4,6 +4,7 @@ import type { CronJobContext } from '@/lib/cron/jobs';
 import { getDb, type JourneyEnrollmentRow } from '@/lib/db';
 import { type EmailGate, getEmailGate } from '@/lib/email/dev-mode';
 import { sendTemplate } from '@/lib/email/send';
+import { lookupSuppression } from '@/lib/email/suppression';
 import {
   assignMemberTag,
   fetchHostMember,
@@ -17,6 +18,7 @@ import {
 import { isMemberFirstBooking } from '@/lib/momence/members';
 import type {
   BookingTriggerEvent,
+  MailingListTriggerEvent,
   PurchaseTriggerEvent,
   TriggerEvent,
 } from '@/lib/triggers/dispatch';
@@ -35,6 +37,7 @@ import {
 } from './context';
 import { fillContent, usedFields } from './merge-fields';
 import {
+  isWebsiteSignupSource,
   type JourneyAction,
   type JourneyRecord,
   type JourneyStep,
@@ -59,7 +62,8 @@ const log = createWebhookLogger('Journeys');
 
 // The journey engine. Journeys are rows in the journeys table (built in
 // /admin/journeys, loaded through ./store). Three entry points:
-//   enrollFromEvent()      — called by the trigger bus (Momence booking and purchase webhooks)
+//   enrollFromEvent()      — called by the trigger bus (Momence booking and
+//                            purchase webhooks, mailing-list sign-ups)
 //   runEnrollmentSweeps()  — hourly cron job finding audience-journey matches
 //   advanceDueJourneys()   — hourly cron job running due steps
 // Enrollment rows in journey_enrollments remember WHERE someone is (journey,
@@ -70,6 +74,13 @@ const log = createWebhookLogger('Journeys');
 // A switched-off journey neither enrolls nor advances: members mid-journey
 // hold their step until it's switched back on. Test mode limits a journey to
 // whitelisted addresses, end to end.
+//
+// Most enrollments are keyed on a Momence member id. A mailing-list sign-up
+// who is not a customer is keyed on email instead (member_id null): Momence
+// is looked up again before each of their steps, so once they become a
+// customer their conditions, merge fields and tag actions see the real
+// account. Until then they are a guest (context.ts guestMember): every
+// condition reads as "no" and tag actions are skipped.
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -138,7 +149,33 @@ function rememberedExpiries(context: EnrollmentContext): Expiries {
 
 // --- Actions ---
 
-async function runActions(actions: JourneyAction[], memberId: number): Promise<void> {
+/** Who a tag action is for: an enrollment row, or someone resolved just now. */
+type ActionTarget = Pick<JourneyEnrollmentRow, 'member_id' | 'email'>;
+
+/** How the logs name someone: their member id, or their email when they have none. */
+function personLabel(who: { member_id: number | null; email: string }): string {
+  return who.member_id !== null ? `member ${who.member_id}` : who.email;
+}
+
+/** Their Momence member id; for an email-keyed enrollment, whoever Momence now has at that address. */
+async function memberIdFor(who: ActionTarget): Promise<number | null> {
+  if (who.member_id !== null) return who.member_id;
+  try {
+    return (await findMemberByEmail(who.email))?.id ?? null;
+  } catch (error) {
+    log.warn(`Momence lookup failed for ${who.email}`, error);
+    return null;
+  }
+}
+
+async function runActions(actions: JourneyAction[], who: ActionTarget): Promise<void> {
+  if (actions.length === 0) return;
+  const memberId = await memberIdFor(who);
+  if (memberId === null) {
+    // Tags live on a Momence customer; someone who isn't one has nowhere to put them.
+    log.info(`Skipped ${actions.length} tag action(s) for ${who.email}: not a Momence customer`);
+    return;
+  }
   for (const action of actions) {
     try {
       const tagId = await getTagIdByName(action.tag);
@@ -207,18 +244,23 @@ export async function enrollMember(
   const first = nextStepIndex(steps, null);
   if (first === null) return 'no-steps';
 
-  const { data: latest, error: latestError } = await db
+  const who = personLabel({ member_id: identity.memberId, email });
+
+  // A member's runs are found by member id; someone who isn't a customer by email.
+  let latestQuery = db
     .from('journey_enrollments')
     .select('status, cycle, ended_at, updated_at')
-    .eq('journey_id', journey.id)
-    .eq('member_id', identity.memberId)
+    .eq('journey_id', journey.id);
+  latestQuery =
+    identity.memberId !== null
+      ? latestQuery.eq('member_id', identity.memberId)
+      : latestQuery.is('member_id', null).eq('email', email);
+  const { data: latest, error: latestError } = await latestQuery
     .order('cycle', { ascending: false })
     .limit(1)
     .maybeSingle();
   if (latestError) {
-    log.error(
-      `Enroll lookup failed: ${journey.id} member ${identity.memberId}: ${latestError.message}`
-    );
+    log.error(`Enroll lookup failed: ${journey.id} ${who}: ${latestError.message}`);
     return 'unavailable';
   }
 
@@ -265,11 +307,11 @@ export async function enrollMember(
   if (error) {
     // Unique violation: a concurrent delivery enrolled them first.
     if (error.code === '23505') return 'already-enrolled';
-    log.error(`Enroll failed: ${journey.id} member ${identity.memberId}: ${error.message}`);
+    log.error(`Enroll failed: ${journey.id} ${who}: ${error.message}`);
     return 'unavailable';
   }
 
-  log.info(`Enrolled member ${identity.memberId} into ${journey.id} (cycle ${cycle})`);
+  log.info(`Enrolled ${who} into ${journey.id} (cycle ${cycle})`);
   if (inserted) {
     await logEvent(
       { id: (inserted as { id: string }).id, journey_id: journey.id, member_id: identity.memberId },
@@ -289,8 +331,11 @@ export async function enrollMember(
   return 'enrolled';
 }
 
-/** Enroll someone by email from the admin People tab. */
-/** Add someone by hand from the People tab — by Momence member id, or by email. */
+/**
+ * Add someone by hand from the People tab — by Momence member id, or by email.
+ * A mailing-list journey also takes an email that is not a Momence customer,
+ * keyed on the email, as a sign-up would be.
+ */
 export async function enrollManually(
   journey: JourneyRecord,
   who: { memberId: number } | { email: string },
@@ -302,6 +347,15 @@ export async function enrollManually(
       'memberId' in who ? await fetchHostMember(who.memberId) : await findMemberByEmail(who.email);
   } catch {
     member = null;
+  }
+  if (!member && 'email' in who && journey.definition.trigger.type === 'mailing-list-joined') {
+    const email = who.email.trim().toLowerCase();
+    const outcome = await enrollMember(
+      journey,
+      { memberId: null, email, firstName: '', lastName: '' },
+      { manual: true, enrolledBy: actor }
+    );
+    return { outcome, email };
   }
   if (!member) return { outcome: 'not-found' };
   if (!member.email) return { outcome: 'not-found' };
@@ -329,6 +383,7 @@ function bookingContext(event: BookingTriggerEvent): EnrollmentContext {
 
 export async function enrollFromEvent(event: TriggerEvent): Promise<void> {
   if (event.type === 'purchase') return enrollFromPurchase(event);
+  if (event.type === 'mailing-list-joined') return enrollFromMailingList(event);
   if (event.type !== 'session-booked') return;
 
   const journeys = (await loadJourneys()).filter(
@@ -411,6 +466,99 @@ async function enrollFromPurchase(event: PurchaseTriggerEvent): Promise<void> {
       refusal = `check-failed:${errorMessage(error)}`;
     }
     if (refusal) await logNotEnrolled(journey, event, refusal);
+  }
+}
+
+/**
+ * Someone joined a mailing list with an address new to it. Every journey
+ * waiting on that list (and, if it names any, that sign-up source) considers
+ * them. Momence's own customers (source momence) and imported lists never
+ * enroll: neither is someone signing up.
+ *
+ * A suppressed address is turned away before anything else is looked at:
+ * joining the list never lifts a suppression, so it never starts a journey.
+ * If the address belongs to a Momence customer they enroll as that member, so
+ * every condition and tag action works; otherwise they enroll by email.
+ */
+async function enrollFromMailingList(event: MailingListTriggerEvent): Promise<void> {
+  const source = event.source.toLowerCase();
+  if (!isWebsiteSignupSource(source)) return;
+
+  const journeys = (await loadJourneys()).filter((j) => {
+    const trigger = j.definition.trigger;
+    return (
+      j.enabled &&
+      trigger.type === 'mailing-list-joined' &&
+      event.lists.includes(trigger.list) &&
+      (trigger.sources.length === 0 || trigger.sources.includes(source))
+    );
+  });
+  if (journeys.length === 0) return;
+
+  const email = event.email.trim().toLowerCase();
+  const gate = await getEmailGate();
+
+  // Looked up once, and only when a journey gets that far.
+  let suppressed: Promise<boolean | null> | null = null;
+  let identity: Promise<{ identity: MemberIdentity; member?: HostMember }> | null = null;
+  const resolveIdentity = async (): Promise<{ identity: MemberIdentity; member?: HostMember }> => {
+    let member: HostMember | null = null;
+    try {
+      member = await findMemberByEmail(email);
+    } catch (error) {
+      // Enroll by email: their steps look Momence up again before each send.
+      log.warn(`Momence lookup failed for sign-up ${email}; enrolling by email`, error);
+    }
+    if (member) return { identity: memberIdentity(member), member };
+    return {
+      identity: {
+        memberId: null,
+        email,
+        firstName: event.firstName ?? '',
+        lastName: event.lastName ?? '',
+      },
+    };
+  };
+
+  for (const journey of journeys) {
+    let refusal: string | null;
+    let who: Pick<MemberIdentity, 'memberId' | 'email'> = { memberId: null, email };
+    try {
+      if (journey.testMode && !gate.isAllowed(email)) {
+        refusal = 'not-whitelisted';
+      } else {
+        suppressed ??= lookupSuppression(email);
+        const isSuppressed = await suppressed;
+        if (isSuppressed === null) {
+          // Fail closed, as sendTemplate does: unknown consent means no email.
+          refusal = 'check-failed:the suppression list could not be read';
+        } else if (isSuppressed) {
+          refusal = 'suppressed';
+        } else {
+          identity ??= resolveIdentity();
+          const resolved = await identity;
+          who = resolved.identity;
+          const ctx = buildContext(resolved.identity, { member: resolved.member });
+          const failed = await firstFailing(ctx, journey.definition.enrollIf);
+          if (failed) {
+            refusal = `enroll-if:${conditionCode(failed)}`;
+          } else {
+            const outcome = await enrollMember(journey, resolved.identity, { ctx, gate });
+            // A sign-up fires once: a repeat finds the address already on the
+            // list and starts nothing. So an enrollment that could not be
+            // saved is recorded where an admin can see it and add them by hand.
+            refusal =
+              outcome === 'unavailable'
+                ? 'check-failed:the enrollment could not be saved'
+                : refusalFor(journey, outcome);
+          }
+        }
+      }
+    } catch (error) {
+      log.warn(`Sign-up enrollment check failed for ${journey.id}`, error);
+      refusal = `check-failed:${errorMessage(error)}`;
+    }
+    if (refusal) await logNotEnrolled(journey, who, refusal);
   }
 }
 
@@ -817,7 +965,7 @@ export async function advanceDueJourneys(ctx: CronJobContext): Promise<Record<st
       }
     } catch (error) {
       // Leave the row as-is; next tick retries (send dedupe makes that safe).
-      log.warn(`Advance failed for ${row.journey_id} member ${row.member_id}`, error);
+      log.warn(`Advance failed for ${row.journey_id} ${personLabel(row)}`, error);
     }
   }
 
@@ -861,17 +1009,23 @@ async function runDueStep(
 
   // The row only stores id + email; pull the live member once per row so exit
   // checks, skip checks and merge fields all share it. Packs fresh: this is
-  // the last look before a send.
-  const member = await fetchHostMember(row.member_id);
+  // the last look before a send. An email-keyed enrollment (a sign-up who
+  // wasn't a customer) checks whether they are one now; if not, they are a
+  // guest. The row and its send keys stay on the email either way.
+  const member =
+    row.member_id !== null
+      ? await fetchHostMember(row.member_id)
+      : await findMemberByEmail(row.email);
+  const target: ActionTarget = { member_id: member?.id ?? null, email: row.email };
   const memberCtx = buildContext(
     {
-      memberId: row.member_id,
+      memberId: member?.id ?? null,
       email: row.email,
-      firstName: member.firstName,
-      lastName: member.lastName,
+      firstName: member?.firstName ?? '',
+      lastName: member?.lastName ?? '',
     },
     {
-      member,
+      ...(member && { member }),
       enrolledAt: Date.parse(row.enrolled_at),
       enrollment: row.context as EnrollmentContext,
       freshPacks: true,
@@ -917,7 +1071,7 @@ async function runDueStep(
         kind: 'would-send',
         label: `${journey.id}/${step.key} (actions only) -> ${row.email}`,
       };
-    await runActions(step.actions, row.member_id);
+    await runActions(step.actions, target);
     await advance(journey, row, step, memberCtx, 'actions-only');
     return { kind: 'advanced', reason: 'actions-only' };
   }
@@ -948,8 +1102,8 @@ async function runDueStep(
   const send: Parameters<typeof sendTemplate<'journey'>>[0] = {
     to: row.email,
     kind: 'marketing',
-    sendKey: sendKeyFor(journey.id, row.member_id, step.key, row.cycle),
-    memberId: row.member_id,
+    sendKey: sendKeyFor(journey.id, row.member_id ?? row.email, step.key, row.cycle),
+    memberId: target.member_id ?? undefined,
     journeyId: journey.id,
     stepId: step.key,
     journeyRevision: journey.revision,
@@ -969,7 +1123,7 @@ async function runDueStep(
 
   if (dryRun) return { kind: 'would-send', label: `${journey.id}/${step.key} -> ${row.email}` };
 
-  await runActions(step.actions, row.member_id);
+  await runActions(step.actions, target);
   const result = await sendTemplate(send);
 
   if (result.status === 'suppressed' && result.reason === 'unsubscribed') {
@@ -1034,7 +1188,7 @@ async function advance(
 ): Promise<void> {
   const steps = journey.definition.steps;
   const nextIndex = nextStepIndex(steps, step.key);
-  if (reason !== 'sent') log.info(`${journey.id}/${step.key} member ${row.member_id}: ${reason}`);
+  if (reason !== 'sent') log.info(`${journey.id}/${step.key} ${personLabel(row)}: ${reason}`);
   await logEvent(
     row,
     reason === 'sent' ? 'sent' : 'skipped',
@@ -1074,8 +1228,10 @@ async function completeJourney(journey: JourneyRecord, row: JourneyEnrollmentRow
   });
 
   const { completionTag, onEnd } = journey.definition;
-  if (completionTag) await runActions([{ type: 'add-tag', tag: completionTag }], row.member_id);
-  await runActions(onEnd, row.member_id);
+  await runActions(
+    [...(completionTag ? [{ type: 'add-tag' as const, tag: completionTag }] : []), ...onEnd],
+    row
+  );
 }
 
 export async function exitJourney(
@@ -1096,7 +1252,7 @@ export async function exitJourney(
     event: 'journey_exited',
     properties: { journey: journey.id, step: stepKey, reason },
   });
-  await runActions(journey.definition.onEnd, row.member_id);
+  await runActions(journey.definition.onEnd, row);
 }
 
 async function reschedule(
@@ -1168,7 +1324,7 @@ async function logNotEnrolled(
     if (error) throw new Error(error.message);
   } catch (error) {
     log.warn(
-      `Not-enrolled log write failed for ${journey.id} member ${who.memberId}: ${errorMessage(error)}`
+      `Not-enrolled log write failed for ${journey.id} ${personLabel({ member_id: who.memberId, email: who.email })}: ${errorMessage(error)}`
     );
   }
 }
@@ -1329,14 +1485,14 @@ export async function restartRun(
   if (!row) return { ok: false, error: 'They are not in this journey any more' };
   await logEvent(row, 'restarted', row.current_step_key, `by:${actor}`);
   await exitJourney(journey, row, `restarted-by:${actor}`, row.current_step_key ?? undefined);
-  const member = await fetchHostMember(row.member_id);
+  const member = row.member_id !== null ? await fetchHostMember(row.member_id) : null;
   const outcome = await enrollMember(
     journey,
     {
       memberId: row.member_id,
       email: row.email,
-      firstName: member.firstName,
-      lastName: member.lastName,
+      firstName: member?.firstName ?? '',
+      lastName: member?.lastName ?? '',
     },
     { manual: true, enrolledBy: actor }
   );

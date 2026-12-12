@@ -192,15 +192,19 @@ export function frequencyCapUntil(recentSentAt: number[], now: number): number |
 
 // --- Send keys ---
 
-/** The email_sends dedupe key for one step of one run. */
+/**
+ * The email_sends dedupe key for one step of one run. `who` is the Momence
+ * member id, or the (lowercase) email of an enrollment keyed on email.
+ */
 export function sendKeyFor(
   journeyId: string,
-  memberId: number,
+  who: number | string,
   stepKey: string,
   cycle: number
 ): string {
   // Cycle 0 keeps the original key shape, so journeys converted from code
   // never re-send a step someone already received.
-  const base = `journey:${journeyId}:${memberId}:${stepKey}`;
+  const person = typeof who === 'number' ? String(who) : `email:${who.toLowerCase()}`;
+  const base = `journey:${journeyId}:${person}:${stepKey}`;
   return cycle === 0 ? base : `${base}:c${cycle}`;
 }

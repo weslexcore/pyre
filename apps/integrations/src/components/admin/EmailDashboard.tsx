@@ -62,17 +62,17 @@ interface JourneyStat {
 }
 
 interface UpcomingStep {
+  id: string;
   journey_id: string;
   email: string;
-  member_id: number;
   current_step_key: string | null;
   next_at: string;
 }
 
 interface EnrollmentRow {
+  id: string;
   journey_id: string;
   email: string;
-  member_id: number;
   current_step_key: string | null;
   status: string;
   exit_reason: string | null;
@@ -298,10 +298,7 @@ export function EmailDashboard() {
               {data.upcomingSteps.map((s) => {
                 const overdue = new Date(s.next_at).getTime() < Date.now();
                 return (
-                  <li
-                    key={`${s.journey_id}-${s.member_id}`}
-                    className="flex items-center justify-between gap-3 py-2"
-                  >
+                  <li key={s.id} className="flex items-center justify-between gap-3 py-2">
                     <div className="min-w-0">
                       <span className="block truncate">{s.email}</span>
                       <span className="font-mono text-[10px] text-white/40">
@@ -443,10 +440,7 @@ export function EmailDashboard() {
           ) : (
             <ul className="divide-y divide-white/5 text-sm">
               {data.recentEnrollments.map((e) => (
-                <li
-                  key={`${e.journey_id}-${e.member_id}`}
-                  className="flex items-center justify-between gap-3 py-2"
-                >
+                <li key={e.id} className="flex items-center justify-between gap-3 py-2">
                   <div className="min-w-0">
                     <span className="block truncate">{e.email}</span>
                     <span className="font-mono text-[10px] text-white/40">

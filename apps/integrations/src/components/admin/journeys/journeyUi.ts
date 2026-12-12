@@ -60,6 +60,12 @@ export function describeTrigger(trigger: Trigger): string {
       return trigger.kinds.length
         ? `Buys ${trigger.kinds.map((k) => PURCHASE_KIND_PHRASES[k]).join(' or ')}`
         : 'Buys an intro offer, membership or credit pack';
+    case 'mailing-list-joined': {
+      const list = trigger.list === 'volunteer' ? 'the volunteer list' : 'the mailing list';
+      return trigger.sources.length
+        ? `Joins ${list} via ${trigger.sources.join(', ')}`
+        : `Joins ${list} on the website`;
+    }
     case 'sweep': {
       const parts: string[] = [];
       if (trigger.inactiveDays && trigger.maxInactiveDays) {
@@ -183,7 +189,9 @@ export function blankDefinition(trigger: Trigger['type']): JourneyDefinition {
         ? { type: 'purchased', kinds: [] }
         : trigger === 'sweep'
           ? { type: 'sweep', withTags: [], withoutTags: [], withActivePurchase: false }
-          : { type: 'manual' };
+          : trigger === 'mailing-list-joined'
+            ? { type: 'mailing-list-joined', list: 'newsletter', sources: [] }
+            : { type: 'manual' };
   return {
     description: '',
     trigger: triggerValue,

@@ -22,6 +22,7 @@ const FIXED: Record<string, string> = {
   'not-first-booking': 'not their first booking',
   'already-enrolled': 'already in this journey, or went through it before',
   'cooling-down': 'finished this journey too recently to re-enter',
+  suppressed: 'on the suppression list (unsubscribed, bounced or complained)',
   'check-failed': 'the entry check could not be run',
   unsubscribed: 'unsubscribed',
   'journey-retired': 'the journey was retired',

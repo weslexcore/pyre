@@ -73,7 +73,8 @@ export interface EnrollmentSendDto {
 
 export interface EnrollmentDto {
   id: string;
-  memberId: number;
+  /** Null: enrolled by email, not a Momence customer at the time (a mailing-list sign-up). */
+  memberId: number | null;
   email: string;
   status: 'active' | 'completed' | 'exited';
   cycle: number;
@@ -106,9 +107,10 @@ export interface StepEventDto {
   at: string;
 }
 
-/** Someone a purchase or booking handed to the journey that it did not enroll. */
+/** Someone a purchase, booking or sign-up handed to the journey that it did not enroll. */
 export interface NotEnrolledDto {
-  memberId: number;
+  /** Null for a sign-up who is not a Momence customer. */
+  memberId: number | null;
   email: string;
   /** In words (see lib/email/journeys/reasons.ts). */
   reason: string;
