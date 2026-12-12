@@ -2,13 +2,15 @@
 // session the item turned up after ("is this yours?"), a guest claims it from
 // the link in that email, the item is set aside for them and staff are told.
 // Guests come from the mock Momence (a session and its bookings per test);
-// the emails are read back from the Resend mock.
+// the emails are read back from the Resend mock. Who is told about a claim
+// is the "Claim alert recipients" setting auth.setup.ts saves (the admin and
+// the lost-found lead), over email and the dashboard's notifications.
 
 import type { APIRequestContext, TestInfo } from '@playwright/test';
 import { DESKTOP_ONLY_TAG, uniqueEmail, uniqueTag } from '@pyre/e2e-utils';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { momence, sessionAround } from './momence';
-import { ADMIN, STAFF } from './roles';
+import { ADMIN, LOST_FOUND_LEAD, LOST_FOUND_MANAGER, type Role, STAFF } from './roles';
 import { expect, test } from './test';
 import { emailsTo, linkIn, upstreamRequests } from './upstream';
 
@@ -92,9 +94,32 @@ async function noticesFor(db: SupabaseClient, itemId: string) {
 }
 
 /** The staff alerts about a claim on `item` (they name its reference). */
-async function claimAlerts(item: Item) {
-  return (await emailsTo(ADMIN.email, 'lost-found-claimed')).filter((e) =>
+async function claimAlerts(item: Item, to: Role = ADMIN) {
+  return (await emailsTo(to.email, 'lost-found-claimed')).filter((e) =>
     e.html.includes(item.reference)
+  );
+}
+
+/** The in-app claim alerts `to` has about `item`, by the page they open. */
+async function claimNotifications(db: SupabaseClient, item: Item, to: Role) {
+  const { data, error } = await db
+    .from('staff_notifications')
+    .select('id, href')
+    .eq('kind', 'lost_found_claim')
+    .eq('recipient_email', to.email)
+    .eq('href', `/admin/lost-found/${item.id}`);
+  expect(error).toBeNull();
+  return (data ?? []) as { id: string; href: string }[];
+}
+
+/** Each listed person's claim alerts about `item`: [emails, notifications]. */
+async function alertCounts(db: SupabaseClient, item: Item) {
+  return Promise.all(
+    [ADMIN, LOST_FOUND_LEAD, LOST_FOUND_MANAGER].map(async (role) => [
+      role.email,
+      (await claimAlerts(item, role)).length,
+      (await claimNotifications(db, item, role)).length,
+    ])
   );
 }
 
@@ -140,9 +165,20 @@ test.describe('lost and found claims', { tag: DESKTOP_ONLY_TAG }, () => {
     await expect.poll(async () => (await claimAlerts(item)).length).toBe(1);
     expect((await claimAlerts(item))[0].html).toContain(avery.email);
 
-    // A double tap: same confirmation, no second alert.
+    // Told: the people on the claim alert list, once each, by email and in
+    // the dashboard (opening the item). Not a lost-found:manage holder who
+    // isn't on the list.
+    const told = [
+      [ADMIN.email, 1, 1],
+      [LOST_FOUND_LEAD.email, 1, 1],
+      [LOST_FOUND_MANAGER.email, 0, 0],
+    ];
+    await expect.poll(() => alertCounts(db, item)).toEqual(told);
+
+    // A double tap: same confirmation, no second alert of either kind.
     expect((await request.post(averyLink)).status()).toBe(200);
     expect(await claimAlerts(item)).toHaveLength(1);
+    expect(await alertCounts(db, item)).toEqual(told);
 
     // Blake says it's theirs too: recorded for staff to sort out at pickup,
     // but the item stays set aside for Avery.
