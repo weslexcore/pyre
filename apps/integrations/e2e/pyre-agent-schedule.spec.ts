@@ -15,7 +15,7 @@
 // (desktop only).
 
 import { allowConsole, DESKTOP_ONLY_TAG } from '@pyre/e2e-utils';
-import { addDays, DEFAULT_PLANNING_HORIZON_DAYS } from '@pyre/schedule-core';
+import { addDays, DEFAULT_PLANNING_HORIZON_DAYS, todayEastern } from '@pyre/schedule-core';
 import { SECRETS } from './env';
 import {
   ask,
@@ -32,6 +32,7 @@ import {
   weekLabel,
 } from './pyre-agent-helpers';
 import { ADMIN, SCHEDULE_VIEWER, SCHEDULER, STAFF, STAFF_2 } from './roles';
+import type { TestDays } from './schedule-helpers';
 import { mock, open } from './test';
 
 test.describe.configure({ mode: 'parallel' });
@@ -1315,8 +1316,41 @@ function wednesdayChanges(wednesday: string, label: string) {
   ];
 }
 
-const outsideHorizon = (aheadDays: number) =>
-  `${aheadDays} days out is past the ${DEFAULT_PLANNING_HORIZON_DAYS}-day planning horizon, so the sync makes no shift there`;
+/**
+ * The week a test that runs the shift sync works in. The sync only plans
+ * the planning horizon, so when the test's own week is past it (a fifth
+ * parallel worker or more, or a side-by-side run) the test takes the week
+ * three weeks out instead: it is no worker's own (theirs start four weeks
+ * out), and the tests in this describe run one at a time.
+ */
+function syncWeek(days: TestDays, week: string): string {
+  if (days.ahead(6) < DEFAULT_PLANNING_HORIZON_DAYS) return week;
+  const today = todayEastern();
+  const sinceMonday = (new Date(`${today}T12:00:00Z`).getUTCDay() + 6) % 7;
+  return addDays(today, 21 - sinceMonday);
+}
+
+/**
+ * Remove the Momence shifts a real sync made while the test ran (it plans the
+ * whole horizon, so it also covers mock Momence sessions other specs added).
+ * Staffed ones stay: someone else's test put people on them.
+ */
+async function clearSyncedShifts(db: Db, since: string) {
+  const { data, error } = await db
+    .from('shifts')
+    .select('id, shift_assignments(id)')
+    .eq('source', 'momence')
+    .gte('created_at', since);
+  expect(error, 'read synced shifts').toBeNull();
+  const unstaffed = ((data ?? []) as Array<{ id: string; shift_assignments: unknown[] }>)
+    .filter((shift) => shift.shift_assignments.length === 0)
+    .map((shift) => shift.id);
+  if (unstaffed.length === 0) return;
+  expect(
+    (await db.from('shifts').delete().in('id', unstaffed).eq('source', 'momence')).error,
+    'clear synced shifts'
+  ).toBeNull();
+}
 
 test.describe('opening hours and new shifts', { tag: DESKTOP_ONLY_TAG }, () => {
   // One worker, one test at a time: two of these run a real shift sync, and
@@ -1330,12 +1364,12 @@ test.describe('opening hours and new shifts', { tag: DESKTOP_ONLY_TAG }, () => {
     days,
     week,
     marker,
-    dayOf,
   }) => {
-    test.skip(days.ahead(2) >= DEFAULT_PLANNING_HORIZON_DAYS, outsideHorizon(days.ahead(2)));
     // The Apply re-plans every shift in the horizon.
     test.slow();
     const since = new Date(Date.now() - 1000).toISOString();
+    const planned = syncWeek(days, week);
+    const dayOf = (offset: number) => addDays(planned, offset);
     const wednesday = dayOf(2);
     const label = shiftLabel(marker);
     const closure = `Closed ${marker}`;
@@ -1417,7 +1451,7 @@ test.describe('opening hours and new shifts', { tag: DESKTOP_ONLY_TAG }, () => {
       ]);
 
       // Re-planned in the same request: the slot's shift is on Wednesday.
-      expect(await labelledShifts(db, label, week)).toEqual([
+      expect(await labelledShifts(db, label, planned)).toEqual([
         expect.objectContaining({
           shift_date: wednesday,
           label,
@@ -1454,12 +1488,13 @@ test.describe('opening hours and new shifts', { tag: DESKTOP_ONLY_TAG }, () => {
       ).toBeVisible();
 
       // And the board has the new shift on Wednesday.
-      await open(page, `/admin/schedule?view=week&date=${week}`);
+      await open(page, `/admin/schedule?view=week&date=${planned}`);
       await expect(
         page.locator(`section[data-date="${wednesday}"]`).getByText(label, { exact: true })
       ).toBeVisible();
     } finally {
-      await clearOpeningHours(db, { marker, week, date: wednesday });
+      await clearOpeningHours(db, { marker, week: planned, date: wednesday });
+      await clearSyncedShifts(db, since);
     }
   });
 
@@ -1549,11 +1584,12 @@ test.describe('opening hours and new shifts', { tag: DESKTOP_ONLY_TAG }, () => {
     days,
     week,
     marker,
-    dayOf,
   }) => {
-    test.skip(days.ahead(2) >= DEFAULT_PLANNING_HORIZON_DAYS, outsideHorizon(days.ahead(2)));
     test.slow();
+    const since = new Date(Date.now() - 1000).toISOString();
     const scheduler = await as(SCHEDULER);
+    const planned = syncWeek(days, week);
+    const dayOf = (offset: number) => addDays(planned, offset);
     const wednesday = dayOf(2);
     const label = shiftLabel(marker);
     const title = `Gone ${marker}`;
@@ -1593,11 +1629,12 @@ test.describe('opening hours and new shifts', { tag: DESKTOP_ONLY_TAG }, () => {
       expect(action.error).toContain('1 of 3 could not be applied');
 
       // The last call failed, and the shifts were still re-planned.
-      expect(await labelledShifts(db, label, week)).toEqual([
+      expect(await labelledShifts(db, label, planned)).toEqual([
         expect.objectContaining({ shift_date: wednesday, label }),
       ]);
     } finally {
-      await clearOpeningHours(db, { marker, week, date: wednesday });
+      await clearOpeningHours(db, { marker, week: planned, date: wednesday });
+      await clearSyncedShifts(db, since);
     }
   });
 
