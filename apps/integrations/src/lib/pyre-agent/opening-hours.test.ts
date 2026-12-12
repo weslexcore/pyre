@@ -106,20 +106,83 @@ describe('replayAction for opening hours and new shifts', () => {
       path: '/api/admin/shifts',
       body: {},
     }));
-  const row = (kind: string, steps: ApplyStep[]) =>
+  const row = (kind: string, steps: ApplyStep[], done?: number[]) =>
     ({
+      id: 'action-1',
       kind,
       summary: 'A change',
-      request: { steps, target: { label: 'Opening hours', href: '/admin/schedule/settings' } },
+      request: {
+        steps,
+        target: { label: 'Opening hours', href: '/admin/schedule/settings' },
+        ...(done ? { done } : {}),
+      },
     }) as unknown as PyreAgentActionRow;
-  const replay = async (kind: string, steps: ApplyStep[], statuses: number[]) => {
+  /** Records each progress write to pyre_agent_actions. */
+  const fakeDb = () => {
+    const writes: unknown[] = [];
+    const db = {
+      from: (table: string) => ({
+        update: (values: { request: { done: number[] } }) => ({
+          eq: async () => {
+            expect(table).toBe('pyre_agent_actions');
+            writes.push([...values.request.done]);
+            return { error: null };
+          },
+        }),
+      }),
+    };
+    return { db: db as never, writes };
+  };
+  const replay = async (kind: string, steps: ApplyStep[], statuses: number[], done?: number[]) => {
     const calls: ApplyStep[] = [];
-    const outcome = await replayAction({} as never, row(kind, steps), async (step) => {
+    const { db, writes } = fakeDb();
+    const outcome = await replayAction(db, row(kind, steps, done), async (step) => {
       calls.push(step);
       return { status: statuses.shift() ?? 200, body: { error: 'Not found' } };
     });
-    return { outcome, paths: calls.map((c) => c.path) };
+    return { outcome, paths: calls.map((c) => c.path), calls, writes };
   };
+
+  it('records each call that goes, so a second Apply skips it', async () => {
+    const first = await replay('opening_hours.change', hours(3), [200, 404, 200]);
+    expect(first.writes).toEqual([[0], [0, 2]]);
+
+    const again = await replay('schedule_shift.create', newShifts(3), [201], [0, 2]);
+    expect(again.calls).toHaveLength(1);
+    expect(again.outcome).toMatchObject({ ok: true, warning: null });
+    expect(again.writes).toEqual([[0, 1, 2]]);
+  });
+
+  it('counts the calls that went before when the rest fail', async () => {
+    const { outcome } = await replay('schedule_shift.create', newShifts(2), [400], [0]);
+    expect(outcome).toMatchObject({ ok: true, warning: '1 of 2 could not be applied (Not found)' });
+  });
+
+  it('counts a call that throws as failed and runs the rest', async () => {
+    const statuses = [201];
+    const { db, writes } = fakeDb();
+    let calls = 0;
+    const outcome = await replayAction(db, row('schedule_shift.create', newShifts(2)), async () => {
+      calls += 1;
+      if (calls === 1) throw new Error('timed out');
+      return { status: statuses.shift() ?? 200, body: {} };
+    });
+    expect(outcome).toMatchObject({ ok: true, warning: '1 of 2 could not be applied (timed out)' });
+    expect(writes).toEqual([[1]]);
+  });
+
+  it('logs a re-plan that answers with an error', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const statuses = [200, 404, 500];
+    const { db } = fakeDb();
+    const outcome = await replayAction(db, row('opening_hours.change', hours(2)), async () => ({
+      status: statuses.shift() ?? 200,
+      body: { error: 'Sync failed' },
+    }));
+    expect(outcome.ok).toBe(true);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('HTTP 500'), 'Sync failed');
+    error.mockRestore();
+  });
 
   it('re-plans the shifts once when the last call failed but an earlier one went', async () => {
     const { outcome, paths } = await replay('opening_hours.change', hours(2), [200, 404]);
@@ -140,7 +203,7 @@ describe('replayAction for opening hours and new shifts', () => {
     const statuses = [200, 404];
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const outcome = await replayAction(
-      {} as never,
+      fakeDb().db,
       row('opening_hours.change', hours(2)),
       async (step) => {
         if (step.path === '/api/admin/sync-shifts') throw new Error('down');

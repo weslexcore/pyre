@@ -930,6 +930,29 @@ export function readRequest(
   };
 }
 
+/** The calls of a multi-call proposal that already went on an earlier Apply. */
+function doneSteps(row: Pick<PyreAgentActionRow, 'request'>, total: number): number[] {
+  const done = (row.request as { done?: unknown }).done;
+  if (!Array.isArray(done)) return [];
+  return done.filter((i): i is number => Number.isInteger(i) && i >= 0 && i < total);
+}
+
+/**
+ * Record which calls went. A failed write is only logged: the change itself
+ * went, and the worst case is the old one, a repeat on a second Apply.
+ */
+async function saveDoneSteps(db: SupabaseClient, row: PyreAgentActionRow, done: number[]) {
+  try {
+    const { error } = await db
+      .from('pyre_agent_actions')
+      .update({ request: { ...row.request, done: done.sort((a, b) => a - b) } })
+      .eq('id', row.id);
+    if (error) console.error('[pyre-agent] could not record applied calls:', error.message);
+  } catch (error) {
+    console.error('[pyre-agent] could not record applied calls:', error);
+  }
+}
+
 /**
  * Replay an action's calls in order through `run` (the route, as the
  * person). The first call is the change itself; for a new board, the rest
@@ -973,14 +996,29 @@ export async function replayAction(
     if (!request.steps.every((s) => s.path === path && s.method === 'POST')) {
       return fail('This proposal is malformed and cannot be applied');
     }
-    const outcome = await replayAll(request.steps, run);
+    // Each call that goes is recorded on the row, so pressing Apply again
+    // after a crash or a partial apply does not make the same rows twice.
+    const done = new Set(doneSteps(row, request.steps.length));
+    const outcome = await replayAll(request.steps, run, {
+      done,
+      onDone: async (index) => {
+        done.add(index);
+        await saveDoneSteps(db, row, [...done]);
+      },
+    });
     if (!outcome.ok) return outcome;
     // Only the last opening hours call re-plans the shifts (the rest skip the
     // sync). When it failed but earlier ones went, re-plan once here; if that
     // fails too, the hourly sync catches up.
     if (row.kind === 'opening_hours.change' && outcome.lastFailed) {
       try {
-        await run({ method: 'POST', path: SHIFT_SYNC_API, body: {} });
+        const synced = await run({ method: 'POST', path: SHIFT_SYNC_API, body: {} });
+        if (synced.status >= 300) {
+          console.error(
+            `[pyre-agent] shift sync after a partial apply failed (HTTP ${synced.status}):`,
+            synced.body.error
+          );
+        }
       } catch (error) {
         // The change is made; a failed re-plan must not put it back to pending.
         console.error('[pyre-agent] shift sync after a partial apply failed:', error);
