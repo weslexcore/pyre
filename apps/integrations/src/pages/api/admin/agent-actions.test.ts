@@ -5,11 +5,14 @@ import { ROUTES } from './agent-actions';
 
 describe('ROUTES', () => {
   const routed = Object.entries(ROUTES).flatMap(([path, methods]) =>
-    Object.entries(methods).map(([method, handler]) => {
-      expect(typeof handler).toBe('function');
-      return `${method} ${path}`;
-    })
+    Object.keys(methods).map((method) => `${method} ${path}`)
   );
+
+  it('holds a handler for each method', () => {
+    for (const methods of Object.values(ROUTES)) {
+      for (const handler of Object.values(methods)) expect(typeof handler).toBe('function');
+    }
+  });
 
   it('has a handler for every call a stored proposal may hold', () => {
     const missing = [...ALLOWED_STEPS].filter((step) => !routed.includes(step));
