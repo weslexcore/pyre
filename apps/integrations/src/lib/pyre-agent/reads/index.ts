@@ -8,9 +8,12 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { campaignPerformanceRead, campaignsRead } from './campaigns';
 import { checklistRunsRead } from './checklists';
 import { emailStatsRead } from './email-stats';
+import { emailTemplatesRead } from './email-templates';
 import { findATimeRead } from './find-a-time';
 import { guestCheckinsRead, guestProfileRead, guestSessionsRead } from './guests';
+import { journeyRead, journeysRead } from './journeys';
 import { LOST_FOUND_READ } from './lost-found';
+import { newsletterRead, newslettersRead } from './newsletters';
 import { myNotificationsRead } from './notifications';
 import { scheduleLintRead } from './schedule-lint';
 import { SUGGESTIONS_READ } from './suggestions';
@@ -29,6 +32,11 @@ export const AGENT_READS: Record<string, AgentRead> = {
   campaigns: campaignsRead,
   campaign_performance: campaignPerformanceRead,
   email_stats: emailStatsRead,
+  journeys: journeysRead,
+  journey: journeyRead,
+  newsletters: newslettersRead,
+  newsletter: newsletterRead,
+  email_templates: emailTemplatesRead,
 };
 
 const READ_OPS = new Set(Object.keys(AGENT_READS));

@@ -120,8 +120,10 @@ never gets a shell.
   `get_guest_checkins` for who is in and whose time is up,
   `get_guest_profile`), lost & found (`get_lost_found`), the suggestions
   queue (`get_suggestions`), schedule lint (`get_schedule_lint`), find a time
-  (`find_a_time`), campaigns (`get_campaigns`, `get_campaign_performance`) and
-  email stats (`get_email_stats`). Each is one op on the integrations app's
+  (`find_a_time`), campaigns (`get_campaigns`, `get_campaign_performance`),
+  email stats (`get_email_stats`), journeys (`get_journeys`, `read_journey`),
+  newsletters (`get_newsletters`, `read_newsletter`) and the email templates
+  (`get_email_templates`). Each is one op on the integrations app's
   `POST /api/agent/pyre`, implemented in `lib/pyre-agent/reads/` there: every
   read declares the page grant it needs (`canRead`, the same check the
   dashboard page makes) and its own filters, so a call brings in only the

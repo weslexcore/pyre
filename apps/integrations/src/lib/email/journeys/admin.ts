@@ -20,6 +20,8 @@ import type { JourneyDefinition, StepContent } from './schema';
 export interface RenderedStep {
   subject: string;
   html: string;
+  /** The plain-text part, when asked for (Pyre Agent reads this, not the HTML). */
+  text?: string;
   /** Merge fields with no value and no fallback — the step would be skipped. */
   missing: string[];
   values: MergeValues;
@@ -39,7 +41,8 @@ export async function renderStep(
     memberId,
     memberEmail,
     stepKey,
-  }: { memberId?: number; memberEmail?: string; stepKey?: string } = {}
+    plainText = false,
+  }: { memberId?: number; memberEmail?: string; stepKey?: string; plainText?: boolean } = {}
 ): Promise<RenderedStep | { error: string }> {
   if (content.type === 'none') return { error: 'This step sends no email' };
 
@@ -79,9 +82,15 @@ export async function renderStep(
     stepKey,
     unsubscribeUrl: PREVIEW_UNSUBSCRIBE,
   };
+  const element = createElement(EMAIL_TEMPLATES.journey.Component, props);
+  const [html, text] = await Promise.all([
+    render(element),
+    plainText ? render(element, { plainText: true }) : undefined,
+  ]);
   return {
     subject: EMAIL_TEMPLATES.journey.subject(props),
-    html: await render(createElement(EMAIL_TEMPLATES.journey.Component, props)),
+    html,
+    ...(text !== undefined ? { text } : {}),
     missing,
     values,
   };

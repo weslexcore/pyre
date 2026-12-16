@@ -691,6 +691,61 @@ export default defineDynamic({
             return readArea(scopeOf(ctx), 'email_stats', input, ctx.abortSignal);
           },
         }),
+        get_journeys: defineTool({
+          description:
+            'The email journeys (/admin/journeys): every automated customer email sequence, one line each — status (live, on in test mode, off, archived), trigger (books a session, makes a purchase, joins the mailing list, matches an audience, added by hand), step count, the campaign its links report into, people active/completed/exited, and the last 30 days sent, delivered and clicked. For "what journeys do we have?", "is the welcome email on?", "which journey sends the most?". Then read_journey for one in full.',
+          inputSchema: z.object({
+            query: z.string().max(80).optional().describe('Name words or id to narrow the list.'),
+            includeArchived: z.boolean().optional().describe('Include archived journeys (default false).'),
+          }),
+          execute(input, ctx) {
+            return readArea(scopeOf(ctx), 'journeys', input, ctx.abortSignal);
+          },
+        }),
+        read_journey: defineTool({
+          description:
+            'One email journey in full (/admin/journeys/<id>): its trigger and conditions, each step (timing, subject, skip rules), its revision and whole definition (what suggest_journey_edit is made against), Momence tags it names that do not exist, and its funnel over 7, 30 or 90 days — entered, finished, left and turned away with reasons, and each step\'s sent, delivered, clicked, bounced and skipped. With stepKey, that step rendered as subject and plain text with sample merge values. Read it before describing or suggesting a change to a journey.',
+          inputSchema: z.object({
+            id: z.string().min(1).max(80).describe('The journey id, or its name words.'),
+            stepKey: z.string().max(60).optional().describe('Render this step as it would send.'),
+            days: z.union([z.literal(7), z.literal(30), z.literal(90)]).optional().describe('Funnel window (default 30).'),
+          }),
+          execute(input, ctx) {
+            return readArea(scopeOf(ctx), 'journey', input, ctx.abortSignal);
+          },
+        }),
+        get_newsletters: defineTool({
+          description:
+            'The newsletter issues (/admin/newsletters): each issue\'s subject, campaign slug, list (newsletter or volunteer), state (draft, scheduled, sending, sent, cancelled), and once it went out, how many were sent, suppressed and failed; plus how many people each list reaches. For "has the December newsletter gone out?", "how many people are on the mailing list?". Then read_newsletter for one issue.',
+          inputSchema: z.object({
+            status: z.enum(['draft', 'sending', 'sent', 'cancelled']).optional(),
+            limit: z.number().int().min(1).max(50).optional().describe('Max issues (default 12).'),
+          }),
+          execute(input, ctx) {
+            return readArea(scopeOf(ctx), 'newsletters', input, ctx.abortSignal);
+          },
+        }),
+        read_newsletter: defineTool({
+          description:
+            'One newsletter issue (/admin/newsletters/<id>): its content and updatedAt (what suggest_newsletter_edit is made against), its text as it renders, what would stop it being sent, and for an issue that went out, sent, delivered, clicked and bounced with rates. Site visits and signups from it are on get_campaign_performance under its campaign slug. Read it before describing or suggesting a change to an issue.',
+          inputSchema: z.object({
+            id: z.string().max(80).optional().describe('The issue id.'),
+            campaign: z.string().max(64).optional().describe('Or its campaign slug, e.g. newsletter-2026-12.'),
+          }),
+          execute(input, ctx) {
+            return readArea(scopeOf(ctx), 'newsletter', input, ctx.abortSignal);
+          },
+        }),
+        get_email_templates: defineTool({
+          description:
+            'The emails the app can send (/admin/email-templates): every template key, whether it is live or gated to the whitelist, and whether its words are in code or written on a dashboard page (journeys, newsletters, messages). With key, that template rendered from sample data as subject and plain text. For "what does the booking confirmation say?", "is the partner verified email live?". Code templates cannot be edited from the dashboard; a copy change to one is a developer task (a board card).',
+          inputSchema: z.object({
+            key: z.string().max(60).optional().describe('A template key from the list, e.g. confirmation.'),
+          }),
+          execute(input, ctx) {
+            return readArea(scopeOf(ctx), 'email_templates', input, ctx.abortSignal);
+          },
+        }),
         get_schedule_draft: defineTool({
           description:
             "The open schedule draft for one week (/admin/schedule): every draft item with its ref (assignment:…, shift:…, duty:…), day, shift, hours, person and duties as one line; the draft's rationale, uncovered-shift count and warnings; and inProgress when a draft or revision someone asked for is still being worked on. When there is no open draft, `last` says how the week's latest one ended (approved, discarded). Read it before describing a draft or proposing a confirmation. Only for people who manage the schedule.",

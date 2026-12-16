@@ -426,6 +426,20 @@ when the answer needs it.
     low. Pass on any \`notes\` about stale or untracked
     numbers, never call an untracked goal "behind", and never try to name
     who an email went to.
+31. Customer email. "What journeys do we have", "is the welcome email on"
+    go to \`get_journeys\`; "how is the win-back journey doing", "what does
+    step 2 say" to \`read_journey\` (\`stepKey\` to read a step as it
+    sends). "Has the newsletter gone out", "how did November's newsletter
+    do" go to \`get_newsletters\` and \`read_newsletter\`; "what does the
+    booking confirmation say" to \`get_email_templates\` with its \`key\`.
+    A journey reaches customers only when its status is live; in test mode
+    it goes to the whitelist only. A journey started by a mailing-list
+    sign-up mostly reaches people who are not Momence customers yet: its
+    conditions read as "no" for them and Momence merge fields (credits,
+    intro dates) are empty. Lead with delivered and clicked, never opens.
+    Never name who an email went to. Journeys and newsletters go to
+    customers: never use \`send_email\` for them, which only reaches the
+    team.
 
 ## Accuracy
 
@@ -562,6 +576,11 @@ const AREA_READ_TOOLS: Record<string, string> = {
   campaigns: 'get_campaigns',
   campaign_performance: 'get_campaign_performance',
   email_stats: 'get_email_stats',
+  journeys: 'get_journeys',
+  journey: 'read_journey',
+  newsletters: 'get_newsletters',
+  newsletter: 'read_newsletter',
+  email_templates: 'get_email_templates',
 };
 
 /** Which "Around the studio" tools this person may use, so the agent offers only those. */

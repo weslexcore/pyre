@@ -1,7 +1,8 @@
 // Pyre Agent's area reads: checklist runs, the asker's notifications, guests
 // (who's coming, check-ins, profiles), lost & found, the suggestions queue,
-// schedule lint, find a time, campaigns and their performance, and email
-// stats. Each is one op on the integrations app's /api/agent/pyre, called as
+// schedule lint, find a time, campaigns and their performance, email stats,
+// journeys, newsletters, and the email templates. Each is one op on the
+// integrations app's /api/agent/pyre, called as
 // the person in the conversation; that side owns the grant check, the
 // filters, and what each person may see (lib/pyre-agent/reads there). Every
 // read takes filters, so a call brings in only the slice the question needs.
@@ -27,6 +28,11 @@ export const AREA_READS = {
   campaigns: 'the Campaigns or Journeys page',
   campaign_performance: 'the Campaigns or Journeys page',
   email_stats: 'the Email Performance page (/admin/email)',
+  journeys: 'the Journeys page (/admin/journeys)',
+  journey: 'the Journeys page (/admin/journeys)',
+  newsletters: 'the Newsletters page (/admin/newsletters)',
+  newsletter: 'the Newsletters page (/admin/newsletters)',
+  email_templates: 'the Email Templates page (/admin/email-templates)',
 } as const;
 
 export type AreaRead = keyof typeof AREA_READS;
