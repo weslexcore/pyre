@@ -24,6 +24,7 @@
 
 import { useMemo, useState } from 'react';
 import { confirmAction } from '@/components/admin/ConfirmDialog';
+import { DetailHeader } from '@/components/admin/DetailHeader';
 import { formButtonClass } from '@/components/admin/ui';
 import { readError } from '@/lib/client/api';
 import { invalidateJson, useCachedJson } from '@/lib/client/cachedJson';
@@ -218,10 +219,16 @@ export function IncidentDetail({
           )}
         </div>
 
-        <h2 className="mt-2 text-xl font-primary-semibold text-[var(--pyre-creme)]">
-          {categoryLabel(incident.category)} — {areaLabel(incident.area)}
-        </h2>
-        {incident.area_detail && <p className="text-sm text-white/60">{incident.area_detail}</p>}
+        <DetailHeader
+          title={
+            <h2 className="mt-2 text-xl font-primary-semibold text-[var(--pyre-creme)]">
+              {categoryLabel(incident.category)} — {areaLabel(incident.area)}
+            </h2>
+          }
+          meta={
+            incident.area_detail && <p className="text-sm text-white/60">{incident.area_detail}</p>
+          }
+        />
 
         <dl className="mt-4 grid grid-cols-1 gap-x-6 gap-y-1.5 sm:grid-cols-2">
           <Row label="Occurred">{formatDateTime(incident.occurred_at)}</Row>

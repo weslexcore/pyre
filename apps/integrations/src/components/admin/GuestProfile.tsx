@@ -27,6 +27,7 @@ import { FIELD_LIMITS, groupFields, hasAnswer } from '@/lib/guests/types';
 import { actorLabel, type PeopleNames, sameActor } from '@/lib/sops/names';
 import { BackLink } from './BackLink';
 import { ConfirmDialog } from './ConfirmDialog';
+import { DetailHeader } from './DetailHeader';
 import { FieldRow, formatMonth, QuietBadge, StandingBadge } from './guestUi';
 import {
   cardClass,
@@ -269,18 +270,20 @@ export function GuestProfile({
     <div className="space-y-6">
       {/* Header: who this is, and the Momence facts at a glance. */}
       <div className={cardClass}>
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
+        <DetailHeader
+          title={
             <h2 className="truncate text-xl font-primary-semibold text-[var(--pyre-creme)]">
               {displayName}
             </h2>
+          }
+          meta={
             <p className="mt-0.5 truncate font-mono text-xs text-white/45">
               {displayEmail || 'No email on file'}
               {account?.phone ? ` · ${account.phone}` : ''}
             </p>
-          </div>
-          <BackLink href="/admin/guests">All guests</BackLink>
-        </div>
+          }
+          actions={<BackLink href="/admin/guests">All guests</BackLink>}
+        />
 
         <div className="mt-3 flex flex-wrap items-center gap-2">
           {momence.data && <StandingBadge standing={momence.data.standing} />}

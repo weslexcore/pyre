@@ -32,6 +32,7 @@ import { FIELD_LIMITS } from '@/lib/lost-found/validate';
 import { type PeopleNames, personName } from '@/lib/sops/names';
 import { BackLink } from './BackLink';
 import { ConfirmDialog } from './ConfirmDialog';
+import { DetailHeader } from './DetailHeader';
 import { type PersonResult, useGuestSearch } from './GuestSearch';
 import {
   cardClass,
@@ -387,14 +388,22 @@ export function LostFoundDetail({ itemId }: { itemId: string }) {
     <div className="mx-auto max-w-3xl space-y-8 pb-24">
       <BackLink href="/admin/lost-found">All items</BackLink>
 
-      <header className="space-y-2">
-        <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-xl font-primary-semibold text-[var(--pyre-creme)]">{item.title}</h1>
-          <LostFoundStatusBadge status={item.status} />
-        </div>
-        <p className="font-mono text-xs text-white/45">
-          {item.reference} · Found {formatDayAndTime(item.found_at)}
-        </p>
+      <header>
+        <DetailHeader
+          title={
+            <div className="flex flex-wrap items-center gap-3">
+              <h1 className="text-xl font-primary-semibold text-[var(--pyre-creme)]">
+                {item.title}
+              </h1>
+              <LostFoundStatusBadge status={item.status} />
+            </div>
+          }
+          meta={
+            <p className="mt-2 font-mono text-xs text-white/45">
+              {item.reference} · Found {formatDayAndTime(item.found_at)}
+            </p>
+          }
+        />
       </header>
 
       {notice && <p className="text-sm text-[var(--pyre-sage)]">{notice}</p>}

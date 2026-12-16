@@ -5,6 +5,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { confirmAction } from '@/components/admin/ConfirmDialog';
+import { DetailHeader } from '@/components/admin/DetailHeader';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
 import { InfoTip } from '@/components/admin/InfoTip';
 import { SopDiff } from '@/components/admin/SopDiff';
@@ -206,65 +207,64 @@ export function JourneyEditor({ journeyId }: { journeyId: string }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0 sm:flex-1">
-          <a
-            href="/admin/journeys"
-            className="font-mono text-xs uppercase tracking-wide text-white/40 hover:text-white/70"
-          >
-            All journeys
-          </a>
+      <DetailHeader
+        back={{ href: '/admin/journeys', label: 'All journeys' }}
+        title={
           <input
-            className="mt-1 block w-full bg-transparent text-xl font-semibold text-[var(--pyre-creme)] focus:outline-none"
+            className="block w-full bg-transparent text-xl font-semibold text-[var(--pyre-creme)] focus:outline-none"
             value={draft.name}
             onChange={(e) => setDraft({ ...draft, name: e.target.value })}
             aria-label="Journey name"
           />
+        }
+        meta={
           <p className="mt-0.5 text-xs text-white/50">
             {describeTrigger(draft.definition.trigger)} · {journey.stats.active} in it now ·{' '}
             {journey.stats.sent30d} emails in 30 days ·{' '}
             <span className="font-mono">{journey.id}</span> · revision {journey.revision}
           </p>
-        </div>
-        <div className="flex flex-col items-end gap-2">
-          <div className="flex items-center gap-3">
-            <span className="flex items-center gap-2 text-sm">
-              <Toggle
-                checked={journey.enabled}
-                disabled={flagBusy || journey.archived}
-                label={journey.enabled ? 'Pause journey' : 'Turn journey on'}
-                onChange={(enabled) => void setFlags({ enabled })}
-              />
-              {journey.enabled ? 'On' : 'Off'}
-              <InfoTip
-                label="on and off"
-                align="right"
-                text="On: people enter and get its emails. Off pauses it: nobody new enters, and people already in it wait where they are until it is back on."
-              />
-            </span>
-            <span className="flex items-center gap-2 text-sm">
-              <Toggle
-                checked={journey.testMode}
-                disabled={flagBusy}
-                label="Test mode"
-                onChange={(testMode) => void setFlags({ testMode })}
-              />
-              Test mode
-              <InfoTip
-                label="test mode"
-                align="right"
-                text="Only addresses on the email whitelist can enter or receive anything, so you can try the whole journey before customers see it. Turn it off to go live."
-              />
-            </span>
+        }
+        actions={
+          <div className="flex flex-col items-end gap-2">
+            <div className="flex items-center gap-3">
+              <span className="flex items-center gap-2 text-sm">
+                <Toggle
+                  checked={journey.enabled}
+                  disabled={flagBusy || journey.archived}
+                  label={journey.enabled ? 'Pause journey' : 'Turn journey on'}
+                  onChange={(enabled) => void setFlags({ enabled })}
+                />
+                {journey.enabled ? 'On' : 'Off'}
+                <InfoTip
+                  label="on and off"
+                  align="right"
+                  text="On: people enter and get its emails. Off pauses it: nobody new enters, and people already in it wait where they are until it is back on."
+                />
+              </span>
+              <span className="flex items-center gap-2 text-sm">
+                <Toggle
+                  checked={journey.testMode}
+                  disabled={flagBusy}
+                  label="Test mode"
+                  onChange={(testMode) => void setFlags({ testMode })}
+                />
+                Test mode
+                <InfoTip
+                  label="test mode"
+                  align="right"
+                  text="Only addresses on the email whitelist can enter or receive anything, so you can try the whole journey before customers see it. Turn it off to go live."
+                />
+              </span>
+            </div>
+            {journey.testMode && (
+              <p className="max-w-xs text-right text-[11px] text-white/40">
+                Only {data.whitelist.length ? data.whitelist.join(', ') : 'whitelisted addresses'}{' '}
+                can enter or receive.
+              </p>
+            )}
           </div>
-          {journey.testMode && (
-            <p className="max-w-xs text-right text-[11px] text-white/40">
-              Only {data.whitelist.length ? data.whitelist.join(', ') : 'whitelisted addresses'} can
-              enter or receive.
-            </p>
-          )}
-        </div>
-      </div>
+        }
+      />
 
       {!data.journeyTemplateLive && (
         <ErrorBanner>
