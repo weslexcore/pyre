@@ -166,9 +166,9 @@ const memberPerks: MemberPerksContent = {
     title: 'Not a member yet?',
     body: 'Partner perks come with an active Pyre membership.',
     cta: {
-      label: 'See memberships',
+      label: 'See the membership',
       href: '/unlimited?utm_source=perks&utm_medium=site&utm_campaign=member-perks',
-      ariaLabel: 'See Pyre memberships',
+      ariaLabel: 'See the Pyre unlimited membership',
     },
   },
   disclaimer:
