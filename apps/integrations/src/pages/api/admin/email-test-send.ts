@@ -8,11 +8,11 @@
 
 import { render } from '@react-email/components';
 import type { APIRoute } from 'astro';
-import { type ComponentType, createElement } from 'react';
 import { EMAIL_TEMPLATES } from '@/emails/registry';
-import type { EmailTemplateKey } from '@/emails/types';
+import type { EmailPropsByTemplate, EmailTemplateKey } from '@/emails/types';
 import { assertSameOrigin, requirePage } from '@/lib/auth/admin';
 import { getResend } from '@/lib/email/resend';
+import { composeEmail } from '@/lib/email/templates/render';
 import { json } from '@/lib/http/route';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -63,18 +63,14 @@ export const POST: APIRoute = async ({ cookies, request }) => {
 
   // The admin editor sends free-form JSON, so the per-template prop typing is
   // erased here (same as email-preview.ts); a bad prop surfaces as a 400 with
-  // the render error rather than a Resend failure.
-  const entry = EMAIL_TEMPLATES[template] as unknown as {
-    subject: (props: Record<string, unknown>) => string;
-    Component: ComponentType<Record<string, unknown>>;
-  };
-  const renderProps = props as Record<string, unknown>;
-
+  // the render error rather than a Resend failure. Composed as a send is: the
+  // saved words where the template has them.
   let html: string;
   let subject: string;
   try {
-    html = await render(createElement(entry.Component, renderProps));
-    subject = `[TEST] ${entry.subject(renderProps)}`;
+    const composed = await composeEmail(template, props as EmailPropsByTemplate[typeof template]);
+    html = composed.html ?? (await render(composed.react));
+    subject = `[TEST] ${composed.subject}`;
   } catch (error) {
     return json(
       { error: `Render failed: ${error instanceof Error ? error.message : String(error)}` },

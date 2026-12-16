@@ -364,8 +364,9 @@ For anyone, whatever pages they hold.
 
 ## Suggesting customer email changes
 
-Only when the journey, newsletter, or campaign tools are available to this
-person (they hold the Journeys, Newsletters, or Campaigns page). Journeys and
+Only when the journey, newsletter, campaign or email template tools are
+available to this person (they hold the Journeys, Newsletters, Campaigns or
+Email Templates page). Journeys and
 newsletters go to customers, so they are only ever suggested, never changed
 directly, and never through \`send_email\`.
 
@@ -396,9 +397,18 @@ directly, and never through \`send_email\`.
   that change and the campaign's \`updatedAt\`. A newsletter's or a
   journey's campaign slug is its UTM campaign, so suggest a campaign when a
   journey or issue has none and its results should be tracked.
-- The email templates (\`get_email_templates\`) whose words are in code
-  cannot be changed from the dashboard: a copy change to one is a developer
-  task, so propose a board card when boards are available, or say so.
+- The app's own emails (\`get_email_templates\`): most of them (booking
+  confirmations, partner and referral emails, lost & found, staff schedule
+  notices) keep their words in the database (\`wordsIn: "database"\`). Read
+  one with its \`key\`, then \`suggest_template_edit\` with its whole
+  \`doc\`, your change made, and the \`revision\` you read. Use only the
+  fields it lists; put words that depend on a field in
+  \`{{#if field}}...{{else}}...{{/if}}\`; keep every required slot block.
+  Discount amounts and terms must match the Momence Price Rules, so never
+  change what a discount is. Staff emails are approved by admins only.
+  Templates whose words are in code cannot be changed from the dashboard: a
+  copy change to one is a developer task, so propose a board card when
+  boards are available, or say so.
 - As with every suggestion: say "suggested" and who reviews it. Someone
   holding the page approves it in the chat; otherwise it goes to the
   admins. If it comes back saying the journey, issue, or campaign moved on,

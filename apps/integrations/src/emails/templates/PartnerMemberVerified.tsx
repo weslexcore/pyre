@@ -1,5 +1,6 @@
 import { Hr, Text } from '@react-email/components';
 import { COLORS, EmailLayout, heading, text } from '../components/EmailLayout';
+import type { EditableTemplate } from '../editable';
 import type { PartnerMemberVerifiedProps } from '../types';
 
 // To the partner's contacts: Pyre confirms one of its members holds an active
@@ -77,5 +78,19 @@ PartnerMemberVerified.PreviewProps = {
   memberPerk: '15% off',
   verifiedAt: '2026-11-24T17:00:00.000Z',
 } satisfies PartnerMemberVerifiedProps;
+
+/** Its words live in email_templates; this fills them in (see emails/editable). */
+export const partnerMemberVerifiedEditable: EditableTemplate<'partner-member-verified'> = {
+  values: (p) => ({
+    partnerName: p.partnerName,
+    memberName: p.memberName,
+    memberEmail: p.memberEmail,
+    membershipName: p.membershipName,
+    memberSince: p.memberSince ? formatDate(p.memberSince) : '',
+    validThrough: p.validThrough ? formatDate(p.validThrough) : '',
+    memberPerk: p.memberPerk,
+    verifiedAt: formatDate(p.verifiedAt),
+  }),
+};
 
 export default PartnerMemberVerified;

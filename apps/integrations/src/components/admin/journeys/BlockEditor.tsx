@@ -1,13 +1,15 @@
 // The email body editor for one journey step: subject, inbox preview line,
 // background, and an ordered list of blocks. Merge-field chips insert
-// {{field}} at the cursor of whichever field was focused last.
+// {{field}} at the cursor of whichever field was focused last. The coded
+// emails moved into the database (/admin/email-templates) use it too, with
+// their own fields, their slots (coded sections that can be moved but not
+// written), and links left untagged.
 
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { isTaggedHost, journeyLink, journeyLinkContent } from '@/emails/components/utm';
 import { uploadEmailImage } from '@/lib/client/emailMedia';
 import { MERGE_FIELD_KEYS, MERGE_FIELDS } from '@/lib/email/journeys/merge-fields';
 import {
-  type BlockContent,
   BUTTON_COLOR_KEYS,
   BUTTON_COLORS,
   BUTTON_STYLE_LABELS,
@@ -22,6 +24,7 @@ import {
   TEXT_ALIGNS,
   type TextAlign,
 } from '@/lib/email/journeys/schema';
+import type { SlotBlock } from '@/lib/email/templates/schema';
 import { Field, FieldLabel } from './Field';
 import {
   BLOCK_LABELS,
@@ -33,6 +36,37 @@ import {
 import { DragHandle, SortableList } from './Sortable';
 
 type Inserter = (token: string) => void;
+
+/** A block the editor holds: an email block, or a template's slot. */
+type EditorBlock = EmailBlock | SlotBlock;
+
+/** What the editor edits: a journey step's or newsletter's content, or a template's words. */
+interface EditableContent {
+  subject: string;
+  preview: string;
+  background: string;
+  logo?: string;
+  blocks: EditorBlock[];
+}
+
+export interface EditorMergeField {
+  key: string;
+  label: string;
+  sample?: string;
+}
+
+export interface EditorSlot {
+  name: string;
+  label: string;
+  description: string;
+  required: boolean;
+}
+
+const JOURNEY_MERGE_FIELDS: EditorMergeField[] = MERGE_FIELD_KEYS.map((key) => ({
+  key,
+  label: MERGE_FIELDS[key].label,
+  sample: MERGE_FIELDS[key].sample,
+}));
 
 const TIPS = {
   subject:
@@ -65,24 +99,43 @@ const BLOCK_HINTS: Record<EmailBlockType, string> = {
 
 const textareaClass = `${compactInputClass} w-full font-sans leading-relaxed`;
 
-export function BlockEditor({
+export function BlockEditor<C extends EditableContent>({
   content,
   onChange,
   campaign,
   stepKey,
   logoPicker = false,
+  mergeFields = JOURNEY_MERGE_FIELDS,
+  mergeTip = TIPS.mergeFields,
+  slots = [],
+  trackLinks = true,
+  autoBackground,
 }: {
-  content: BlockContent;
-  onChange: (next: BlockContent) => void;
+  content: C;
+  onChange: (next: C) => void;
   /** utm_campaign the links will carry. */
   campaign: string;
   stepKey: string;
   /** Offer a choice of header logo (journey and newsletter emails). */
   logoPicker?: boolean;
+  /** The fields the chips insert; the journey merge fields unless given. */
+  mergeFields?: readonly EditorMergeField[];
+  mergeTip?: string;
+  /** Coded sections this email can place (template emails). */
+  slots?: readonly EditorSlot[];
+  /** Links are tagged for attribution (journeys, newsletters); templates keep theirs as given. */
+  trackLinks?: boolean;
+  /** Offer "set by the email" as the background, described by this. */
+  autoBackground?: string;
 }) {
-  const tracked = (label: string, url: string) => (
-    <TrackedLink url={url} label={label} campaign={campaign} stepKey={stepKey} />
-  );
+  const tracked = (label: string, url: string) =>
+    trackLinks ? (
+      <TrackedLink url={url} label={label} campaign={campaign} stepKey={stepKey} />
+    ) : null;
+  const slotMeta = (name: string) => slots.find((s) => s.name === name);
+  const blockLabel = (block: EditorBlock) =>
+    block.type === 'slot' ? (slotMeta(block.name)?.label ?? block.name) : BLOCK_LABELS[block.type];
+  const placedSlots = new Set(content.blocks.flatMap((b) => (b.type === 'slot' ? [b.name] : [])));
   // The last-focused field's insert function, for the merge-field chips.
   const inserter = useRef<Inserter | null>(null);
 
@@ -96,8 +149,8 @@ export function BlockEditor({
   }
   blockIds.current.length = content.blocks.length;
 
-  const setBlocks = (blocks: EmailBlock[]) => onChange({ ...content, blocks });
-  const updateBlock = (index: number, block: EmailBlock) =>
+  const setBlocks = (blocks: EditorBlock[]) => onChange({ ...content, blocks } as C);
+  const updateBlock = (index: number, block: EditorBlock) =>
     setBlocks(content.blocks.map((b, i) => (i === index ? block : b)));
   const removeBlock = (index: number) => {
     blockIds.current.splice(index, 1);
@@ -130,13 +183,14 @@ export function BlockEditor({
           <input
             className={`${compactInputClass} w-full`}
             placeholder="e.g. How was your first session, {{firstName|friend}}?"
-            {...field(content.subject, (subject) => onChange({ ...content, subject }))}
+            {...field(content.subject, (subject) => onChange({ ...content, subject } as C))}
           />
         </Field>
         <Field label="Background" tip={TIPS.background}>
           <BackgroundPicker
             value={content.background}
-            onChange={(background) => onChange({ ...content, background })}
+            autoBackground={autoBackground}
+            onChange={(background) => onChange({ ...content, background } as C)}
           />
         </Field>
       </div>
@@ -144,7 +198,7 @@ export function BlockEditor({
         <Field label="Logo" tip={TIPS.logo}>
           <LogoPicker
             value={content.logo ?? 'pyre'}
-            onChange={(logo) => onChange({ ...content, logo })}
+            onChange={(logo) => onChange({ ...content, logo } as C)}
           />
         </Field>
       )}
@@ -152,21 +206,21 @@ export function BlockEditor({
         <input
           className={`${compactInputClass} w-full`}
           placeholder="The grey text after the subject in most inboxes"
-          {...field(content.preview, (preview) => onChange({ ...content, preview }))}
+          {...field(content.preview, (preview) => onChange({ ...content, preview } as C))}
         />
       </Field>
 
       <div className="rounded border border-white/10 bg-white/[0.02] p-3">
-        <FieldLabel label="Personalize" tip={TIPS.mergeFields} />
+        <FieldLabel label="Personalize" tip={mergeTip} />
         <p className="-mt-0.5 mb-1.5 text-xs text-white/45">
           Click a field to insert it where your cursor is.
         </p>
         <div className="flex flex-wrap gap-1">
-          {MERGE_FIELD_KEYS.map((key) => (
+          {mergeFields.map(({ key, label, sample }) => (
             <button
               key={key}
               type="button"
-              title={`${MERGE_FIELDS[key].label} - e.g. ${MERGE_FIELDS[key].sample}`}
+              title={sample ? `${label} - e.g. ${sample}` : label}
               className="rounded border border-white/10 bg-white/5 px-1.5 py-0.5 font-mono text-[11px] text-white/70 hover:border-white/30"
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => inserter.current?.(`{{${key}}}`)}
@@ -187,7 +241,7 @@ export function BlockEditor({
         <SortableList
           items={items}
           getId={(item) => item.id}
-          getLabel={(item) => BLOCK_LABELS[item.block.type]}
+          getLabel={(item) => blockLabel(item.block)}
           onReorder={(next) => {
             blockIds.current = next.map((item) => item.id);
             setBlocks(next.map((item) => item.block));
@@ -200,21 +254,33 @@ export function BlockEditor({
             >
               <div className="mb-1.5 flex items-center justify-between gap-2">
                 <span className="flex items-center gap-1">
-                  <DragHandle drag={drag} label={BLOCK_LABELS[item.block.type]} />
+                  <DragHandle drag={drag} label={blockLabel(item.block)} />
                   <span className="text-xs font-medium text-white/70">
-                    {BLOCK_LABELS[item.block.type]}
+                    {blockLabel(item.block)}
                   </span>
                 </span>
-                <button type="button" className={buttonClass} onClick={() => removeBlock(i)}>
-                  Remove
-                </button>
+                {item.block.type === 'slot' && slotMeta(item.block.name)?.required ? (
+                  <span className="text-[11px] text-white/40">Can be moved, not removed</span>
+                ) : (
+                  <button type="button" className={buttonClass} onClick={() => removeBlock(i)}>
+                    Remove
+                  </button>
+                )}
               </div>
-              <BlockFields
-                block={item.block}
-                onChange={(b) => updateBlock(i, b)}
-                field={field}
-                tracked={tracked}
-              />
+              {item.block.type === 'slot' ? (
+                <p className="rounded border border-dashed border-white/15 px-2 py-1.5 text-xs text-white/50">
+                  {slotMeta(item.block.name)?.description ??
+                    'A section this email no longer has: remove it.'}{' '}
+                  Drawn from the email's own data; its words are not edited here.
+                </p>
+              ) : (
+                <BlockFields
+                  block={item.block}
+                  onChange={(b) => updateBlock(i, b)}
+                  field={field}
+                  tracked={tracked}
+                />
+              )}
             </div>
           )}
         </SortableList>
@@ -234,6 +300,19 @@ export function BlockEditor({
               + {BLOCK_LABELS[type]}
             </button>
           ))}
+          {slots
+            .filter((slot) => !placedSlots.has(slot.name))
+            .map((slot) => (
+              <button
+                key={slot.name}
+                type="button"
+                className={buttonClass}
+                title={slot.description}
+                onClick={() => setBlocks([...content.blocks, { type: 'slot', name: slot.name }])}
+              >
+                + {slot.label}
+              </button>
+            ))}
         </div>
       </div>
     </div>
@@ -500,19 +579,24 @@ function UploadButton({ label, onUploaded }: { label: string; onUploaded: (url: 
 function BackgroundPicker({
   value,
   onChange,
+  autoBackground,
 }: {
   value: string;
   onChange: (background: string) => void;
+  /** Offer "set by the email" (stored as "auto"), described by this. */
+  autoBackground?: string;
 }) {
+  const auto = value === 'auto';
   const preset = isBackgroundPreset(value);
   const [choosingOwn, setChoosingOwn] = useState(false);
-  const own = !preset || choosingOwn;
+  const own = (!preset && !auto) || choosingOwn;
   return (
     <div className="flex flex-col gap-1.5">
       <select
         className={`${compactSelectClass} w-full`}
         aria-label="Background"
         value={own ? 'own' : value}
+        title={auto ? autoBackground : undefined}
         onChange={(e) => {
           if (e.target.value === 'own') {
             setChoosingOwn(true);
@@ -522,6 +606,7 @@ function BackgroundPicker({
           }
         }}
       >
+        {(autoBackground || auto) && <option value="auto">Set by the email</option>}
         {EMAIL_BACKGROUNDS.map((bg) => (
           <option key={bg} value={bg}>
             {BACKGROUND_LABELS[bg]}
@@ -531,7 +616,7 @@ function BackgroundPicker({
       </select>
       {own && (
         <div className="flex items-center gap-2">
-          {!preset && (
+          {!preset && !auto && (
             <img
               src={value}
               alt="Your background"

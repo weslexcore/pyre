@@ -1,5 +1,6 @@
 import { Button, Text } from '@react-email/components';
 import { button, EmailLayout, heading, text } from '../components/EmailLayout';
+import { type EditableTemplate, str } from '../editable';
 import type { PartnerMemberConfirmProps } from '../types';
 
 // To a Pyre member who asked, on /perks, for us to vouch for them at a
@@ -41,5 +42,15 @@ PartnerMemberConfirm.PreviewProps = {
   confirmUrl: 'https://pyre-integrations.vercel.app/api/partner/member-confirm?token=preview',
   expiresDays: 2,
 } satisfies PartnerMemberConfirmProps;
+
+/** Its words live in email_templates; this fills them in (see emails/editable). */
+export const partnerMemberConfirmEditable: EditableTemplate<'partner-member-confirm'> = {
+  values: (p) => ({
+    partnerName: p.partnerName,
+    memberPerk: p.memberPerk,
+    confirmUrl: p.confirmUrl,
+    expiresDays: str(p.expiresDays),
+  }),
+};
 
 export default PartnerMemberConfirm;

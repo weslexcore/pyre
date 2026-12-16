@@ -1,5 +1,6 @@
 import { Button, Hr, Link, Text } from '@react-email/components';
 import { button, COLORS, EmailLayout, heading, text } from '../components/EmailLayout';
+import { type EditableTemplate, str, yes } from '../editable';
 import type {
   WeeklyDutyItem,
   WeeklyShiftItem,
@@ -139,6 +140,47 @@ function DutyRow({ duty }: { duty: WeeklyDutyItem }) {
   );
 }
 
+/** Each shift, then the off-shift duties, between two rules. The slot "shifts". */
+function ShiftsSection({
+  shifts,
+  offShiftDuties = [],
+}: Pick<WeeklyShiftsProps, 'shifts' | 'offShiftDuties'>) {
+  return (
+    <>
+      <Hr style={{ borderColor: COLORS.sky, margin: '4px 0 16px' }} />
+      {shifts.map((shift, i) => (
+        <div key={shift.shiftUrl} style={{ margin: i === 0 ? '0 0 14px' : '14px 0' }}>
+          <ShiftRow shift={shift} />
+        </div>
+      ))}
+      {offShiftDuties.length > 0 && (
+        <>
+          {shifts.length > 0 && <Hr style={{ borderColor: COLORS.sky, margin: '16px 0' }} />}
+          <Text style={sectionLabel}>Off-shift duties</Text>
+          {offShiftDuties.map((duty) => (
+            <div key={`${duty.dayLabel}-${duty.dutyLabel}`} style={{ margin: '10px 0' }}>
+              <DutyRow duty={duty} />
+            </div>
+          ))}
+        </>
+      )}
+      <Hr style={{ borderColor: COLORS.sky, margin: '16px 0 20px' }} />
+    </>
+  );
+}
+
+/** The two time-off windows. The slot "time-off". */
+function TimeOffSection({ timeOff }: Pick<WeeklyShiftsProps, 'timeOff'>) {
+  return (
+    <>
+      <div style={{ margin: '0 0 16px' }}>
+        <TimeOffWindowBlock title="Schedule set" window={timeOff.confirmed} />
+      </div>
+      <TimeOffWindowBlock title="Scheduled next" window={timeOff.upcoming} />
+    </>
+  );
+}
+
 export function WeeklyShifts({
   firstName,
   weekLabel,
@@ -175,24 +217,7 @@ export function WeeklyShifts({
         </Text>
       )}
 
-      <Hr style={{ borderColor: COLORS.sky, margin: '4px 0 16px' }} />
-      {shifts.map((shift, i) => (
-        <div key={shift.shiftUrl} style={{ margin: i === 0 ? '0 0 14px' : '14px 0' }}>
-          <ShiftRow shift={shift} />
-        </div>
-      ))}
-      {dutyCount > 0 && (
-        <>
-          {shiftCount > 0 && <Hr style={{ borderColor: COLORS.sky, margin: '16px 0' }} />}
-          <Text style={sectionLabel}>Off-shift duties</Text>
-          {offShiftDuties.map((duty) => (
-            <div key={`${duty.dayLabel}-${duty.dutyLabel}`} style={{ margin: '10px 0' }}>
-              <DutyRow duty={duty} />
-            </div>
-          ))}
-        </>
-      )}
-      <Hr style={{ borderColor: COLORS.sky, margin: '16px 0 20px' }} />
+      <ShiftsSection shifts={shifts} offShiftDuties={offShiftDuties} />
 
       <Button style={button} href={scheduleUrl}>
         See the full schedule
@@ -204,10 +229,7 @@ export function WeeklyShifts({
 
       <Hr style={{ borderColor: COLORS.sky, margin: '4px 0 16px' }} />
       <Text style={{ ...heading, fontSize: '18px', lineHeight: '26px' }}>Your time off</Text>
-      <div style={{ margin: '0 0 16px' }}>
-        <TimeOffWindowBlock title="Schedule set" window={timeOff.confirmed} />
-      </div>
-      <TimeOffWindowBlock title="Scheduled next" window={timeOff.upcoming} />
+      <TimeOffSection timeOff={timeOff} />
       <Text style={{ ...text, margin: '16px 0' }}>
         The schedule for {timeOff.upcoming.rangeLabel} gets set next. If you'll be away any of those
         days and it isn't listed above, add it now so we plan around it.
@@ -273,5 +295,29 @@ WeeklyShifts.PreviewProps = {
   },
   availabilityUrl: 'https://pyre-integrations.vercel.app/admin/schedule/availability',
 } satisfies WeeklyShiftsProps;
+
+/** Its words live in email_templates; this fills them in (see emails/editable). */
+export const weeklyShiftsEditable: EditableTemplate<'weekly-shifts'> = {
+  values: (p) => {
+    const dutyCount = p.offShiftDuties?.length ?? 0;
+    return {
+      firstName: p.firstName,
+      weekLabel: p.weekLabel,
+      totalHours: p.totalHours,
+      shiftCount: str(p.shifts.length),
+      shiftIsOne: yes(p.shifts.length === 1),
+      dutyCount: str(dutyCount),
+      dutyIsOne: yes(dutyCount === 1),
+      scheduleUrl: p.scheduleUrl,
+      availabilityUrl: p.availabilityUrl,
+      confirmedRangeLabel: p.timeOff.confirmed.rangeLabel,
+      upcomingRangeLabel: p.timeOff.upcoming.rangeLabel,
+    };
+  },
+  slots: {
+    shifts: (p) => <ShiftsSection shifts={p.shifts} offShiftDuties={p.offShiftDuties} />,
+    'time-off': (p) => <TimeOffSection timeOff={p.timeOff} />,
+  },
+};
 
 export default WeeklyShifts;

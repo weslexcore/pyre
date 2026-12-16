@@ -1,5 +1,6 @@
 import { Button, Text } from '@react-email/components';
 import { button, EmailLayout, heading, text } from '../components/EmailLayout';
+import type { EditableTemplate } from '../editable';
 import type { ReferralRewardEarnedProps } from '../types';
 
 // To the referrer when a friend they referred completes their first booking:
@@ -33,5 +34,14 @@ ReferralRewardEarned.PreviewProps = {
   friendFirstName: 'Jane',
   bookUrl: 'https://pyresauna.com/events?utm_source=referral-reward&utm_medium=referral',
 } satisfies ReferralRewardEarnedProps;
+
+/** Its words live in email_templates; this fills them in (see emails/editable). */
+export const referralRewardEarnedEditable: EditableTemplate<'referral-reward-earned'> = {
+  values: (p) => ({
+    firstName: p.firstName,
+    friendFirstName: p.friendFirstName,
+    bookUrl: p.bookUrl,
+  }),
+};
 
 export default ReferralRewardEarned;

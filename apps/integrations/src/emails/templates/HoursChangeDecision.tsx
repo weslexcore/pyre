@@ -1,5 +1,6 @@
 import { Button, Text } from '@react-email/components';
 import { button, EmailLayout, heading, text } from '../components/EmailLayout';
+import { type EditableTemplate, str, yes } from '../editable';
 import type { HoursChangeDecisionProps } from '../types';
 
 // To the employee when a manager decides their ask to change their own hours
@@ -55,5 +56,19 @@ HoursChangeDecision.PreviewProps = {
   timeLabel: '2:30p–9:30p',
   scheduleUrl: 'https://pyre-integrations.vercel.app/admin/schedule',
 } satisfies HoursChangeDecisionProps;
+
+/** Its words live in email_templates; this fills them in (see emails/editable). */
+export const hoursChangeDecisionEditable: EditableTemplate<'hours-change-decision'> = {
+  values: (p) => ({
+    firstName: p.firstName,
+    approved: yes(p.decision === 'approved'),
+    shiftLabel: p.shiftLabel,
+    dateLabel: p.dateLabel,
+    timeLabel: p.timeLabel,
+    scheduleUrl: p.scheduleUrl,
+    fromTimeLabel: p.fromTimeLabel,
+    reasonNote: str(p.reasonNote),
+  }),
+};
 
 export default HoursChangeDecision;

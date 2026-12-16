@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { isEditableTemplateKey, templateHref } from '@/lib/email/templates/catalog';
 
 // Email template browser island (/admin/email-templates). Lists every
 // registered template, lets the admin edit the props JSON, and renders through
@@ -449,6 +450,14 @@ export function EmailTemplatePreview({
                   >
                     {gateBusy === option.key ? '…' : state.live ? 'live' : 'gated'}
                   </button>
+                  {isEditableTemplateKey(option.key) && (
+                    <a
+                      href={templateHref(option.key)}
+                      className="ml-3 font-mono text-[10px] uppercase tracking-wide text-white/50 underline hover:text-white"
+                    >
+                      Edit words
+                    </a>
+                  )}
                 </li>
               );
             })}

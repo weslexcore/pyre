@@ -1,9 +1,32 @@
 // Pyre Agent's email template read: the /admin/email-templates grant, the
 // list with live state and where each template's words are written, and one
-// template rendered from its sample props (a real render).
+// template rendered from its sample props (a real render) — from the stored
+// words, with their revision and fields, for a template kept in the database.
 
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { parseTemplateDoc } from '@/lib/email/templates/schema';
 import { emailTemplatesRead, readEmailTemplates } from './email-templates';
+
+/** The partner-verified row the migration seeds, as the store would load it. */
+function seededPartnerVerified() {
+  const dir = join(__dirname, '../../../../../supabase/migrations');
+  const file = readdirSync(dir).find((f) => f.endsWith('_email_templates.sql'));
+  if (!file) throw new Error('email_templates migration not found');
+  const sql = readFileSync(join(dir, file), 'utf8');
+  const rows = JSON.parse(sql.split('$seed$')[1] ?? '[]') as Array<Record<string, unknown>>;
+  const row = rows.find((r) => r.key === 'partner-verified');
+  const parsed = parseTemplateDoc('partner-verified', row);
+  if (!parsed.ok) throw new Error(parsed.issues.join('; '));
+  return {
+    key: 'partner-verified',
+    doc: parsed.doc,
+    revision: 3,
+    updatedAt: '2026-12-16T00:00:00Z',
+    updatedBy: null,
+  };
+}
 
 const READER = {
   email: 'me@pyresauna.com',
@@ -30,10 +53,14 @@ describe('email template read', () => {
         render: async () => ({ subject: '', text: '' }),
       }
     )) as { templates: Array<Record<string, unknown>> };
-    expect(out.templates.find((t) => t.key === 'confirmation')).toEqual({
+    expect(out.templates.find((t) => t.key === 'confirmation')).toMatchObject({
       key: 'confirmation',
       live: true,
-      wordsIn: 'code',
+      wordsIn: 'database',
+      editable: true,
+    });
+    expect(out.templates.find((t) => t.key === 'admin-message')).toMatchObject({
+      wordsWrittenOn: expect.stringMatching(/messages/),
     });
     expect(out.templates.find((t) => t.key === 'journey')).toMatchObject({
       live: false,
@@ -42,20 +69,37 @@ describe('email template read', () => {
     expect(JSON.stringify(out)).not.toMatch(/whitelist":\s*\[/);
   });
 
-  it('renders one template from its sample props as subject and text', async () => {
+  it('renders one template from its stored words, with their revision and fields', async () => {
     const out = (await readEmailTemplates(
       DB,
       READER,
       { key: 'partner-verified' },
-      {
-        gate,
-        render: (await import('./email-templates')).defaultTemplateRenderer,
-      }
+      { gate, load: async () => seededPartnerVerified() }
     )) as Record<string, unknown>;
-    expect(out).toMatchObject({ key: 'partner-verified', live: false, wordsIn: 'code' });
+    expect(out).toMatchObject({
+      key: 'partner-verified',
+      live: false,
+      wordsIn: 'database',
+      revision: 3,
+      doc: { subject: expect.any(String) },
+      fields: expect.objectContaining({ partnerName: expect.any(String) }),
+    });
+    expect(String(out.notes)).toMatch(/suggest_template_edit/);
     expect(String(out.subject)).toMatch(/verified/i);
     expect(String(out.text)).toMatch(/BFT Carytown/);
     expect(String(out.text)).not.toMatch(/<[a-z]+[\s>]/i);
+  });
+
+  it('falls back to the code version, and says so, when there are no stored words', async () => {
+    const out = (await readEmailTemplates(
+      DB,
+      READER,
+      { key: 'partner-verified' },
+      { gate, load: async () => null }
+    )) as Record<string, unknown>;
+    expect(out).toMatchObject({ wordsIn: 'code', editable: false });
+    expect(String(out.text)).toMatch(/BFT Carytown/);
+    expect(out).not.toHaveProperty('revision');
   });
 
   it('refuses an unknown key with the list', async () => {

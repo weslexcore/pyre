@@ -1,10 +1,9 @@
-import { createElement } from 'react';
-import { EMAIL_TEMPLATES } from '@/emails/registry';
 import type { EmailPropsByTemplate, EmailTemplateKey } from '@/emails/types';
 import { getEmailGate } from './dev-mode';
 import { getResend } from './resend';
 import { attachResendId, claimSend, recordSend, releaseSend } from './send-log';
 import { isSuppressed } from './suppression';
+import { composeEmail } from './templates/render';
 import { buildUnsubscribeUrl } from './unsubscribe-token';
 
 export type SendResult =
@@ -101,8 +100,12 @@ export async function sendTemplate<K extends EmailTemplateKey>({
   const ccList = cc == null ? [] : Array.isArray(cc) ? cc : [cc];
   const effectiveCc = devGated ? ccList.filter((addr) => emailGate.isAllowed(addr)) : ccList;
 
-  const entry = EMAIL_TEMPLATES[template];
-  const subject = entry.subject(props);
+  // The words: the template's email_templates row (edited on
+  // /admin/email-templates), else its code component — see composeEmail.
+  // Composed after the marketing unsubscribe link is known, below; the
+  // subject is needed now for the send log.
+  let composed = await composeEmail(template, props);
+  const subject = composed.subject;
 
   const logEntry = {
     email: to,
@@ -157,9 +160,12 @@ export async function sendTemplate<K extends EmailTemplateKey>({
 
   // Marketing templates declare unsubscribeUrl in their props; injecting it here
   // means no call site can forget it. Harmless extra prop for transactional.
-  const renderProps = unsubscribeUrl
-    ? ({ ...props, unsubscribeUrl } as EmailPropsByTemplate[K])
-    : props;
+  if (unsubscribeUrl) {
+    composed = await composeEmail(template, {
+      ...props,
+      unsubscribeUrl,
+    } as EmailPropsByTemplate[K]);
+  }
 
   const tags = [
     { name: 'template', value: template },
@@ -176,7 +182,9 @@ export async function sendTemplate<K extends EmailTemplateKey>({
       ...(effectiveCc.length > 0 && { cc: effectiveCc }),
       ...(replyTo && { replyTo }),
       subject,
-      react: createElement(entry.Component, renderProps),
+      ...(composed.html
+        ? { html: composed.html, ...(composed.text && { text: composed.text }) }
+        : { react: composed.react }),
       ...(Object.keys(headers).length > 0 && { headers }),
       tags,
     });

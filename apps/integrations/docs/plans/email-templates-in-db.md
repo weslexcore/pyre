@@ -1,6 +1,30 @@
 # Plan: move the coded email templates into the database
 
-Status: planned, not started (written 2026-12-16).
+Status: built 2026-12-16 (steps 1-7). Step 8, deleting the old components, is
+still to do. Migration `20261216170919_email_templates.sql` (tables, seed,
+suggestion kind) applies on merge.
+
+What was built, where it differs from the plan below:
+
+- `src/lib/email/templates/`: the catalog (each template's label, group,
+  fields and slots), the doc schema and its checks, the conditionals, the
+  store (30-second cache, compare-and-swap saves), and the renderer.
+  `composeEmail()` pre-renders the stored words and falls back to the code
+  component on any load, parse or render error. It logs
+  `[Email] template fallback` when it does.
+- Conditional copy uses `{{#if field}}...{{else}}...{{/if}}`, which can be
+  nested, so one subject field covers both the conditional and the plain
+  case. Yes/no props are `flag` fields, set when true.
+- Filled values never meet the Markdown parser: they are held as
+  placeholders and put back after parsing, so a staff note or an email
+  address reads as written and is never turned into a link.
+- Templates keep their links as given: no UTM tagging.
+- Staff templates are saved, and their suggestions approved, by admins only
+  (`canEditTemplate`).
+- Price Rule warnings are shown on the five partner and referral templates.
+- `seed.test.tsx` renders every seeded row, and 27 variants that cover each
+  branch, against the old components. It compares the subject, the plain
+  text and every link address.
 
 ## Why
 

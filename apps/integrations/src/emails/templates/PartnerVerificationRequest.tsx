@@ -1,5 +1,6 @@
 import { Button, Hr, Link, Text } from '@react-email/components';
 import { button, COLORS, EmailLayout, heading, text } from '../components/EmailLayout';
+import { type EditableTemplate, str, yes } from '../editable';
 import type { PartnerVerificationRequestProps } from '../types';
 
 // To the partner's contact: one click confirms or denies a customer's claimed
@@ -92,5 +93,22 @@ PartnerVerificationRequest.PreviewProps = {
   expiresDays: 14,
   otherRecipientCount: 2,
 } satisfies PartnerVerificationRequestProps;
+
+/** Its words live in email_templates; this fills them in (see emails/editable). */
+export const partnerVerificationRequestEditable: EditableTemplate<'partner-verification-request'> =
+  {
+    values: (p) => ({
+      partnerName: p.partnerName,
+      customerName: p.customerName,
+      customerEmail: p.customerEmail,
+      customerPhone: str(p.customerPhone),
+      partnerMemberEmail: str(p.partnerMemberEmail),
+      confirmUrl: p.confirmUrl,
+      denyUrl: p.denyUrl,
+      expiresDays: str(p.expiresDays),
+      otherRecipientCount: str(p.otherRecipientCount ?? 0),
+      otherRecipientIsOne: yes(p.otherRecipientCount === 1),
+    }),
+  };
 
 export default PartnerVerificationRequest;

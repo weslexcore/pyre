@@ -1,13 +1,14 @@
 // Renders a registered email template to HTML for the admin template browser
-// (/admin/email-templates). Admin-gated and side-effect free: it renders the
-// exact registry components sendTemplate() sends, but never touches Resend or
-// the send log.
+// (/admin/email-templates). Admin-gated and side-effect free: it composes the
+// email exactly as sendTemplate() does — the saved words from email_templates
+// where the template has them, else its code component — but never touches
+// Resend or the send log.
 
 import { render } from '@react-email/components';
 import type { APIRoute } from 'astro';
-import { type ComponentType, createElement } from 'react';
 import { EMAIL_TEMPLATES } from '@/emails/registry';
-import type { EmailTemplateKey } from '@/emails/types';
+import type { EmailPropsByTemplate, EmailTemplateKey } from '@/emails/types';
+import { composeEmail } from '@/lib/email/templates/render';
 import { gateMutation, json, readJsonBody } from '@/lib/http/route';
 
 function isTemplateKey(value: unknown): value is EmailTemplateKey {
@@ -32,17 +33,18 @@ export const POST: APIRoute = async ({ cookies, request }) => {
 
   // The admin editor sends free-form JSON, so the per-template prop typing is
   // erased here; the render try/catch below is the shape check (a bad prop
-  // surfaces as a 400 with the render error message).
-  const entry = EMAIL_TEMPLATES[template] as unknown as {
-    subject: (props: Record<string, unknown>) => string;
-    Component: ComponentType<Record<string, unknown>>;
-  };
-  const renderProps = props as Record<string, unknown>;
-
+  // surfaces as a 400 with the render error message). Props the saved words
+  // can't be filled from fall back to the code version, as a send would;
+  // `source` says which it was.
   try {
-    const html = await render(createElement(entry.Component, renderProps));
-    const subject = entry.subject(renderProps);
-    return json({ html, subject });
+    const composed = await composeEmail(template, props as EmailPropsByTemplate[typeof template]);
+    const html = composed.html ?? (await render(composed.react));
+    return json({
+      html,
+      subject: composed.subject,
+      source: composed.source,
+      revision: composed.revision ?? null,
+    });
   } catch (error) {
     return json(
       {

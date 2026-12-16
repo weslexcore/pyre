@@ -61,6 +61,30 @@ export interface JourneyRevisionRow {
   created_at: string;
 }
 
+/** A coded email's words (lib/email/templates); `content` is validated by the app. */
+export interface EmailTemplateRow {
+  key: string;
+  subject: string;
+  preheader: string;
+  content: unknown;
+  revision: number;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface EmailTemplateRevisionRow {
+  id: string;
+  template_key: string;
+  revision: number;
+  subject: string;
+  preheader: string;
+  content: unknown;
+  edited_by: string | null;
+  note: string | null;
+  created_at: string;
+}
+
 export interface EmailSendRow {
   id: string;
   email: string;
@@ -547,7 +571,8 @@ export type AgentSuggestionKind =
   | 'newsletter.create'
   | 'newsletter.edit'
   | 'campaign.create'
-  | 'campaign.edit';
+  | 'campaign.edit'
+  | 'email_template.edit';
 export type AgentSuggestionStatus =
   | 'pending'
   | 'applying'
@@ -638,8 +663,9 @@ export interface AgentSuggestionRow {
     | 'journey'
     | 'newsletter'
     | 'utm_campaign'
+    | 'email_template'
     | null;
-  /** A uuid for most target types; a journey id or a Redis campaign id for the email kinds. */
+  /** A uuid for most target types; a journey id, a Redis campaign id or a template key for the email kinds. */
   target_id: string | null;
   result_type:
     | 'board_card'
@@ -653,8 +679,9 @@ export interface AgentSuggestionRow {
     | 'journey'
     | 'newsletter'
     | 'utm_campaign'
+    | 'email_template'
     | null;
-  /** A uuid for most result types; a journey id or a Redis campaign id for the email kinds. */
+  /** A uuid for most result types; a journey id, a Redis campaign id or a template key for the email kinds. */
   result_id: string | null;
   applied_payload: Record<string, unknown> | null;
   decided_by: string | null;

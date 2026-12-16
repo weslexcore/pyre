@@ -1,5 +1,6 @@
 import { Button, Text } from '@react-email/components';
 import { button, EmailLayout, heading, text } from '../components/EmailLayout';
+import { type EditableTemplate, str } from '../editable';
 import type { SubClaimedNoticeProps } from '../types';
 
 // To every admin when someone takes a requested sub: the swap already
@@ -45,5 +46,18 @@ SubClaimedNotice.PreviewProps = {
   timeLabel: '2:30p–8:30p',
   scheduleUrl: 'https://pyre-integrations.vercel.app/admin/schedule',
 } satisfies SubClaimedNoticeProps;
+
+/** Its words live in email_templates; this fills them in (see emails/editable). */
+export const subClaimedNoticeEditable: EditableTemplate<'sub-claimed-notice'> = {
+  values: (p) => ({
+    takerName: p.takerName,
+    requesterName: p.requesterName,
+    shiftLabel: p.shiftLabel,
+    dateLabel: p.dateLabel,
+    timeLabel: p.timeLabel,
+    scheduleUrl: p.scheduleUrl,
+    untrainedDuties: str(p.untrainedDuties),
+  }),
+};
 
 export default SubClaimedNotice;

@@ -1,5 +1,6 @@
 import { Button, Text } from '@react-email/components';
 import { button, EmailLayout, heading, text } from '../components/EmailLayout';
+import { type EditableTemplate, str, yes } from '../editable';
 import type { SubRequestNoticeProps } from '../types';
 
 // To every admin when an employee requests a sub for a shift they're assigned
@@ -52,5 +53,20 @@ SubRequestNotice.PreviewProps = {
   reason: 'Sick — fever since this morning',
   scheduleUrl: 'https://pyre-integrations.vercel.app/admin/schedule',
 } satisfies SubRequestNoticeProps;
+
+/** Its words live in email_templates; this fills them in (see emails/editable). */
+export const subRequestNoticeEditable: EditableTemplate<'sub-request-notice'> = {
+  values: (p) => ({
+    staffName: p.staffName,
+    shiftLabel: p.shiftLabel,
+    dateLabel: p.dateLabel,
+    timeLabel: p.timeLabel,
+    scheduleUrl: p.scheduleUrl,
+    notifiedCount: str(p.notifiedCount),
+    notifiedIsOne: yes(p.notifiedCount === 1),
+    emergency: yes(p.emergency),
+    reason: str(p.reason),
+  }),
+};
 
 export default SubRequestNotice;

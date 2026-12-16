@@ -5,11 +5,14 @@
 // changes in its blocks, and a campaign's form fields and the links it would
 // generate. The full block editors stay on the journey and newsletter pages:
 // each card links there, and approving never turns a journey on or sends a
-// newsletter.
+// newsletter. A template edit shows its subject and preview line, editable,
+// over a diff of its words; the block editor is on the template's page.
 
 import { CAMPAIGN_TYPES } from '@/lib/campaigns/types';
 import type { BlockContent, JourneyDefinition } from '@/lib/email/journeys/schema';
 import { TRIGGERS } from '@/lib/email/journeys/schema';
+import { TEMPLATE_CATALOG } from '@/lib/email/templates/catalog';
+import { templateDocText } from '@/lib/email/templates/text';
 import {
   type CampaignFields,
   type CampaignLinkRequest,
@@ -20,6 +23,7 @@ import {
   type NewsletterCreatePayload,
   type StepChange,
 } from '@/lib/suggestions/email-kinds';
+import { SopDiff } from '../SopDiff';
 import { compactInputClass, compactSelectClass } from '../ui';
 import type { EditorProps } from './editors';
 
@@ -603,6 +607,65 @@ export function CampaignEditEditor({
         onChange={(addLinks) => onChange({ ...value, addLinks })}
         disabled={disabled}
       />
+    </div>
+  );
+}
+
+export function EmailTemplateEditEditor({
+  value,
+  onChange,
+  target,
+  disabled,
+  idPrefix,
+}: EditorProps<'email_template.edit'>) {
+  const meta = TEMPLATE_CATALOG[value.key];
+  const setDoc = (patch: Partial<typeof value.doc>) =>
+    onChange({ ...value, doc: { ...value.doc, ...patch } });
+  return (
+    <div className="space-y-3">
+      <TargetLine
+        href={target?.href}
+        label={target?.label}
+        fallback={meta?.label ?? value.key}
+        extra={`revision ${value.baseRevision}`}
+      />
+      {meta?.warning && <p className="text-[11px] text-[var(--pyre-gold)]">{meta.warning}</p>}
+      <div className="grid gap-2 sm:grid-cols-2">
+        <TextField
+          id={`${idPrefix}-subject`}
+          label="Subject"
+          value={value.doc.subject}
+          maxLength={400}
+          disabled={disabled}
+          was={value.previousDoc?.subject}
+          onChange={(subject) => setDoc({ subject })}
+        />
+        <TextField
+          id={`${idPrefix}-preheader`}
+          label="Preview line"
+          value={value.doc.preheader}
+          maxLength={400}
+          disabled={disabled}
+          was={value.previousDoc?.preheader}
+          onChange={(preheader) => setDoc({ preheader })}
+        />
+      </div>
+      {value.previousDoc ? (
+        <SopDiff
+          before={templateDocText(value.previousDoc)}
+          after={templateDocText(value.doc)}
+          context={2}
+        />
+      ) : (
+        <pre className="max-h-64 overflow-auto rounded border border-white/10 bg-black/30 p-3 font-mono text-xs whitespace-pre-wrap">
+          {templateDocText(value.doc)}
+        </pre>
+      )}
+      <span className={hintClass}>
+        Approving saves a new revision, and emails sent after it use the new words. Whether the
+        email is live does not change. Open the template to edit the blocks.
+        {meta?.group === 'staff' ? ' Staff emails are approved by admins only.' : ''}
+      </span>
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { Button, Text } from '@react-email/components';
 import { button, EmailLayout, heading, text } from '../components/EmailLayout';
+import { type EditableTemplate, str, yes } from '../editable';
 import type { ShiftRequestDecisionProps } from '../types';
 
 // To the employee when a manager decides their shift request. Approval means
@@ -50,5 +51,18 @@ ShiftRequestDecision.PreviewProps = {
   timeLabel: '2:30p–8:30p',
   scheduleUrl: 'https://pyre-integrations.vercel.app/admin/schedule',
 } satisfies ShiftRequestDecisionProps;
+
+/** Its words live in email_templates; this fills them in (see emails/editable). */
+export const shiftRequestDecisionEditable: EditableTemplate<'shift-request-decision'> = {
+  values: (p) => ({
+    firstName: p.firstName,
+    approved: yes(p.decision === 'approved'),
+    shiftLabel: p.shiftLabel,
+    dateLabel: p.dateLabel,
+    timeLabel: p.timeLabel,
+    scheduleUrl: p.scheduleUrl,
+    reasonNote: str(p.reasonNote),
+  }),
+};
 
 export default ShiftRequestDecision;

@@ -1,5 +1,5 @@
-// The customer-email suggestion kinds Pyre Agent files: journeys, newsletter
-// drafts and marketing campaigns. Their payloads, shape checks, one-line
+// The email suggestion kinds Pyre Agent files: journeys, newsletter drafts,
+// marketing campaigns, and the words of the coded emails. Their payloads, shape checks, one-line
 // descriptions, and the page whose holders may approve each (as well as the
 // admins and the Suggestions page). Pure and client-bundle-safe, like
 // ./types, which folds these into PAYLOAD_PARSERS and describeSuggestion; the
@@ -9,7 +9,8 @@
 // way their editors save it, plus what it is being made against (a journey's
 // revision, a draft's updated_at) and the version as it stood, so the card
 // can show what changes and approving can refuse a change someone has since
-// overtaken. Campaign payloads use the Campaigns form's own fields, which
+// overtaken. A template edit carries the whole document of one coded email
+// (lib/email/templates) and its revision the same way. Campaign payloads use the Campaigns form's own fields, which
 // lib/campaigns/validate checks on approval.
 
 import type {
@@ -25,6 +26,17 @@ import {
   JOURNEY_ID_RE,
   type JourneyDefinition,
 } from '@/lib/email/journeys/schema';
+import {
+  type EditableTemplateKey,
+  isEditableTemplateKey,
+  TEMPLATE_CATALOG,
+  templateHref,
+} from '@/lib/email/templates/catalog';
+import {
+  parseTemplateDoc,
+  type TemplateDoc,
+  templateDocSchema,
+} from '@/lib/email/templates/schema';
 
 export const EMAIL_SUGGESTION_KINDS = [
   'journey.create',
@@ -33,6 +45,7 @@ export const EMAIL_SUGGESTION_KINDS = [
   'newsletter.edit',
   'campaign.create',
   'campaign.edit',
+  'email_template.edit',
 ] as const;
 export type EmailSuggestionKind = (typeof EMAIL_SUGGESTION_KINDS)[number];
 
@@ -48,6 +61,8 @@ export const EMAIL_KIND_PAGES: Record<EmailSuggestionKind, string> = {
   'newsletter.edit': '/admin/newsletters',
   'campaign.create': '/admin/campaigns',
   'campaign.edit': '/admin/campaigns',
+  // Staff emails also need an admin to apply (catalog canEditTemplate).
+  'email_template.edit': '/admin/email-templates',
 };
 
 export const EMAIL_KIND_LABELS: Record<EmailSuggestionKind, string> = {
@@ -57,6 +72,7 @@ export const EMAIL_KIND_LABELS: Record<EmailSuggestionKind, string> = {
   'newsletter.edit': 'Newsletter edit',
   'campaign.create': 'New campaign',
   'campaign.edit': 'Campaign edit',
+  'email_template.edit': 'Email wording',
 };
 
 export const NEWSLETTER_CAMPAIGN_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
@@ -142,6 +158,21 @@ export interface CampaignEditPayload {
   previous: Partial<CampaignFields> & { slug?: string; status?: CampaignStatus };
 }
 
+/**
+ * New words for one of the coded emails (lib/email/templates), made against
+ * the revision `read_email_templates` returned. The whole document: subject,
+ * preview line and blocks, slots kept.
+ */
+export interface EmailTemplateEditPayload {
+  key: EditableTemplateKey;
+  baseRevision: number;
+  doc: TemplateDoc;
+  /** Saved as the revision's note. */
+  note: string;
+  /** The words as they stood at `baseRevision`, for the diff. */
+  previousDoc: TemplateDoc | null;
+}
+
 export interface EmailPayloadByKind {
   'journey.create': JourneyCreatePayload;
   'journey.edit': JourneyEditPayload;
@@ -149,6 +180,7 @@ export interface EmailPayloadByKind {
   'newsletter.edit': NewsletterEditPayload;
   'campaign.create': CampaignCreatePayload;
   'campaign.edit': CampaignEditPayload;
+  'email_template.edit': EmailTemplateEditPayload;
 }
 
 // --- Shape checks ---
@@ -407,6 +439,32 @@ function parseCampaignEdit(raw: unknown): Parsed<CampaignEditPayload> {
   };
 }
 
+function parseEmailTemplateEdit(raw: unknown): Parsed<EmailTemplateEditPayload> {
+  const o = asObject(raw);
+  if (!o) return fail('payload must be an object');
+  const key = str(o.key, 60);
+  if (!isEditableTemplateKey(key)) {
+    return fail('key must be an editable template key from read_email_templates');
+  }
+  const baseRevision = Number(o.baseRevision);
+  if (!Number.isInteger(baseRevision) || baseRevision < 1) {
+    return fail('baseRevision must be the revision read_email_templates returned');
+  }
+  const doc = parseTemplateDoc(key, o.doc);
+  if (!doc.ok) return fail(`doc is not valid: ${doc.issues.slice(0, 8).join('; ')}`);
+  const previous = templateDocSchema.safeParse(o.previousDoc);
+  return {
+    ok: true,
+    value: {
+      key,
+      baseRevision,
+      doc: doc.doc,
+      note: str(o.note, NOTE_MAX),
+      previousDoc: previous.success ? previous.data : null,
+    },
+  };
+}
+
 export const EMAIL_PAYLOAD_PARSERS: {
   [K in EmailSuggestionKind]: (raw: unknown) => Parsed<EmailPayloadByKind[K]>;
 } = {
@@ -416,6 +474,7 @@ export const EMAIL_PAYLOAD_PARSERS: {
   'newsletter.edit': parseNewsletterEdit,
   'campaign.create': parseCampaignCreate,
   'campaign.edit': parseCampaignEdit,
+  'email_template.edit': parseEmailTemplateEdit,
 };
 
 // --- Describing ---
@@ -443,6 +502,10 @@ export function describeEmailSuggestion(kind: EmailSuggestionKind, payload: unkn
       const changes = asObject(o.changes);
       return `Edit campaign: ${str(previous?.name) || str(changes?.name) || 'a campaign'}`;
     }
+    case 'email_template.edit': {
+      const key = str(o.key);
+      return `Edit email: ${isEditableTemplateKey(key) ? TEMPLATE_CATALOG[key].label : key || 'a template'}`;
+    }
   }
 }
 
@@ -456,6 +519,7 @@ export function newsletterHref(id: string): string {
 export function campaignHref(id: string): string {
   return `/admin/campaigns/${encodeURIComponent(id)}`;
 }
+export { templateHref };
 
 // --- What a journey or newsletter change does, step by step (for the card) ---
 

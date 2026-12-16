@@ -45,6 +45,7 @@ const KIND_TONES: Record<SuggestionKind, string> = {
   'newsletter.edit': 'border-rose-400/40 bg-rose-400/10 text-rose-300',
   'campaign.create': 'border-amber-400/50 bg-amber-400/10 text-amber-300',
   'campaign.edit': 'border-amber-400/40 bg-amber-400/10 text-amber-300',
+  'email_template.edit': 'border-sky-400/40 bg-sky-400/10 text-sky-300',
 };
 
 export function KindBadge({ kind }: { kind: SuggestionKind }) {

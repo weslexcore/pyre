@@ -49,4 +49,30 @@ describe('email suggestions', () => {
     );
     expect(result).toMatchObject({ reviewer: 'you' });
   });
+
+  it('file a template edit only for a person with the Email Templates page', async () => {
+    const refused = await suggest(scope(['journeys']), 'sess-1', 'email_template.edit', {
+      key: 'partner-verified',
+      rationale: 'Warmer',
+    });
+    expect(refused).toHaveProperty('error');
+    expect(postAgentApi).not.toHaveBeenCalled();
+
+    await suggest(scope(['email_templates']), 'sess-1', 'email_template.edit', {
+      key: 'partner-verified',
+      baseRevision: 2,
+      doc: { subject: 'Hi' },
+      rationale: 'Warmer',
+    });
+    expect(postAgentApi).toHaveBeenCalledWith(
+      '/api/agent/pyre',
+      expect.objectContaining({
+        input: expect.objectContaining({
+          kind: 'email_template.edit',
+          payload: { key: 'partner-verified', baseRevision: 2, doc: { subject: 'Hi' } },
+        }),
+      }),
+      undefined
+    );
+  });
 });

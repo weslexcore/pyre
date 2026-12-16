@@ -1,16 +1,18 @@
 // Names and links for what the customer-email suggestions act on and make:
 // journeys (by id, from the journeys table), newsletter issues (by id) and
-// campaigns (by id, from the Campaigns tool's store). Read once per batch of
+// campaigns (by id, from the Campaigns tool's store) and the coded email
+// templates (by key, named in lib/email/templates/catalog). Read once per batch of
 // rows for the review UI, like the rest of ./store's resolveLinks.
 // Server-only.
 
 import { getCampaign } from '@pyre/webhook-core';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { AgentSuggestionRow } from '@/lib/db';
-import { campaignHref, journeyHref, newsletterHref } from './email-kinds';
+import { isEditableTemplateKey, TEMPLATE_CATALOG } from '@/lib/email/templates/catalog';
+import { campaignHref, journeyHref, newsletterHref, templateHref } from './email-kinds';
 import type { SuggestionResultLink } from './types';
 
-type Kind = 'journey' | 'newsletter' | 'utm_campaign';
+type Kind = 'journey' | 'newsletter' | 'utm_campaign' | 'email_template';
 type Row = Pick<AgentSuggestionRow, 'target_type' | 'target_id' | 'result_type' | 'result_id'>;
 
 function idsOf(rows: readonly Row[], type: Kind): string[] {
@@ -56,14 +58,31 @@ export async function resolveEmailLinks(db: SupabaseClient, rows: readonly Row[]
   for (const c of campaigns) {
     if (c) labels.set(`utm_campaign:${c.id}`, { label: c.name, href: campaignHref(c.id) });
   }
+  // Templates are named in code (the catalog), not a table.
+  for (const key of idsOf(rows, 'email_template')) {
+    if (isEditableTemplateKey(key)) {
+      labels.set(`email_template:${key}`, {
+        label: TEMPLATE_CATALOG[key].label,
+        href: templateHref(key),
+      });
+    }
+  }
 
   const GONE: Record<Kind, string> = {
     journey: 'Journey (deleted)',
     newsletter: 'Newsletter (deleted)',
     utm_campaign: 'Campaign (deleted)',
+    email_template: 'Email template (removed)',
   };
   const link = (type: string | null, id: string | null): SuggestionResultLink | null => {
-    if (type !== 'journey' && type !== 'newsletter' && type !== 'utm_campaign') return null;
+    if (
+      type !== 'journey' &&
+      type !== 'newsletter' &&
+      type !== 'utm_campaign' &&
+      type !== 'email_template'
+    ) {
+      return null;
+    }
     return (id && labels.get(`${type}:${id}`)) || { label: GONE[type], href: null };
   };
 

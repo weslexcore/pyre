@@ -1,5 +1,6 @@
 import { Text } from '@react-email/components';
 import { EmailLayout, heading, text } from '../components/EmailLayout';
+import { type EditableTemplate, yes } from '../editable';
 import type { PartnerDeniedProps } from '../types';
 
 // To the customer when the partner couldn't confirm them ('denied') or nobody
@@ -36,5 +37,15 @@ PartnerDenied.PreviewProps = {
   partnerName: 'BFT Carytown',
   reason: 'denied',
 } satisfies PartnerDeniedProps;
+
+/** Its words live in email_templates; this fills them in (see emails/editable). */
+export const partnerDeniedEditable: EditableTemplate<'partner-denied'> = {
+  values: (p) => ({
+    firstName: p.firstName,
+    partnerName: p.partnerName,
+    denied: yes(p.reason === 'denied'),
+    expired: yes(p.reason === 'expired'),
+  }),
+};
 
 export default PartnerDenied;

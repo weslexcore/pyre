@@ -1,5 +1,6 @@
 import { Button, Text } from '@react-email/components';
 import { button, EmailLayout, heading, text } from '../components/EmailLayout';
+import type { EditableTemplate } from '../editable';
 import type { LostFoundClaimedProps } from '../types';
 
 // To staff the moment a guest clicks "this is mine", so the item is set aside
@@ -64,5 +65,18 @@ LostFoundClaimed.PreviewProps = {
   itemUrl:
     'https://pyre-integrations.vercel.app/admin/lost-found/2f0a0c6e-0000-4000-8000-000000000000',
 } satisfies LostFoundClaimedProps;
+
+/** Its words live in email_templates; this fills them in (see emails/editable). */
+export const lostFoundClaimedEditable: EditableTemplate<'lost-found-claimed'> = {
+  values: (p) => ({
+    reference: p.reference,
+    itemLabel: p.itemLabel,
+    itemLabelLower: p.itemLabel.toLowerCase(),
+    claimantLabel: p.claimantLabel,
+    claimantEmail: p.claimantEmail,
+    sessionLabel: p.sessionLabel,
+    itemUrl: p.itemUrl,
+  }),
+};
 
 export default LostFoundClaimed;

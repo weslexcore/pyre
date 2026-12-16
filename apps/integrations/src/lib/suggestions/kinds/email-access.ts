@@ -1,5 +1,6 @@
 // The grant an approval of a customer-email suggestion needs: the page the
-// change lands on (/admin/journeys, /admin/newsletters, /admin/campaigns),
+// change lands on (/admin/journeys, /admin/newsletters, /admin/campaigns,
+// /admin/email-templates),
 // read fresh for the approving person, as that page's own routes check it.
 // An admin or Suggestions-page holder without the page can review one in the
 // inbox but not apply it. Server-only.
@@ -13,6 +14,7 @@ const PAGE_NAMES: Record<string, string> = {
   '/admin/journeys': 'Journeys',
   '/admin/newsletters': 'Newsletters',
   '/admin/campaigns': 'Campaigns',
+  '/admin/email-templates': 'Email Templates',
 };
 
 /** Throws, in words the approver reads, unless they hold the kind's page. */

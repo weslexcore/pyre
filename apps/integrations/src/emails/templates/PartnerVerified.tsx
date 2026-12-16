@@ -1,5 +1,6 @@
 import { Button, Text } from '@react-email/components';
 import { button, EmailLayout, heading, text } from '../components/EmailLayout';
+import { type EditableTemplate, str } from '../editable';
 import type { PartnerVerifiedProps } from '../types';
 
 // To the customer after the partner confirms: the discount is already live on
@@ -36,5 +37,15 @@ PartnerVerified.PreviewProps = {
   discountPercent: 15,
   bookUrl: 'https://pyresauna.com/events?utm_source=bft&utm_medium=partner',
 } satisfies PartnerVerifiedProps;
+
+/** Its words live in email_templates; this fills them in (see emails/editable). */
+export const partnerVerifiedEditable: EditableTemplate<'partner-verified'> = {
+  values: (p) => ({
+    firstName: p.firstName,
+    partnerName: p.partnerName,
+    discountPercent: str(p.discountPercent),
+    bookUrl: p.bookUrl,
+  }),
+};
 
 export default PartnerVerified;

@@ -6,6 +6,7 @@ import { boardCardComment } from './board-card-comment';
 import { boardCardCreate } from './board-card-create';
 import { campaignCreate } from './campaign-create';
 import { campaignEdit } from './campaign-edit';
+import { emailTemplateEdit } from './email-template-edit';
 import type { KindHandler } from './handler';
 import { inventoryCount } from './inventory-count';
 import { inventoryCreate } from './inventory-create';
@@ -37,6 +38,7 @@ export const SUGGESTION_KIND_HANDLERS: { [K in SuggestionKind]: KindHandler<K> }
   'newsletter.edit': newsletterEdit,
   'campaign.create': campaignCreate,
   'campaign.edit': campaignEdit,
+  'email_template.edit': emailTemplateEdit,
 };
 
 export type { Applied, ApplyContext, KindHandler, Validation } from './handler';

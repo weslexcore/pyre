@@ -1,5 +1,6 @@
 // Pyre Agent's SOP (edits, new sections, new documents), message, inventory
-// and customer-email (journeys, newsletter drafts, campaigns) suggestions, and
+// and email (journeys, newsletter drafts, campaigns, the coded emails' words)
+// suggestions, and
 // the message reads they need.
 // A suggestion is not a proposal: it is filed in the same pipeline as the
 // shift-note suggester's (the integrations app's lib/pyre-agent/suggestions)
@@ -21,7 +22,8 @@ export type SuggestionKind =
   | 'newsletter.create'
   | 'newsletter.edit'
   | 'campaign.create'
-  | 'campaign.edit';
+  | 'campaign.edit'
+  | 'email_template.edit';
 
 /** The read a person needs before an email suggestion is offered: its page's grant. */
 export const EMAIL_SUGGESTION_READS: Partial<Record<SuggestionKind, string>> = {
@@ -31,6 +33,7 @@ export const EMAIL_SUGGESTION_READS: Partial<Record<SuggestionKind, string>> = {
   'newsletter.edit': 'newsletter',
   'campaign.create': 'campaigns',
   'campaign.edit': 'campaigns',
+  'email_template.edit': 'email_templates',
 };
 
 export function getMessages(

@@ -64,6 +64,7 @@ import {
 import {
   CampaignCreateEditor,
   CampaignEditEditor,
+  EmailTemplateEditEditor,
   JourneyCreateEditor,
   JourneyEditEditor,
   NewsletterCreateEditor,
@@ -1233,4 +1234,5 @@ export const SUGGESTION_EDITORS: {
   'newsletter.edit': NewsletterEditEditor,
   'campaign.create': CampaignCreateEditor,
   'campaign.edit': CampaignEditEditor,
+  'email_template.edit': EmailTemplateEditEditor,
 };

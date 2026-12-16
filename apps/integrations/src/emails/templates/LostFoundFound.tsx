@@ -1,6 +1,7 @@
 import { Button, Img, Text } from '@react-email/components';
 import { guestItemClause } from '@/lib/lost-found/types';
 import { button, EmailLayout, heading, text } from '../components/EmailLayout';
+import { type EditableTemplate, str } from '../editable';
 import type { LostFoundFoundProps } from '../types';
 
 // To a guest who may have left something behind — either the person we think
@@ -88,5 +89,25 @@ LostFoundFound.PreviewProps = {
   claimUrl: 'https://pyre-integrations.vercel.app/api/lost-found/claim?token=preview.preview',
   photoUrl: undefined,
 } satisfies LostFoundFoundProps;
+
+/** Its words live in email_templates; this fills them in (see emails/editable). */
+export const lostFoundFoundEditable: EditableTemplate<'lost-found-found'> = {
+  values: (p) => {
+    const clause = guestItemClause(p.itemLabel);
+    return {
+      firstName: p.firstName,
+      reference: p.reference,
+      itemLabel: p.itemLabel,
+      itemLabelLower: p.itemLabel.toLowerCase(),
+      itemClause: clause,
+      itemClauseCapitalized: clause.charAt(0).toUpperCase() + clause.slice(1),
+      foundDateLabel: p.foundDateLabel,
+      donateDateLabel: p.donateDateLabel,
+      donationPartner: p.donationPartner,
+      claimUrl: str(p.claimUrl),
+      photoUrl: str(p.photoUrl),
+    };
+  },
+};
 
 export default LostFoundFound;

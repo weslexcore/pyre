@@ -1,5 +1,6 @@
 import { Button, Text } from '@react-email/components';
 import { button, EmailLayout, heading, text } from '../components/EmailLayout';
+import { type EditableTemplate, str } from '../editable';
 import type { SubSwapOfferNoticeProps } from '../types';
 
 // To the person who asked for a sub when a teammate offers a swap instead of
@@ -53,5 +54,21 @@ SubSwapOfferNotice.PreviewProps = {
   note: 'Happy to take Thursday if Saturday morning works for you.',
   scheduleUrl: 'https://pyre-integrations.vercel.app/admin/schedule',
 } satisfies SubSwapOfferNoticeProps;
+
+/** Its words live in email_templates; this fills them in (see emails/editable). */
+export const subSwapOfferNoticeEditable: EditableTemplate<'sub-swap-offer-notice'> = {
+  values: (p) => ({
+    firstName: p.firstName,
+    offererName: p.offererName,
+    shiftLabel: p.shiftLabel,
+    dateLabel: p.dateLabel,
+    timeLabel: p.timeLabel,
+    scheduleUrl: p.scheduleUrl,
+    offeredShiftLabel: p.offeredShiftLabel,
+    offeredDateLabel: p.offeredDateLabel,
+    offeredTimeLabel: p.offeredTimeLabel,
+    note: str(p.note),
+  }),
+};
 
 export default SubSwapOfferNotice;

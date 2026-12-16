@@ -16,6 +16,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { canViewPage, type PageAccess, SUGGESTIONS_HREF } from '@/components/admin/adminTools';
 import { contentHash } from '@/lib/classify/hash';
 import type { AgentSuggestionRow } from '@/lib/db';
+import { canEditTemplate, isEditableTemplateKey } from '@/lib/email/templates/catalog';
 import { conversationOf } from '@/lib/knowledge/conversation';
 import { canViewMessage } from '@/lib/messages/access';
 import { getSetting } from '@/lib/settings/store';
@@ -64,9 +65,19 @@ export function canDecideSuggestions(access: PageAccess): boolean {
 /**
  * Whether this person decides one kind of suggestion: everyone who decides
  * suggestions, and for a customer-email kind, whoever holds the page it
- * lands on (a journey edit, the Journeys page).
+ * lands on (a journey edit, the Journeys page). A staff email's wording is
+ * the admins' alone (catalog canEditTemplate), so the payload says which
+ * template an email_template.edit is for.
  */
-export function canDecideSuggestion(access: PageAccess, kind: SuggestionKind): boolean {
+export function canDecideSuggestion(
+  access: PageAccess,
+  kind: SuggestionKind,
+  payload?: unknown
+): boolean {
+  if (kind === 'email_template.edit') {
+    const key = (payload as { key?: unknown } | null | undefined)?.key;
+    if (isEditableTemplateKey(key) && !canEditTemplate(access, key)) return false;
+  }
   if (canDecideSuggestions(access)) return true;
   return isEmailSuggestionKind(kind) && canViewPage(access, EMAIL_KIND_PAGES[kind]);
 }
@@ -199,7 +210,7 @@ export async function suggestFromConversation(
 
   // Someone who decides suggestions reviews this one in the chat right now;
   // anyone else's waits for the admins, so they are told.
-  const reviewer = canDecideSuggestion(access, kind) ? 'you' : 'admins';
+  const reviewer = canDecideSuggestion(access, kind, row.payload) ? 'you' : 'admins';
   if (reviewer === 'admins') await notifySuggestionsReady(db, source, saved.rows);
 
   return {

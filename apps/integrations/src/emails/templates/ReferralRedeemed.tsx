@@ -1,5 +1,6 @@
 import { Button, Text } from '@react-email/components';
 import { button, EmailLayout, heading, text } from '../components/EmailLayout';
+import { type EditableTemplate, str } from '../editable';
 import type { ReferralRedeemedProps } from '../types';
 
 // To the friend right after redeeming a referral code: the discount is already
@@ -36,5 +37,15 @@ ReferralRedeemed.PreviewProps = {
   discountPercent: 15,
   bookUrl: 'https://pyresauna.com/events?utm_source=referral&utm_medium=referral',
 } satisfies ReferralRedeemedProps;
+
+/** Its words live in email_templates; this fills them in (see emails/editable). */
+export const referralRedeemedEditable: EditableTemplate<'referral-redeemed'> = {
+  values: (p) => ({
+    firstName: p.firstName,
+    referrerName: p.referrerName,
+    discountPercent: str(p.discountPercent),
+    bookUrl: p.bookUrl,
+  }),
+};
 
 export default ReferralRedeemed;

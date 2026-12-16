@@ -1,5 +1,6 @@
 import { Button, Text } from '@react-email/components';
 import { button, EmailLayout, heading, text } from '../components/EmailLayout';
+import type { EditableTemplate } from '../editable';
 import type { IncidentReportedProps } from '../types';
 
 // To management the moment a serious incident is filed — severe or critical,
@@ -19,33 +20,23 @@ const quote = {
   fontStyle: 'italic' as const,
 };
 
-export function IncidentReported({
-  reference,
-  severityLabel,
-  categoryLabel,
-  areaLabel,
+/** When, where, injuries and EMS, then the description as a quote. The slot "details". */
+function IncidentDetails({
   occurredLabel,
-  reportedByLabel,
-  description,
-  immediateActions,
+  areaLabel,
   injuredCount,
   emsCalled,
-  incidentUrl,
-}: IncidentReportedProps) {
+  description,
+}: Pick<
+  IncidentReportedProps,
+  'occurredLabel' | 'areaLabel' | 'injuredCount' | 'emsCalled' | 'description'
+>) {
   const injuredLine =
     injuredCount === 0
       ? 'Nobody recorded as injured'
       : `${injuredCount} ${injuredCount === 1 ? 'person' : 'people'} recorded as injured`;
-
   return (
-    <EmailLayout preview={`${severityLabel} incident at Pyre: ${categoryLabel} (${reference})`}>
-      <Text style={heading}>
-        {severityLabel} incident — {categoryLabel}
-      </Text>
-      <Text style={text}>
-        {reportedByLabel} filed report {reference}.
-      </Text>
-
+    <>
       <Text style={detailRow}>
         <strong>When:</strong> {occurredLabel}
       </Text>
@@ -60,6 +51,29 @@ export function IncidentReported({
       </Text>
 
       <Text style={quote}>{description}</Text>
+    </>
+  );
+}
+
+export function IncidentReported(props: IncidentReportedProps) {
+  const {
+    reference,
+    severityLabel,
+    categoryLabel,
+    reportedByLabel,
+    immediateActions,
+    incidentUrl,
+  } = props;
+  return (
+    <EmailLayout preview={`${severityLabel} incident at Pyre: ${categoryLabel} (${reference})`}>
+      <Text style={heading}>
+        {severityLabel} incident — {categoryLabel}
+      </Text>
+      <Text style={text}>
+        {reportedByLabel} filed report {reference}.
+      </Text>
+
+      <IncidentDetails {...props} />
 
       <Text style={text}>
         <strong>What staff did:</strong> {immediateActions}
@@ -88,5 +102,20 @@ IncidentReported.PreviewProps = {
   incidentUrl:
     'https://pyre-integrations.vercel.app/admin/incidents/2f0a0c6e-0000-4000-8000-000000000000',
 } satisfies IncidentReportedProps;
+
+/** Its words live in email_templates; this fills them in (see emails/editable). */
+export const incidentReportedEditable: EditableTemplate<'incident-reported'> = {
+  values: (p) => ({
+    reference: p.reference,
+    severityLabel: p.severityLabel,
+    categoryLabel: p.categoryLabel,
+    areaLabel: p.areaLabel,
+    occurredLabel: p.occurredLabel,
+    reportedByLabel: p.reportedByLabel,
+    immediateActions: p.immediateActions,
+    incidentUrl: p.incidentUrl,
+  }),
+  slots: { details: (p) => <IncidentDetails {...p} /> },
+};
 
 export default IncidentReported;

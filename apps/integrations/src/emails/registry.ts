@@ -1,40 +1,71 @@
 import type { ComponentType } from 'react';
-import { ConfirmationEmail } from './components/ConfirmationEmail';
+import { ConfirmationEmail, confirmationEditable } from './components/ConfirmationEmail';
+import type { EditableTemplate } from './editable';
 import { AdminMessage } from './templates/AdminMessage';
-import { HoursChangeDecision } from './templates/HoursChangeDecision';
-import { IncidentReported } from './templates/IncidentReported';
+import { HoursChangeDecision, hoursChangeDecisionEditable } from './templates/HoursChangeDecision';
+import { IncidentReported, incidentReportedEditable } from './templates/IncidentReported';
 import { JourneyEmail } from './templates/JourneyEmail';
-import { LostFoundClaimed } from './templates/LostFoundClaimed';
-import { LostFoundFound } from './templates/LostFoundFound';
+import { LostFoundClaimed, lostFoundClaimedEditable } from './templates/LostFoundClaimed';
+import { LostFoundFound, lostFoundFoundEditable } from './templates/LostFoundFound';
 import { NewsletterEmail } from './templates/NewsletterEmail';
-import { PartnerDenied } from './templates/PartnerDenied';
-import { PartnerMemberConfirm } from './templates/PartnerMemberConfirm';
-import { PartnerMemberVerified } from './templates/PartnerMemberVerified';
-import { PartnerReconciliation } from './templates/PartnerReconciliation';
-import { PartnerVerificationRequest } from './templates/PartnerVerificationRequest';
-import { PartnerVerified } from './templates/PartnerVerified';
+import { PartnerDenied, partnerDeniedEditable } from './templates/PartnerDenied';
+import {
+  PartnerMemberConfirm,
+  partnerMemberConfirmEditable,
+} from './templates/PartnerMemberConfirm';
+import {
+  PartnerMemberVerified,
+  partnerMemberVerifiedEditable,
+} from './templates/PartnerMemberVerified';
+import {
+  PartnerReconciliation,
+  partnerReconciliationEditable,
+} from './templates/PartnerReconciliation';
+import {
+  PartnerVerificationRequest,
+  partnerVerificationRequestEditable,
+} from './templates/PartnerVerificationRequest';
+import { PartnerVerified, partnerVerifiedEditable } from './templates/PartnerVerified';
 import { PyreAgentEmail } from './templates/PyreAgentEmail';
-import { ReferralRedeemed } from './templates/ReferralRedeemed';
-import { ReferralRewardEarned } from './templates/ReferralRewardEarned';
-import { ScheduleLint } from './templates/ScheduleLint';
-import { ShiftRequestDecision } from './templates/ShiftRequestDecision';
-import { SubClaimedNotice } from './templates/SubClaimedNotice';
-import { SubOpenNotice } from './templates/SubOpenNotice';
-import { SubRequestNotice } from './templates/SubRequestNotice';
-import { SubSwapAcceptedNotice } from './templates/SubSwapAcceptedNotice';
-import { SubSwapOfferNotice } from './templates/SubSwapOfferNotice';
-import { WeeklyShifts } from './templates/WeeklyShifts';
+import { ReferralRedeemed, referralRedeemedEditable } from './templates/ReferralRedeemed';
+import {
+  ReferralRewardEarned,
+  referralRewardEarnedEditable,
+} from './templates/ReferralRewardEarned';
+import { ScheduleLint, scheduleLintEditable, subjectSummaryOf } from './templates/ScheduleLint';
+import {
+  ShiftRequestDecision,
+  shiftRequestDecisionEditable,
+} from './templates/ShiftRequestDecision';
+import { SubClaimedNotice, subClaimedNoticeEditable } from './templates/SubClaimedNotice';
+import { SubOpenNotice, subOpenNoticeEditable } from './templates/SubOpenNotice';
+import { SubRequestNotice, subRequestNoticeEditable } from './templates/SubRequestNotice';
+import {
+  SubSwapAcceptedNotice,
+  subSwapAcceptedNoticeEditable,
+} from './templates/SubSwapAcceptedNotice';
+import { SubSwapOfferNotice, subSwapOfferNoticeEditable } from './templates/SubSwapOfferNotice';
+import { WeeklyShifts, weeklyShiftsEditable } from './templates/WeeklyShifts';
 import type { EmailPropsByTemplate, EmailTemplateKey } from './types';
 
 interface TemplateEntry<K extends EmailTemplateKey> {
   subject: (props: EmailPropsByTemplate[K]) => string;
   Component: ComponentType<EmailPropsByTemplate[K]>;
+  /**
+   * Its words live in email_templates (lib/email/templates), edited on
+   * /admin/email-templates: the fields and slots they are filled from. The
+   * subject and Component above stay as the fallback when the row is missing
+   * or broken, so a bad edit never stops the email.
+   */
+  editable?: EditableTemplate<K>;
 }
 
 type Registry = { [K in EmailTemplateKey]: TemplateEntry<K> };
 
 // Single source of truth: template key -> subject builder + component.
 // Add a template here and to EmailPropsByTemplate (types.ts) to register a new email.
+// To make its words editable on /admin/email-templates, give it `editable`,
+// list it in lib/email/templates/catalog, and seed its row with a migration.
 export const EMAIL_TEMPLATES: Registry = {
   confirmation: {
     // The date rides in the subject so the inbox row alone answers "when?".
@@ -43,6 +74,7 @@ export const EMAIL_TEMPLATES: Registry = {
         ? `You're booked: ${p.sessionTitle} · ${p.dateLabel}`
         : `You're booked: ${p.sessionTitle}`,
     Component: ConfirmationEmail,
+    editable: confirmationEditable,
   },
   // Every dashboard-built journey email; the subject is written per step.
   journey: {
@@ -59,34 +91,42 @@ export const EMAIL_TEMPLATES: Registry = {
   'partner-verification-request': {
     subject: (p) => `Membership check: ${p.customerName} - Pyre x ${p.partnerName}`,
     Component: PartnerVerificationRequest,
+    editable: partnerVerificationRequestEditable,
   },
   'partner-verified': {
     subject: (p) => `You're verified - ${p.discountPercent}% off at Pyre`,
     Component: PartnerVerified,
+    editable: partnerVerifiedEditable,
   },
   'partner-denied': {
     subject: () => 'About your Pyre partner discount request',
     Component: PartnerDenied,
+    editable: partnerDeniedEditable,
   },
   'partner-reconciliation': {
     subject: (p) => `Quarterly member check - Pyre x ${p.partnerName}`,
     Component: PartnerReconciliation,
+    editable: partnerReconciliationEditable,
   },
   'partner-member-confirm': {
     subject: (p) => `Confirm your ${p.partnerName} member perk`,
     Component: PartnerMemberConfirm,
+    editable: partnerMemberConfirmEditable,
   },
   'partner-member-verified': {
     subject: (p) => `Verified Pyre member: ${p.memberName} - Pyre x ${p.partnerName}`,
     Component: PartnerMemberVerified,
+    editable: partnerMemberVerifiedEditable,
   },
   'referral-redeemed': {
     subject: (p) => `${p.referrerName} gave you ${p.discountPercent}% off at Pyre`,
     Component: ReferralRedeemed,
+    editable: referralRedeemedEditable,
   },
   'referral-reward-earned': {
     subject: (p) => `${p.friendFirstName} booked - your Pyre reward is live`,
     Component: ReferralRewardEarned,
+    editable: referralRewardEarnedEditable,
   },
   'admin-message': {
     subject: (p) => p.title,
@@ -101,27 +141,33 @@ export const EMAIL_TEMPLATES: Registry = {
     subject: (p) =>
       `${p.emergency ? '[Emergency] ' : ''}${p.staffName} needs a sub: ${p.shiftLabel} on ${p.dateLabel}`,
     Component: SubRequestNotice,
+    editable: subRequestNoticeEditable,
   },
   'sub-open-notice': {
     subject: (p) => `Can you cover ${p.shiftLabel} on ${p.dateLabel}?`,
     Component: SubOpenNotice,
+    editable: subOpenNoticeEditable,
   },
   'sub-claimed-notice': {
     subject: (p) => `${p.takerName} is covering ${p.shiftLabel} on ${p.dateLabel}`,
     Component: SubClaimedNotice,
+    editable: subClaimedNoticeEditable,
   },
   'sub-swap-offer-notice': {
     subject: (p) => `${p.offererName} offered to swap shifts: ${p.shiftLabel} on ${p.dateLabel}`,
     Component: SubSwapOfferNotice,
+    editable: subSwapOfferNoticeEditable,
   },
   'sub-swap-accepted-notice': {
     subject: (p) =>
       `${p.offererName} and ${p.requesterName} swapped: ${p.shiftLabel} on ${p.dateLabel}`,
     Component: SubSwapAcceptedNotice,
+    editable: subSwapAcceptedNoticeEditable,
   },
   'weekly-shifts': {
     subject: (p) => `Your shifts this week — ${p.weekLabel}`,
     Component: WeeklyShifts,
+    editable: weeklyShiftsEditable,
   },
   'shift-request-decision': {
     subject: (p) =>
@@ -129,6 +175,7 @@ export const EMAIL_TEMPLATES: Registry = {
         ? `You're on: ${p.shiftLabel} on ${p.dateLabel}`
         : `Shift request update: ${p.shiftLabel} on ${p.dateLabel}`,
     Component: ShiftRequestDecision,
+    editable: shiftRequestDecisionEditable,
   },
   'hours-change-decision': {
     subject: (p) =>
@@ -136,11 +183,13 @@ export const EMAIL_TEMPLATES: Registry = {
         ? `Hours updated: ${p.shiftLabel} on ${p.dateLabel}`
         : `Hours change update: ${p.shiftLabel} on ${p.dateLabel}`,
     Component: HoursChangeDecision,
+    editable: hoursChangeDecisionEditable,
   },
   'incident-reported': {
     subject: (p) =>
       `${p.severityLabel} incident: ${p.categoryLabel} in the ${p.areaLabel} (${p.reference})`,
     Component: IncidentReported,
+    editable: incidentReportedEditable,
   },
   'lost-found-found': {
     // A question, not an announcement — it has to read as worth opening from
@@ -148,22 +197,18 @@ export const EMAIL_TEMPLATES: Registry = {
     // correctly decide it isn't theirs.
     subject: (p) => `Did you leave a ${p.itemLabel.toLowerCase()} at Pyre?`,
     Component: LostFoundFound,
+    editable: lostFoundFoundEditable,
   },
   'lost-found-claimed': {
     subject: (p) => `Claimed: ${p.itemLabel} (${p.reference})`,
     Component: LostFoundClaimed,
+    editable: lostFoundClaimedEditable,
   },
   'schedule-lint': {
     // The counts are the whole story; zero parts are left out.
-    subject: (p) =>
-      `Schedule check: ${[
-        p.cancelCount > 0 && `${p.cancelCount} to cancel`,
-        p.fixCount > 0 && `${p.fixCount} to fix`,
-        p.noticeCount > 0 && `${p.noticeCount} notice${p.noticeCount === 1 ? '' : 's'}`,
-      ]
-        .filter(Boolean)
-        .join(', ')}`,
+    subject: (p) => `Schedule check: ${subjectSummaryOf(p)}`,
     Component: ScheduleLint,
+    editable: scheduleLintEditable,
   },
 };
 

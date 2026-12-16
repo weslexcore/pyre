@@ -125,9 +125,13 @@ async function mayDecide(
   id: string
 ): Promise<boolean> {
   if (canDecideSuggestions(gate.access)) return true;
-  const { data } = await db.from('agent_suggestions').select('kind').eq('id', id).maybeSingle();
-  const kind = (data as { kind?: unknown } | null)?.kind;
-  return isSuggestionKind(kind) && canDecideSuggestion(gate.access, kind);
+  const { data } = await db
+    .from('agent_suggestions')
+    .select('kind, payload')
+    .eq('id', id)
+    .maybeSingle();
+  const row = data as { kind?: unknown; payload?: unknown } | null;
+  return isSuggestionKind(row?.kind) && canDecideSuggestion(gate.access, row.kind, row.payload);
 }
 
 function noteOf(value: unknown): string | null {

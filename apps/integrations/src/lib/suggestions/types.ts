@@ -38,6 +38,7 @@ export type {
   CampaignEditPayload,
   CampaignFields,
   CampaignLinkRequest,
+  EmailTemplateEditPayload,
   JourneyCreatePayload,
   JourneyEditPayload,
   NewsletterCreatePayload,
@@ -65,6 +66,7 @@ export const SUGGESTION_KINDS: readonly SuggestionKind[] = [
   'newsletter.edit',
   'campaign.create',
   'campaign.edit',
+  'email_template.edit',
 ];
 
 /** The kinds that change the inventory: an admin can approve a batch of them together. */
@@ -398,6 +400,7 @@ export interface PayloadByKind {
   'newsletter.edit': EmailPayloadByKind['newsletter.edit'];
   'campaign.create': EmailPayloadByKind['campaign.create'];
   'campaign.edit': EmailPayloadByKind['campaign.edit'];
+  'email_template.edit': EmailPayloadByKind['email_template.edit'];
 }
 
 export type SuggestionPayload = PayloadByKind[SuggestionKind];
@@ -916,6 +919,7 @@ export function describeSuggestion(kind: SuggestionKind, payload: unknown): stri
     case 'newsletter.edit':
     case 'campaign.create':
     case 'campaign.edit':
+    case 'email_template.edit':
       return describeEmailSuggestion(kind, payload);
   }
 }

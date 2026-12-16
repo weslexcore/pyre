@@ -4,6 +4,8 @@ import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { isSafeHref } from '@/lib/email/journeys/inline-markdown';
 import { BUTTON_COLORS, type EmailBlockInput, type TextAlign } from '@/lib/email/journeys/schema';
+import { restoreFills } from '@/lib/email/templates/markdown';
+import type { SlotBlock } from '@/lib/email/templates/schema';
 import { button, COLORS, EmailLayout, heading, text } from '../components/EmailLayout';
 import { type EmailUtmSource, journeyLink, journeyLinkContent } from '../components/utm';
 import type { JourneyEmailProps } from '../types';
@@ -58,12 +60,30 @@ function plainText(node: HastNode | undefined): string {
 const aligned = <S extends object>(style: S, align: TextAlign | undefined) =>
   align ? { ...style, textAlign: align } : style;
 
-function markdownComponents(
-  campaign: string,
-  stepKey: string | undefined,
-  source: EmailUtmSource,
-  align?: TextAlign
-): Components {
+/**
+ * Where a link in the email points. Journey and newsletter links to our site
+ * are tagged for attribution; a template moved out of code (TemplateEmail)
+ * keeps every link exactly as its send gave it — a claim link, a booking
+ * link already tagged for its partner.
+ */
+interface LinkOptions {
+  campaign: string;
+  stepKey?: string;
+  utmSource: EmailUtmSource;
+  tagLinks: boolean;
+  /**
+   * The values a template's fields were filled with, held out of the
+   * Markdown as placeholders (lib/email/templates/markdown) and put back
+   * once it is parsed.
+   */
+  fills?: readonly string[];
+}
+
+function sentHref(href: string, content: string, o: LinkOptions): string {
+  return o.tagLinks ? journeyLink(href, o.campaign, content, o.utmSource) : href;
+}
+
+function markdownComponents(links: LinkOptions, align?: TextAlign): Components {
   return {
     h1: ({ children }) => <Text style={aligned(heading, align)}>{children}</Text>,
     h2: ({ children }) => <Text style={aligned(subheading, align)}>{children}</Text>,
@@ -90,7 +110,7 @@ function markdownComponents(
       const label = plainText(node) || href;
       return (
         <Link
-          href={journeyLink(href, campaign, journeyLinkContent(stepKey, label, href), source)}
+          href={sentHref(href, journeyLinkContent(links.stepKey, label, href), links)}
           style={linkStyle}
         >
           {children}
@@ -111,24 +131,21 @@ function markdownComponents(
 
 function Markdown({
   source,
-  campaign,
-  stepKey,
-  utmSource,
+  links,
   inline = false,
   align,
 }: {
   source: string;
-  campaign: string;
-  stepKey?: string;
-  utmSource: EmailUtmSource;
+  links: LinkOptions;
   /** Inside an existing line (a bullet, the sign-off): no paragraph wrapper. */
   inline?: boolean;
   align?: TextAlign;
 }): ReactNode {
-  const components = markdownComponents(campaign, stepKey, utmSource, align);
+  const components = markdownComponents(links, align);
   return (
     <ReactMarkdown
       remarkPlugins={[remarkGfm]}
+      rehypePlugins={links.fills?.length ? [restoreFills(links.fills)] : []}
       components={inline ? { ...components, p: ({ children }) => <>{children}</> } : components}
     >
       {source}
@@ -138,53 +155,34 @@ function Markdown({
 
 function Block({
   block,
-  campaign,
-  stepKey,
-  utmSource,
+  links,
+  renderSlot,
 }: {
-  block: EmailBlockInput;
-  campaign: string;
-  stepKey?: string;
-  utmSource: EmailUtmSource;
+  block: EmailBlockInput | SlotBlock;
+  links: LinkOptions;
+  renderSlot?: (name: string) => ReactNode;
 }): ReactNode {
   switch (block.type) {
+    case 'slot':
+      return renderSlot?.(block.name) ?? null;
     case 'heading':
       return <Text style={aligned(heading, block.align)}>{block.text}</Text>;
     case 'paragraph':
-      return (
-        <Markdown
-          source={block.text}
-          campaign={campaign}
-          stepKey={stepKey}
-          utmSource={utmSource}
-          align={block.align}
-        />
-      );
+      return <Markdown source={block.text} links={links} align={block.align} />;
     case 'list':
       return (
         <ul style={list}>
           {block.items.map((item, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: static render, order never changes
             <li key={i} style={listItem}>
-              <Markdown
-                source={item}
-                campaign={campaign}
-                stepKey={stepKey}
-                utmSource={utmSource}
-                inline
-              />
+              <Markdown source={item} links={links} inline />
             </li>
           ))}
         </ul>
       );
     case 'button': {
       if (!block.label || !isSafeHref(block.url)) return null;
-      const href = journeyLink(
-        block.url,
-        campaign,
-        journeyLinkContent(stepKey, block.label),
-        utmSource
-      );
+      const href = sentHref(block.url, journeyLinkContent(links.stepKey, block.label), links);
       const color = BUTTON_COLORS[block.color ?? 'red'] ?? BUTTON_COLORS.red;
       if (block.style === 'link') {
         return (
@@ -237,11 +235,10 @@ function Block({
       );
       return block.href && isSafeHref(block.href) ? (
         <Link
-          href={journeyLink(
+          href={sentHref(
             block.href,
-            campaign,
-            journeyLinkContent(stepKey, block.alt || 'image'),
-            utmSource
+            journeyLinkContent(links.stepKey, block.alt || 'image'),
+            links
           )}
         >
           {img}
@@ -253,13 +250,7 @@ function Block({
     case 'signoff':
       return (
         <Text style={text}>
-          <Markdown
-            source={block.text}
-            campaign={campaign}
-            stepKey={stepKey}
-            utmSource={utmSource}
-            inline
-          />
+          <Markdown source={block.text} links={links} inline />
         </Text>
       );
   }
@@ -268,24 +259,33 @@ function Block({
 /**
  * The body of a dashboard-built email: its blocks, in order, with every link
  * tagged. Shared by journey steps and the newsletter, which differ only in
- * utm_source and in the unsubscribe link their footer carries.
+ * utm_source and in the unsubscribe link their footer carries, and by the
+ * templates moved out of code (TemplateEmail), whose links stay as given and
+ * whose slot blocks render the coded sections `renderSlot` names.
  */
 export function EmailBlocks({
   blocks,
   campaign,
   stepKey,
   utmSource = 'lifecycle',
+  tagLinks = true,
+  fills,
+  renderSlot,
 }: {
-  blocks: EmailBlockInput[];
+  blocks: (EmailBlockInput | SlotBlock)[];
   campaign: string;
   stepKey?: string;
   utmSource?: EmailUtmSource;
+  tagLinks?: boolean;
+  fills?: readonly string[];
+  renderSlot?: (name: string) => ReactNode;
 }) {
+  const links: LinkOptions = { campaign, stepKey, utmSource, tagLinks, fills };
   return (
     <>
       {blocks.map((block, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: static render, order never changes
-        <Block key={i} block={block} campaign={campaign} stepKey={stepKey} utmSource={utmSource} />
+        <Block key={i} block={block} links={links} renderSlot={renderSlot} />
       ))}
     </>
   );

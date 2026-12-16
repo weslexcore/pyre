@@ -16,6 +16,7 @@ Staff admin dashboard (`src/pages/admin`), Momence webhooks, email journeys and 
 
 - Momence is the source of truth and is never mirrored into Supabase.
 - All email goes through `sendTemplate()` in `src/lib/email/send.ts`. Sends are idempotent (`email_sends.send_key`). The suppression check fails closed.
+- The words of most registry templates live in the `email_templates` table, edited at `/admin/email-templates/<key>` (`src/lib/email/templates/`). `sendTemplate()` renders the stored words and falls back to the code component when the row is missing or bad. A new prop a template should be able to say needs adding in three places: its `xxxEditable.values` (`src/emails/templates/*.tsx`), its catalog fields, and a new migration if the seeded copy should use it. `seed.test.tsx` checks they agree.
 - A Resend or PostHog failure must never make the Momence webhook return 500.
 - Real sends are gated by `EMAIL_LIVE_TEMPLATES` and `EMAIL_DEV_WHITELIST`.
 - `security.checkOrigin` is off in `astro.config.mjs`, so every cookie-authenticated mutating route must require JSON and call `assertSameOrigin()`. Copy the pattern in `src/pages/api/admin/water-tests.ts`.

@@ -1,4 +1,4 @@
-import type { BlockContent, EmailBlock } from './schema';
+import type { EmailBlock } from './schema';
 
 // Merge fields: {{firstName}} in a subject, paragraph, button or list item is
 // filled from live Momence data at send time (sample values in the preview).
@@ -32,22 +32,55 @@ export function isMergeFieldKey(key: string): key is MergeFieldKey {
   return key in MERGE_FIELDS;
 }
 
+/**
+ * Values to fill in, by field name. Journeys fill MergeValues from Momence;
+ * the coded templates moved into the database (lib/email/templates) fill
+ * their own fields from each send's props.
+ */
+export type FieldValues = Readonly<Partial<Record<string, string>>>;
+
+/**
+ * A block as the fill and token helpers read it: an email block, or one these
+ * helpers pass over untouched (a template's slot block, which has no text).
+ */
+type AnyBlock = EmailBlock | { type: string };
+
+/** Content the helpers read: a subject, a preview line and blocks. */
+export interface FillableContent<B extends AnyBlock = AnyBlock> {
+  subject: string;
+  preview: string;
+  blocks: readonly B[];
+}
+
 /** Field names used anywhere in a string. */
 export function tokensIn(text: string): { key: string; hasFallback: boolean }[] {
   return [...text.matchAll(TOKEN_RE)].map((m) => ({ key: m[1], hasFallback: m[2] !== undefined }));
 }
 
-export function fillText(text: string, values: MergeValues, missing: Set<string>): string {
+/**
+ * The text with every {{field}} filled. `escapeValue` is applied to filled values
+ * only (never to the text around them or a fallback the author wrote).
+ */
+export function fillText(
+  text: string,
+  values: FieldValues,
+  missing: Set<string>,
+  escapeValue?: (value: string) => string
+): string {
   return text.replace(TOKEN_RE, (_, key: string, fallback: string | undefined) => {
-    const value = isMergeFieldKey(key) ? values[key]?.trim() : undefined;
-    if (value) return value;
+    // biome-ignore lint/suspicious/noPrototypeBuiltins: the TS lib target predates Object.hasOwn
+    const value = Object.prototype.hasOwnProperty.call(values, key)
+      ? values[key]?.trim()
+      : undefined;
+    if (value) return escapeValue ? escapeValue(value) : value;
     if (fallback !== undefined) return fallback.trim();
     missing.add(key);
     return '';
   });
 }
 
-function blockStrings(block: EmailBlock): string[] {
+function blockStrings(anyBlock: AnyBlock): string[] {
+  const block = anyBlock as EmailBlock;
   switch (block.type) {
     case 'heading':
     case 'paragraph':
@@ -59,25 +92,36 @@ function blockStrings(block: EmailBlock): string[] {
       return [block.label, block.url];
     case 'image':
       return [block.src, block.alt, block.href ?? ''];
-    case 'divider':
+    default:
       return [];
   }
 }
 
+/** Every string in the content, in order: subject, preview, then each block's. */
+export function contentStrings(content: FillableContent): string[] {
+  return [content.subject, content.preview, ...content.blocks.flatMap(blockStrings)];
+}
+
 /** Every token in the content, for save-time validation. */
-export function contentTokens(content: BlockContent): { key: string; hasFallback: boolean }[] {
+export function contentTokens(content: FillableContent): { key: string; hasFallback: boolean }[] {
   return [content.subject, content.preview, ...content.blocks.flatMap(blockStrings)].flatMap(
     tokensIn
   );
 }
 
-/** Unknown field names — the editor refuses to save these. */
-export function unknownTokens(content: BlockContent): string[] {
-  return [...new Set(contentTokens(content).map((t) => t.key))].filter((k) => !isMergeFieldKey(k));
+/**
+ * Unknown field names — the editor refuses to save these. `known` is the
+ * list of fields the content may use: the journey merge fields unless given.
+ */
+export function unknownTokens(
+  content: FillableContent,
+  known: readonly string[] = MERGE_FIELD_KEYS
+): string[] {
+  return [...new Set(contentTokens(content).map((t) => t.key))].filter((k) => !known.includes(k));
 }
 
 /** Fields this content needs from live data (used to skip loading what it doesn't). */
-export function usedFields(content: BlockContent): Set<MergeFieldKey> {
+export function usedFields(content: FillableContent): Set<MergeFieldKey> {
   return new Set(
     contentTokens(content)
       .map((t) => t.key)
@@ -85,20 +129,30 @@ export function usedFields(content: BlockContent): Set<MergeFieldKey> {
   );
 }
 
-export function fillContent(
-  content: BlockContent,
-  values: MergeValues
-): { content: BlockContent; missing: string[] } {
+/**
+ * The content with every field filled, and the fields that had no value and
+ * no fallback. `markdown` stands in for each value filled into Markdown text
+ * (paragraphs, list items, sign-offs): templates hold the value out of the
+ * Markdown so a name or a note reads as written (lib/email/templates/markdown).
+ */
+export function fillContent<C extends FillableContent>(
+  content: C,
+  values: FieldValues,
+  options: { markdown?: (value: string) => string } = {}
+): { content: C; missing: string[] } {
   const missing = new Set<string>();
   const fill = (s: string) => fillText(s, values, missing);
-  const blocks = content.blocks.map((block): EmailBlock => {
+  const fillMarkdown = (s: string) => fillText(s, values, missing, options.markdown);
+  const blocks = content.blocks.map((anyBlock) => {
+    const block = anyBlock as EmailBlock;
     switch (block.type) {
       case 'heading':
+        return { ...block, text: fill(block.text) };
       case 'paragraph':
       case 'signoff':
-        return { ...block, text: fill(block.text) };
+        return { ...block, text: fillMarkdown(block.text) };
       case 'list':
-        return { ...block, items: block.items.map(fill) };
+        return { ...block, items: block.items.map(fillMarkdown) };
       case 'button':
         return { ...block, label: fill(block.label), url: fill(block.url) };
       case 'image':
@@ -109,11 +163,16 @@ export function fillContent(
           ...(block.href !== undefined && { href: fill(block.href) }),
         };
       default:
-        return block;
+        return anyBlock;
     }
   });
   return {
-    content: { ...content, subject: fill(content.subject), preview: fill(content.preview), blocks },
+    content: {
+      ...content,
+      subject: fill(content.subject),
+      preview: fill(content.preview),
+      blocks,
+    } as C,
     missing: [...missing],
   };
 }

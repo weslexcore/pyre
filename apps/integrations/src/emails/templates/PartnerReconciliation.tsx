@@ -1,5 +1,6 @@
 import { Hr, Text } from '@react-email/components';
 import { COLORS, EmailLayout, heading, text } from '../components/EmailLayout';
+import { type EditableTemplate, str } from '../editable';
 import type { PartnerReconciliationProps } from '../types';
 
 // Quarterly to the partner contact: everyone currently holding their discount
@@ -12,6 +13,21 @@ const memberRow = {
   fontSize: '14px',
   lineHeight: '22px',
 };
+
+/** The members holding the discount, between two rules. The slot "members". */
+function MemberList({ members }: Pick<PartnerReconciliationProps, 'members'>) {
+  return (
+    <>
+      <Hr style={{ borderColor: COLORS.sky, margin: '4px 0 16px' }} />
+      {members.map((member) => (
+        <Text key={member.email} style={memberRow}>
+          {member.name} - {member.email}
+        </Text>
+      ))}
+      <Hr style={{ borderColor: COLORS.sky, margin: '16px 0 20px' }} />
+    </>
+  );
+}
 
 export function PartnerReconciliation({
   partnerName,
@@ -27,13 +43,7 @@ export function PartnerReconciliation({
         needed.
       </Text>
 
-      <Hr style={{ borderColor: COLORS.sky, margin: '4px 0 16px' }} />
-      {members.map((member) => (
-        <Text key={member.email} style={memberRow}>
-          {member.name} - {member.email}
-        </Text>
-      ))}
-      <Hr style={{ borderColor: COLORS.sky, margin: '16px 0 20px' }} />
+      <MemberList members={members} />
 
       <Text style={text}>
         Thanks for keeping this easy - and for sending your people our way. Wes + Julien, Pyre Sauna
@@ -50,5 +60,15 @@ PartnerReconciliation.PreviewProps = {
     { name: 'Sam Smith', email: 'sam@example.com' },
   ],
 } satisfies PartnerReconciliationProps;
+
+/** Its words live in email_templates; this fills them in (see emails/editable). */
+export const partnerReconciliationEditable: EditableTemplate<'partner-reconciliation'> = {
+  values: (p) => ({
+    partnerName: p.partnerName,
+    quarterLabel: p.quarterLabel,
+    memberCount: str(p.members.length),
+  }),
+  slots: { members: (p) => <MemberList members={p.members} /> },
+};
 
 export default PartnerReconciliation;

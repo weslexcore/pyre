@@ -1,5 +1,6 @@
 import { Hr, Link, Text } from '@react-email/components';
 import { COLORS, EmailLayout, heading, text } from '../components/EmailLayout';
+import { type EditableTemplate, str, yes } from '../editable';
 import type {
   ScheduleLintLine,
   ScheduleLintOverlapGroup,
@@ -140,22 +141,72 @@ function Line({ line }: { line: ScheduleLintLine }) {
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-export function ScheduleLint({
-  horizonLabel,
-  cancelCount,
-  fixCount,
-  noticeCount,
-  resolvedCount,
-  overlaps,
-  fixes,
-  notices,
-}: ScheduleLintProps) {
-  const parts = [
+/** "5 sessions to cancel, 2 to fix, 3 notices" — the parts that aren't zero. */
+function summaryOf({ cancelCount, fixCount, noticeCount }: ScheduleLintProps): string {
+  return [
     cancelCount > 0 && `${plural(cancelCount, 'session')} to cancel`,
     fixCount > 0 && `${fixCount} to fix`,
     noticeCount > 0 && plural(noticeCount, 'notice'),
-  ].filter(Boolean);
-  const summary = parts.join(', ');
+  ]
+    .filter(Boolean)
+    .join(', ');
+}
+
+/** The shorter form for the subject line: "5 to cancel, 2 to fix, 3 notices". */
+export function subjectSummaryOf({
+  cancelCount,
+  fixCount,
+  noticeCount,
+}: ScheduleLintProps): string {
+  return [
+    cancelCount > 0 && `${cancelCount} to cancel`,
+    fixCount > 0 && `${fixCount} to fix`,
+    noticeCount > 0 && `${noticeCount} notice${noticeCount === 1 ? '' : 's'}`,
+  ]
+    .filter(Boolean)
+    .join(', ');
+}
+
+/** Special events and the sessions under them; nothing when there are none. The slot "overlaps". */
+function OverlapsSection({ overlaps }: Pick<ScheduleLintProps, 'overlaps'>) {
+  if (overlaps.length === 0) return null;
+  return (
+    <>
+      <Hr style={divider} />
+      <Text style={sectionTitle}>Special events on top of regular sessions</Text>
+      <Text style={{ ...text, margin: '0 0 14px' }}>
+        Guests can still book these. The ones marked <strong>cancel</strong> are Open Hours and
+        Social slots that need to come off the calendar; <strong>review</strong> may be intentional.
+      </Text>
+      {overlaps.map((group, i) => (
+        <div
+          key={`${group.eventTitle}-${group.whenLabel}`}
+          style={{ margin: i === 0 ? '0 0 18px' : '18px 0' }}
+        >
+          <OverlapGroup group={group} />
+        </div>
+      ))}
+    </>
+  );
+}
+
+/** One titled list of findings; nothing when it is empty. The slots "fixes" and "notices". */
+function LinesSection({ title, lines }: { title: string; lines: ScheduleLintLine[] }) {
+  if (lines.length === 0) return null;
+  return (
+    <>
+      <Hr style={divider} />
+      <Text style={sectionTitle}>{title}</Text>
+      {lines.map((line) => (
+        <Line key={`${line.session?.title ?? ''}-${line.message}`} line={line} />
+      ))}
+    </>
+  );
+}
+
+export function ScheduleLint(props: ScheduleLintProps) {
+  const { horizonLabel, resolvedCount, overlaps, fixes, notices } = props;
+  const summary = summaryOf(props);
 
   return (
     <EmailLayout preview={`Schedule check through ${horizonLabel}: ${summary}`}>
@@ -173,45 +224,9 @@ export function ScheduleLint({
         </Text>
       )}
 
-      {overlaps.length > 0 && (
-        <>
-          <Hr style={divider} />
-          <Text style={sectionTitle}>Special events on top of regular sessions</Text>
-          <Text style={{ ...text, margin: '0 0 14px' }}>
-            Guests can still book these. The ones marked <strong>cancel</strong> are Open Hours and
-            Social slots that need to come off the calendar; <strong>review</strong> may be
-            intentional.
-          </Text>
-          {overlaps.map((group, i) => (
-            <div
-              key={`${group.eventTitle}-${group.whenLabel}`}
-              style={{ margin: i === 0 ? '0 0 18px' : '18px 0' }}
-            >
-              <OverlapGroup group={group} />
-            </div>
-          ))}
-        </>
-      )}
-
-      {fixes.length > 0 && (
-        <>
-          <Hr style={divider} />
-          <Text style={sectionTitle}>Fix</Text>
-          {fixes.map((line) => (
-            <Line key={`${line.session?.title ?? ''}-${line.message}`} line={line} />
-          ))}
-        </>
-      )}
-
-      {notices.length > 0 && (
-        <>
-          <Hr style={divider} />
-          <Text style={sectionTitle}>Notices</Text>
-          {notices.map((line) => (
-            <Line key={`${line.session?.title ?? ''}-${line.message}`} line={line} />
-          ))}
-        </>
-      )}
+      <OverlapsSection overlaps={overlaps} />
+      <LinesSection title="Fix" lines={fixes} />
+      <LinesSection title="Notices" lines={notices} />
     </EmailLayout>
   );
 }
@@ -325,5 +340,24 @@ ScheduleLint.PreviewProps = {
     },
   ],
 } satisfies ScheduleLintProps;
+
+/** Its words live in email_templates; this fills them in (see emails/editable). */
+export const scheduleLintEditable: EditableTemplate<'schedule-lint'> = {
+  values: (p) => ({
+    horizonLabel: p.horizonLabel,
+    summary: summaryOf(p),
+    subjectSummary: subjectSummaryOf(p),
+    cancelCount: str(p.cancelCount),
+    fixCount: str(p.fixCount),
+    noticeCount: str(p.noticeCount),
+    resolvedCount: str(p.resolvedCount),
+    resolvedIsOne: yes(p.resolvedCount === 1),
+  }),
+  slots: {
+    overlaps: (p) => <OverlapsSection overlaps={p.overlaps} />,
+    fixes: (p) => <LinesSection title="Fix" lines={p.fixes} />,
+    notices: (p) => <LinesSection title="Notices" lines={p.notices} />,
+  },
+};
 
 export default ScheduleLint;

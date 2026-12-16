@@ -738,7 +738,7 @@ export default defineDynamic({
         }),
         get_email_templates: defineTool({
           description:
-            'The emails the app can send (/admin/email-templates): every template key, whether it is live or gated to the whitelist, and whether its words are in code or written on a dashboard page (journeys, newsletters, messages). With key, that template rendered from sample data as subject and plain text. For "what does the booking confirmation say?", "is the partner verified email live?". Code templates cannot be edited from the dashboard; a copy change to one is a developer task (a board card).',
+            'The emails the app can send (/admin/email-templates): every template key, whether it is live or gated to the whitelist, and where its words are: in the database (editable on /admin/email-templates), in code, or written on a dashboard page (journeys, newsletters, messages). With key, that template rendered from sample data as subject and plain text; for a database template also its stored doc (subject, preheader, content blocks), revision, the fields it can fill in and the sections (slots) it must keep: what suggest_template_edit is made against. For "what does the booking confirmation say?", "is the partner verified email live?". Code templates cannot be edited from the dashboard; a copy change to one is a developer task (a board card).',
           inputSchema: z.object({
             key: z.string().max(60).optional().describe('A template key from the list, e.g. confirmation.'),
           }),
@@ -1302,6 +1302,22 @@ export default defineDynamic({
           }),
           execute(input, ctx) {
             return suggest(scopeOf(ctx), ctx.session?.id ?? null, 'journey.edit', input);
+          },
+        }),
+        suggest_template_edit: defineTool({
+          description:
+            'Suggest new wording for one of the app\'s emails whose words are in the database (get_email_templates lists them as wordsIn database): its subject, preview line (preheader) or blocks. Read it with get_email_templates and its key first, then send its WHOLE doc back with your change made, plus the revision it returned. Use only the fields it lists, as {{field}} or {{field|fallback}}; words that depend on a field go in {{#if field}}...{{else}}...{{/if}}. Keep every slot block ({ "type": "slot", "name": ... }) that is required: those draw the booking details, shift lists and other coded sections. Discount amounts and terms must match the Momence Price Rules; never change what a discount is. Filed for review; saved as a new revision only when approved (staff emails by an admin), and whether the email is live does not change. If it comes back saying the email moved on, read it again and redo the change on the new version.',
+          inputSchema: z.object({
+            key: z.string().min(2).max(60).describe('The template key from get_email_templates.'),
+            baseRevision: z.number().int().min(1).describe('The revision get_email_templates returned.'),
+            doc: z
+              .record(z.string(), z.unknown())
+              .describe('The whole doc from get_email_templates ({ subject, preheader, content: { background, blocks } }), with the change made.'),
+            note: z.string().max(300).optional().describe('What changed, in a few words (saved with the revision).'),
+            rationale: z.string().min(1).max(600),
+          }),
+          execute(input, ctx) {
+            return suggest(scopeOf(ctx), ctx.session?.id ?? null, 'email_template.edit', input);
           },
         }),
         suggest_new_journey: defineTool({

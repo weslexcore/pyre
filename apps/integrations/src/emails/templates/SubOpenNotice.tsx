@@ -1,5 +1,6 @@
 import { Button, Link, Text } from '@react-email/components';
 import { button, EmailLayout, heading, text } from '../components/EmailLayout';
+import { type EditableTemplate, yes } from '../editable';
 import type { SubOpenNoticeProps } from '../types';
 
 // To each person who is free on the shift's date when a teammate requests a
@@ -48,5 +49,19 @@ SubOpenNotice.PreviewProps = {
   claimUrl: 'https://pyre-integrations.vercel.app/api/schedule/sub-claim?token=example',
   scheduleUrl: 'https://pyre-integrations.vercel.app/admin/schedule',
 } satisfies SubOpenNoticeProps;
+
+/** Its words live in email_templates; this fills them in (see emails/editable). */
+export const subOpenNoticeEditable: EditableTemplate<'sub-open-notice'> = {
+  values: (p) => ({
+    firstName: p.firstName,
+    requesterName: p.requesterName,
+    shiftLabel: p.shiftLabel,
+    dateLabel: p.dateLabel,
+    timeLabel: p.timeLabel,
+    scheduleUrl: p.scheduleUrl,
+    emergency: yes(p.emergency),
+    claimUrl: p.claimUrl,
+  }),
+};
 
 export default SubOpenNotice;
