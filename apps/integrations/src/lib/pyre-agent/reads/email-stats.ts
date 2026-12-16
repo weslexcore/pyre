@@ -2,8 +2,8 @@
 // conversation: how the emails the engine sends are doing over a window —
 // sends, failures, suppressions, and deliverability (delivered, opened,
 // clicked, bounced, stamped on each send by the Resend webhook) — grouped by
-// template, journey, journey step, kind, or day, plus the recent failures
-// and the suppression list's growth by reason.
+// template, journey, journey step, kind, campaign, or day, plus the recent
+// failures and the suppression list's growth by reason.
 //
 // Gated exactly like GET /api/admin/email-stats: the /admin/email page. It
 // reads the same tables (email_sends, email_suppressions, journey_enrollments)
@@ -11,10 +11,11 @@
 // are named by template and journey, a failure says which template and what
 // went wrong (with any address in the error text masked), never to whom.
 //
-// The monthly newsletter goes out as a Resend broadcast, not through this
-// send log, so it is not here; its clicks and signups are the newsletter
-// campaign's (./campaigns). Shaping is pure and split from the queries so
-// email-stats.test.ts needs no database. Server-only.
+// The newsletter is in this log too: every copy is a row with template
+// 'newsletter' and the issue's campaign slug (lib/email/newsletter/send-job),
+// so filter or group by campaign to read one issue's delivery. Its site
+// visits and signups are the campaign's (./campaigns). Shaping is pure and
+// split from the queries so email-stats.test.ts needs no database. Server-only.
 
 import {
   addDays,
@@ -65,7 +66,15 @@ function isDate(value: unknown): value is string {
   return typeof value === 'string' && DATE_RE.test(value) && !Number.isNaN(Date.parse(value));
 }
 
-export const EMAIL_GROUPS = ['template', 'journey', 'step', 'kind', 'day', 'none'] as const;
+export const EMAIL_GROUPS = [
+  'template',
+  'journey',
+  'step',
+  'kind',
+  'campaign',
+  'day',
+  'none',
+] as const;
 export type EmailGroup = (typeof EMAIL_GROUPS)[number];
 export const EMAIL_SORTS = [
   'sent',
@@ -138,11 +147,13 @@ export function parseEmailStatsInput(
         ? 'journey'
         : groupRaw === 'templates'
           ? 'template'
-          : groupRaw === 'total' || groupRaw === 'totals'
-            ? 'none'
-            : (EMAIL_GROUPS as readonly string[]).includes(groupRaw)
-              ? (groupRaw as EmailGroup)
-              : 'template';
+          : groupRaw === 'campaigns'
+            ? 'campaign'
+            : groupRaw === 'total' || groupRaw === 'totals'
+              ? 'none'
+              : (EMAIL_GROUPS as readonly string[]).includes(groupRaw)
+                ? (groupRaw as EmailGroup)
+                : 'template';
   const sortRaw = text(input.sortBy, 20);
   const sortHit = EMAIL_SORTS.find((s) => s.toLowerCase() === sortRaw.toLowerCase());
   const sortBy: EmailSort = sortHit ?? 'sent';
@@ -214,6 +225,11 @@ export function matchJourneys(journeys: JourneyRef[], query: string): JourneyRef
     const hay = `${j.name} ${j.id}`.toLowerCase();
     return words.every((w) => hay.includes(w));
   });
+}
+
+/** A value for an ilike pattern, its own % and _ matched literally. */
+export function likeEscape(value: string): string {
+  return value.replace(/[\\%_]/g, (c) => `\\${c}`);
 }
 
 const EMAIL_IN_TEXT = /[^\s@<>()"',;:]+@[^\s@<>()"',;:]+\.[a-z]{2,}/gi;
@@ -337,6 +353,10 @@ export function shapeEmailStats(
           : null;
       case 'kind':
         return { key: row.kind, label: { kind: row.kind } };
+      case 'campaign':
+        return row.campaign
+          ? { key: row.campaign, label: { campaign: row.campaign } }
+          : { key: '', label: { campaign: 'No campaign' } };
       case 'day': {
         const day = easternDate(new Date(row.sent_at));
         return { key: day, label: { date: day } };
@@ -441,7 +461,7 @@ export function shapeEmailStats(
   if (belowMin > 0)
     notes.push(`${belowMin} groups with fewer than ${input.minSent} sends left out.`);
   notes.push(
-    'Rates are percent: failures per attempt (sent + failed), delivered/opened/clicked/bounced per email sent. The newsletter is a Resend broadcast and is not in this log.'
+    "Rates are percent: failures per attempt (sent + failed), delivered/opened/clicked/bounced per email sent. Opens are undercounted: open tracking is off, so lead with delivered and clicked. Newsletter copies are here under template newsletter and the issue's campaign slug."
   );
 
   return {
@@ -528,6 +548,9 @@ export async function readEmailStats(
     .lt('sent_at', endIso);
   if (input.kind) sendsQuery = sendsQuery.eq('kind', input.kind);
   if (journeyIds) sendsQuery = sendsQuery.in('journey_id', [...journeyIds]);
+  // In the query, not only in memory: one newsletter is thousands of rows,
+  // which would otherwise crowd the rest of the window out of the row cap.
+  if (input.campaign) sendsQuery = sendsQuery.ilike('campaign', `%${likeEscape(input.campaign)}%`);
   const wantEnrollments = input.groupBy === 'journey';
   const enrollments = () => {
     const q = db.from('journey_enrollments').select('journey_id, status, next_at');

@@ -669,16 +669,16 @@ export default defineDynamic({
         }),
         get_email_stats: defineTool({
           description:
-            'Email performance from the send log (/admin/email): sends, failures, suppressions, and delivery, open, click and bounce rates for a window up to 90 days, grouped by template, journey, journey step, kind, or day; plus recent failed sends (template and error — never the recipient) and new suppressions by reason. The monthly newsletter is a Resend broadcast and is not here: use get_campaign_performance on its campaign. For "any email errors today?" (days 1), "which journey has the worst open rate?" (groupBy journey, sortBy openRate, order asc), "how many emails went out this week?".',
+            'Email performance from the send log (/admin/email): sends, failures, suppressions, and delivery, open, click and bounce rates for a window up to 90 days, grouped by template, journey, journey step, kind, campaign, or day; plus recent failed sends (template and error — never the recipient) and new suppressions by reason. The newsletter is in this log too: each copy is template newsletter under the issue\'s campaign slug, so campaign: <slug> reads one issue\'s delivery; its visits and signups are on get_campaign_performance. Open tracking is off, so opens are undercounted: lead with delivered and clicked. For "any email errors today?" (days 1), "which journey has the worst click rate?" (groupBy journey, sortBy clickRate, order asc), "how did the November newsletter land?" (campaign: its slug, groupBy none), "how many emails went out this week?".',
           inputSchema: z.object({
             days: z.number().int().min(1).max(90).optional().describe('The last N days through today (default 14).'),
             from: dateString.optional().describe('First day (Eastern), instead of days.'),
             to: dateString.optional().describe('Last day (Eastern), inclusive.'),
-            groupBy: z.enum(['template', 'journey', 'step', 'kind', 'day', 'none']).optional().describe('Default template.'),
+            groupBy: z.enum(['template', 'journey', 'step', 'kind', 'campaign', 'day', 'none']).optional().describe('Default template.'),
             template: z.string().max(60).optional().describe('Part of a template key.'),
             journey: z.string().max(80).optional().describe('A journey by id or name words.'),
             kind: z.enum(['marketing', 'transactional']).optional(),
-            campaign: z.string().max(60).optional().describe('Part of the send\'s utm campaign.'),
+            campaign: z.string().max(60).optional().describe('Part of the send\'s campaign slug (a newsletter issue\'s, a journey\'s).'),
             sortBy: z
               .enum(['sent', 'failed', 'suppressed', 'failureRate', 'deliveryRate', 'openRate', 'clickRate', 'bounceRate'])
               .optional(),

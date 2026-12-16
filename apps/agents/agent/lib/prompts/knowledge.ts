@@ -417,8 +417,13 @@ when the answer needs it.
     "how is the holiday campaign doing", "which placement drove the most
     bookings last month" to \`get_campaign_performance\` with only the
     \`metrics\` asked about (it has 7, 30, or 90 days: "last month" is
-    30); "any email errors today", "which journey has the worst open rate"
-    to \`get_email_stats\`. Pass on any \`notes\` about stale or untracked
+    30); "any email errors today", "which journey has the worst click
+    rate", "how many people got the November newsletter" to
+    \`get_email_stats\` (a newsletter is template \`newsletter\` under its
+    issue's campaign slug; its visits and signups are on
+    \`get_campaign_performance\`). Open tracking is off, so opens are
+    undercounted: lead with delivered and clicked, never call an open rate
+    low. Pass on any \`notes\` about stale or untracked
     numbers, never call an untracked goal "behind", and never try to name
     who an email went to.
 

@@ -1,5 +1,6 @@
 // Pyre Agent's email stats: the /admin/email grant, the window and filter
-// parsing, grouping by template / journey / step / day, the failure list,
+// parsing, grouping by template / journey / step / campaign / day, the
+// newsletter's copies in the same log, the failure list,
 // and that no recipient address ever leaves — not from a column, not from
 // an error message.
 
@@ -9,6 +10,7 @@ vi.mock('@/lib/email/journeys/store', () => ({ loadJourneys: async () => [] }));
 
 const {
   emailStatsRead,
+  likeEscape,
   matchJourneys,
   parseEmailStatsInput,
   readEmailStats,
@@ -319,6 +321,39 @@ describe('email stats shaping', () => {
     ).toBe(0);
   });
 
+  it('groups by campaign, with the newsletter as template newsletter', () => {
+    const issue = (extra: Partial<SendRow> = {}) =>
+      send({ template: 'newsletter', kind: 'marketing', campaign: 'newsletter-2026-11', ...extra });
+    const sends = [
+      ...SENDS,
+      issue(clicked),
+      issue(),
+      issue({ status: 'failed', delivered_at: null }),
+      winBack({ campaign: 'win-back' }),
+    ];
+    const out = shapeEmailStats(
+      data({ sends }),
+      parseEmailStatsInput({ groupBy: 'campaigns', kind: 'marketing' }, TODAY),
+      null
+    );
+    expect(out.groupBy).toBe('campaign');
+    expect(out.groups?.find((g) => g.campaign === 'newsletter-2026-11')).toMatchObject({
+      sent: 2,
+      failed: 1,
+      clicked: 1,
+    });
+    expect(out.groups?.find((g) => g.campaign === 'No campaign')).toBeDefined();
+
+    const one = shapeEmailStats(
+      data({ sends }),
+      parseEmailStatsInput({ campaign: 'newsletter-2026-11', groupBy: 'template' }, TODAY),
+      null
+    );
+    expect(one.groups).toEqual([expect.objectContaining({ template: 'newsletter', sent: 2 })]);
+    expect(one.notes.join(' ')).not.toMatch(/broadcast/i);
+    expect(one.notes.join(' ')).toMatch(/newsletter/);
+  });
+
   it('lists failures newest first with the template and error, never the address', () => {
     const out = shapeEmailStats(data(), parseEmailStatsInput({}, TODAY), null);
     expect(out.failures?.[0]).toEqual({
@@ -360,7 +395,7 @@ function fakeDb(
   const db = {
     from(table: string) {
       const builder: Record<string, unknown> = {};
-      for (const method of ['select', 'gte', 'lt', 'eq', 'in', 'order', 'limit']) {
+      for (const method of ['select', 'gte', 'lt', 'eq', 'in', 'ilike', 'order', 'limit']) {
         builder[method] = (...args: unknown[]) => {
           calls.push({ table, method, args });
           return builder;
@@ -410,6 +445,26 @@ describe('email stats read', () => {
     expect(calls.some((c) => c.table === 'journey_enrollments')).toBe(true);
     expect(out).toMatchObject({ totals: { sent: 4 }, suppressions: { newInWindow: 1, total: 12 } });
     noAddresses(out);
+  });
+
+  it('filters a campaign in the query, its wildcards matched literally', async () => {
+    const { db, calls } = fakeDb({
+      email_sends: { data: [] },
+      email_suppressions: { data: [], count: 0 },
+    });
+    await readEmailStats(
+      db,
+      READER,
+      { campaign: 'Spring_50%' },
+      { journeys: async () => [] },
+      TODAY
+    );
+    expect(calls).toContainEqual({
+      table: 'email_sends',
+      method: 'ilike',
+      args: ['campaign', '%spring\\_50\\%%'],
+    });
+    expect(likeEscape('a\\b')).toBe('a\\\\b');
   });
 
   it('skips enrollments unless grouping by journey, and reports query errors', async () => {
