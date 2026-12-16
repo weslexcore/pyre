@@ -20,6 +20,7 @@ import type { QrStyle } from '@/lib/qr/style';
 import { BackLink } from '../BackLink';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { CopyButton } from '../CopyButton';
+import { DetailHeader } from '../DetailHeader';
 import { cardClass, SectionTitle } from '../incidentUi';
 import { CampaignForm } from './CampaignForm';
 import { CampaignStats } from './CampaignStats';
@@ -233,8 +234,8 @@ export function CampaignDetail({
           />
         ) : (
           <div className="space-y-3">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="min-w-0">
+            <DetailHeader
+              title={
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="font-primary-semibold text-xl text-[var(--pyre-creme)]">
                     {campaign.name}
@@ -242,53 +243,65 @@ export function CampaignDetail({
                   <PhaseChip phase={phase} />
                   <TypeBadge type={campaign.type} />
                 </div>
-                <div className="mt-1 flex flex-wrap items-center gap-2 font-mono text-xs text-white/50">
-                  <span>utm_campaign={campaign.slug}</span>
-                  <CopyButton
-                    value={campaign.slug}
-                    label="Copy"
-                    className="!px-2 !py-1 !text-[10px]"
-                  />
+              }
+              meta={
+                <>
+                  <div className="mt-1 flex flex-wrap items-center gap-2 font-mono text-xs text-white/50">
+                    <span>utm_campaign={campaign.slug}</span>
+                    <CopyButton
+                      value={campaign.slug}
+                      label="Copy"
+                      className="!px-2 !py-1 !text-[10px]"
+                    />
+                  </div>
+                  {range && <p className="mt-1 text-xs text-white/50">{range}</p>}
+                  <p className="mt-1 text-xs text-white/40">
+                    Created {formatCreated(campaign.createdAt)}
+                    {campaign.createdBy ? ` by ${campaign.createdBy}` : ''}
+                  </p>
+                  {campaign.destinationUrl ? (
+                    <p className="mt-1 font-mono text-xs text-white/40 break-all">
+                      Links open {campaign.destinationUrl}
+                    </p>
+                  ) : (
+                    <p className="mt-2 text-sm text-[var(--pyre-gold)]">
+                      This campaign has no destination yet. Edit it and choose where links should go
+                      before generating any.
+                    </p>
+                  )}
+                  {campaign.notes && (
+                    <p className="mt-2 whitespace-pre-wrap text-sm text-white/70">
+                      {campaign.notes}
+                    </p>
+                  )}
+                </>
+              }
+              actions={
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditing(true)}
+                    className={formButtonClass}
+                  >
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void patchCampaign({ status: archived ? 'active' : 'archived' })}
+                    className={formButtonClass}
+                  >
+                    {archived ? 'Unarchive' : 'Archive'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDelete(true)}
+                    className={`${formButtonClass} text-[var(--pyre-red)]/80 hover:text-[var(--pyre-red)]`}
+                  >
+                    Delete
+                  </button>
                 </div>
-                {range && <p className="mt-1 text-xs text-white/50">{range}</p>}
-                <p className="mt-1 text-xs text-white/40">
-                  Created {formatCreated(campaign.createdAt)}
-                  {campaign.createdBy ? ` by ${campaign.createdBy}` : ''}
-                </p>
-                {campaign.destinationUrl ? (
-                  <p className="mt-1 font-mono text-xs text-white/40 break-all">
-                    Links open {campaign.destinationUrl}
-                  </p>
-                ) : (
-                  <p className="mt-2 text-sm text-[var(--pyre-gold)]">
-                    This campaign has no destination yet. Edit it and choose where links should go
-                    before generating any.
-                  </p>
-                )}
-                {campaign.notes && (
-                  <p className="mt-2 whitespace-pre-wrap text-sm text-white/70">{campaign.notes}</p>
-                )}
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <button type="button" onClick={() => setEditing(true)} className={formButtonClass}>
-                  Edit
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void patchCampaign({ status: archived ? 'active' : 'archived' })}
-                  className={formButtonClass}
-                >
-                  {archived ? 'Unarchive' : 'Archive'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setConfirmDelete(true)}
-                  className={`${formButtonClass} text-[var(--pyre-red)]/80 hover:text-[var(--pyre-red)]`}
-                >
-                  Delete
-                </button>
-              </div>
-            </div>
+              }
+            />
             {actionError && <p className="text-sm text-[var(--pyre-red)]">{actionError}</p>}
           </div>
         )}
