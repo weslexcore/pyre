@@ -19,7 +19,9 @@
 //                                     `suggestions` are the SOP and message
 //                                     suggestions it filed (lib/pyre-agent/
 //                                     suggestions): { items, results, targets,
-//                                     people, canDecide }. They are decided
+//                                     people, canDecide, decidableKinds }
+//                                     (the email kinds their pages let them
+//                                     decide too). They are decided
 //                                     through /api/admin/suggestions, like a
 //                                     shift note's, by whoever may.
 //   POST { id, action: 'apply' }   → { action }   (409 when it is no longer pending)
@@ -33,7 +35,7 @@ import { dbError, json } from '@/lib/http/route';
 import { conversationOf, sessionsOf } from '@/lib/knowledge/conversation';
 import { actionView, replayAction, type StepResponse } from '@/lib/pyre-agent/actions';
 import { SHIFT_SYNC_API } from '@/lib/pyre-agent/opening-hours';
-import { canDecideSuggestions } from '@/lib/pyre-agent/suggestions';
+import { canDecideSuggestions, decidableKinds } from '@/lib/pyre-agent/suggestions';
 import { type ApplyStep, PYRE_AGENT_HREF } from '@/lib/pyre-agent/types';
 import { getPeopleNames } from '@/lib/sops/people';
 import { resolveLinks } from '@/lib/suggestions/store';
@@ -136,6 +138,7 @@ export const GET: APIRoute = async ({ cookies, url }) => {
       targets: links.targets,
       people,
       canDecide: canDecideSuggestions(gate.access),
+      decidableKinds: decidableKinds(gate.access),
     },
   });
 };

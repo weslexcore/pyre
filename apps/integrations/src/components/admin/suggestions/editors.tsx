@@ -61,6 +61,14 @@ import {
   loadCurrentSop,
   loadInventoryOptions,
 } from './client';
+import {
+  CampaignCreateEditor,
+  CampaignEditEditor,
+  JourneyCreateEditor,
+  JourneyEditEditor,
+  NewsletterCreateEditor,
+  NewsletterEditEditor,
+} from './emailEditors';
 
 const labelClass = 'mb-1 block font-mono text-[10px] uppercase tracking-wide text-white/50';
 const hintClass = 'mt-1 block font-mono text-[10px] text-white/40';
@@ -1219,4 +1227,10 @@ export const SUGGESTION_EDITORS: {
   'inventory_order.receive': InventoryReceiveEditor,
   'message.create': MessageCreateEditor,
   'message.edit': MessageEditEditor,
+  'journey.create': JourneyCreateEditor,
+  'journey.edit': JourneyEditEditor,
+  'newsletter.create': NewsletterCreateEditor,
+  'newsletter.edit': NewsletterEditEditor,
+  'campaign.create': CampaignCreateEditor,
+  'campaign.edit': CampaignEditEditor,
 };

@@ -39,6 +39,12 @@ const KIND_TONES: Record<SuggestionKind, string> = {
   'message.create': 'border-[var(--pyre-gold)]/50 bg-[var(--pyre-gold)]/10 text-[var(--pyre-gold)]',
   'message.edit':
     'border-[var(--pyre-creme)]/40 bg-[var(--pyre-creme)]/10 text-[var(--pyre-creme)]',
+  'journey.create': 'border-violet-400/50 bg-violet-400/10 text-violet-300',
+  'journey.edit': 'border-violet-400/40 bg-violet-400/10 text-violet-300',
+  'newsletter.create': 'border-rose-400/50 bg-rose-400/10 text-rose-300',
+  'newsletter.edit': 'border-rose-400/40 bg-rose-400/10 text-rose-300',
+  'campaign.create': 'border-amber-400/50 bg-amber-400/10 text-amber-300',
+  'campaign.edit': 'border-amber-400/40 bg-amber-400/10 text-amber-300',
 };
 
 export function KindBadge({ kind }: { kind: SuggestionKind }) {

@@ -541,7 +541,13 @@ export type AgentSuggestionKind =
   | 'inventory.create'
   | 'inventory_order.receive'
   | 'message.create'
-  | 'message.edit';
+  | 'message.edit'
+  | 'journey.create'
+  | 'journey.edit'
+  | 'newsletter.create'
+  | 'newsletter.edit'
+  | 'campaign.create'
+  | 'campaign.edit';
 export type AgentSuggestionStatus =
   | 'pending'
   | 'applying'
@@ -629,7 +635,11 @@ export interface AgentSuggestionRow {
     | 'inventory_item'
     | 'inventory_order'
     | 'admin_message'
+    | 'journey'
+    | 'newsletter'
+    | 'utm_campaign'
     | null;
+  /** A uuid for most target types; a journey id or a Redis campaign id for the email kinds. */
   target_id: string | null;
   result_type:
     | 'board_card'
@@ -640,7 +650,11 @@ export interface AgentSuggestionRow {
     | 'inventory_item'
     | 'inventory_order'
     | 'admin_message'
+    | 'journey'
+    | 'newsletter'
+    | 'utm_campaign'
     | null;
+  /** A uuid for most result types; a journey id or a Redis campaign id for the email kinds. */
   result_id: string | null;
   applied_payload: Record<string, unknown> | null;
   decided_by: string | null;

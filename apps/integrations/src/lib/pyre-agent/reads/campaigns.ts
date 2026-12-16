@@ -366,6 +366,9 @@ export function shapeCampaignDetail(data: CampaignData, input: CampaignsInput, t
       })),
       totalLinks: data.links.length,
       clicks: campaignClicksOf(data),
+      status: c.status,
+      /** What suggest_campaign_edit is made against. */
+      updatedAt: c.updatedAt,
       url: campaignHref(c.id),
     },
     count: links.length,

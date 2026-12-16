@@ -1,11 +1,15 @@
-// SOP, message and inventory changes Pyre Agent suggests in a conversation. Unlike its
+// SOP, message, inventory and customer-email changes (journeys, newsletter
+// drafts, campaigns) Pyre Agent suggests in a conversation. Unlike its
 // board and inventory proposals (./actions), which the asker applies as
 // themselves, these go through the same suggestion pipeline as the shift-note
 // suggester (lib/suggestions): checked by the same intake, stored in
 // agent_suggestions with the conversation as the source, edited and approved
 // with the same editors by the same people (admins and the Suggestions page),
 // and listed in the same inbox. Someone who can decide suggestions does it
-// right in the chat; anyone else's go to the admins, who are notified.
+// right in the chat; anyone else's go to the admins, who are notified. The
+// customer-email kinds are also decided by whoever holds the page the change
+// lands on (lib/suggestions/email-kinds EMAIL_KIND_PAGES), in the chat or
+// through /api/admin/suggestions; applying one checks that grant again.
 // Server-only.
 
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -16,6 +20,11 @@ import { conversationOf } from '@/lib/knowledge/conversation';
 import { canViewMessage } from '@/lib/messages/access';
 import { getSetting } from '@/lib/settings/store';
 import { canViewSop, type SopViewer } from '@/lib/sops/levels';
+import {
+  EMAIL_KIND_PAGES,
+  EMAIL_SUGGESTION_KINDS,
+  isEmailSuggestionKind,
+} from '@/lib/suggestions/email-kinds';
 import { type CountCredit, intakeSuggestions } from '@/lib/suggestions/intake';
 import { notifySuggestionsReady } from '@/lib/suggestions/notify';
 import { createManualRun } from '@/lib/suggestions/runs';
@@ -37,6 +46,7 @@ export const PYRE_AGENT_SUGGESTION_KINDS = [
   'sop.create',
   'message.create',
   'message.edit',
+  ...EMAIL_SUGGESTION_KINDS,
 ] as const;
 export type PyreAgentSuggestionKind = (typeof PYRE_AGENT_SUGGESTION_KINDS)[number];
 
@@ -49,6 +59,21 @@ export function isPyreAgentSuggestionKind(value: unknown): value is PyreAgentSug
 /** Whether this person decides suggestions themselves (as on Shift Notes and the inbox). */
 export function canDecideSuggestions(access: PageAccess): boolean {
   return access.isAdmin || canViewPage(access, SUGGESTIONS_HREF);
+}
+
+/**
+ * Whether this person decides one kind of suggestion: everyone who decides
+ * suggestions, and for a customer-email kind, whoever holds the page it
+ * lands on (a journey edit, the Journeys page).
+ */
+export function canDecideSuggestion(access: PageAccess, kind: SuggestionKind): boolean {
+  if (canDecideSuggestions(access)) return true;
+  return isEmailSuggestionKind(kind) && canViewPage(access, EMAIL_KIND_PAGES[kind]);
+}
+
+/** The kinds this person decides beyond the whole queue (the email kinds their pages cover). */
+export function decidableKinds(access: PageAccess): SuggestionKind[] {
+  return EMAIL_SUGGESTION_KINDS.filter((kind) => canViewPage(access, EMAIL_KIND_PAGES[kind]));
 }
 
 export type SuggestResult =
@@ -94,9 +119,14 @@ async function conversationSource(
 async function checkReach(
   db: SupabaseClient,
   viewer: SopViewer,
+  access: PageAccess,
   kind: PyreAgentSuggestionKind,
   payload: Record<string, unknown>
 ): Promise<string | null> {
+  // A journey, newsletter or campaign change needs the page it lands on.
+  if (isEmailSuggestionKind(kind) && !canViewPage(access, EMAIL_KIND_PAGES[kind])) {
+    return `Suggesting this needs the ${EMAIL_KIND_PAGES[kind]} page, which this person does not hold`;
+  }
   if (kind === 'sop.edit') {
     const slug = typeof payload.slug === 'string' ? payload.slug.trim() : '';
     const { data } = slug
@@ -148,7 +178,7 @@ export async function suggestFromConversation(
         'Suggestions are turned off in Settings, so this cannot be filed; tell the person to make the change on the page itself, or ask an admin to turn suggestions on',
     };
   }
-  const unreachable = await checkReach(db, context.viewer, kind, input.payload);
+  const unreachable = await checkReach(db, context.viewer, access, kind, input.payload);
   if (unreachable) return { ok: false, status: 422, error: unreachable };
 
   const conversationId = await conversationOf(db, context.email, context.sessionId);
@@ -169,7 +199,7 @@ export async function suggestFromConversation(
 
   // Someone who decides suggestions reviews this one in the chat right now;
   // anyone else's waits for the admins, so they are told.
-  const reviewer = canDecideSuggestions(access) ? 'you' : 'admins';
+  const reviewer = canDecideSuggestion(access, kind) ? 'you' : 'admins';
   if (reviewer === 'admins') await notifySuggestionsReady(db, source, saved.rows);
 
   return {

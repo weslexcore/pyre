@@ -1,16 +1,18 @@
-// The SOP, message and inventory suggestions Pyre Agent filed in one answer, drawn
-// under it. They are the same suggestions the shift-note agent files: someone
-// who decides suggestions (an admin, or the Suggestions page) gets the same
-// card as under a shift note — the editor with the agent's change, Approve
-// and Dismiss, with a batch of inventory changes as one table to approve
-// together — and anyone else sees that it went to the admins and, later,
-// what they decided.
+// The SOP, message, inventory and customer-email suggestions Pyre Agent filed
+// in one answer, drawn under it. They are the same suggestions the shift-note
+// agent files: someone who decides suggestions (an admin, or the Suggestions
+// page) gets the same card as under a shift note — the editor with the
+// agent's change, Approve and Dismiss, with a batch of inventory changes as
+// one table to approve together. A journey, newsletter or campaign change is
+// decided the same way by whoever holds its page (decidableKinds). Anyone
+// else sees that it went to the admins and, later, what they decided.
 
 import type { PeopleNames } from '@/lib/sops/names';
 import { personName } from '@/lib/sops/names';
 import {
   currentPayload,
   describeSuggestion,
+  type SuggestionKind,
   type SuggestionResultLink,
   type SuggestionView,
 } from '@/lib/suggestions/types';
@@ -25,6 +27,8 @@ export interface ConversationSuggestions {
   targets: Record<string, SuggestionResultLink>;
   people: PeopleNames;
   canDecide: boolean;
+  /** Kinds they decide without deciding the whole queue (the email kinds their pages cover). */
+  decidableKinds?: SuggestionKind[];
 }
 
 export const NO_SUGGESTIONS: ConversationSuggestions = {
@@ -33,6 +37,7 @@ export const NO_SUGGESTIONS: ConversationSuggestions = {
   targets: {},
   people: {},
   canDecide: false,
+  decidableKinds: [],
 };
 
 interface Props {
@@ -95,44 +100,47 @@ function WaitingCard({
 
 export function AgentSuggestions({ suggestions, context, onChange }: Props) {
   if (suggestions.length === 0) return null;
-  const waiting = suggestions.filter((s) => s.status === 'pending' || s.status === 'applying');
+  const decides = (s: SuggestionView) =>
+    context.canDecide || (context.decidableKinds ?? []).includes(s.kind);
+  const mine = suggestions.filter(decides);
+  const theirs = suggestions.filter((s) => !decides(s));
+  const waiting = mine.filter((s) => s.status === 'pending' || s.status === 'applying');
   return (
     <section className="mt-3 space-y-2" aria-label="Suggestions">
       <h3 className="font-mono text-[10px] uppercase tracking-wide text-white/40">
-        {context.canDecide
+        {mine.length > 0
           ? waiting.length > 0
             ? `Suggested — review and approve (${waiting.length} waiting)`
             : 'Suggestions'
           : 'Suggested — sent to the admins for review'}
       </h3>
-      {context.canDecide
-        ? groupForReview(suggestions).map((entry) =>
-            entry.type === 'inventory' ? (
-              <InventoryBatch
-                key={entry.key}
-                suggestions={entry.suggestions}
-                names={context.people}
-                onChange={onChange}
-              />
-            ) : (
-              <SuggestionCard
-                key={entry.suggestion.id}
-                suggestion={entry.suggestion}
-                result={context.results[entry.suggestion.id]}
-                target={context.targets[entry.suggestion.id]}
-                names={context.people}
-                onChange={onChange}
-              />
-            )
-          )
-        : suggestions.map((suggestion) => (
-            <WaitingCard
-              key={suggestion.id}
-              suggestion={suggestion}
-              result={context.results[suggestion.id]}
-              names={context.people}
-            />
-          ))}
+      {groupForReview(mine).map((entry) =>
+        entry.type === 'inventory' ? (
+          <InventoryBatch
+            key={entry.key}
+            suggestions={entry.suggestions}
+            names={context.people}
+            onChange={onChange}
+          />
+        ) : (
+          <SuggestionCard
+            key={entry.suggestion.id}
+            suggestion={entry.suggestion}
+            result={context.results[entry.suggestion.id]}
+            target={context.targets[entry.suggestion.id]}
+            names={context.people}
+            onChange={onChange}
+          />
+        )
+      )}
+      {theirs.map((suggestion) => (
+        <WaitingCard
+          key={suggestion.id}
+          suggestion={suggestion}
+          result={context.results[suggestion.id]}
+          names={context.people}
+        />
+      ))}
     </section>
   );
 }

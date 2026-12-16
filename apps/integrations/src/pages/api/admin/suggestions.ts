@@ -1,5 +1,10 @@
 // Agent suggestions, for the people who decide them: admins (who review them
-// inline on Shift Notes) and anyone granted the Suggestions page.
+// inline on Shift Notes) and anyone granted the Suggestions page. A
+// customer-email suggestion (a journey, newsletter or campaign change) can
+// also be edited, approved, dismissed or rebased, one at a time, by whoever
+// holds the page it lands on (lib/pyre-agent/suggestions canDecideSuggestion)
+// — that is how Pyre Agent's chat card decides it. The inbox, batches and
+// re-runs stay with the deciders.
 // Suggestions are proposals about other people's notes and the team's
 // boards and SOPs, and nothing an agent proposes happens until someone
 // approves it here. See lib/suggestions for the lifecycle.
@@ -25,12 +30,18 @@
 
 import type { APIRoute } from 'astro';
 import { SUGGESTIONS_HREF } from '@/components/admin/adminTools';
-import { assertSameOrigin, requireAdminOrPage } from '@/lib/auth/admin';
+import {
+  type AdminGate,
+  assertSameOrigin,
+  requireAdminOrPage,
+  requireStaff,
+} from '@/lib/auth/admin';
 import { listAssignable } from '@/lib/boards/people';
 import type { AgentSuggestionRow, AgentSuggestionRunRow, BoardFieldRow } from '@/lib/db';
 import { getDb } from '@/lib/db';
 import { normalizeEmail } from '@/lib/email/address';
 import { dbError, json } from '@/lib/http/route';
+import { canDecideSuggestion, canDecideSuggestions } from '@/lib/pyre-agent/suggestions';
 import { getSetting } from '@/lib/settings/store';
 import { getPeopleNames } from '@/lib/sops/people';
 import {
@@ -100,6 +111,23 @@ function decision(result: DecisionResult): Response {
     },
     result.status
   );
+}
+
+const FORBIDDEN = { error: 'Forbidden' };
+
+/**
+ * Whether this person may decide this one suggestion: the deciders always;
+ * otherwise only a customer-email suggestion, by whoever holds its page.
+ */
+async function mayDecide(
+  db: NonNullable<ReturnType<typeof getDb>>,
+  gate: AdminGate,
+  id: string
+): Promise<boolean> {
+  if (canDecideSuggestions(gate.access)) return true;
+  const { data } = await db.from('agent_suggestions').select('kind').eq('id', id).maybeSingle();
+  const kind = (data as { kind?: unknown } | null)?.kind;
+  return isSuggestionKind(kind) && canDecideSuggestion(gate.access, kind);
 }
 
 function noteOf(value: unknown): string | null {
@@ -268,7 +296,7 @@ export const GET: APIRoute = async ({ cookies, url }) => {
 };
 
 export const PATCH: APIRoute = async ({ cookies, request }) => {
-  const gate = await requireAdminOrPage(cookies, SUGGESTIONS_HREF);
+  const gate = await requireStaff(cookies);
   if (gate instanceof Response) return gate;
   const crossOrigin = assertSameOrigin(request);
   if (crossOrigin) return crossOrigin;
@@ -282,12 +310,13 @@ export const PATCH: APIRoute = async ({ cookies, request }) => {
     return json({ error: 'Invalid JSON body' }, 400);
   }
   if (!isUuid(body.id)) return json({ error: 'id must be a UUID' }, 400);
+  if (!(await mayDecide(db, gate, body.id))) return json(FORBIDDEN, 403);
   const by = normalizeEmail(gate.user.email);
   return decision(await editSuggestion(db, body.id, { payload: body.payload, by }));
 };
 
 export const POST: APIRoute = async ({ cookies, request }) => {
-  const gate = await requireAdminOrPage(cookies, SUGGESTIONS_HREF);
+  const gate = await requireStaff(cookies);
   if (gate instanceof Response) return gate;
   const crossOrigin = assertSameOrigin(request);
   if (crossOrigin) return crossOrigin;
@@ -305,6 +334,15 @@ export const POST: APIRoute = async ({ cookies, request }) => {
   }
   const by = normalizeEmail(gate.user.email);
   if (!by) return json({ error: 'Session has no email' }, 400);
+
+  // One suggestion at a time: its own decider. Everything else: the deciders.
+  const single = body.action === 'approve' || body.action === 'dismiss' || body.action === 'rebase';
+  if (single) {
+    if (!isUuid(body.id)) return json({ error: 'id must be a UUID' }, 400);
+    if (!(await mayDecide(db, gate, body.id))) return json(FORBIDDEN, 403);
+  } else if (!canDecideSuggestions(gate.access)) {
+    return json(FORBIDDEN, 403);
+  }
 
   switch (body.action) {
     case 'approve':

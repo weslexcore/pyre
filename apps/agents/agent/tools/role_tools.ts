@@ -1287,6 +1287,92 @@ export default defineDynamic({
             return suggest(scopeOf(ctx), ctx.session?.id ?? null, 'message.edit', input);
           },
         }),
+        suggest_journey_edit: defineTool({
+          description:
+            'Suggest a change to an email journey: subjects, email wording, timing, steps, skip and exit rules, trigger, or its name. Read it with read_journey first, then send its WHOLE definition back with your change made, plus the revision read_journey returned. Keep every step key as it is; to drop a step set archived: true rather than removing it; a new step needs a new key. Merge fields: only the ones the journey already uses or the editor offers ({{firstName|there}} with a fallback). Filed for review and shown step by step; saved as a new revision only when approved, and never turns the journey on or off. If it comes back saying the journey moved on, read it again and redo the change on the new version.',
+          inputSchema: z.object({
+            journeyId: z.string().min(2).max(48).describe('The journey id from read_journey.'),
+            baseRevision: z.number().int().min(1).describe('The revision read_journey returned.'),
+            name: z.string().max(80).optional().describe('A new name, only if renaming.'),
+            definition: z
+              .record(z.string(), z.unknown())
+              .describe('The whole definition from read_journey, with the change made.'),
+            note: z.string().max(300).optional().describe('What changed, in a few words (saved with the revision).'),
+            rationale: z.string().min(1).max(600),
+          }),
+          execute(input, ctx) {
+            return suggest(scopeOf(ctx), ctx.session?.id ?? null, 'journey.edit', input);
+          },
+        }),
+        suggest_new_journey: defineTool({
+          description:
+            'Suggest a new email journey: an id (2-48 lowercase letters, numbers and dashes), a name, and a whole definition in the same shape read_journey returns — description, trigger ({ type: "session-booked" | "purchased" | "mailing-list-joined" | "sweep" | "manual", ...its options }), enrollIf, exitIf, reentry, steps (each { key, name, timing: { anchor, offsetHours }, content: { type: "blocks", subject, preview, blocks } }). Read a similar journey first and follow its shape. Approving creates it switched off and in test mode: nobody is emailed until someone turns it on. For people who join the mailing list, most are not Momence customers yet: write steps that read well with no Momence merge fields.',
+          inputSchema: z.object({
+            id: z.string().min(2).max(48),
+            name: z.string().min(1).max(80),
+            definition: z.record(z.string(), z.unknown()).describe('The whole journey definition.'),
+            rationale: z.string().min(1).max(600),
+          }),
+          execute(input, ctx) {
+            return suggest(scopeOf(ctx), ctx.session?.id ?? null, 'journey.create', input);
+          },
+        }),
+        suggest_newsletter_edit: defineTool({
+          description:
+            'Suggest new content for a newsletter draft: its subject, preview line, blocks, campaign slug or list. Read it with read_newsletter first, then send its WHOLE content back with your change made, plus the updatedAt read_newsletter returned. Only a draft can change. A newsletter fills in only {{firstName}}, always with a fallback ({{firstName|there}}), never inside a link; the unsubscribe link and postal address are added for you. Filed for review; saved on the draft only when approved, and never sent: an admin sends it from its page.',
+          inputSchema: z.object({
+            newsletterId: z.string().uuid().describe('The issue id from read_newsletter.'),
+            baseUpdatedAt: z.string().min(1).max(40).describe('The updatedAt read_newsletter returned.'),
+            campaign: z.string().min(1).max(64).describe('The campaign slug (keep it unless asked).'),
+            list: z.enum(['newsletter', 'volunteer']),
+            content: z
+              .record(z.string(), z.unknown())
+              .describe('The whole content from read_newsletter ({ type: "blocks", subject, preview, background, blocks }), changed.'),
+            rationale: z.string().min(1).max(600),
+          }),
+          execute(input, ctx) {
+            return suggest(scopeOf(ctx), ctx.session?.id ?? null, 'newsletter.edit', input);
+          },
+        }),
+        suggest_new_newsletter: defineTool({
+          description:
+            'Suggest a new newsletter draft: a campaign slug (newsletter-YYYY-MM for the monthly issue), the list (newsletter, or volunteer), and its content ({ type: "blocks", subject, preview, background, blocks }); read a past issue with read_newsletter and follow its shape. Blocks: heading, paragraph (markdown), list, button { label, url }, image (only Pyre photos or images already used), divider, signoff. Only {{firstName|there}} can be filled in. Approving saves a draft; it is never sent from here.',
+          inputSchema: z.object({
+            campaign: z.string().min(1).max(64),
+            list: z.enum(['newsletter', 'volunteer']).optional(),
+            content: z.record(z.string(), z.unknown()),
+            rationale: z.string().min(1).max(600),
+          }),
+          execute(input, ctx) {
+            return suggest(scopeOf(ctx), ctx.session?.id ?? null, 'newsletter.create', input);
+          },
+        }),
+        suggest_new_campaign: defineTool({
+          description:
+            'Suggest a new campaign in the Campaigns tool, and optionally the placement links to generate on it. fields: { name, type (event | sale | newsletter | launch | evergreen | other), destination: { kind: home | events | linktree | event | blog | partner | custom, value }, startsAt, endsAt (YYYY-MM-DD or ""), notes, goals: [{ metric, target }] }. links: [{ placementKey, variant?, sourceOverride?, label? }] using placement keys get_campaigns shows on existing links. The slug comes from the name and never changes. Approving creates it; check get_campaigns first that a campaign like it does not already exist.',
+          inputSchema: z.object({
+            fields: z.record(z.string(), z.unknown()),
+            links: z.array(z.record(z.string(), z.unknown())).max(12).optional(),
+            rationale: z.string().min(1).max(600),
+          }),
+          execute(input, ctx) {
+            return suggest(scopeOf(ctx), ctx.session?.id ?? null, 'campaign.create', input);
+          },
+        }),
+        suggest_campaign_edit: defineTool({
+          description:
+            'Suggest changes to a campaign: only the fields that change (name, type, destination, startsAt, endsAt, notes, goals, or status "archived"), and/or new placement links (addLinks). Read it with get_campaigns (campaign: its name) first and pass its updatedAt as baseUpdatedAt. The slug never changes. Filed for review; applied only when approved.',
+          inputSchema: z.object({
+            campaignId: z.string().min(1).max(80),
+            baseUpdatedAt: z.number().int().optional().describe('The campaign updatedAt get_campaigns returned.'),
+            changes: z.record(z.string(), z.unknown()).optional(),
+            addLinks: z.array(z.record(z.string(), z.unknown())).max(12).optional(),
+            rationale: z.string().min(1).max(600),
+          }),
+          execute(input, ctx) {
+            return suggest(scopeOf(ctx), ctx.session?.id ?? null, 'campaign.edit', { changes: {}, addLinks: [], ...input });
+          },
+        }),
         send_email: defineTool({
           description:
             'Send an internal email now, from Pyre Agent on behalf of this person (replies go to them): a digest of shift notes, a re-order list from the inventory, a heads-up to the team. Only people on the staff roster can receive it — "me" (this person), "admins", "shift leads", "everyone", or a person by full display name (a first name works when only one person has it); any other recipient refuses the whole email, and the error lists the roster. Gather and check everything first, then send once, with the finished content: the body is markdown, links to dashboard pages may be relative (/admin/inventory). In a live conversation, send only when the person asked for an email and has seen the recipients, subject and body, or told you exactly what to send; in a routine run, send when the routine asks for an email. The result names who it reached and who it did not, and why.',

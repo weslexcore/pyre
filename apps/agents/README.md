@@ -182,6 +182,20 @@ never gets a shell.
   orders (`inventory_order.receive`) — in the shift-note
   suggestion pipeline (`op: 'suggest_inventory'`), each credited to the note
   it came from, as one run an admin reviews and approves together.
+- **Customer email.** With the Journeys, Newsletters or Campaigns page, the
+  role reads journeys (`get_journeys`, `read_journey`), newsletter issues
+  (`get_newsletters`, `read_newsletter`) and campaigns, and suggests changes
+  through the same suggestion pipeline as SOPs and messages (`op: 'suggest'`,
+  `agent/lib/knowledge/suggest.ts`): `suggest_journey_edit` (the whole
+  definition against the revision it read), `suggest_new_journey` (created
+  off and in test mode), `suggest_newsletter_edit` / `suggest_new_newsletter`
+  (drafts only, never sent by approving) and `suggest_campaign_edit` /
+  `suggest_new_campaign`. Whoever holds the page the change lands on
+  approves it in the chat; anyone else's goes to the admins. Applying checks
+  that grant again (the integrations app's `lib/suggestions/kinds`). Code
+  email templates are read only (`get_email_templates`). Journeys and
+  newsletters reach customers, so the agent never changes them directly and
+  never uses `send_email` for them.
 - **Routines.** People save requests on `/admin/ask/routines` to run on a
   cadence (daily, chosen weekdays, or a day of the month, at an Eastern
   hour). The integrations cron tick (`pyre-agent-routines`) opens each due

@@ -1,5 +1,6 @@
-// Pyre Agent's SOP (edits, new sections, new documents), message and inventory suggestions, and the message reads
-// they need.
+// Pyre Agent's SOP (edits, new sections, new documents), message, inventory
+// and customer-email (journeys, newsletter drafts, campaigns) suggestions, and
+// the message reads they need.
 // A suggestion is not a proposal: it is filed in the same pipeline as the
 // shift-note suggester's (the integrations app's lib/pyre-agent/suggestions)
 // and decided by whoever decides suggestions — the person in the chat when
@@ -10,7 +11,27 @@
 import type { KnowledgeScope } from '../role';
 import { callPyre } from './boards';
 
-export type SuggestionKind = 'sop.edit' | 'sop.create' | 'message.create' | 'message.edit';
+export type SuggestionKind =
+  | 'sop.edit'
+  | 'sop.create'
+  | 'message.create'
+  | 'message.edit'
+  | 'journey.create'
+  | 'journey.edit'
+  | 'newsletter.create'
+  | 'newsletter.edit'
+  | 'campaign.create'
+  | 'campaign.edit';
+
+/** The read a person needs before an email suggestion is offered: its page's grant. */
+export const EMAIL_SUGGESTION_READS: Partial<Record<SuggestionKind, string>> = {
+  'journey.create': 'journey',
+  'journey.edit': 'journey',
+  'newsletter.create': 'newsletter',
+  'newsletter.edit': 'newsletter',
+  'campaign.create': 'campaigns',
+  'campaign.edit': 'campaigns',
+};
 
 export function getMessages(
   scope: KnowledgeScope,
@@ -35,6 +56,12 @@ export async function suggest(
   input: { rationale: string } & Record<string, unknown>
 ) {
   if (!sessionId) return { error: 'No session to attach the suggestion to.' };
+  const needs = EMAIL_SUGGESTION_READS[kind];
+  if (needs && !scope.reads.includes(needs)) {
+    return {
+      error: `This person does not hold the page this change lands on, so it cannot be suggested for them; an admin can grant it on /admin/users.`,
+    };
+  }
   const { rationale, ...payload } = input;
   const result = await callPyre(scope, sessionId, 'suggest', { kind, payload, rationale });
   if ('error' in result) return result;

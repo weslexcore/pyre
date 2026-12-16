@@ -129,6 +129,19 @@ export const NEWSLETTER_EDITOR: Role = {
   storageState: state('newsletter-editor'),
 };
 
+/**
+ * Edits customer email — the Journeys and Newsletters pages — and asks Pyre
+ * Agent, but does not decide the suggestions queue: decides only the email
+ * suggestions those pages cover. Not on Campaigns.
+ */
+export const EMAIL_EDITOR: Role = {
+  email: 'e2e-email-editor@e2e.test',
+  displayName: 'Emery Email',
+  isAdmin: false,
+  pages: ['/admin/ask', '/admin/journeys', '/admin/newsletters'],
+  storageState: state('email-editor'),
+};
+
 /** On the roster (scheduled) but with no dashboard access. */
 export const ROSTER_ONLY: Role = {
   email: 'e2e-roster@e2e.test',
@@ -190,6 +203,7 @@ export const ROLES: Role[] = [
   SCHEDULER,
   SCHEDULE_VIEWER,
   NEWSLETTER_EDITOR,
+  EMAIL_EDITOR,
   ROSTER_ONLY,
   LOST_FOUND_LEAD,
   LOST_FOUND_MANAGER,

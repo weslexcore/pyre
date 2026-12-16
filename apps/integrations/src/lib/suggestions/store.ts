@@ -10,6 +10,7 @@ import type { AgentSuggestionRow, AgentSuggestionRunRow, BoardCardRow } from '@/
 import { orderHref, orderLabel } from '@/lib/inventory/orders';
 import { inventoryItemHref } from '@/lib/inventory/types';
 import { scheduleHref } from '@/lib/notifications/types';
+import { resolveEmailLinks } from './email-links';
 import { markDone } from './runs';
 import { SUGGESTION_SOURCES } from './sources';
 import {
@@ -454,7 +455,13 @@ export async function resolveLinks(
       : { label: 'SOP (deleted)', href: null };
   };
 
+  // Journeys, newsletters and campaigns (the customer-email kinds): named
+  // from their own stores, linked to their pages.
+  const emailLinks = await resolveEmailLinks(db, rows);
+
   for (const row of rows) {
+    const emailTarget = emailLinks.target(row);
+    if (emailTarget) targets[row.id] = emailTarget;
     if (row.target_type === 'board_card') targets[row.id] = cardLink(row.target_id);
     if (row.target_type === 'sop') targets[row.id] = sopLink(row.target_id);
     if (row.target_type === 'shift_assignment') targets[row.id] = assignmentLink(row.target_id);
@@ -471,6 +478,10 @@ export async function resolveLinks(
     else if (row.result_type === 'inventory_item') results[row.id] = itemLink(row.result_id);
     else if (row.result_type === 'inventory_order') results[row.id] = orderLink(row.result_id);
     else if (row.result_type === 'admin_message') results[row.id] = messageLink(row.result_id);
+    else {
+      const emailResult = emailLinks.result(row);
+      if (emailResult) results[row.id] = emailResult;
+    }
   }
   return { results, targets };
 }

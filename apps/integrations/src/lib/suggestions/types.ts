@@ -11,7 +11,8 @@
 // Adding a kind: a value in the migration's check, an entry in
 // SUGGESTION_KINDS and PAYLOAD_PARSERS here, a handler in ./kinds, and an
 // editor in components/admin/suggestions/editors. The Record types make each
-// of those a type error until it exists.
+// of those a type error until it exists. The customer-email kinds (journeys,
+// newsletters, campaigns) keep their payloads in ./email-kinds.
 
 import { emailList } from '@/lib/boards/validate';
 import type {
@@ -24,7 +25,24 @@ import { isUuid } from '@/lib/http/json';
 import { formatQuantity, parseQuantity } from '@/lib/inventory/rules';
 import { BODY_MAX, parseAudience, TITLE_MAX } from '@/lib/messages/validate';
 import { isSopRole, SLUG_RE, SOP_ROLES, type SopRole, slugify } from '@/lib/sops/levels';
+import {
+  describeEmailSuggestion,
+  EMAIL_KIND_LABELS,
+  EMAIL_PAYLOAD_PARSERS,
+  type EmailPayloadByKind,
+} from './email-kinds';
 import { type Importance, isImportance, isSeverity, type Severity } from './priority';
+
+export type {
+  CampaignCreatePayload,
+  CampaignEditPayload,
+  CampaignFields,
+  CampaignLinkRequest,
+  JourneyCreatePayload,
+  JourneyEditPayload,
+  NewsletterCreatePayload,
+  NewsletterEditPayload,
+} from './email-kinds';
 
 export type SuggestionKind = AgentSuggestionKind;
 export type SuggestionStatus = AgentSuggestionStatus;
@@ -41,6 +59,12 @@ export const SUGGESTION_KINDS: readonly SuggestionKind[] = [
   'inventory_order.receive',
   'message.create',
   'message.edit',
+  'journey.create',
+  'journey.edit',
+  'newsletter.create',
+  'newsletter.edit',
+  'campaign.create',
+  'campaign.edit',
 ];
 
 /** The kinds that change the inventory: an admin can approve a batch of them together. */
@@ -83,6 +107,7 @@ export const KIND_LABELS: Record<SuggestionKind, string> = {
   'inventory_order.receive': 'Delivery',
   'message.create': 'New message',
   'message.edit': 'Message edit',
+  ...EMAIL_KIND_LABELS,
 };
 
 export const SOURCE_LABELS: Record<SuggestionSourceType, string> = {
@@ -367,6 +392,12 @@ export interface PayloadByKind {
   'inventory_order.receive': InventoryReceivePayload;
   'message.create': MessageCreatePayload;
   'message.edit': MessageEditPayload;
+  'journey.create': EmailPayloadByKind['journey.create'];
+  'journey.edit': EmailPayloadByKind['journey.edit'];
+  'newsletter.create': EmailPayloadByKind['newsletter.create'];
+  'newsletter.edit': EmailPayloadByKind['newsletter.edit'];
+  'campaign.create': EmailPayloadByKind['campaign.create'];
+  'campaign.edit': EmailPayloadByKind['campaign.edit'];
 }
 
 export type SuggestionPayload = PayloadByKind[SuggestionKind];
@@ -825,6 +856,7 @@ export const PAYLOAD_PARSERS: {
   'inventory_order.receive': parseInventoryReceivePayload,
   'message.create': parseMessageCreatePayload,
   'message.edit': parseMessageEditPayload,
+  ...EMAIL_PAYLOAD_PARSERS,
 };
 
 export function parsePayload<K extends SuggestionKind>(
@@ -878,6 +910,13 @@ export function describeSuggestion(kind: SuggestionKind, payload: unknown): stri
       return `New message: ${str(o.title) || 'untitled'}`;
     case 'message.edit':
       return `Edit message: ${str(o.previousTitle) || str(o.title) || 'untitled'}`;
+    case 'journey.create':
+    case 'journey.edit':
+    case 'newsletter.create':
+    case 'newsletter.edit':
+    case 'campaign.create':
+    case 'campaign.edit':
+      return describeEmailSuggestion(kind, payload);
   }
 }
 
