@@ -38,6 +38,8 @@ export interface MemberPerksContent {
     title: string;
     subtitle: string;
     image: PartnerImage;
+    /** Sends non-members to the unlimited membership landing page. */
+    cta: { label: string; href: string; ariaLabel: string };
   };
   partners: {
     title: string;
@@ -85,6 +87,11 @@ const memberPerks: MemberPerksContent = {
       src: steppingOut,
       alt: 'A guest stepping out through the sauna door',
       position: 'center 30%',
+    },
+    cta: {
+      label: 'Not a member? Go unlimited',
+      href: '/unlimited?utm_source=perks&utm_medium=site&utm_campaign=member-perks&utm_content=hero',
+      ariaLabel: 'Not a member yet? See the Pyre unlimited membership',
     },
   },
   partners: {
@@ -159,9 +166,9 @@ const memberPerks: MemberPerksContent = {
     title: 'Not a member yet?',
     body: 'Partner perks come with an active Pyre membership.',
     cta: {
-      label: 'See memberships',
+      label: 'See the membership',
       href: '/unlimited?utm_source=perks&utm_medium=site&utm_campaign=member-perks',
-      ariaLabel: 'See Pyre memberships',
+      ariaLabel: 'See the Pyre unlimited membership',
     },
   },
   disclaimer:

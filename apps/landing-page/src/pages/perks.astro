@@ -45,7 +45,16 @@ import content from '../lib/memberPerks';
         <h1 class="font-primary-semibold text-[clamp(2.25rem,6vw,4.5rem)] tracking-[-0.02em] uppercase leading-[1.05] whitespace-pre-line text-balance mb-4 md:mb-6">
           {content.hero.title}
         </h1>
-        <p class="text-base md:text-lg opacity-80 max-w-xl mx-auto">{content.hero.subtitle}</p>
+        <p class="text-base md:text-lg opacity-80 max-w-xl mx-auto mb-8">{content.hero.subtitle}</p>
+        <Button
+          href={content.hero.cta.href}
+          variant="outline"
+          size="lg"
+          ariaLabel={content.hero.cta.ariaLabel}
+          data-track-placement="perks_hero_unlimited"
+        >
+          {content.hero.cta.label}
+        </Button>
       </div>
     </section>
 
