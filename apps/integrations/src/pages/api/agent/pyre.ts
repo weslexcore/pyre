@@ -35,7 +35,12 @@
 //     op 'schedule_opening_hours' → { from?, to? } the core hours and one-off open
 //                            days/closures the shifts are planned from, with ids
 //   Changing the opening hours (kind opening_hours.change) and adding shifts
-//   (kind schedule_shift.create) are proposals too.
+//   (kind schedule_shift.create) are proposals too, and so is changing who
+//   is on a live shift, their hours and duties (kind schedule_crew.change).
+//   Deciding requests (kind schedule_request.decide: approve, deny, claim,
+//   cancel, withdraw) and entering time off and preferences (kind
+//   schedule_availability.change) are proposals anyone with the Schedule
+//   page may make, for what the board lets them do themselves.
 //   The schedule ops need the schedule's manage grant. Confirming parts of a
 //   draft is a proposal (op 'propose', kind schedule.review), applied only
 //   when the person presses Apply — the agent never makes a draft live.
@@ -106,6 +111,7 @@ import {
   INVENTORY_ACTION_KINDS,
   PYRE_AGENT_HREF,
   SCHEDULE_ACTION_KINDS,
+  SCHEDULE_SELF_ACTION_KINDS,
 } from '@/lib/pyre-agent/types';
 import { boardForAgent, findCardsForAgent, goalsForAgent } from '@/lib/pyre-agent/workspace';
 import {
@@ -124,6 +130,8 @@ const NO_BOARDS = 'This person has no boards; there are no goals or tasks to sho
 const NO_INVENTORY = 'This person does not hold the Inventory page; the list is not theirs to see';
 const NO_SCHEDULE =
   'This person cannot manage the schedule, so they cannot draft or confirm one; a schedule manager or an admin can';
+const NO_SCHEDULE_MANAGE =
+  'This person cannot manage the schedule, so this change is not theirs to make; a schedule manager or an admin can';
 const SCHEDULE_OPS = [
   'schedule_draft',
   'schedule_start',
@@ -292,9 +300,18 @@ export const POST: APIRoute = async ({ request }) => {
         }
         const onInventory = (INVENTORY_ACTION_KINDS as readonly string[]).includes(kind);
         const onSchedule = (SCHEDULE_ACTION_KINDS as readonly string[]).includes(kind);
+        // Request decisions, time off and preferences: the Schedule page is
+        // enough to propose; each part is checked against what the board
+        // lets this person do (lib/pyre-agent/schedule-edits).
+        const onOwnSchedule = (SCHEDULE_SELF_ACTION_KINDS as readonly string[]).includes(kind);
         if (onInventory && !inventory) return json({ error: NO_INVENTORY }, 403);
-        if (onSchedule && !scheduleManage) return json({ error: NO_SCHEDULE }, 403);
-        if (!onInventory && !onSchedule && !boards) return json({ error: NO_BOARDS }, 403);
+        if (onSchedule && !scheduleManage) return json({ error: NO_SCHEDULE_MANAGE }, 403);
+        if (onOwnSchedule && !canViewPage(access, '/admin/schedule')) {
+          return json({ error: NO_SCHEDULE_PAGE }, 403);
+        }
+        if (!onInventory && !onSchedule && !onOwnSchedule && !boards) {
+          return json({ error: NO_BOARDS }, 403);
+        }
         const result = await proposeAction(
           db,
           access,

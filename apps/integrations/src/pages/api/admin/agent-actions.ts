@@ -7,8 +7,10 @@
 // (board-cards, board-events, boards, goal-kpis, inventory, inventory orders
 // and their deliveries, schedule-proposals for a schedule draft review,
 // opening-hours for the core hours, slots and one-off days, and shifts for
-// new shifts; sync-shifts re-plans after a partly applied opening hours
-// change), handed this
+// new shifts; shift-assignments for who is on a live shift; shift-requests,
+// hours-change-requests, shift-sub and shift-swap for decisions on requests;
+// schedule-time-off and staff-preferences for availability; sync-shifts
+// re-plans after a partly applied opening hours change), handed this
 // request's own cookies — so the change is made by the person, under their
 // grants, with every rule, trail entry, and notification the page would give
 // a click. A refused or failed change puts the row back to pending with the
@@ -44,18 +46,25 @@ import * as boardCards from './board-cards';
 import * as boardEvents from './board-events';
 import * as boards from './boards';
 import * as goalKpis from './goal-kpis';
+import * as hoursChangeRequests from './hours-change-requests';
 import * as inventory from './inventory';
 import * as inventoryOrderReceipts from './inventory-order-receipts';
 import * as inventoryOrders from './inventory-orders';
 import * as openingHours from './opening-hours';
 import * as scheduleProposals from './schedule-proposals';
+import * as scheduleTimeOff from './schedule-time-off';
+import * as shiftAssignments from './shift-assignments';
+import * as shiftRequests from './shift-requests';
+import * as shiftSub from './shift-sub';
+import * as shiftSwap from './shift-swap';
 import * as shifts from './shifts';
+import * as staffPreferences from './staff-preferences';
 import * as syncShifts from './sync-shifts';
 
 export const prerender = false;
 
 /** Every route a proposal can be replayed through; see ALLOWED_STEPS. */
-export const ROUTES: Record<string, Partial<Record<'POST' | 'PATCH', APIRoute>>> = {
+export const ROUTES: Record<string, Partial<Record<ApplyStep['method'], APIRoute>>> = {
   '/api/admin/board-cards': { POST: boardCards.POST, PATCH: boardCards.PATCH },
   '/api/admin/board-events': { POST: boardEvents.POST },
   '/api/admin/boards': { POST: boards.POST },
@@ -66,6 +75,24 @@ export const ROUTES: Record<string, Partial<Record<'POST' | 'PATCH', APIRoute>>>
   '/api/admin/schedule-proposals': { POST: scheduleProposals.POST },
   '/api/admin/opening-hours': { POST: openingHours.POST },
   '/api/admin/shifts': { POST: shifts.POST },
+  '/api/admin/shift-assignments': {
+    POST: shiftAssignments.POST,
+    PATCH: shiftAssignments.PATCH,
+    DELETE: shiftAssignments.DELETE,
+  },
+  '/api/admin/shift-requests': { PATCH: shiftRequests.PATCH, DELETE: shiftRequests.DELETE },
+  '/api/admin/hours-change-requests': {
+    PATCH: hoursChangeRequests.PATCH,
+    DELETE: hoursChangeRequests.DELETE,
+  },
+  '/api/admin/shift-sub': { PATCH: shiftSub.PATCH, DELETE: shiftSub.DELETE },
+  '/api/admin/shift-swap': { PATCH: shiftSwap.PATCH },
+  '/api/admin/schedule-time-off': {
+    POST: scheduleTimeOff.POST,
+    PATCH: scheduleTimeOff.PATCH,
+    DELETE: scheduleTimeOff.DELETE,
+  },
+  '/api/admin/staff-preferences': { PATCH: staffPreferences.PATCH },
   // Not a step a proposal can hold: run after a partly applied opening hours change.
   [SHIFT_SYNC_API]: { POST: syncShifts.POST },
 };

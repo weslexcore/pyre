@@ -52,6 +52,9 @@ export const TOOL_LABELS: Record<string, string> = {
   get_opening_hours: 'Read the opening hours',
   propose_opening_hours: 'Proposed an opening hours change',
   propose_shifts: 'Proposed new shifts',
+  propose_shift_crew: 'Proposed a crew change',
+  propose_request_decisions: 'Proposed request decisions',
+  propose_availability: 'Proposed time off or preferences',
 };
 
 /** The same tools, present tense, for the line shown while one runs. */
@@ -78,6 +81,9 @@ export const TOOL_ACTIVITY_LABELS: Record<string, string> = {
   get_opening_hours: 'Reading the opening hours',
   propose_opening_hours: 'Preparing an opening hours change',
   propose_shifts: 'Preparing new shifts',
+  propose_shift_crew: 'Preparing a crew change',
+  propose_request_decisions: 'Preparing request decisions',
+  propose_availability: 'Preparing time off or preferences',
 };
 
 /** A tool's output as one string for the trail, cut to the cap with a marker. */

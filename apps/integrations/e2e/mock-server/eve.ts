@@ -231,6 +231,18 @@ async function runTool(session: Session, call: ScriptCall): Promise<unknown> {
       if ('error' in result) return result;
       return { ...result, note: 'Proposed, not applied.' };
     }
+    case 'propose_shift_crew':
+    case 'propose_request_decisions':
+    case 'propose_availability': {
+      const kind = {
+        propose_shift_crew: 'schedule_crew.change',
+        propose_request_decisions: 'schedule_request.decide',
+        propose_availability: 'schedule_availability.change',
+      }[call.tool];
+      const result = await pyre('propose', { ...call.input, kind });
+      if ('error' in result) return result;
+      return { ...result, note: 'Proposed, not applied.' };
+    }
     default:
       throw new Error(`mock Eve has no tool ${call.tool}`);
   }

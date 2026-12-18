@@ -139,7 +139,7 @@ export function viewerFor(access: PageAccess, staff: RosterRow[], email: string)
   };
 }
 
-async function loadRoster(db: SupabaseClient): Promise<RosterRow[]> {
+export async function loadRoster(db: SupabaseClient): Promise<RosterRow[]> {
   const { data, error } = await db.from('staff').select(ROSTER_COLUMNS).order('display_name');
   if (error) throw new Error(error.message);
   return (data ?? []) as RosterRow[];

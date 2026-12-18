@@ -20,6 +20,9 @@ export const ACTION_KINDS = [
   'schedule.review',
   'opening_hours.change',
   'schedule_shift.create',
+  'schedule_crew.change',
+  'schedule_request.decide',
+  'schedule_availability.change',
 ] as const;
 export type ActionKind = (typeof ACTION_KINDS)[number];
 
@@ -38,11 +41,22 @@ export const INVENTORY_ACTION_KINDS: readonly ActionKind[] = [
   'inventory_order.update',
   'inventory_order.receive',
 ];
-/** Confirming or dropping parts of a schedule draft; needs the schedule's manage grant. */
+/** The schedule changes that need the schedule's manage grant: drafts, opening hours, shifts and their crews. */
 export const SCHEDULE_ACTION_KINDS: readonly ActionKind[] = [
   'schedule.review',
   'opening_hours.change',
   'schedule_shift.create',
+  'schedule_crew.change',
+];
+/**
+ * The schedule changes anyone with the Schedule page may propose, each part
+ * checked against what the board lets that person do (lib/pyre-agent/
+ * schedule-edits): a manager decides requests and enters anyone's time off,
+ * everyone else acts on their own.
+ */
+export const SCHEDULE_SELF_ACTION_KINDS: readonly ActionKind[] = [
+  'schedule_request.decide',
+  'schedule_availability.change',
 ];
 
 export type ActionStatus = 'pending' | 'applying' | 'applied' | 'dismissed';
@@ -61,6 +75,9 @@ export const ACTION_KIND_LABELS: Record<ActionKind, string> = {
   'schedule.review': 'Schedule draft',
   'opening_hours.change': 'Opening hours',
   'schedule_shift.create': 'New shifts',
+  'schedule_crew.change': 'Shift crew',
+  'schedule_request.decide': 'Schedule requests',
+  'schedule_availability.change': 'Time off and preferences',
 };
 
 /**
@@ -68,14 +85,17 @@ export const ACTION_KIND_LABELS: Record<ActionKind, string> = {
  * call's query string (the inventory routes take the item as ?id=).
  * `columnKey` names a column on `board` to resolve into the body's columnId
  * at apply time — a card proposed onto a board the same action creates has
- * no column id yet.
+ * no column id yet. `after` is the index of an earlier call in the same
+ * action that must have gone for this one to run (taking someone off a shift
+ * only once their replacement is on).
  */
 export interface ApplyStep {
-  method: 'POST' | 'PATCH';
+  method: 'POST' | 'PATCH' | 'DELETE';
   path: string;
   query?: Record<string, string>;
   body: Record<string, unknown>;
   resolveColumn?: { board: string; key: string };
+  after?: number;
 }
 
 /** The `request` column: the calls in order; the first one's result is the link. */

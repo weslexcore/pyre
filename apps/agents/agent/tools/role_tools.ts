@@ -7,6 +7,8 @@
 // lib/knowledge/schedule-reads.ts), the schedule-draft tools for schedule
 // managers (which start a separate scheduler session to do
 // the drafting, and only propose confirmations; lib/knowledge/schedule-drafts.ts),
+// the proposals that change the live schedule (crews and duties, decisions on
+// requests, time off and preferences; lib/knowledge/schedule-edits.ts),
 // and the
 // suggest_* tools, which file an SOP or message change in the shift-note
 // suggestion pipeline for an admin to approve (lib/knowledge/suggest.ts) — suggester
@@ -67,6 +69,11 @@ import {
   reviseScheduleDraft,
   startScheduleDraft,
 } from '../lib/knowledge/schedule-drafts';
+import {
+  proposeAvailability,
+  proposeRequestDecisions,
+  proposeShiftCrew,
+} from '../lib/knowledge/schedule-edits';
 import { KNOWLEDGE_SOURCES, searchKnowledge } from '../lib/knowledge/search';
 import { readSop, sopTableOfContents } from '../lib/knowledge/sops';
 import { getMessages, readMessage, suggest, suggestInventory } from '../lib/knowledge/suggest';
@@ -983,6 +990,129 @@ export default defineDynamic({
           }),
           execute(input, ctx) {
             return proposeScheduleReview(scopeOf(ctx), ctx.session?.id ?? null, input);
+          },
+        }),
+        propose_shift_crew: defineTool({
+          description:
+            "Propose changes to who is on live (confirmed) shifts on the staff schedule (/admin/schedule), applied together when the person presses Apply. Each change names a shift by its shiftId from get_shifts and a person by name, and is one of: add (put them on; hours default to the shift's usual hours; duties and a note optional), update (their hours, their duties, or their note on that shift), remove (take them off), replace (`with` takes over the person's hours and duties, and the person comes off only once the other is on). duties is always the whole set the person should hold on that shift afterwards, by duty name or key from get_duties: to add one, send the ones they hold (the crew in get_shifts) plus the new one; [] clears them. A duty that needs training can only go to someone trained on it. Each person is told about their own shift as if it were changed on the board. Read get_shifts first (who: \"everyone\") so the ids and the crew are current. Not for shifts still in a draft (propose_schedule_review, revise_schedule_draft). Only for people who manage the schedule.",
+          inputSchema: z.object({
+            changes: z
+              .array(
+                z.object({
+                  op: z.enum(['add', 'update', 'remove', 'replace']),
+                  shiftId: z.string().uuid().describe('The shift, from get_shifts.'),
+                  person: z
+                    .string()
+                    .min(1)
+                    .max(100)
+                    .describe('Who the change is about, by name ("me" for the asker). For replace: who comes off.'),
+                  with: z
+                    .string()
+                    .max(100)
+                    .optional()
+                    .describe('replace only: who takes the shift over, by name.'),
+                  startsAt: z.string().max(5).optional().describe('24-hour HH:MM they arrive.'),
+                  endsAt: z.string().max(5).optional().describe('24-hour HH:MM they leave.'),
+                  duties: z
+                    .array(z.string().max(80))
+                    .max(12)
+                    .optional()
+                    .describe('The whole set of duties they hold afterwards, by name or key; omit to leave them (replace: to hand over the same ones).'),
+                  notes: z
+                    .string()
+                    .max(500)
+                    .nullable()
+                    .optional()
+                    .describe('A note for this person on this shift; null clears it.'),
+                })
+              )
+              .min(1)
+              .max(30),
+            rationale: z.string().max(600).describe('One line on what this changes, for the person deciding.'),
+          }),
+          execute(input, ctx) {
+            return proposeShiftCrew(scopeOf(ctx), ctx.session?.id ?? null, input);
+          },
+        }),
+        propose_request_decisions: defineTool({
+          description:
+            "Propose decisions on requests on the staff schedule, applied together when the person presses Apply. Each names a request by its type and id from get_schedule_requests, and an action. shift (someone asking to work a shift) and hours (someone asking to change their hours): approve or deny, for schedule managers, with an optional note the requester is sent; or withdraw, for the person who asked (or a manager). sub (someone asking for cover): claim, which puts the person in this conversation on the shift in the requester's place, or cancel, for the requester or a manager (the requester stays on the shift). swap (an offer on a sub request): accept, only for the person who asked for the sub; decline, for them or a manager; withdraw, only for the person who offered. Approving a shift request puts the person on the shift; approving an hours change moves their hours; everyone involved is told as if it were done on the board. To put somebody else on a shift that is up for a sub, a manager uses propose_shift_crew (replace) and cancels the sub request. Read get_schedule_requests first so the ids and statuses are current.",
+          inputSchema: z.object({
+            decisions: z
+              .array(
+                z.object({
+                  type: z.enum(['shift', 'hours', 'sub', 'swap']),
+                  id: z.string().uuid().describe('The request id, from get_schedule_requests.'),
+                  action: z.enum(['approve', 'deny', 'withdraw', 'claim', 'cancel', 'accept', 'decline']),
+                  note: z
+                    .string()
+                    .max(500)
+                    .optional()
+                    .describe('approve or deny only: the reason, sent to the requester.'),
+                })
+              )
+              .min(1)
+              .max(30),
+            rationale: z.string().max(600).describe('One line on what this decides, for the person deciding.'),
+          }),
+          execute(input, ctx) {
+            return proposeRequestDecisions(scopeOf(ctx), ctx.session?.id ?? null, input);
+          },
+        }),
+        propose_availability: defineTool({
+          description:
+            "Propose time off and shift preferences (/admin/schedule/availability), applied together when the person presses Apply. Each change is one of: addTimeOff (a day or a date range with startDate and endDate, or a weekly pattern with daysOfWeek and optional startDate/endDate bounds; all day unless startsAt and endsAt are given; a note; emergency for illness or a family emergency), updateTimeOff (by id from get_availability; only what is given changes), removeTimeOff (by id), setPreferences (targetHours per week, minShifts / preferredShifts / maxShifts per week, schedulingNotes in the person's own words; null clears one). Time off is not a request: it is on file as soon as it is applied, and it does not take anyone off a shift they are already on (say so when it overlaps one; a sub request or a manager does that). person defaults to the asker; only schedule managers may name someone else. Read get_availability first when changing or removing an entry, or when adding one that may already be there.",
+          inputSchema: z.object({
+            changes: z
+              .array(
+                z.discriminatedUnion('op', [
+                  z.object({
+                    op: z.literal('addTimeOff'),
+                    person: z.string().max(100).optional().describe('Default "me". A name only for schedule managers.'),
+                    startDate: dateString.optional().describe('The day, or the first day. For a weekly pattern: when it starts, if it has a start.'),
+                    endDate: dateString.optional().describe('The last day, inclusive; omit for a single day. For a weekly pattern: when it ends, if it does.'),
+                    daysOfWeek: z
+                      .array(z.string().max(12))
+                      .max(7)
+                      .optional()
+                      .describe('Weekday names; makes it a weekly pattern ("every Tuesday").'),
+                    startsAt: z.string().max(5).optional().describe('24-hour HH:MM; with endsAt, for part of the day.'),
+                    endsAt: z.string().max(5).optional(),
+                    note: z.string().max(500).optional(),
+                    emergency: z.boolean().optional(),
+                  }),
+                  z.object({
+                    op: z.literal('updateTimeOff'),
+                    id: z.string().uuid().describe('The entry, from get_availability.'),
+                    startDate: dateString.nullable().optional(),
+                    endDate: dateString.nullable().optional(),
+                    daysOfWeek: z.array(z.string().max(12)).max(7).optional(),
+                    startsAt: z.string().max(5).nullable().optional().describe('null (with endsAt null) makes it all day.'),
+                    endsAt: z.string().max(5).nullable().optional(),
+                    note: z.string().max(500).optional().describe('"" clears it.'),
+                    emergency: z.boolean().optional(),
+                  }),
+                  z.object({
+                    op: z.literal('removeTimeOff'),
+                    id: z.string().uuid().describe('The entry, from get_availability.'),
+                  }),
+                  z.object({
+                    op: z.literal('setPreferences'),
+                    person: z.string().max(100).optional().describe('Default "me". A name only for schedule managers.'),
+                    targetHours: z.number().positive().max(168).nullable().optional(),
+                    minShifts: z.number().int().min(0).max(14).nullable().optional(),
+                    preferredShifts: z.number().int().min(1).max(14).nullable().optional(),
+                    maxShifts: z.number().int().min(1).max(14).nullable().optional(),
+                    schedulingNotes: z.string().max(1000).nullable().optional(),
+                  }),
+                ])
+              )
+              .min(1)
+              .max(30),
+            rationale: z.string().max(600).describe('One line on what this changes, for the person deciding.'),
+          }),
+          execute(input, ctx) {
+            return proposeAvailability(scopeOf(ctx), ctx.session?.id ?? null, input);
           },
         }),
         read_incident: defineTool({
