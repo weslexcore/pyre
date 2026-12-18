@@ -65,6 +65,21 @@ describe('describing steps', () => {
     expect(describeToolCall({ tool: 'list_sops', input: {} })).toBe('Browsed the library');
   });
 
+  it('names a web search by its query and a web page by its site', () => {
+    expect(describeToolCall({ tool: 'search_web', input: { query: 'cilindro E2' } })).toBe(
+      'Searched the web "cilindro E2"'
+    );
+    expect(
+      describeToolCall({
+        tool: 'read_web_page',
+        input: { url: 'https://www.harvia.com/manuals/cilindro.pdf?v=2' },
+      })
+    ).toBe('Read a web page harvia.com/manuals/cilindro.pdf');
+    expect(describeToolCall({ tool: 'read_web_page', input: { url: 'not a link' } })).toBe(
+      'Read a web page not a link'
+    );
+  });
+
   it('summarises results per tool', () => {
     const done = (tool: string, output: unknown): TrailStep => ({
       kind: 'tool',
@@ -78,6 +93,18 @@ describe('describing steps', () => {
       '4 hits'
     );
     expect(summarizeToolResult(done('search_knowledge_base', { count: 1 }) as never)).toBe('1 hit');
+    expect(summarizeToolResult(done('search_web', { count: 6 }) as never)).toBe('6 results');
+    expect(
+      summarizeToolResult(done('read_web_page', { kind: 'page', title: 'Cilindro' }) as never)
+    ).toBe('Cilindro');
+    expect(
+      summarizeToolResult(
+        done('read_web_page', { kind: 'pdf', pages: '1-8', totalPages: 24 }) as never
+      )
+    ).toBe('PDF, pages 1-8 of 24');
+    expect(
+      summarizeToolResult(done('read_web_page', { error: 'That link cannot be opened' }) as never)
+    ).toBe('That link cannot be opened');
     expect(
       summarizeToolResult(
         done('read_sop', { title: 'Closing', section: { heading: 'Fire side' } }) as never

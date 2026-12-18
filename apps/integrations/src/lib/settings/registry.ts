@@ -22,6 +22,7 @@ import { DEFAULT_DUE_DAYS, type DueDays, parseDueDays } from '@/lib/suggestions/
 
 export type SettingSection =
   | 'suggestions'
+  | 'pyre_agent'
   | 'sops'
   | 'navigation'
   | 'guests'
@@ -57,6 +58,12 @@ export const SETTING_SECTIONS: { key: SettingSection; label: string; description
     label: 'Agent suggestions',
     description:
       'The agent that proposes tasks, task comments, and SOP edits from shift notes. Nothing it proposes happens until an admin approves it.',
+  },
+  {
+    key: 'pyre_agent',
+    label: 'Pyre Agent',
+    description:
+      'The assistant on the Pyre Agent page. It answers from the knowledge base and the records each person may see.',
   },
   {
     key: 'sops',
@@ -246,6 +253,14 @@ export const SETTINGS = {
     ],
     default: ['action', 'update', 'hours', 'inventory'],
     min: 1,
+  },
+  'pyre_agent.web': {
+    type: 'boolean',
+    section: 'pyre_agent',
+    label: 'Web access',
+    description:
+      'Lets Pyre Agent search the public web and read pages and PDFs (a manual, a regulation, a vendor’s site) when someone asks about something outside Pyre’s own records. It only reads: it cannot order, book, sign in or fill in a form on another site, and it opens only links from the person, from its searches, or on pages it has read. Search wording goes to the search provider (Exa, through Vercel AI Gateway). Turning this off takes effect on the next question.',
+    default: true,
   },
   'sops.assist': {
     type: 'boolean',

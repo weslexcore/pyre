@@ -114,6 +114,12 @@ export interface KnowledgeScope {
    */
   inventory: boolean;
   /**
+   * Whether the admins have web access switched on for Pyre Agent (the
+   * pyre_agent.web setting in the integrations app): search_web and
+   * read_web_page answer only then. Off when the caller sends nothing.
+   */
+  web: boolean;
+  /**
    * The area reads this person may call, by op name (checklist_runs,
    * guest_checkins, lost_found, …): each read's own page grant, resolved by
    * the integrations app from lib/pyre-agent/reads there, and checked again
@@ -135,6 +141,7 @@ export const DEFAULT_KNOWLEDGE_SCOPE: KnowledgeScope = {
   scheduleChanges: false,
   boards: false,
   inventory: false,
+  web: false,
   reads: [],
 };
 
@@ -170,6 +177,7 @@ export function parseKnowledgeScope(raw: unknown): KnowledgeScope {
     scheduleChanges: v.scheduleChanges === true,
     boards: v.boards === true,
     inventory: v.inventory === true,
+    web: v.web === true,
     reads: parseReads(v.reads),
   };
 }

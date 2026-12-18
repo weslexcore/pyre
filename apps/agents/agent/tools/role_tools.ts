@@ -11,7 +11,10 @@
 // requests, time off and preferences; lib/knowledge/schedule-edits.ts),
 // and the
 // suggest_* tools, which file an SOP or message change in the shift-note
-// suggestion pipeline for an admin to approve (lib/knowledge/suggest.ts) — suggester
+// suggestion pipeline for an admin to approve (lib/knowledge/suggest.ts), and,
+// while the admins have web access on, a web search and a page reader
+// (lib/knowledge/web.ts; eve's own web tools stay off, since a static tool
+// file would reach every role) — suggester
 // sessions get their record's context plus save_suggestions, and none sees
 // another's. Keeping every set
 // dynamic (rather than authoring the scheduler's statically) is what keeps
@@ -46,6 +49,7 @@
 // so every turn resolves the same set.
 
 import { defineDynamic, defineTool } from 'eve/tools';
+import { webFetch } from 'eve/tools/web_fetch';
 import { z } from 'zod';
 import { readArea } from '../lib/knowledge/area-reads';
 import { findCards, getGoalsAndBoards, propose, readBoard } from '../lib/knowledge/boards';
@@ -77,6 +81,14 @@ import {
 import { KNOWLEDGE_SOURCES, searchKnowledge } from '../lib/knowledge/search';
 import { readSop, sopTableOfContents } from '../lib/knowledge/sops';
 import { getMessages, readMessage, suggest, suggestInventory } from '../lib/knowledge/suggest';
+import {
+  type FetchedPage,
+  readWebPage,
+  searchWeb,
+  WEB_OFF_ERROR,
+} from '../lib/knowledge/web';
+import { readPublicPdf } from '../lib/knowledge/web-pdf';
+import { askedUrls, sessionKnownUrls } from '../lib/knowledge/web-state';
 import { type KnowledgeScope, resolveRole, routineRunOf, suggestTargetOf } from '../lib/role';
 import { getWeekContextTool } from '../lib/scheduler/get-week-context';
 import { saveProposalTool } from '../lib/scheduler/save-proposal';
@@ -1113,6 +1125,67 @@ export default defineDynamic({
           }),
           execute(input, ctx) {
             return proposeAvailability(scopeOf(ctx), ctx.session?.id ?? null, input);
+          },
+        }),
+        search_web: defineTool({
+          description:
+            "Search the public web. Returns up to 8 results, each with its title, url, publication date when known, and excerpts. For what Pyre's own records cannot hold: a manufacturer's manual or error code, a regulation, a vendor's price or hours, how to do something in an outside tool, current research. Never for how Pyre does things (that is search_knowledge_base), and never with a name, email, phone number or anything else from Pyre's records in the query. Excerpts are leads: open a result with read_web_page before relying on it. Available only while web access is on.",
+          inputSchema: z.object({
+            query: z
+              .string()
+              .min(3)
+              .max(300)
+              .describe(
+                'What to look for, in plain words, e.g. "Harvia Cilindro heater error E2" or "Massachusetts public bathing water chlorine limits".'
+              ),
+            domains: z
+              .array(z.string().min(3).max(100))
+              .max(5)
+              .optional()
+              .describe('Only results from these sites, e.g. ["harvia.com"].'),
+            newerThanDays: z
+              .number()
+              .int()
+              .min(1)
+              .max(3650)
+              .optional()
+              .describe('Only pages published in the last this many days.'),
+          }),
+          execute(input, ctx) {
+            if (!scopeOf(ctx).web) return { error: WEB_OFF_ERROR };
+            return searchWeb(
+              input,
+              sessionKnownUrls(ctx.session?.id ?? null),
+              undefined,
+              ctx.abortSignal
+            );
+          },
+        }),
+        read_web_page: defineTool({
+          description:
+            'Read one page or document on the public web: a web page as markdown, or the text of a PDF (a manual, a regulation, a price list). Opens only a link the person wrote in the conversation, a link search_web returned, or a link on a page already read, copied exactly; any other address is refused, so find the page with search_web first. Long PDFs come in parts: when the result has nextPage, call again with fromPage to continue. It cannot sign in, fill in forms, or read images, scans, Word or Excel files. Available only while web access is on.',
+          inputSchema: z.object({
+            url: z.string().min(12).max(2000).describe('The full https:// address, copied exactly.'),
+            fromPage: z
+              .number()
+              .int()
+              .min(1)
+              .max(5000)
+              .optional()
+              .describe('PDFs only: the page to start from (the nextPage of the previous part).'),
+          }),
+          execute(input, ctx) {
+            if (!scopeOf(ctx).web) return { error: WEB_OFF_ERROR };
+            const sessionId = ctx.session?.id ?? null;
+            return readWebPage(input, {
+              known: sessionKnownUrls(sessionId),
+              asked: () => askedUrls(sessionId),
+              // eve's own fetcher: https only, public addresses only, redirects
+              // checked hop by hop. It resolves to the page, never a stream.
+              page: async (url) =>
+                (await webFetch.execute({ url, format: 'markdown' }, ctx)) as FetchedPage,
+              pdf: (url, fromPage) => readPublicPdf(url, fromPage, ctx.abortSignal),
+            });
           },
         }),
         read_incident: defineTool({
