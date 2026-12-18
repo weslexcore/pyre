@@ -45,6 +45,7 @@ describe('resolveRole', () => {
       scheduleChanges: false,
       boards: false,
       inventory: false,
+      web: false,
       reads: [],
     });
   });
@@ -84,6 +85,7 @@ describe('parseKnowledgeScope', () => {
         scheduleChanges: true,
         boards: true,
         inventory: true,
+        web: false,
         reads: ['checklist_runs', 'lost_found', 'lost_found', 'Bad Op', 7, 'x'.repeat(60)],
       })
     ).toEqual({
@@ -98,6 +100,7 @@ describe('parseKnowledgeScope', () => {
       scheduleChanges: true,
       boards: true,
       inventory: true,
+      web: false,
       reads: ['checklist_runs', 'lost_found'],
     });
   });

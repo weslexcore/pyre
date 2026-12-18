@@ -18,6 +18,7 @@ import type { AdminGate } from '@/lib/auth/admin';
 import { canViewBoardsTool } from '@/lib/boards/access';
 import { INVENTORY_HREF } from '@/lib/inventory/types';
 import { AGENT_READS } from '@/lib/pyre-agent/reads';
+import { getSetting } from '@/lib/settings/store';
 import type { SopRole } from '@/lib/sops/levels';
 import { getSopRole } from '@/lib/sops/role';
 
@@ -59,6 +60,12 @@ export interface KnowledgeScope {
    * (inventory:manage) is resolved per call by /api/agent/pyre.
    */
   inventory: boolean;
+  /**
+   * Web access: whether the admins have it switched on (the pyre_agent.web
+   * setting). The agent's web search and page reader answer only then. It is
+   * a switch for everyone, not a per-person grant.
+   */
+  web: boolean;
   /**
    * The area reads (lib/pyre-agent/reads) this person may call, by op name —
    * each read's own page grant, checked here so the agent only offers what
@@ -110,6 +117,7 @@ export async function knowledgeScopeForAccess(
     scheduleChanges: hasScheduleChanges(access),
     boards: canViewBoardsTool(access),
     inventory: canViewPage(access, INVENTORY_HREF),
+    web: (await getSetting('pyre_agent.web')) === true,
     reads: readsFor(access),
   };
 }

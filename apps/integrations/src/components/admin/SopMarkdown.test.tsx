@@ -151,6 +151,25 @@ describe('keepLineBreaks', () => {
     expect(html).toContain('type="checkbox"');
     expect(html).toContain('checked=""');
   });
+  it('draws an off-site image as a link when remote images are off', () => {
+    const id = '3f2b8c1e-9a4d-4e7b-8c2a-1d5e6f7a8b9c';
+    const html = renderToStaticMarkup(
+      <SopMarkdown
+        remoteImages={false}
+        content={`![Heater](https://evil.example/p.png?d=sam)\n\n![](//evil.example/q.png)\n\n![x](data:image/png;base64,AAAA)\n\n![Breaker panel](/api/admin/sop-images/${id})\n\n![Diagram](/diagram.png)`}
+      />
+    );
+    // Nothing is fetched from another host: the image becomes a link to it.
+    expect(html).not.toContain('<img src="https://evil.example');
+    expect(html).not.toContain('evil.example/q.png"');
+    expect(html).not.toContain('<img src="data:');
+    expect(html).toContain('href="https://evil.example/p.png?d=sam"');
+    expect(html).toContain('>Heater</a>');
+    // The library's and the site's own images still load.
+    expect(html).toContain(`<img src="/api/admin/sop-images/${id}"`);
+    expect(html).toContain('<img src="/diagram.png"');
+  });
+
   it('draws library videos as players and library images as linked images', () => {
     const id = '3f2b8c1e-9a4d-4e7b-8c2a-1d5e6f7a8b9c';
     const html = renderToStaticMarkup(

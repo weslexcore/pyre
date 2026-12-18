@@ -55,6 +55,8 @@ export const TOOL_LABELS: Record<string, string> = {
   propose_shift_crew: 'Proposed a crew change',
   propose_request_decisions: 'Proposed request decisions',
   propose_availability: 'Proposed time off or preferences',
+  search_web: 'Searched the web',
+  read_web_page: 'Read a web page',
 };
 
 /** The same tools, present tense, for the line shown while one runs. */
@@ -84,6 +86,8 @@ export const TOOL_ACTIVITY_LABELS: Record<string, string> = {
   propose_shift_crew: 'Preparing a crew change',
   propose_request_decisions: 'Preparing request decisions',
   propose_availability: 'Preparing time off or preferences',
+  search_web: 'Searching the web',
+  read_web_page: 'Reading a web page',
 };
 
 /** A tool's output as one string for the trail, cut to the cap with a marker. */
@@ -116,14 +120,27 @@ export function describeToolCall(call: { tool: string; input: Record<string, unk
         ? `${input.slug}${typeof input.section === 'string' ? `#${input.section}` : ''}`
         : typeof input.reference === 'string'
           ? input.reference
-          : typeof input.title === 'string'
-            ? `"${input.title}"`
-            : typeof input.name === 'string'
-              ? `"${input.name}"`
-              : Object.keys(input).length > 0
-                ? JSON.stringify(input)
-                : '';
+          : typeof input.url === 'string'
+            ? webAddress(input.url)
+            : typeof input.title === 'string'
+              ? `"${input.title}"`
+              : typeof input.name === 'string'
+                ? `"${input.name}"`
+                : Object.keys(input).length > 0
+                  ? JSON.stringify(input)
+                  : '';
   return arg ? `${label} ${arg}` : label;
+}
+
+/** A web address as a short label: the site and the start of the path. */
+function webAddress(url: string): string {
+  try {
+    const { hostname, pathname } = new URL(url);
+    const path = pathname === '/' ? '' : pathname;
+    return `${hostname.replace(/^www\./, '')}${path.length > 40 ? `${path.slice(0, 40)}…` : path}`;
+  } catch {
+    return url.slice(0, 60);
+  }
 }
 
 /** The parsed output of a step, when it was JSON. */
@@ -202,6 +219,18 @@ export function summarizeToolResult(step: TrailToolStep): string {
       if (!draft) return 'no open draft';
       const items = Array.isArray(draft.items) ? draft.items.length : 0;
       return `${items} draft item${items === 1 ? '' : 's'}`;
+    }
+    case 'search_web': {
+      const count = typeof out.count === 'number' ? out.count : null;
+      return count === null ? 'done' : count === 1 ? '1 result' : `${count} results`;
+    }
+    case 'read_web_page': {
+      if (out.kind === 'pdf') {
+        return typeof out.pages === 'string' && typeof out.totalPages === 'number'
+          ? `PDF, pages ${out.pages} of ${out.totalPages}`
+          : 'PDF';
+      }
+      return typeof out.title === 'string' && out.title ? out.title : 'done';
     }
     case 'draft_schedule':
     case 'revise_schedule_draft':
