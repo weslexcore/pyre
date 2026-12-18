@@ -43,6 +43,7 @@ const PAGES: Record<string, Expected> = {
   '/admin/newsletters': { heading: 'Newsletters' },
   '/admin/email-templates': { heading: 'Email Templates' },
   '/admin/campaigns': { heading: 'Campaigns' },
+  '/admin/social': { heading: 'Social & Print' },
   '/admin/partners': { heading: 'Partner Discounts' },
   '/admin/referrals': { heading: 'Referrals', section: /^Discount tiers$/i },
   '/admin/email': { heading: 'Email Performance', section: /^Daily sends$/i },
