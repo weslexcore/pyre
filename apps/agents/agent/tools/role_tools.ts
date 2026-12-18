@@ -81,7 +81,13 @@ import {
   proposeShiftCrew,
 } from '../lib/knowledge/schedule-edits';
 import { KNOWLEDGE_SOURCES, searchKnowledge } from '../lib/knowledge/search';
-import { archiveSocialDesign, saveSocialDesign } from '../lib/knowledge/social';
+import {
+  archiveSocialDesign,
+  DESIGN_KINDS,
+  SIZE_KEYS,
+  saveSocialDesign,
+  withPreviewUrls,
+} from '../lib/knowledge/social';
 import { readSop, sopTableOfContents } from '../lib/knowledge/sops';
 import { getMessages, readMessage, suggest, suggestInventory } from '../lib/knowledge/suggest';
 import {
@@ -770,69 +776,56 @@ export default defineDynamic({
         }),
         get_social_guide: defineTool({
           description:
-            "The Social & Print page's guide for making designs: Pyre's brand voice, the business facts a design may state (address, offerings, prices the guide lists), every size with its pixels and safe margins, the brand colors, fonts and spacing tokens, the shared logo, dividers and textures, and the rules each design's files follow. Read it once in a conversation before writing or changing a design.",
-          inputSchema: z.object({
-            part: z
-              .enum(['all', 'voice', 'business', 'files'])
-              .optional()
-              .describe('One part only: voice, business facts, or the file rules and sizes. Default all.'),
-          }),
-          execute(input, ctx) {
-            return readArea(scopeOf(ctx), 'social_guide', input, ctx.abortSignal);
+            "The Social & Print page's house rules for a design: how its two files are built (pages, no scripts, which images may load), the brand colors and fonts as CSS variables, every size with its pixels and bleed, and the shared images. Also the kinds and size names save_social_design takes. Read it once in a conversation before writing or changing a design.",
+          inputSchema: z.object({}),
+          async execute(_input, ctx) {
+            return withPreviewUrls(await readArea(scopeOf(ctx), 'social_guide', {}, ctx.abortSignal));
           },
         }),
         get_social_designs: defineTool({
           description:
-            'The designs on the Social & Print page (/admin/social): Instagram posts and stories, menus, signs, cards and vouchers, and the templates new ones start from. One line each: slug, title, kind, sizes, pages, when it last changed and by whom, its revision, and its preview link. For "do we have a drinks menu?", "what templates are there for cards?", and before making a design, to find the closest one to start from.',
+            'The designs on the Social & Print page (/admin/social): posts, stories, menus, cards, signs, flyers, and the templates new ones start from. Newest change first, one line each: slug, title, kind, sizes, pages, revision, what it started from, and its previewUrl. For "do we have a drinks menu?", "what card templates are there?", and before making a design, to find the closest one to start from.',
           inputSchema: z.object({
-            query: z.string().max(100).optional().describe('Words from the title or slug ("drinks", "gift card").'),
-            kind: z
-              .string()
-              .max(30)
-              .optional()
-              .describe('post, story, menu, sign, card, voucher, template, or another kind the list shows.'),
+            query: z.string().max(100).optional().describe('Words from the title, slug or description ("drinks", "gift card").'),
+            kind: z.enum(DESIGN_KINDS).optional(),
             includeArchived: z.boolean().optional().describe('Include designs set aside. Default false.'),
-            limit: z.number().int().min(1).max(100).optional().describe('Max designs (default 40).'),
+            limit: z.number().int().min(1).max(100).optional().describe('Max designs (default 30).'),
           }),
-          execute(input, ctx) {
-            return readArea(scopeOf(ctx), 'social_designs', input, ctx.abortSignal);
+          async execute(input, ctx) {
+            return withPreviewUrls(await readArea(scopeOf(ctx), 'social_designs', input, ctx.abortSignal));
           },
         }),
         read_social_design: defineTool({
           description:
-            "One design or template in full: its title, kind, sizes, pages, revision, preview link, and its files (html and css) in full. What save_social_design changes are made against, and what a new design copies with fromSlug.",
+            'One design or template in full: its title, kind, sizes, pages, revision, previewUrl, and its two files (html and css) whole. What save_social_design changes are made against, and what a new design copies with fromSlug.',
           inputSchema: z.object({
             slug: z.string().min(1).max(80).describe('The slug from get_social_designs.'),
           }),
-          execute(input, ctx) {
-            return readArea(scopeOf(ctx), 'social_design', input, ctx.abortSignal);
+          async execute(input, ctx) {
+            return withPreviewUrls(await readArea(scopeOf(ctx), 'social_design', input, ctx.abortSignal));
           },
         }),
         save_social_design: defineTool({
           description:
-            "Make a design on the Social & Print page, or change one. New: title, kind, sizes and its files (html and css, as get_social_guide describes), or fromSlug to copy a design or template first and give only what differs. Change: the design's slug, the revision you read with read_social_design as baseRevision, and only the file that changes, whole. The files are cleaned before they are stored (no scripts, no outside addresses). Every save is a new revision; the old one is kept. Saves straight away (a draft on the page, nothing is posted or printed) and returns the design with its previewUrl to link in the answer.",
+            "Make a design on the Social & Print page, or change one. New: title, kind and its files (html and css, built as get_social_guide says), and sizes when the kind's default doesn't fit; or fromSlug to copy a design or template and give only what differs. Change: the design's slug, the revision you read with read_social_design as baseRevision, and only the file that changes, whole. Pages come from the markup. The files are cleaned before they are stored (`removed` says what was taken out). Every save is a new revision and the old one is kept. Saves straight away as a draft on the page (nothing is posted or printed) and returns the design with its previewUrl to link in the answer.",
           inputSchema: z.object({
             slug: z.string().min(1).max(80).optional().describe('Omit for a new design; the slug of the design to change.'),
-            title: z.string().min(1).max(120).optional().describe('Required for a new design.'),
-            kind: z
-              .string()
-              .max(30)
-              .optional()
-              .describe('post, story, menu, sign, card, voucher or template. Required for a new design unless fromSlug gives it.'),
+            title: z.string().min(1).max(200).optional().describe('Required for a new design unless fromSlug gives one.'),
+            kind: z.enum(DESIGN_KINDS).optional().describe('Required for a new design unless fromSlug gives it.'),
             sizes: z
-              .array(z.string().max(30))
+              .array(z.enum(SIZE_KEYS))
               .min(1)
               .max(12)
               .optional()
-              .describe('Size keys from get_social_guide (square, portrait, story, letter, index-card…).'),
-            pages: z.number().int().min(1).max(20).optional().describe('How many pages (carousel slides, card faces). Default 1.'),
+              .describe("The artboards it exports at. Default: the kind's own (post square, story story, menu/sign/flyer letter, card index-card)."),
+            description: z.string().max(2000).optional().describe('What the design is for, for the list.'),
             files: z
               .object({
-                html: z.string().max(300_000).optional().describe('The whole markup: one <section class="page" data-page="N"> per page.'),
-                css: z.string().max(200_000).optional().describe('The whole stylesheet, with the brand tokens.'),
+                html: z.string().max(200_000).optional().describe('The whole markup: one <section class="page" data-page="N"> per page.'),
+                css: z.string().max(100_000).optional().describe('The whole stylesheet, using the brand variables.'),
               })
               .optional()
-              .describe('The design\'s files, each whole. On a change, give only the one that changes.'),
+              .describe("The design's files, each whole. On a change, give only the one that changes."),
             fromSlug: z.string().max(80).optional().describe('New design only: the design or template to copy first.'),
             baseRevision: z.number().int().min(0).optional().describe('Required to change a design: the revision you read.'),
             note: z.string().max(300).optional().describe('One line for the history: what changed and why.'),
@@ -848,7 +841,6 @@ export default defineDynamic({
             slug: z.string().min(1).max(80),
             baseRevision: z.number().int().min(0),
             restore: z.boolean().optional(),
-            note: z.string().max(300).optional(),
           }),
           execute(input, ctx) {
             return archiveSocialDesign(scopeOf(ctx), ctx.session?.id ?? null, input);

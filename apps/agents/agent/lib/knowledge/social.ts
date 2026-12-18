@@ -15,6 +15,43 @@
 
 import { postAgentApi } from '../api';
 import type { KnowledgeScope } from '../role';
+import { siteUrl } from './urls';
+
+/** The kinds and artboards the Social page takes: integrations' lib/social/sizes.ts, kept in step. */
+export const DESIGN_KINDS = ['post', 'story', 'menu', 'card', 'sign', 'flyer', 'template'] as const;
+export const SIZE_KEYS = [
+  'square',
+  'portrait',
+  'landscape',
+  'story',
+  'reel',
+  'small-menu',
+  'postcard-4x6',
+  'business-card',
+  'index-card',
+  'letter',
+  'letter-landscape',
+  'tall-menu',
+] as const;
+
+/**
+ * The dashboard answers with relative paths (previewPath); the model links
+ * an absolute previewUrl, on the same site as every other dashboard link.
+ */
+export function withPreviewUrls(body: Record<string, unknown>): Record<string, unknown> {
+  const link = (value: unknown): unknown => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+    const record = value as Record<string, unknown>;
+    if (typeof record.previewPath !== 'string') return value;
+    const { previewPath, ...rest } = record;
+    return { ...rest, previewUrl: siteUrl(previewPath as string) };
+  };
+  const out = link(body) as Record<string, unknown>;
+  if (out.design) out.design = link(out.design);
+  if (Array.isArray(out.designs)) out.designs = out.designs.map(link);
+  if (typeof out.url === 'string' && out.url.startsWith('/')) out.url = siteUrl(out.url);
+  return out;
+}
 
 /** The Social page grant, as the scope carries it: any of the page's reads. */
 export function canUseSocial(scope: KnowledgeScope): boolean {
@@ -38,7 +75,7 @@ export interface SaveDesignInput {
   title?: string;
   kind?: string;
   sizes?: string[];
-  pages?: number;
+  description?: string;
   /** On a change, only the files given are replaced. */
   files?: DesignFiles;
   /** The design or template a new one starts from; its files are copied first. */
@@ -92,7 +129,7 @@ async function callSocial(
       ...(typeof body.revision === 'number' ? { revision: body.revision } : {}),
     };
   }
-  return body;
+  return withPreviewUrls(body);
 }
 
 /** Create a design, or change one against the revision read. */
@@ -110,7 +147,7 @@ export function saveSocialDesign(
 export function archiveSocialDesign(
   scope: KnowledgeScope,
   sessionId: string | null,
-  input: { slug: string; baseRevision: number; restore?: boolean; note?: string }
+  input: { slug: string; baseRevision: number; restore?: boolean }
 ): Promise<Record<string, unknown>> {
   return callSocial(scope, sessionId, 'social_design_archive', input);
 }

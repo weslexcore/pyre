@@ -10,7 +10,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const postAgentApi = vi.fn(
   async (_path: string, _body: Record<string, unknown>, _signal?: AbortSignal) => ({
     status: 200,
-    body: { design: { slug: 'winter-hours' }, previewUrl: '/admin/social?post=winter-hours' } as Record<
+    body: {
+      design: { slug: 'winter-hours', previewPath: '/admin/social/winter-hours' },
+      previewPath: '/admin/social/winter-hours',
+    } as Record<
       string,
       unknown
     >,
@@ -18,7 +21,7 @@ const postAgentApi = vi.fn(
 );
 vi.mock('../agent/lib/api', () => ({ postAgentApi }));
 
-const { archiveSocialDesign, checkDesignFiles, saveSocialDesign } = await import(
+const { archiveSocialDesign, checkDesignFiles, saveSocialDesign, withPreviewUrls } = await import(
   '../agent/lib/knowledge/social'
 );
 const { areaReadsLine, knowledgeInstructionsFor } = await import('../agent/lib/prompts/knowledge');
@@ -37,7 +40,11 @@ describe('saveSocialDesign', () => {
   it('saves as the person, with the session, and no abort signal', async () => {
     const input = { title: 'Winter hours', kind: 'post', sizes: ['square'], files: FILES };
     const result = await saveSocialDesign(SCOPE, 'sess_1', input);
-    expect(result.previewUrl).toBe('/admin/social?post=winter-hours');
+    expect(result.previewUrl).toBe('https://integrations.pyresauna.com/admin/social/winter-hours');
+    expect(result.design).toEqual({
+      slug: 'winter-hours',
+      previewUrl: 'https://integrations.pyresauna.com/admin/social/winter-hours',
+    });
     expect(postAgentApi).toHaveBeenCalledWith('/api/agent/pyre', {
       email: 'wes@pyresauna.com',
       sessionId: 'sess_1',
@@ -118,5 +125,18 @@ describe('the prompt', () => {
     const prompt = knowledgeInstructionsFor('2026-12-18', SCOPE);
     expect(prompt).toContain('save_social_design');
     expect(prompt).toContain('previewUrl');
+  });
+});
+
+describe('withPreviewUrls', () => {
+  it('turns every previewPath in a read into a link on the dashboard', () => {
+    const out = withPreviewUrls({
+      designs: [{ slug: 'a', previewPath: '/admin/social/a' }],
+      url: '/admin/social',
+    });
+    expect(out).toEqual({
+      designs: [{ slug: 'a', previewUrl: 'https://integrations.pyresauna.com/admin/social/a' }],
+      url: 'https://integrations.pyresauna.com/admin/social',
+    });
   });
 });
