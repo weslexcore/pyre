@@ -1,0 +1,44 @@
+---
+// Social: the post, menu, and card authoring tool from apps/social, without
+// running it locally. The preview shell shows every post at each of its sizes,
+// exports PNG/JPG in the browser, and tiles print pieces onto Letter sheets.
+// Reels (MP4) and saved reel timings still need the local app, which records
+// video with ffmpeg. New designs are authored in apps/social/posts and appear
+// here once deployed. Who may open it is the Social page grant on
+// /admin/users; the frame's files are served by ./social/app/[...path].ts,
+// which re-checks the grant on every request.
+import AdminLayout from '@/layouts/AdminLayout.astro';
+import { loadSocialBundle, SOCIAL_PREVIEW_URL } from '@/lib/social/hosted';
+
+const bundle = await loadSocialBundle();
+---
+
+<AdminLayout
+  title="Social & Print"
+  subtitle="Preview every post, menu, and card at each size, download PNG or JPG, and print onto Letter sheets."
+  wide
+  fill
+>
+  {
+    bundle ? (
+      <div class="flex min-h-0 flex-1 flex-col gap-2">
+        <p class="text-xs text-white/60">
+          <a class="underline" href={SOCIAL_PREVIEW_URL} target="_blank" rel="noopener">
+            Open full screen
+          </a>
+          · Reels (MP4) export from the local app.
+        </p>
+        <iframe
+          src={SOCIAL_PREVIEW_URL}
+          title="Social preview"
+          class="min-h-0 w-full flex-1 rounded-lg border border-white/10 bg-white"
+        />
+      </div>
+    ) : (
+      <p class="text-sm text-white/60">
+        The social app has not been built for this deployment. Run
+        <code>yarn workspace @pyre/social build</code> before building the dashboard.
+      </p>
+    )
+  }
+</AdminLayout>

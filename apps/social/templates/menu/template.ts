@@ -87,7 +87,7 @@ function buildFooter(address: string): HTMLElement {
   brandMark.className = 'tpl-menu__brand-mark';
 
   const img = document.createElement('img');
-  img.src = '/shared/logos/pyre_logo.svg';
+  img.src = new URL('../../shared/logos/pyre_logo.svg', import.meta.url).href;
   img.width = 28;
   img.height = 28;
   img.alt = '';

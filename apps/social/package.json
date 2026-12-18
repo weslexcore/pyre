@@ -5,6 +5,7 @@
   "private": true,
   "scripts": {
     "dev": "tsx scripts/dev.ts",
+    "build": "tsx scripts/build.ts",
     "render": "tsx scripts/render.ts",
     "render:all": "tsx scripts/render.ts --all",
     "generate-qr": "tsx scripts/generate-qr.ts",
@@ -20,6 +21,7 @@
     "@tailwindcss/vite": "^4.3.5",
     "commander": "^15.1.0",
     "fluent-ffmpeg": "^2.1.3",
+    "modern-screenshot": "^4.7.0",
     "playwright": "^1.65.1",
     "tailwindcss": "^4.3.5",
     "vite": "^8.3.3"

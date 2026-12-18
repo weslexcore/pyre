@@ -50,7 +50,7 @@ function fitToWidth(node: HTMLElement): void {
 function buildMasthead(feature: MenuSheetFeature): HTMLElement {
   const bar = el('header', 'alt-page-3__masthead');
   const logo = el('img', 'alt-page-3__logo');
-  logo.src = '/shared/logos/pyre_logo.svg';
+  logo.src = new URL('../../shared/logos/pyre_logo.svg', import.meta.url).href;
   logo.alt = 'Pyre';
   bar.append(logo, el('span', 'alt-page-3__label', feature.label));
   if (feature.badge) bar.append(el('span', 'alt-page-3__badge', feature.badge));

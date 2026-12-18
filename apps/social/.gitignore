@@ -4,3 +4,4 @@ exports
 .turbo
 *.log
 .DS_Store
+dist

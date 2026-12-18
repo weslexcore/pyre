@@ -1,17 +1,12 @@
 import { resolve } from 'node:path';
 import type { Browser } from 'playwright';
 import type { ExportEntry } from './config.ts';
+import { exportBaseName, exportFileName } from './export-name.ts';
 import { renderImage } from './render-image.ts';
 import { type OnRenderProgress, renderVideo } from './render-video.ts';
 
 export function pageUrl(baseUrl: string, postName: string, page: number): string {
   return `${baseUrl}/posts/${postName}/index.html#page=${page}`;
-}
-
-/** Export file base name: post title + size (e.g. "menu-drinks-sheet-letter"),
- *  or the entry's explicit filename override when provided. */
-function baseName(postName: string, entry: ExportEntry): string {
-  return entry.filename ?? `${postName}-${entry.size}`;
 }
 
 export function outputPath(
@@ -20,10 +15,7 @@ export function outputPath(
   page: number,
   projectRoot: string
 ): string {
-  const ext = entry.format === 'jpg' ? 'jpg' : entry.format;
-  // Single-page posts get a clean name; page 2+ are suffixed to avoid collisions.
-  const suffix = page > 1 ? `-${page}` : '';
-  return resolve(projectRoot, 'exports', postName, `${baseName(postName, entry)}${suffix}.${ext}`);
+  return resolve(projectRoot, 'exports', postName, exportFileName(postName, entry, page));
 }
 
 /** Path for the joined-across-pages mp4 of a single export entry. */
@@ -32,7 +24,7 @@ export function joinedOutputPath(
   entry: ExportEntry,
   projectRoot: string
 ): string {
-  return resolve(projectRoot, 'exports', postName, `${baseName(postName, entry)}.mp4`);
+  return resolve(projectRoot, 'exports', postName, `${exportBaseName(postName, entry)}.mp4`);
 }
 
 export interface RenderEntryOptions {

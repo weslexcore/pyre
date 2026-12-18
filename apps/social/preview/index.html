@@ -314,13 +314,13 @@
       <button id="joinReels" class="btn" type="button" title="Concatenate already-rendered per-page reels into one MP4">Join reels</button>
       <button id="selectPrint" class="btn btn--tile" type="button" title="Tick every print-size page in this post">Select all</button>
       <button id="printSelected" class="btn" type="button" title="Render the ticked pages and tile them onto Letter sheets">Print</button>
-      <span class="hint">
+      <span class="hint" id="hint">
         Edit any file under <code>posts/</code> or <code>shared/</code> and the preview will hot-reload.
       </span>
       <span id="exportStatus"></span>
     </header>
     <div id="root"></div>
-    <footer>
+    <footer id="footer">
       Click <strong>Export</strong> on any tile to render that file, or
       <code>yarn render &lt;post&gt;</code> from the terminal. Files land in
       <code>exports/&lt;post&gt;/</code>. Tick <strong>Print</strong> on print-size pages (any post)
@@ -329,6 +329,8 @@
     <div id="printSheets"></div>
 
     <script type="module">
+      import { exportPageInBrowser } from '/scripts/lib/browser-export.ts';
+      import { exportFileName } from '/scripts/lib/export-name.ts';
       import { buildPrintSheets, isPrintable } from '/scripts/lib/print-sheet.ts';
       // Single source of truth for export dimensions — shared with the render pipeline.
       import { SIZES } from '/scripts/lib/sizes.ts';
@@ -430,8 +432,23 @@
         );
       }
 
-      const res = await fetch('/__posts.json');
-      const { posts } = await res.json();
+      // '/' under the dev server; '/admin/social/app/' in the build the admin dashboard serves.
+      const BASE = import.meta.env.BASE_URL;
+      const postPageUrl = (post, page) => `${BASE}posts/${post}/index.html#page=${page}`;
+
+      const res = await fetch(`${BASE}__posts.json`);
+      // hosted: the build served from the admin dashboard. No render server there, so PNG/JPG
+      // export and printing run in this browser, and MP4 plus saved durations/transitions stay
+      // in the local app (yarn workspace @pyre/social dev).
+      const { posts, hosted = false } = await res.json();
+
+      if (hosted) {
+        joinReelsBtn.hidden = true;
+        document.getElementById('hint').innerHTML =
+          'New designs come from <code>apps/social/posts/</code> and show up here once deployed.';
+        document.getElementById('footer').innerHTML =
+          'Click <strong>Export</strong> on any tile to download that file. Tick <strong>Print</strong> on print-size pages (any post) and hit <strong>Print</strong> to lay them out on Letter sheets. Reels (MP4) export from the local app.';
+      }
 
       if (!posts.length) {
         root.innerHTML = '<div class="empty">No posts yet. Create one under <code>posts/&lt;name&gt;/</code>.</div>';
@@ -519,6 +536,12 @@
           const items = [];
           for (let i = 0; i < specs.length; i++) {
             const spec = specs[i];
+            if (hosted) {
+              setStatus(`[${i + 1}/${specs.length}] Drawing ${spec.post} ${spec.size} p${spec.page}…`);
+              const { blob } = await exportInBrowser(spec);
+              items.push({ size: spec.size, src: URL.createObjectURL(blob) });
+              continue;
+            }
             const body = { post: spec.post, size: spec.size, format: spec.format, page: spec.page };
             if (spec.filename) body.filename = spec.filename;
             const data = await streamProgress('/__render', body, `[${i + 1}/${specs.length}] `);
@@ -576,7 +599,7 @@
       function render(postName) {
         currentPost = posts.find((p) => p.name === postName);
         if (!currentPost) return;
-        joinReelsBtn.disabled = joinableEntries(currentPost).length === 0;
+        joinReelsBtn.disabled = hosted || joinableEntries(currentPost).length === 0;
         populateSizeSelect(currentPost);
         const main = document.createElement('main');
         const allEntries = currentPost.exports.length ? currentPost.exports : [{ size: 'square', format: 'png' }];
@@ -662,11 +685,12 @@
                     data-format="${entry.format}"
                     data-page="${page}"
                     ${entry.filename ? `data-filename="${entry.filename}"` : ''}
+                    ${hosted && isVideo ? 'data-local-only="true" disabled title="Reels export from the local app (yarn workspace @pyre/social dev)"' : ''}
                   >Export</button>
                 </div>
                 <div style="width: ${dims.w * scale}px; height: ${dims.h * scale}px; overflow: hidden;">
                   <iframe
-                    src="/posts/${currentPost.name}/index.html#page=${page}"
+                    src="${postPageUrl(currentPost.name, page)}"
                     width="${dims.w}"
                     height="${dims.h}"
                     style="width: ${dims.w}px; height: ${dims.h}px; transform: scale(${scale}); border: 0;"
@@ -687,8 +711,8 @@
               pieces.push(`
                 <div class="pair-transition" data-pair-index="${pairIndex}">
                   <span class="pair-label">page ${page} → ${page + 1}</span>
-                  <select class="pair-type">${opts}</select>
-                  <input class="pair-dur" type="number" step="0.05" min="0" max="5" value="${dispSec}" />
+                  <select class="pair-type"${hosted ? ' disabled' : ''}>${opts}</select>
+                  <input class="pair-dur" type="number" step="0.05" min="0" max="5" value="${dispSec}"${hosted ? ' disabled' : ''} />
                   <span>s</span>
                 </div>
               `);
@@ -730,9 +754,16 @@
           btn.addEventListener('click', () => restart(btn));
         });
 
-        root.querySelectorAll('.duration-chip').forEach((chip) => {
-          chip.addEventListener('click', () => editDurationChip(chip));
-        });
+        // Durations and transitions are saved to post.local.json, which only the local app can write.
+        if (!hosted) {
+          root.querySelectorAll('.duration-chip').forEach((chip) => {
+            chip.addEventListener('click', () => editDurationChip(chip));
+          });
+        } else {
+          root.querySelectorAll('.duration-chip').forEach((chip) => {
+            chip.title = 'Durations are set in the local app';
+          });
+        }
 
         root.querySelectorAll('.pair-transition').forEach((row) => {
           const pairIndex = Number(row.dataset.pairIndex);
@@ -884,9 +915,10 @@
       function setBusy(value) {
         busy = value;
         exportAllBtn.disabled = value;
-        joinReelsBtn.disabled = value || (currentPost ? joinableEntries(currentPost).length === 0 : true);
+        joinReelsBtn.disabled =
+          value || hosted || (currentPost ? joinableEntries(currentPost).length === 0 : true);
         root.querySelectorAll('.export-btn').forEach((b) => {
-          b.disabled = value;
+          b.disabled = value || b.dataset.localOnly === 'true';
         });
         updatePrintControls();
       }
@@ -1015,6 +1047,12 @@
         if (triggerEl) triggerEl.textContent = '…';
         setStatus(`Rendering ${size} ${format} p${page}…`);
         try {
+          if (hosted) {
+            const { blob, name } = await exportInBrowser({ post, size, format, page, filename });
+            downloadBlob(blob, name);
+            setStatus(`Saved ${name}`);
+            return;
+          }
           const body = { post, size, format, page };
           if (filename) body.filename = filename;
           const data = await streamProgress('/__render', body);
@@ -1030,6 +1068,7 @@
 
       async function exportAll() {
         if (!currentPost || busy) return;
+        if (hosted) return exportAllInBrowser();
         const entries = currentPost.exports.length ? currentPost.exports : [{ size: 'square', format: 'png' }];
         const totalPages = Math.max(1, currentPost.pages ?? 1);
         const jobs = [];
@@ -1113,6 +1152,81 @@
         }
         if (failed === 0) setStatus(`Saved ${joined} file${joined === 1 ? '' : 's'}`);
         setBusy(false);
+      }
+
+      function findExportEntry(post, { size, format, filename }) {
+        return post?.exports.find(
+          (e) => e.size === size && e.format === format && (filename ? e.filename === filename : true)
+        );
+      }
+
+      /** Hosted mode: draw one page to a PNG/JPG blob in this browser. */
+      async function exportInBrowser({ post, size, format, page, filename }) {
+        if (format === 'mp4') throw new Error('Reels export from the local app');
+        const postEntry = posts.find((p) => p.name === post);
+        const entry = findExportEntry(postEntry, { size, format, filename }) ?? { size, format, filename };
+        const blob = await exportPageInBrowser({
+          url: postPageUrl(post, page),
+          size,
+          format,
+          transparent: entry.transparent,
+          settleMs: postEntry?.settleMs,
+        });
+        return { blob, name: exportFileName(post, entry, page) };
+      }
+
+      /** Hosted mode: every image export of the current post, page by page; reels are skipped. */
+      async function exportAllInBrowser() {
+        const entries = currentPost.exports.length ? currentPost.exports : [{ size: 'square', format: 'png' }];
+        const totalPages = Math.max(1, currentPost.pages ?? 1);
+        const jobs = [];
+        let skippedReels = 0;
+        for (const entry of entries) {
+          for (let page = 1; page <= totalPages; page++) {
+            // Same rule as scripts/render.ts: an entry can be limited to some pages.
+            if (entry.pages && !entry.pages.includes(page)) continue;
+            if (entry.format === 'mp4') {
+              skippedReels++;
+              continue;
+            }
+            jobs.push({ entry, page });
+          }
+        }
+
+        setBusy(true);
+        let saved = 0;
+        let failed = 0;
+        for (let i = 0; i < jobs.length; i++) {
+          const { entry, page } = jobs[i];
+          const prefix = `[${i + 1}/${jobs.length}] `;
+          setStatus(`${prefix}Drawing ${entry.size} ${entry.format} p${page}…`);
+          try {
+            const { blob, name } = await exportInBrowser({
+              post: currentPost.name,
+              size: entry.size,
+              format: entry.format,
+              page,
+              filename: entry.filename,
+            });
+            downloadBlob(blob, name);
+            saved++;
+          } catch (err) {
+            failed++;
+            setStatus(`${prefix}Failed on ${entry.size} ${entry.format} p${page}: ${err.message}`, 'error');
+          }
+        }
+        if (failed === 0) {
+          const reelNote = skippedReels ? ` · ${skippedReels} reel page${skippedReels === 1 ? '' : 's'} left for the local app` : '';
+          setStatus(`Saved ${saved} file${saved === 1 ? '' : 's'}${reelNote}`);
+        }
+        setBusy(false);
+      }
+
+      function downloadBlob(blob, name) {
+        const url = URL.createObjectURL(blob);
+        triggerDownload(url, name);
+        // Give the download a moment to start before the URL goes away.
+        setTimeout(() => URL.revokeObjectURL(url), 60_000);
       }
 
       async function readJsonResponse(response, endpoint) {
