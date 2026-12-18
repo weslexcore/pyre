@@ -52,6 +52,15 @@
 //                or their staff email), or nothing is sent (lib/pyre-agent/email)
 //                → { subject, sentTo, alreadySent, notSent } | 4xx { error }
 //
+//   op 'social_design_save' → { slug?, baseRevision?, title?, kind?, sizes?, files?: { html?, css? },
+//                fromSlug?, description?, note? } a design on /admin/social, as this person:
+//                a new one (from its html, or started from fromSlug) or a change against the
+//                revision read, sending only the file that changes
+//                → { design, previewPath, removed? } | 4xx { error, issues?, revision? }
+//   op 'social_design_archive' → { slug, baseRevision, restore? } set a design aside, or back
+//   Both need the Social & Print page and a sessionId (lib/pyre-agent/social).
+//   The designs, one design and the brand guide are area reads (social_*).
+//
 //   The schedule reads need only the Schedule page, and each applies the
 //   dashboard's own visibility (lib/pyre-agent/schedule-reads): what an
 //   employee sees of other people is what the board shows them.
@@ -88,6 +97,7 @@ import { messageForAgent, messagesForAgent } from '@/lib/pyre-agent/messages';
 import { openingHoursForAgent } from '@/lib/pyre-agent/opening-hours';
 import { ordersForAgent } from '@/lib/pyre-agent/orders';
 import { isAgentReadOp, runAgentRead } from '@/lib/pyre-agent/reads';
+import { canUseSocial, NO_SOCIAL } from '@/lib/pyre-agent/reads/social';
 import { loadScheduleDraft } from '@/lib/pyre-agent/schedule';
 import {
   REQUEST_TYPES,
@@ -98,6 +108,7 @@ import {
   scheduleRequestsForAgent,
   scheduleTimesheetForAgent,
 } from '@/lib/pyre-agent/schedule-reads';
+import { archiveDesignForAgent, saveDesignForAgent } from '@/lib/pyre-agent/social';
 import {
   isPyreAgentSuggestionKind,
   PYRE_AGENT_SUGGESTION_KINDS,
@@ -496,11 +507,21 @@ export const POST: APIRoute = async ({ request }) => {
         });
         return json(result, 'error' in result ? 403 : 200);
       }
+      case 'social_design_save':
+      case 'social_design_archive': {
+        if (!sessionId) return json({ error: 'sessionId is required to save a design' }, 400);
+        if (!canUseSocial(access)) return json({ error: NO_SOCIAL }, 403);
+        const result =
+          body.op === 'social_design_save'
+            ? await saveDesignForAgent(access, email, input)
+            : await archiveDesignForAgent(access, email, input);
+        return json(result.body, result.status);
+      }
       default:
         return json(
           {
             error:
-              'op must be goals, board, cards, inventory, inventory_orders, propose, messages, message, suggest, suggest_inventory, email, schedule_draft, schedule_start, schedule_revise, schedule_opening_hours, schedule_requests, schedule_availability, schedule_duties, schedule_timesheet, or schedule_changes',
+              'op must be goals, board, cards, inventory, inventory_orders, propose, messages, message, suggest, suggest_inventory, email, schedule_draft, schedule_start, schedule_revise, schedule_opening_hours, schedule_requests, schedule_availability, schedule_duties, schedule_timesheet, schedule_changes, social_design_save, or social_design_archive',
           },
           400
         );

@@ -16,6 +16,7 @@ import { LOST_FOUND_READ } from './lost-found';
 import { newsletterRead, newslettersRead } from './newsletters';
 import { myNotificationsRead } from './notifications';
 import { scheduleLintRead } from './schedule-lint';
+import { socialDesignRead, socialDesignsRead, socialGuideRead } from './social';
 import { SUGGESTIONS_READ } from './suggestions';
 import { type AgentRead, type AgentReader, isReadError } from './types';
 
@@ -37,6 +38,9 @@ export const AGENT_READS: Record<string, AgentRead> = {
   newsletters: newslettersRead,
   newsletter: newsletterRead,
   email_templates: emailTemplatesRead,
+  social_designs: socialDesignsRead,
+  social_design: socialDesignRead,
+  social_guide: socialGuideRead,
 };
 
 const READ_OPS = new Set(Object.keys(AGENT_READS));
