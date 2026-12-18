@@ -20,7 +20,7 @@ import {
   type SaveResult,
   type StoreError,
   saveDesign,
-} from '@/lib/social/designs';
+} from '@/lib/social/server';
 import { isSizeKey } from '@/lib/social/sizes';
 import { shapeSummary } from './reads/social';
 

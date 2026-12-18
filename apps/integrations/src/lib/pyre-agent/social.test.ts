@@ -5,7 +5,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('@/lib/social/designs', () => ({
+vi.mock('@/lib/social/server', () => ({
   listDesigns: vi.fn(),
   readDesign: vi.fn(),
   saveDesign: vi.fn(),
@@ -15,7 +15,7 @@ vi.mock('@/lib/social/designs', () => ({
     Boolean(value && typeof value === 'object' && 'error' in value && 'status' in value),
 }));
 
-import { listDesigns, readDesign } from '@/lib/social/designs';
+import { listDesigns, readDesign } from '@/lib/social/server';
 import { AGENT_READS } from './reads';
 import { socialDesignRead, socialDesignsRead, socialGuideRead } from './reads/social';
 import { archiveDesignForAgent, type SocialStore, saveDesignForAgent } from './social';

@@ -9,14 +9,14 @@
 // back relative; pyre-agents turns previewPath into a link. Server-only.
 
 import { canViewPage, type PageAccess } from '@/components/admin/adminTools';
+import { SOCIAL_HREF } from '@/lib/social/href';
 import {
   brandGuide,
   type DesignSummary,
   isStoreError,
   listDesigns,
   readDesign,
-} from '@/lib/social/designs';
-import { SOCIAL_HREF } from '@/lib/social/href';
+} from '@/lib/social/server';
 import { DEFAULT_SIZES, DESIGN_KINDS, isDesignKind, SIZE_KEYS } from '@/lib/social/sizes';
 import type { AgentRead, ReadError } from './types';
 
