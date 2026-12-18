@@ -439,7 +439,8 @@ export function checkShiftCreate(input: Record<string, unknown>): Checked {
  * Replay a multi-call schedule change: run every call and say how many did
  * not go, and whether the last one (the one that re-plans the shifts) failed.
  * Calls in `done` went on an earlier Apply and are not run again; `onDone`
- * hears of each one that goes now. A call that throws counts as failed.
+ * hears of each one that goes now. A call that throws counts as failed, and
+ * so does one whose `after` call did not go: it is not run.
  */
 export async function replayAll(
   steps: ApplyStep[],
@@ -452,26 +453,34 @@ export async function replayAll(
   let failed = 0;
   let firstError: string | null = null;
   let lastFailed = false;
+  const went = new Set<number>(progress.done ?? []);
   for (const [index, step] of steps.entries()) {
     if (progress.done?.has(index)) {
       lastFailed = false;
       continue;
     }
     let error: string | null = null;
-    try {
-      const response = await run(step);
-      if (response.status >= 300) {
-        error =
-          typeof response.body.error === 'string' ? response.body.error : `HTTP ${response.status}`;
+    if (step.after !== undefined && !went.has(step.after)) {
+      error = 'The change it follows did not go';
+    } else {
+      try {
+        const response = await run(step);
+        if (response.status >= 300) {
+          error =
+            typeof response.body.error === 'string'
+              ? response.body.error
+              : `HTTP ${response.status}`;
+        }
+      } catch (e) {
+        error = e instanceof Error ? e.message : 'The change failed';
       }
-    } catch (e) {
-      error = e instanceof Error ? e.message : 'The change failed';
     }
     lastFailed = error !== null;
     if (error !== null) {
       failed += 1;
       firstError ??= error;
     } else {
+      went.add(index);
       await progress.onDone?.(index);
     }
   }

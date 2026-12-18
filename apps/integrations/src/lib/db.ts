@@ -622,7 +622,10 @@ export interface PyreAgentActionRow {
     | 'inventory_order.receive'
     | 'schedule.review'
     | 'opening_hours.change'
-    | 'schedule_shift.create';
+    | 'schedule_shift.create'
+    | 'schedule_crew.change'
+    | 'schedule_request.decide'
+    | 'schedule_availability.change';
   summary: string;
   details: string[];
   rationale: string;

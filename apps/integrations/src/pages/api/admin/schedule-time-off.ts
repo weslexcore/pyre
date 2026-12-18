@@ -19,11 +19,9 @@ import {
   staffNameOf,
   summarizeDiff,
 } from '@/lib/schedule/change-log';
+import { parseTimeOffEntry } from '@/lib/schedule/time-off-validate';
 
 export const prerender = false;
-
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
 
 export const GET: APIRoute = async ({ cookies, url }) => {
   const gate = await requirePage(cookies, '/admin/schedule');
@@ -49,86 +47,6 @@ export const GET: APIRoute = async ({ cookies, url }) => {
 
   return json({ entries });
 };
-
-/**
- * Validate the full entry shape (both POST and PATCH send it whole — the edit
- * form always submits every field). Returns the row columns, or an error
- * message string.
- */
-function parseEntryColumns(body: Record<string, unknown>): Record<string, unknown> | string {
-  const staffId = body.staffId;
-  if (typeof staffId !== 'string' || !staffId) return 'staffId is required';
-
-  const kind = body.kind;
-  if (kind !== 'range' && kind !== 'recurring') return "kind must be 'range' or 'recurring'";
-
-  let startDate = body.startDate ?? null;
-  let endDate = body.endDate ?? null;
-  for (const [name, value] of [
-    ['startDate', startDate],
-    ['endDate', endDate],
-  ] as const) {
-    if (value != null && (typeof value !== 'string' || !DATE_RE.test(value))) {
-      return `${name} must be YYYY-MM-DD`;
-    }
-  }
-  if (kind === 'range') {
-    // A single-day entry can arrive with only one of the dates filled (the
-    // form leaves the other to default) — mirror the one that's present.
-    if (startDate && !endDate) endDate = startDate;
-    if (endDate && !startDate) startDate = endDate;
-    if (!startDate || !endDate) return 'A range entry needs a date';
-  }
-  if (startDate && endDate && (endDate as string) < (startDate as string)) {
-    return 'endDate must not be before startDate';
-  }
-
-  let daysOfWeek: number[] = [];
-  if (kind === 'recurring') {
-    const raw = body.daysOfWeek;
-    if (
-      !Array.isArray(raw) ||
-      raw.length === 0 ||
-      raw.some((d) => typeof d !== 'number' || !Number.isInteger(d) || d < 0 || d > 6)
-    ) {
-      return 'A recurring entry needs daysOfWeek as integers 0 (Sun) – 6 (Sat)';
-    }
-    daysOfWeek = [...new Set(raw as number[])].sort();
-  }
-
-  const startsAt = body.startsAt ?? null;
-  const endsAt = body.endsAt ?? null;
-  for (const [name, value] of [
-    ['startsAt', startsAt],
-    ['endsAt', endsAt],
-  ] as const) {
-    if (value != null && (typeof value !== 'string' || !TIME_RE.test(value))) {
-      return `${name} must be HH:MM`;
-    }
-  }
-  if ((startsAt == null) !== (endsAt == null)) {
-    return 'startsAt and endsAt must be provided together (or neither)';
-  }
-  if (startsAt && endsAt && (endsAt as string).slice(0, 5) <= (startsAt as string).slice(0, 5)) {
-    return 'endsAt must be after startsAt';
-  }
-
-  const note = typeof body.note === 'string' ? body.note.trim().slice(0, 500) : '';
-  const emergency = body.emergency ?? false;
-  if (typeof emergency !== 'boolean') return 'emergency must be a boolean';
-
-  return {
-    staff_id: staffId,
-    kind,
-    start_date: startDate,
-    end_date: endDate,
-    days_of_week: daysOfWeek,
-    starts_at: startsAt,
-    ends_at: endsAt,
-    note: note || null,
-    is_emergency: emergency,
-  };
-}
 
 /**
  * The staff row belonging to the caller's login email, or null when their
@@ -173,7 +91,7 @@ export const POST: APIRoute = async ({ cookies, request }) => {
   const body = await readJsonBody(request);
   if (body instanceof Response) return body;
 
-  const columns = parseEntryColumns(body);
+  const columns = parseTimeOffEntry(body);
   if (typeof columns === 'string') return json({ error: columns }, 400);
 
   if (!auth.canManage && columns.staff_id !== auth.ownStaffId) {
@@ -213,7 +131,7 @@ export const PATCH: APIRoute = async ({ cookies, request }) => {
   const id = body.id;
   if (typeof id !== 'string' || !id) return json({ error: 'id is required' }, 400);
 
-  const columns = parseEntryColumns(body);
+  const columns = parseTimeOffEntry(body);
   if (typeof columns === 'string') return json({ error: columns }, 400);
 
   const { data: existing, error: fetchError } = await db

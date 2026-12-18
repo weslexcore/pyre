@@ -59,6 +59,14 @@ import {
 } from './opening-hours';
 import { proposeOrderCreate, proposeOrderReceive, proposeOrderUpdate } from './orders';
 import { checkScheduleReview, replayScheduleReview, SCHEDULE_REVIEW_API } from './schedule';
+import {
+  AVAILABILITY_STEPS,
+  CREW_STEPS,
+  checkAvailabilityChange,
+  checkCrewChange,
+  checkRequestDecisions,
+  REQUEST_STEPS,
+} from './schedule-edits';
 import type { ActionKind, ActionRequest, ActionView, ApplyStep } from './types';
 import { boardHref } from './workspace';
 
@@ -759,7 +767,13 @@ async function proposeInventoryCreate(
 
 const PROPOSERS: Record<
   ActionKind,
-  (db: SupabaseClient, access: PageAccess, input: Record<string, unknown>) => Promise<Checked>
+  (
+    db: SupabaseClient,
+    access: PageAccess,
+    input: Record<string, unknown>,
+    /** The asker: the schedule changes are checked against their own staff row. */
+    email: string
+  ) => Promise<Checked>
 > = {
   'board.create': proposeBoardCreate,
   'board_card.create': proposeCardCreate,
@@ -774,7 +788,46 @@ const PROPOSERS: Record<
   'schedule.review': proposeScheduleReview,
   'opening_hours.change': proposeOpeningHoursChange,
   'schedule_shift.create': proposeShiftCreate,
+  'schedule_crew.change': proposeCrewChange,
+  'schedule_request.decide': proposeRequestDecisions,
+  'schedule_availability.change': proposeAvailabilityChange,
 };
+
+/** Change who is on live shifts, their hours and duties (lib/pyre-agent/schedule-edits). */
+async function proposeCrewChange(
+  db: SupabaseClient,
+  access: PageAccess,
+  input: Record<string, unknown>,
+  email: string
+): Promise<Checked> {
+  const checked = await checkCrewChange(db, access, email, input);
+  if (!checked.ok) return checked;
+  return { ok: true, proposal: { kind: 'schedule_crew.change', ...checked.proposal } };
+}
+
+/** Approve, deny, claim, cancel or withdraw requests on the schedule (lib/pyre-agent/schedule-edits). */
+async function proposeRequestDecisions(
+  db: SupabaseClient,
+  access: PageAccess,
+  input: Record<string, unknown>,
+  email: string
+): Promise<Checked> {
+  const checked = await checkRequestDecisions(db, access, email, input);
+  if (!checked.ok) return checked;
+  return { ok: true, proposal: { kind: 'schedule_request.decide', ...checked.proposal } };
+}
+
+/** Enter time off and shift preferences (lib/pyre-agent/schedule-edits). */
+async function proposeAvailabilityChange(
+  db: SupabaseClient,
+  access: PageAccess,
+  input: Record<string, unknown>,
+  email: string
+): Promise<Checked> {
+  const checked = await checkAvailabilityChange(db, access, email, input);
+  if (!checked.ok) return checked;
+  return { ok: true, proposal: { kind: 'schedule_availability.change', ...checked.proposal } };
+}
 
 /** Change the core hours or one-off days the shifts are planned from (lib/pyre-agent/opening-hours). */
 async function proposeOpeningHoursChange(
@@ -841,7 +894,7 @@ export async function proposeAction(
   kind: ActionKind,
   input: Record<string, unknown>
 ): Promise<ProposeResult> {
-  const checked = await PROPOSERS[kind](db, access, input);
+  const checked = await PROPOSERS[kind](db, access, input, context.email);
   if (!checked.ok) return checked;
   const { proposal } = checked;
   const request: ActionRequest & { target?: Proposal['target'] } = {
@@ -890,7 +943,22 @@ export const ALLOWED_STEPS: ReadonlySet<string> = new Set([
   `POST ${SCHEDULE_REVIEW_API}`,
   `POST ${OPENING_HOURS_API}`,
   `POST ${SHIFTS_API}`,
+  ...CREW_STEPS,
+  ...REQUEST_STEPS,
+  ...AVAILABILITY_STEPS,
 ]);
+
+/**
+ * The kinds whose calls all run, with a count of the ones that did not go,
+ * and the only calls each may replay.
+ */
+const RUN_ALL_STEPS: Partial<Record<ActionKind, ReadonlySet<string>>> = {
+  'opening_hours.change': new Set([`POST ${OPENING_HOURS_API}`]),
+  'schedule_shift.create': new Set([`POST ${SHIFTS_API}`]),
+  'schedule_crew.change': CREW_STEPS,
+  'schedule_request.decide': REQUEST_STEPS,
+  'schedule_availability.change': AVAILABILITY_STEPS,
+};
 
 function isQuery(value: unknown): value is Record<string, string> | undefined {
   if (value === undefined) return true;
@@ -902,7 +970,7 @@ function isQuery(value: unknown): value is Record<string, string> | undefined {
   );
 }
 
-/** The stored request, re-checked: only the board, inventory and draft-review routes, only as recorded. */
+/** The stored request, re-checked: only the board, inventory and schedule routes, only as recorded. */
 export function readRequest(
   row: Pick<PyreAgentActionRow, 'request'>
 ): (ActionRequest & { target?: { label: string; href: string } }) | null {
@@ -989,11 +1057,12 @@ export async function replayAction(
     };
   }
 
-  // Opening hours and new shifts: every call runs, and the result says how
-  // many did not go. Each kind may only replay its own route.
-  if (row.kind === 'opening_hours.change' || row.kind === 'schedule_shift.create') {
-    const path = row.kind === 'opening_hours.change' ? OPENING_HOURS_API : SHIFTS_API;
-    if (!request.steps.every((s) => s.path === path && s.method === 'POST')) {
+  // Opening hours, new shifts, and the changes to the live schedule (crews,
+  // request decisions, time off): every call runs, and the result says how
+  // many did not go. Each kind may only replay its own routes.
+  const runAll = RUN_ALL_STEPS[row.kind];
+  if (runAll) {
+    if (!request.steps.every((s) => runAll.has(`${s.method} ${s.path}`))) {
       return fail('This proposal is malformed and cannot be applied');
     }
     // Each call that goes is recorded on the row, so pressing Apply again

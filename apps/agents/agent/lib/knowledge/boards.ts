@@ -24,7 +24,10 @@ export type ProposalKind =
   | 'inventory_order.receive'
   | 'schedule.review'
   | 'opening_hours.change'
-  | 'schedule_shift.create';
+  | 'schedule_shift.create'
+  | 'schedule_crew.change'
+  | 'schedule_request.decide'
+  | 'schedule_availability.change';
 
 export type PyreOp =
   | 'goals'
@@ -71,11 +74,19 @@ export function areaOf(
   if (op === 'messages' || op === 'message' || op === 'suggest' || op === 'email') return 'any';
   if (op === 'schedule_changes') return 'schedule_changes';
   if (SCHEDULE_READ_OPS.includes(op)) return 'schedule_read';
+  // Deciding requests and entering time off or preferences need only the
+  // Schedule page: the integrations app checks each part against what the
+  // board lets the person do (their own asks for an employee, anyone's for
+  // a manager).
+  if (kind === 'schedule_request.decide' || kind === 'schedule_availability.change') {
+    return 'schedule_read';
+  }
   if (
     op.startsWith('schedule_') ||
     kind === 'schedule.review' ||
     kind === 'opening_hours.change' ||
-    kind === 'schedule_shift.create'
+    kind === 'schedule_shift.create' ||
+    kind === 'schedule_crew.change'
   ) {
     return 'schedule';
   }
@@ -121,7 +132,7 @@ export async function callPyre(
   if (area === 'schedule' && !scope.scheduleManage) {
     return {
       error:
-        'This person cannot manage the schedule, so they cannot draft or confirm one. A schedule manager or an admin can.',
+        'This person cannot manage the schedule, so they cannot draft or confirm one, change the opening hours, or change who is on a shift. A schedule manager or an admin can.',
     };
   }
   if (!scope.email) return { error: 'This session has no asker email; this is unavailable.' };

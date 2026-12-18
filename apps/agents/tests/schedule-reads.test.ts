@@ -17,6 +17,9 @@ vi.mock('../agent/lib/api', () => ({ postAgentApi }));
 const { areaOf } = await import('../agent/lib/knowledge/boards');
 const { getAvailability, getDuties, getScheduleChanges, getScheduleRequests, getTimesheet } =
   await import('../agent/lib/knowledge/schedule-reads');
+const { proposeAvailability, proposeRequestDecisions, proposeShiftCrew } = await import(
+  '../agent/lib/knowledge/schedule-edits'
+);
 const { knowledgeInstructionsFor, scheduleAccessLine } = await import(
   '../agent/lib/prompts/knowledge'
 );
@@ -42,6 +45,54 @@ describe('areaOf', () => {
     expect(areaOf('propose', 'inventory_order.update')).toBe('inventory');
     expect(areaOf('propose', 'inventory_order.receive')).toBe('inventory');
     expect(areaOf('propose', 'board_card.create')).toBe('boards');
+  });
+
+  it('keeps crew changes to schedule managers, and lets anyone on the schedule decide their own', () => {
+    expect(areaOf('propose', 'schedule_crew.change')).toBe('schedule');
+    expect(areaOf('propose', 'schedule_request.decide')).toBe('schedule_read');
+    expect(areaOf('propose', 'schedule_availability.change')).toBe('schedule_read');
+  });
+});
+
+describe('schedule edits', () => {
+  const changes = [{ op: 'remove', shiftId: 'shift-1', person: 'Sam' }];
+
+  it('refuse a crew change from someone who does not manage the schedule, before the network', async () => {
+    expect(await proposeShiftCrew(EMPLOYEE, 'session-1', { changes })).toHaveProperty('error');
+    expect(postAgentApi).not.toHaveBeenCalled();
+    await proposeShiftCrew({ ...EMPLOYEE, scheduleManage: true }, 'session-1', { changes });
+    expect(postAgentApi).toHaveBeenCalledWith(
+      '/api/agent/pyre',
+      {
+        email: 'sam@pyresauna.com',
+        sessionId: 'session-1',
+        op: 'propose',
+        input: { changes, kind: 'schedule_crew.change' },
+      },
+      undefined
+    );
+  });
+
+  it('let an employee propose their own request decisions and time off', async () => {
+    await proposeRequestDecisions(EMPLOYEE, 'session-1', { decisions: [] });
+    await proposeAvailability(EMPLOYEE, 'session-1', { changes: [] });
+    expect(postAgentApi).toHaveBeenCalledTimes(2);
+    expect(postAgentApi).toHaveBeenLastCalledWith(
+      '/api/agent/pyre',
+      expect.objectContaining({
+        op: 'propose',
+        input: { changes: [], kind: 'schedule_availability.change' },
+      }),
+      undefined
+    );
+  });
+
+  it('refuse all of it without the Schedule page or a session', async () => {
+    const scope = { ...EMPLOYEE, schedule: false };
+    expect(await proposeRequestDecisions(scope, 'session-1', {})).toHaveProperty('error');
+    expect(await proposeAvailability(scope, 'session-1', {})).toHaveProperty('error');
+    expect(await proposeAvailability(EMPLOYEE, null, {})).toHaveProperty('error');
+    expect(postAgentApi).not.toHaveBeenCalled();
   });
 });
 
