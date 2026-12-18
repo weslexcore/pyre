@@ -12,6 +12,7 @@ function row(name: string, overrides: Partial<InventoryRow> = {}): InventoryRow 
     how_to_order: null,
     location: null,
     count_instructions: null,
+    stock_mode: 'counted',
     count_every_days: null,
     last_counted_at: null,
     last_counted_by: null,

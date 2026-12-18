@@ -3,7 +3,13 @@
 // server, and InventoryHistory labels them in the dialog.
 
 import { countEveryLabel, formatCents, formatQuantity } from './rules';
-import type { FieldChange, InventoryFields, InventoryHistoryEntry } from './types';
+import {
+  type FieldChange,
+  type InventoryFields,
+  type InventoryHistoryEntry,
+  STOCK_MODE_LABELS,
+  type StockMode,
+} from './types';
 
 /** The fields the history tracks, in the order the log lists them. */
 export const TRACKED_FIELDS: (keyof InventoryFields)[] = [
@@ -15,6 +21,7 @@ export const TRACKED_FIELDS: (keyof InventoryFields)[] = [
   'reorder_at',
   'count_every_days',
   'count_instructions',
+  'stock_mode',
   'unit_cost_cents',
   'vendor',
   'how_to_order',
@@ -29,6 +36,7 @@ export const FIELD_LABELS: Record<keyof InventoryFields, string> = {
   reorder_at: 'Re-order at',
   count_every_days: 'Count every',
   count_instructions: 'Count instructions',
+  stock_mode: 'Notes report',
   unit_cost_cents: 'Cost per unit',
   vendor: 'Vendor',
   how_to_order: 'How to order',
@@ -84,6 +92,8 @@ export function formatFieldValue(key: keyof InventoryFields, value: unknown): st
       return formatCents(Number(value));
     case 'count_every_days':
       return countEveryLabel(Number(value));
+    case 'stock_mode':
+      return STOCK_MODE_LABELS[value as StockMode] ?? String(value);
     default: {
       const s = String(value).replace(/\s+/g, ' ').trim();
       return s.length > MAX_SHOWN ? `${s.slice(0, MAX_SHOWN - 1)}…` : s;

@@ -27,6 +27,7 @@ function row(overrides: Partial<InventoryRow> = {}): InventoryRow {
     how_to_order: null,
     location: null,
     count_instructions: null,
+    stock_mode: 'counted',
     count_every_days: null,
     last_counted_at: null,
     last_counted_by: null,
@@ -131,6 +132,11 @@ describe('normalizeFields', () => {
       ok: true,
       value: { count_instructions: null },
     });
+    expect(normalizeFields({ stock_mode: 'running' }, { partial: true })).toEqual({
+      ok: true,
+      value: { stock_mode: 'running' },
+    });
+    expect(normalizeFields({ stock_mode: 'sometimes' }, { partial: true }).ok).toBe(false);
     expect(normalizeFields({ reorder_at: null }, { partial: true })).toEqual({
       ok: true,
       value: { reorder_at: null },

@@ -4,7 +4,7 @@
 // (client-bundle-safe).
 
 import { easternDate } from '@pyre/schedule-core';
-import type { InventoryFields, InventoryRow } from './types';
+import { type InventoryFields, type InventoryRow, STOCK_MODES, type StockMode } from './types';
 
 export const MAX_QUANTITY = 100_000;
 const MAX_NAME = 120;
@@ -181,6 +181,12 @@ export function normalizeFields(
       }
       out.reorder_at = n;
     }
+  }
+  if (has('stock_mode')) {
+    if (body.stock_mode == null && !partial) out.stock_mode = 'counted';
+    else if (!(STOCK_MODES as readonly unknown[]).includes(body.stock_mode)) {
+      return { ok: false, error: 'Notes report must be counted or running' };
+    } else out.stock_mode = body.stock_mode as StockMode;
   }
   if (has('active')) {
     if (body.active == null && !partial) out.active = true;

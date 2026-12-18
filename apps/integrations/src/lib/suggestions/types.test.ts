@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   checkRunSize,
+  countView,
   currentPayload,
   describeSuggestion,
+  formatStockChange,
+  kindLabel,
   parsePayload,
   sourceHref,
   stockAfterChange,
@@ -185,12 +188,105 @@ describe('parsePayload inventory.count', () => {
     expect(stockAfterChange(2, 1)).toBe(3);
     expect(stockAfterChange(2.5, -0.5)).toBe(2);
     expect(stockAfterChange(1, -2)).toBeNull();
+    // A running tally may: what came in is still waiting to be approved.
+    expect(stockAfterChange(1, -2, { allowNegative: true })).toBe(-1);
+    expect(stockAfterChange(-50, 250, { allowNegative: true })).toBe(200);
   });
 
-  it('describes a change with its sign', () => {
+  it('describes a change by how much it moved, a count by what is on hand', () => {
     expect(
       describeSuggestion('inventory.count', { itemName: 'Bath Towels', inStock: 93, change: -52 })
-    ).toBe('Inventory count: Bath Towels, 93 in stock (−52)');
+    ).toBe('Inventory change: Bath Towels, −52');
+    expect(
+      describeSuggestion('inventory.count', { itemName: 'Bath Towels', inStock: 34, change: null })
+    ).toBe('Inventory count: Bath Towels, 34 in stock');
+    expect(formatStockChange(20)).toBe('+20');
+    expect(kindLabel('inventory.count', { change: 20 })).toBe('Inventory change');
+    expect(kindLabel('inventory.count', { change: null })).toBe('Inventory count');
+  });
+
+  it('keeps a total below zero only for a change on a running item', () => {
+    const running = parsePayload('inventory.count', {
+      itemId: UUID,
+      change: -60,
+      previousInStock: 10,
+      running: true,
+    });
+    expect(running.ok && running.value).toMatchObject({ inStock: -50, running: true });
+    const counted = parsePayload('inventory.count', {
+      itemId: UUID,
+      change: -60,
+      previousInStock: 10,
+    });
+    expect(counted.ok && counted.value).toMatchObject({ inStock: 0, running: false });
+    // The record itself may stand below zero.
+    const short = parsePayload('inventory.count', {
+      itemId: UUID,
+      change: 250,
+      previousInStock: -50,
+      running: true,
+    });
+    expect(short.ok && short.value).toMatchObject({ inStock: 200, previousInStock: -50 });
+    // A set is never below zero, running or not.
+    expect(parsePayload('inventory.count', { itemId: UUID, inStock: -1, running: true }).ok).toBe(
+      false
+    );
+  });
+
+  describe('countView', () => {
+    const base = {
+      inStock: 90,
+      change: -10,
+      previousInStock: 100,
+      running: false,
+      countedAt: '2026-12-01T20:00:00Z',
+      lastCountedAt: '2026-11-30T20:00:00Z',
+    };
+    const live = (in_stock: number, last_counted_at = base.lastCountedAt, running = false) => ({
+      in_stock,
+      last_counted_at,
+      running,
+    });
+
+    it('works a change out on the stock as it stands now, not as it was suggested', () => {
+      // +20 from another note was approved since: 120 on record, so 110.
+      expect(countView(base, live(120))).toMatchObject({
+        mode: 'change',
+        base: 120,
+        total: 110,
+        belowZero: false,
+        blocked: false,
+      });
+      // Until the list is in, the stock it was last checked against.
+      expect(countView(base, null)).toMatchObject({ base: 100, total: 90 });
+    });
+
+    it('holds a minus a counted item cannot cover, and lets a running tally go short', () => {
+      expect(countView(base, live(5))).toMatchObject({
+        total: null,
+        belowZero: true,
+        blocked: true,
+      });
+      expect(countView(base, live(5, base.lastCountedAt, true))).toMatchObject({
+        total: -5,
+        belowZero: true,
+        blocked: false,
+      });
+    });
+
+    it('reads a set as given, whatever the record says', () => {
+      expect(countView({ ...base, change: null, inStock: 34 }, live(120))).toMatchObject({
+        mode: 'count',
+        base: 120,
+        total: 34,
+        blocked: false,
+      });
+    });
+
+    it('flags a note written before the last hard count', () => {
+      expect(countView(base, live(34, '2026-12-02T09:00:00Z')).countedSince).toBe(true);
+      expect(countView(base, live(120)).countedSince).toBe(false);
+    });
   });
 
   it('reads the item and the number, with the display fields blank until checked', () => {
@@ -200,6 +296,7 @@ describe('parsePayload inventory.count', () => {
         itemId: UUID,
         inStock: 3,
         change: null,
+        running: false,
         itemName: '',
         previousInStock: null,
         reorderAt: null,

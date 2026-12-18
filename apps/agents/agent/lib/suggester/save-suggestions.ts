@@ -207,7 +207,7 @@ export const saveSuggestionsInput = z.object({
                 .max(100000)
                 .optional()
                 .describe(
-                  'A set: the number on hand as the note gives it ("3 rolls left" is 3; "out of" is 0). Send it even when it matches the stock on record: that is still a count. Omit when the note gives a change instead.'
+                  'A set: the number on hand as the note gives it ("3 rolls left" is 3; "34 towels in stock" is 34; "out of" is 0). Send it even when it matches the stock on record: that is still a count. Omit when the note gives a change instead.'
                 ),
               change: z
                 .number()
@@ -216,7 +216,7 @@ export const saveSuggestionsInput = z.object({
                 .refine((n) => n !== 0, 'A change of 0 is no change; send inStock for a count.')
                 .optional()
                 .describe(
-                  'A change: how much the stock moved, signed. "Used 52" is -52, "got 10 in" is 10. Applied to the stock on record when an admin approves. Omit when the note gives the number on hand.'
+                  'A change: how much the stock moved, signed. "Used 52" is -52, "got 10 in" is 10; on an item marked running, a bag counted in ("250 accepted") is 250. Applied to the stock as it stands when an admin approves, so send it even when the stock on record cannot cover it. Omit when the note gives the number on hand.'
                 ),
             })
             .refine((p) => (p.inStock === undefined) !== (p.change === undefined), {

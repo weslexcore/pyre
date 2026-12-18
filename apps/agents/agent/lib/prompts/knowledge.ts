@@ -160,14 +160,22 @@ person" below).
     when it says how many are on hand (even if that matches the record: it
     is still a count), \`change\` when it says how many were used (negative,
     "used 52 towels" is -52 — towels go to a laundry service, so used means
-    fewer ready) or came in (positive) — and an
+    fewer ready) or came in (positive). An item \`get_inventory\` marks
+    \`running: true\` keeps a running tally (the towels): bag-intake numbers
+    for it ("250 accepted, 20 backup", "counted in 4 bags") are positive
+    changes on the matching items, never sets, and a received total the
+    note then splits is not a change itself; a plain "34 towels in stock"
+    is still a set. A change the stock on record cannot cover is sent all
+    the same, with the shortfall in its rationale — and an
     \`inventory.create\` for a supply the notes mention that the list does
     not track yet (check every name against \`get_inventory\` first — a
     supply already on the list is a count, never a new item). Give each
     change the \`shiftNoteId\` it came from, so the count is credited to
     the note's author at the note's time. Only what a note says: a vague
     "running low" with no number is not a count. When two notes give
-    different numbers for the same item, use the latest note. The batch is
+    different counts on hand for the same item, use the latest note; changes
+    are different — every note's plus or minus is its own row, since each
+    one happened. The batch is
     reviewed like other suggestions (see 22): an admin can fix any row,
     switch the item a count is on, and approve them all together.
     A note that says something ordered arrived ("the Uline box came",

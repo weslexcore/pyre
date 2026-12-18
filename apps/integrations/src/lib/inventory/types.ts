@@ -12,6 +12,14 @@ export const INVENTORY_HISTORY_API = '/api/admin/inventory-history';
 /** The list filtered to what needs re-ordering — where low-stock alerts link. */
 export const REORDER_HREF = `${INVENTORY_HREF}?filter=reorder`;
 
+export const STOCK_MODES = ['counted', 'running'] as const;
+export type StockMode = (typeof STOCK_MODES)[number];
+
+export const STOCK_MODE_LABELS: Record<StockMode, string> = {
+  counted: 'A count on hand',
+  running: 'What came in and went out',
+};
+
 export interface InventoryRow {
   id: string;
   name: string;
@@ -45,6 +53,13 @@ export interface InventoryRow {
   in_stock: number;
   /** Flag for re-order at or below this; null = never. */
   reorder_at: number | null;
+  /**
+   * How shift notes report this item. 'counted': a number in a note is a
+   * count on hand. 'running': a running tally (towels) — notes say what came
+   * in and what went out, each applied to the stock as it stands at approval,
+   * which may dip below zero between two approvals.
+   */
+  stock_mode: StockMode;
   /** false = set aside (seasonal, say): off the everyday list, never due or low. */
   active: boolean;
   created_by: string;
@@ -95,6 +110,7 @@ export type InventoryFields = Pick<
   | 'count_every_days'
   | 'in_stock'
   | 'reorder_at'
+  | 'stock_mode'
   | 'active'
 >;
 

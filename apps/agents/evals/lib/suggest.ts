@@ -136,10 +136,11 @@ export async function withCrewedShift<T>(
 
 /**
  * An active inventory item with a stock on record, removed afterwards (its
- * history cascades with it).
+ * history cascades with it). `running` makes it a running tally, the way
+ * the towels are kept.
  */
 export async function withInventoryItem<T>(
-  input: { name: string; inStock: number; reorderAt?: number },
+  input: { name: string; inStock: number; reorderAt?: number; running?: boolean },
   fn: (itemId: string) => Promise<T>
 ): Promise<T> {
   const db = getDb();
@@ -149,6 +150,7 @@ export async function withInventoryItem<T>(
       name: input.name,
       in_stock: input.inStock,
       reorder_at: input.reorderAt ?? null,
+      ...(input.running ? { stock_mode: 'running' } : {}),
       created_by: EVAL_AUTHOR,
       last_counted_at: new Date().toISOString(),
       last_counted_by: EVAL_AUTHOR,

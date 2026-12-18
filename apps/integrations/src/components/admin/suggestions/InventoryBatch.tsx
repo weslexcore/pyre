@@ -1,7 +1,8 @@
 // The inventory changes one agent run proposed together — counts on items
 // the list already has and new items for supplies it doesn't — as one table
 // an admin settles in a click. Every row is edited in place (switch the item
-// a count is on, change the number, rename a new item or say where it is
+// a count is on, change the number, say whether it is a count of what is on
+// hand or a plus/minus on the stock, rename a new item or say where it is
 // kept), unticked to leave it for later, or dismissed on its own; Approve
 // applies every ticked row as it stands. Each row is approved on its own, so
 // one that fails (an item deleted since, a name someone has just taken)
@@ -14,7 +15,9 @@ import { formatQuantity } from '@/lib/inventory/rules';
 import { inventoryItemHref } from '@/lib/inventory/types';
 import type { PeopleNames } from '@/lib/sops/names';
 import { personName } from '@/lib/sops/names';
+import { inventoryPhase, orderInventoryChanges } from '@/lib/suggestions/inventory-order';
 import {
+  countView,
   currentPayload,
   INVENTORY_ITEM_LIMITS,
   type InventoryCountPayload,
@@ -29,12 +32,17 @@ import { buttonClass } from '../ShiftNoteComposer';
 import { CHIP_CLASS, SparkleIcon } from '../Signals';
 import * as api from './client';
 import {
+  CountModeSwitch,
+  countNotes,
   InventoryItemPicker,
+  liveItem,
   QuantityInput,
   ReceiveFields,
   recountOn,
+  StockChangeInput,
   stockDelta,
   useInventoryOptions,
+  withChange,
 } from './editors';
 
 type Draft = InventoryCountPayload | InventoryCreatePayload | InventoryReceivePayload;
@@ -120,13 +128,88 @@ export function InventoryBatch({
       return next;
     });
 
+  // A change read from a note written before the item's last hard count may
+  // already be in that count: it starts unticked, once, when the list (and
+  // so the item as it stands) is in. The admin can tick it back.
+  const unticked = useRef(new Set<string>());
+  useEffect(() => {
+    if (!items) return;
+    const stale = suggestions.filter((s) => {
+      if (!isCount(s) || unticked.current.has(s.id)) return false;
+      const saved = baselines[s.id] as InventoryCountPayload | null;
+      if (!saved || saved.change === null) return false;
+      return countView(saved, liveItem(items, saved.itemId)).countedSince;
+    });
+    if (stale.length === 0) return;
+    for (const s of stale) unticked.current.add(s.id);
+    setSelected((prev) => {
+      const next = new Set(prev);
+      for (const s of stale) next.delete(s.id);
+      return next;
+    });
+  }, [items, suggestions, baselines]);
+
   const rowCheck = (s: SuggestionView) => {
     if (badText.has(s.id)) return { ok: false as const, error: 'Fix the number first' };
     const parsed = parsePayload(s.kind as InventorySuggestionKind, drafts[s.id]);
-    return parsed.ok ? { ok: true as const, value: parsed.value } : parsed;
+    if (!parsed.ok) return parsed;
+    // A minus the stock on record cannot cover would be refused on approval.
+    if (isCount(s)) {
+      const count = parsed.value as InventoryCountPayload;
+      const view = countView(count, liveFor(s, count));
+      const blocked = countNotes(count, view).blocked;
+      if (blocked) return { ok: false as const, error: blocked };
+    }
+    return { ok: true as const, value: parsed.value };
   };
 
   const chosen = suggestions.filter((s) => selected.has(s.id) && s.status === 'pending');
+
+  // The ticked rows are approved together, deliveries and counts first, then
+  // what came in, then what went out (lib/suggestions/inventory-order). So a
+  // row on an item an earlier row here also moves lands on what that row
+  // leaves, not on the record: "250 accepted, 60 used" in one note is 10 →
+  // 260 → 200, and the 60 never dips below zero.
+  const landsOn: Record<string, number> = {};
+  {
+    const left = new Map<string, number>();
+    const ordered = orderInventoryChanges(chosen, (s) => inventoryPhase(s.kind, drafts[s.id]));
+    for (const s of ordered) {
+      const draft = drafts[s.id];
+      if (!draft) continue;
+      if (s.kind === 'inventory_order.receive') {
+        const delivery = draft as InventoryReceivePayload;
+        if (!delivery.itemId) continue;
+        const base = left.get(delivery.itemId) ?? liveItem(items, delivery.itemId)?.in_stock;
+        if (base !== undefined) {
+          left.set(delivery.itemId, Math.round((base + delivery.quantity) * 100) / 100);
+        }
+      } else if (isCount(s)) {
+        const count = draft as InventoryCountPayload;
+        const base =
+          left.get(count.itemId) ??
+          liveItem(items, count.itemId)?.in_stock ??
+          count.previousInStock;
+        if (base === null || base === undefined) continue;
+        if (left.has(count.itemId)) landsOn[s.id] = base;
+        left.set(
+          count.itemId,
+          count.change === null ? count.inStock : Math.round((base + count.change) * 100) / 100
+        );
+      }
+    }
+  }
+  /** The item a count row lands on: as it stands, or as the rows before it here leave it. */
+  function liveFor(s: SuggestionView, count: InventoryCountPayload) {
+    const live = liveItem(items, count.itemId);
+    const base = landsOn[s.id];
+    if (base === undefined) return live;
+    return {
+      in_stock: base,
+      last_counted_at: live ? live.last_counted_at : count.lastCountedAt,
+      running: live ? live.running : count.running,
+    };
+  }
   const invalid = chosen.filter((s) => !rowCheck(s).ok);
   const dirty = suggestions.filter((s) => drafts[s.id] && !same(drafts[s.id], baselines[s.id]));
   const all = chosen.length === suggestions.length;
@@ -210,9 +293,19 @@ export function InventoryBatch({
       (d): d is InventoryCountPayload | InventoryCreatePayload =>
         !!d && 'countedBy' in d && !!d.countedBy && d.inStock !== null
     );
-  const counts = suggestions.filter(isCount).length;
+  // A row is a change or a count as it stands in the editor, not as it was sent.
+  const changes = suggestions.filter(
+    (s) => isCount(s) && (drafts[s.id] as InventoryCountPayload | null)?.change != null
+  ).length;
+  const counts = suggestions.filter(isCount).length - changes;
   const deliveries = suggestions.filter((s) => s.kind === 'inventory_order.receive').length;
-  const additions = suggestions.length - counts - deliveries;
+  const additions = suggestions.length - counts - changes - deliveries;
+  const parts = [
+    deliveries > 0 && `${deliveries} deliver${deliveries === 1 ? 'y' : 'ies'}`,
+    counts > 0 && `${counts} count${counts === 1 ? '' : 's'}`,
+    changes > 0 && `${changes} change${changes === 1 ? '' : 's'}`,
+    additions > 0 && `${additions} new item${additions === 1 ? '' : 's'}`,
+  ].filter((part): part is string => !!part);
 
   return (
     <div className="space-y-3 rounded border border-[var(--pyre-gold)]/25 bg-black/20 p-3">
@@ -222,13 +315,9 @@ export function InventoryBatch({
           Inventory update
         </span>
         <span className="text-xs text-white/70">
-          {[
-            deliveries > 0 && `${deliveries} deliver${deliveries === 1 ? 'y' : 'ies'}`,
-            counts > 0 && `${counts} count${counts === 1 ? '' : 's'}`,
-            additions > 0 && `${additions} new item${additions === 1 ? '' : 's'}`,
-          ]
-            .filter(Boolean)
-            .join(' and ')}
+          {parts.length > 2
+            ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`
+            : parts.join(' and ')}
         </span>
       </div>
 
@@ -264,6 +353,8 @@ export function InventoryBatch({
                   <CountRow
                     id={s.id}
                     value={draft as InventoryCountPayload}
+                    live={liveFor(s, draft as InventoryCountPayload)}
+                    afterOthers={landsOn[s.id] !== undefined}
                     items={items}
                     disabled={busy || applying}
                     onChange={(next) => setDraft(s.id, next)}
@@ -344,10 +435,12 @@ export function InventoryBatch({
       </div>
       <p className="font-mono text-[10px] text-white/40">
         {credit?.countedBy
-          ? `Counts are recorded as ${personName(credit.countedBy, names)}'s${
+          ? `${changes > 0 ? (counts > 0 ? 'Counts and changes' : 'Changes') : 'Counts'} are recorded as ${personName(credit.countedBy, names)}'s${
               credit.countedAt ? `, on ${etStamp(credit.countedAt)}` : ''
             }, with a link back to where they were read.`
           : 'Counts link back to where they were read.'}
+        {changes > 0 &&
+          ' A change is applied to the stock as it stands when you approve, and leaves last counted as it is.'}
         {additions > 0 && ' New items are added as yours.'}
         {deliveries > 0 && ' Deliveries are added to stock and marked in on their orders.'} Unticked
         rows stay here for later.
@@ -359,6 +452,8 @@ export function InventoryBatch({
 function CountRow({
   id,
   value,
+  live,
+  afterOthers,
   items,
   disabled,
   onChange,
@@ -366,15 +461,33 @@ function CountRow({
 }: {
   id: string;
   value: InventoryCountPayload;
+  /** The item as this row finds it. */
+  live: Parameters<typeof countView>[1];
+  /** Another ticked row here moves the item first, so this one lands on what it leaves. */
+  afterOthers: boolean;
   items: ReturnType<typeof useInventoryOptions>['items'];
   disabled: boolean;
   onChange: (next: InventoryCountPayload) => void;
   onValidity: (valid: boolean) => void;
 }) {
-  const delta = stockDelta(value.previousInStock, value.inStock);
+  // Against the item as it stands now, not as it stood when this was sent.
+  const view = countView(value, live);
+  const notes = countNotes(value, view);
+  const delta = value.change === null ? stockDelta(view.base, value.inStock) : null;
+  const warnings = [notes.short, notes.replaces, notes.countedSince].filter(
+    (note): note is string => !!note
+  );
   return (
     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-      <span className={`${cellLabel} text-white/40`}>Count</span>
+      <CountModeSwitch
+        value={value}
+        base={view.base}
+        disabled={disabled}
+        onChange={(next) => {
+          onValidity(true);
+          onChange(next);
+        }}
+      />
       <InventoryItemPicker
         id={`batch-${id}-item`}
         className="min-w-0 max-w-full flex-1 sm:max-w-64"
@@ -388,29 +501,56 @@ function CountRow({
           href={inventoryItemHref(value.itemId)}
           className="underline decoration-white/20 hover:text-white"
         >
-          {value.previousInStock === null
+          {view.base === null
             ? 'on record'
-            : `${formatQuantity(value.previousInStock)} on record`}
+            : `${formatQuantity(view.base)} ${afterOthers ? 'after the rows before it' : 'on record'}`}
         </a>
-        {' →'}
+        {value.change === null && ' →'}
       </span>
-      <QuantityInput
-        id={`batch-${id}-count`}
-        label="In stock"
-        className="w-20"
-        value={value.inStock}
-        disabled={disabled}
-        onValidity={onValidity}
-        onChange={(next) => {
-          // A typed number is what is on hand: a set, not a change.
-          if (next !== null) onChange({ ...value, inStock: next, change: null });
-          else onValidity(false);
-        }}
-      />
-      {delta && <span className="font-mono text-xs text-white/60">{delta}</span>}
-      {!delta && value.inStock === value.previousInStock && (
-        <span className="font-mono text-xs text-white/40">same, recounted</span>
+      {value.change !== null ? (
+        <>
+          <StockChangeInput
+            id={`batch-${id}-count`}
+            label="Change"
+            className="w-20"
+            value={value.change}
+            disabled={disabled}
+            onValidity={onValidity}
+            onChange={(next) => onChange(withChange(value, next, view.base))}
+          />
+          {view.total !== null && (
+            <span
+              className={`font-mono text-xs ${view.belowZero ? 'text-[var(--pyre-gold)]' : 'text-white/60'}`}
+            >
+              → {formatQuantity(view.total)}
+            </span>
+          )}
+        </>
+      ) : (
+        <>
+          <QuantityInput
+            id={`batch-${id}-count`}
+            label="In stock"
+            className="w-20"
+            value={value.inStock}
+            disabled={disabled}
+            onValidity={onValidity}
+            onChange={(next) => {
+              if (next !== null) onChange({ ...value, inStock: next, change: null });
+              else onValidity(false);
+            }}
+          />
+          {delta && <span className="font-mono text-xs text-white/60">{delta}</span>}
+          {!delta && view.base !== null && value.inStock === view.base && (
+            <span className="font-mono text-xs text-white/40">same, recounted</span>
+          )}
+        </>
       )}
+      {warnings.map((note) => (
+        <span key={note} className="basis-full font-mono text-[10px] text-[var(--pyre-gold)]">
+          {note}
+        </span>
+      ))}
     </div>
   );
 }
