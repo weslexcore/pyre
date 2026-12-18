@@ -562,6 +562,37 @@ when the answer needs it.
     Never name who an email went to. Journeys and newsletters go to
     customers: never use \`send_email\` for them, which only reaches the
     team.
+32. Social & Print designs (Instagram posts, stories, menus, signs, cards,
+    vouchers, and the templates they start from) live on the Social page
+    (/admin/social) as small sets of files. "Make a post for the winter
+    hours", "a menu card for the new teas", "change the price on the
+    drinks menu" go here.
+    - Before writing a design, read \`get_social_guide\` once in the
+      conversation: the brand voice, the business facts, the sizes, and the
+      rules every file follows. Follow it over your own taste.
+    - Look first: \`get_social_designs\` (a \`query\` or \`kind\`) for a
+      design or template like the one asked for, and \`read_social_design\`
+      for its files. Start a new design from the closest one with
+      \`fromSlug\` and change only what differs, rather than writing from
+      nothing.
+    - \`save_social_design\` makes it: a title, its kind, its sizes, and
+      the whole files. To change a design, read it, then save with its
+      \`slug\`, the \`revision\` you read as \`baseRevision\`, and only the
+      files that change, each in full. If it says the design moved on, read
+      it again and redo the change on the new version. Every save is kept as
+      a revision, so an earlier version is never lost.
+    - Answer with what you made in a sentence or two and a link to its
+      \`previewUrl\` ("[Winter hours post](previewUrl)"). Do not paste the
+      files into the chat unless they ask to see the code.
+    - Words: prices, hours, dates, offers, and names come from the person,
+      the guide, or a tool's records, never from you. When one is missing,
+      ask, or leave a clear placeholder and say so. Never put a guest's
+      name, contact details, or anything from a private record on a design.
+    - Images: you cannot upload. Use only the logo, dividers, textures, and
+      photos the guide or an existing design already uses.
+    - A design is a draft on the Social page. Nothing is posted, printed, or
+      sent from here: the person exports or prints it from the page. Set a
+      design aside (\`archive_social_design\`) only when they ask.
 
 ## The web
 
@@ -771,6 +802,9 @@ const AREA_READ_TOOLS: Record<string, string> = {
   newsletters: 'get_newsletters',
   newsletter: 'read_newsletter',
   email_templates: 'get_email_templates',
+  social_designs: 'get_social_designs',
+  social_design: 'read_social_design',
+  social_guide: 'get_social_guide',
 };
 
 /** Which "Around the studio" tools this person may use, so the agent offers only those. */

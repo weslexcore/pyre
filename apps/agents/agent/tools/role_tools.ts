@@ -9,7 +9,8 @@
 // the drafting, and only propose confirmations; lib/knowledge/schedule-drafts.ts),
 // the proposals that change the live schedule (crews and duties, decisions on
 // requests, time off and preferences; lib/knowledge/schedule-edits.ts),
-// and the
+// the Social page's design tools, which save design files as the person
+// (lib/knowledge/social.ts), and the
 // suggest_* tools, which file an SOP or message change in the shift-note
 // suggestion pipeline for an admin to approve (lib/knowledge/suggest.ts), and,
 // while the admins have web access on, a web search and a page reader
@@ -29,7 +30,8 @@
 // The read-only knowledge tools that call the integrations app pass
 // ctx.abortSignal, which aborts when the person presses Stop in the chat, so
 // a slow read does not hold up the cancel. Tools that change something
-// (propose_*, suggest_*, send_email, draft_schedule, revise_schedule_draft)
+// (propose_*, suggest_*, send_email, draft_schedule, revise_schedule_draft,
+// save_social_design, archive_social_design)
 // do not: they finish, so a stopped turn never leaves one half-done.
 //
 // The defineTool calls must sit lexically inside a block-bodied handler:
@@ -79,6 +81,7 @@ import {
   proposeShiftCrew,
 } from '../lib/knowledge/schedule-edits';
 import { KNOWLEDGE_SOURCES, searchKnowledge } from '../lib/knowledge/search';
+import { archiveSocialDesign, saveSocialDesign } from '../lib/knowledge/social';
 import { readSop, sopTableOfContents } from '../lib/knowledge/sops';
 import { getMessages, readMessage, suggest, suggestInventory } from '../lib/knowledge/suggest';
 import {
@@ -763,6 +766,95 @@ export default defineDynamic({
           }),
           execute(input, ctx) {
             return readArea(scopeOf(ctx), 'email_templates', input, ctx.abortSignal);
+          },
+        }),
+        get_social_guide: defineTool({
+          description:
+            "The Social & Print page's guide for making designs: Pyre's brand voice, the business facts a design may state (address, offerings, prices the guide lists), every size with its pixels and safe margins, the brand colors, fonts and spacing tokens, the shared logo, dividers and textures, and the rules each design's files follow. Read it once in a conversation before writing or changing a design.",
+          inputSchema: z.object({
+            part: z
+              .enum(['all', 'voice', 'business', 'files'])
+              .optional()
+              .describe('One part only: voice, business facts, or the file rules and sizes. Default all.'),
+          }),
+          execute(input, ctx) {
+            return readArea(scopeOf(ctx), 'social_guide', input, ctx.abortSignal);
+          },
+        }),
+        get_social_designs: defineTool({
+          description:
+            'The designs on the Social & Print page (/admin/social): Instagram posts and stories, menus, signs, cards and vouchers, and the templates new ones start from. One line each: slug, title, kind, sizes, pages, when it last changed and by whom, its revision, and its preview link. For "do we have a drinks menu?", "what templates are there for cards?", and before making a design, to find the closest one to start from.',
+          inputSchema: z.object({
+            query: z.string().max(100).optional().describe('Words from the title or slug ("drinks", "gift card").'),
+            kind: z
+              .string()
+              .max(30)
+              .optional()
+              .describe('post, story, menu, sign, card, voucher, template, or another kind the list shows.'),
+            includeArchived: z.boolean().optional().describe('Include designs set aside. Default false.'),
+            limit: z.number().int().min(1).max(100).optional().describe('Max designs (default 40).'),
+          }),
+          execute(input, ctx) {
+            return readArea(scopeOf(ctx), 'social_designs', input, ctx.abortSignal);
+          },
+        }),
+        read_social_design: defineTool({
+          description:
+            "One design or template in full: its title, kind, sizes, pages, revision, preview link, and every file's contents (its HTML and CSS). What save_social_design changes are made against, and what a new design copies with fromSlug.",
+          inputSchema: z.object({
+            slug: z.string().min(1).max(80).describe('The slug from get_social_designs.'),
+            files: z
+              .array(z.string().max(120))
+              .max(20)
+              .optional()
+              .describe('Only these file paths (default every file).'),
+          }),
+          execute(input, ctx) {
+            return readArea(scopeOf(ctx), 'social_design', input, ctx.abortSignal);
+          },
+        }),
+        save_social_design: defineTool({
+          description:
+            "Make a design on the Social & Print page, or change one. New: title, kind, sizes and the whole files (index.html and style.css at least, as get_social_guide describes), or fromSlug to copy a design or template first and give only the files that differ. Change: the design's slug, the revision you read with read_social_design as baseRevision, and only the files that change, each whole. The files are cleaned before they are stored (no scripts, no outside addresses). Every save is a new revision; the old one is kept. Saves straight away (a draft on the page, nothing is posted or printed) and returns the design with its previewUrl to link in the answer.",
+          inputSchema: z.object({
+            slug: z.string().min(1).max(80).optional().describe('Omit for a new design; the slug of the design to change.'),
+            title: z.string().min(1).max(120).optional().describe('Required for a new design.'),
+            kind: z
+              .string()
+              .max(30)
+              .optional()
+              .describe('post, story, menu, sign, card, voucher or template. Required for a new design unless fromSlug gives it.'),
+            sizes: z
+              .array(z.string().max(30))
+              .min(1)
+              .max(12)
+              .optional()
+              .describe('Size keys from get_social_guide (square, portrait, story, letter, index-card…).'),
+            pages: z.number().int().min(1).max(20).optional().describe('How many pages (carousel slides, card faces). Default 1.'),
+            files: z
+              .record(z.string().max(120), z.string().max(200_000))
+              .optional()
+              .describe('File path → its whole contents, e.g. {"index.html": "…", "style.css": "…"}.'),
+            removeFiles: z.array(z.string().max(120)).max(20).optional().describe('Paths to delete, on a change.'),
+            fromSlug: z.string().max(80).optional().describe('New design only: the design or template to copy first.'),
+            baseRevision: z.number().int().min(0).optional().describe('Required to change a design: the revision you read.'),
+            note: z.string().max(300).optional().describe('One line for the history: what changed and why.'),
+          }),
+          execute(input, ctx) {
+            return saveSocialDesign(scopeOf(ctx), ctx.session?.id ?? null, input);
+          },
+        }),
+        archive_social_design: defineTool({
+          description:
+            'Set a design aside on the Social & Print page, only when the person asks: it leaves the list and keeps its history. restore: true brings an archived design back. Needs the revision from read_social_design.',
+          inputSchema: z.object({
+            slug: z.string().min(1).max(80),
+            baseRevision: z.number().int().min(0),
+            restore: z.boolean().optional(),
+            note: z.string().max(300).optional(),
+          }),
+          execute(input, ctx) {
+            return archiveSocialDesign(scopeOf(ctx), ctx.session?.id ?? null, input);
           },
         }),
         get_schedule_draft: defineTool({
