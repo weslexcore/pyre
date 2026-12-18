@@ -33,6 +33,7 @@ import {
 import type {
   CardCommentPayload,
   CardCreatePayload,
+  CountView,
   InventoryCountPayload,
   InventoryCreatePayload,
   InventoryOption,
@@ -46,7 +47,10 @@ import type {
   SuggestionResultLink,
 } from '@/lib/suggestions/types';
 import {
+  countView,
+  formatStockChange,
   INVENTORY_ITEM_LIMITS,
+  parseStockChange,
   SUGGESTION_LIMITS,
   stockAfterChange,
 } from '@/lib/suggestions/types';
@@ -663,7 +667,9 @@ export function recountOn(
     inStock:
       value.change === null
         ? value.inStock
-        : (stockAfterChange(item.in_stock, value.change) ?? value.inStock),
+        : (stockAfterChange(item.in_stock, value.change, { allowNegative: !!item.running }) ??
+          value.inStock),
+    running: !!item.running,
     itemId: item.id,
     itemName: item.name,
     previousInStock: item.in_stock,
@@ -719,12 +725,182 @@ export function stockDelta(previous: number | null, next: number | null): string
   return delta > 0 ? `+${formatQuantity(delta)}` : `−${formatQuantity(-delta)}`;
 }
 
+/** The live item a count is on, as countView reads it; null while the list loads. */
+export function liveItem(
+  items: InventoryOption[] | null,
+  itemId: string
+): { in_stock: number; last_counted_at: string | null; running: boolean } | null {
+  const item = items?.find((i) => i.id === itemId);
+  return item
+    ? { in_stock: item.in_stock, last_counted_at: item.last_counted_at, running: !!item.running }
+    : null;
+}
+
+/**
+ * The note's number read the other way: a count of what is on hand becomes
+ * that many added (the sign is the reviewer's to flip), and a change becomes
+ * a count of that many. The number stays the note's; only what it means
+ * changes.
+ */
+export function asMode(
+  value: InventoryCountPayload,
+  mode: 'count' | 'change',
+  base: number | null
+): InventoryCountPayload {
+  if (mode === 'change') {
+    if (value.change !== null || value.inStock === 0) return value;
+    return withChange(value, value.inStock, base);
+  }
+  if (value.change === null) return value;
+  return { ...value, change: null, inStock: Math.abs(value.change) };
+}
+
+/** A change of `change`, with the total it comes to on `base` for show. */
+export function withChange(
+  value: InventoryCountPayload,
+  change: number,
+  base: number | null
+): InventoryCountPayload {
+  const total = Math.round(((base ?? value.previousInStock ?? 0) + change) * 100) / 100;
+  return { ...value, change, inStock: value.running ? total : Math.max(0, total) };
+}
+
+const modeButton = (on: boolean) =>
+  `px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wide ${
+    on ? 'bg-white/15 text-[var(--pyre-creme)]' : 'text-white/40 hover:text-white/80'
+  }`;
+
+/**
+ * Whether the note's number is a count of what is on hand or how much the
+ * stock moved. A count of zero has nothing to turn into a change.
+ */
+export function CountModeSwitch({
+  value,
+  base,
+  disabled,
+  onChange,
+}: {
+  value: InventoryCountPayload;
+  base: number | null;
+  disabled?: boolean;
+  onChange: (next: InventoryCountPayload) => void;
+}) {
+  const mode = value.change === null ? 'count' : 'change';
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a two-button toggle, not a form fieldset
+    <span
+      role="group"
+      aria-label="How the number reads"
+      className="inline-flex shrink-0 overflow-hidden rounded border border-white/15"
+    >
+      <button
+        type="button"
+        className={modeButton(mode === 'count')}
+        aria-pressed={mode === 'count'}
+        title="The number on hand: replaces the stock on record"
+        disabled={disabled}
+        onClick={() => onChange(asMode(value, 'count', base))}
+      >
+        Count
+      </button>
+      <button
+        type="button"
+        className={modeButton(mode === 'change')}
+        aria-pressed={mode === 'change'}
+        title="How much it moved: added to or taken off the stock when approved"
+        disabled={disabled || (mode === 'count' && value.inStock === 0)}
+        onClick={() => onChange(asMode(value, 'change', base))}
+      >
+        Change
+      </button>
+    </span>
+  );
+}
+
+/** '+20', '-10' or '−10' as typed: a signed change, or null when it isn't one. */
+export function parseTypedChange(text: string): number | null {
+  const s = text.trim().replace(/^−/, '-').replace(/^\+/, '');
+  if (!/^-?\d*\.?\d+$|^-?\d+\.$/.test(s)) return null;
+  return parseStockChange(s);
+}
+
+/** A signed change box: keeps the text as typed, hands up the change once it parses. */
+export function StockChangeInput({
+  id,
+  value,
+  onChange,
+  disabled,
+  className = 'w-24',
+  label,
+  onValidity,
+}: {
+  id: string;
+  value: number;
+  onChange: (next: number) => void;
+  onValidity?: (valid: boolean) => void;
+  disabled?: boolean;
+  className?: string;
+  label?: string;
+}) {
+  const shown = formatStockChange(value);
+  const [text, setText] = useState(shown);
+  useEffect(() => {
+    setText((current) => (parseTypedChange(current) === value ? current : shown));
+  }, [value, shown]);
+  const invalid = parseTypedChange(text) === null;
+  return (
+    <input
+      id={id}
+      inputMode="text"
+      aria-label={label}
+      className={`${compactInputClass} ${className} text-right tabular-nums`}
+      value={text}
+      disabled={disabled}
+      aria-invalid={invalid || undefined}
+      onChange={(e) => {
+        setText(e.target.value);
+        const next = parseTypedChange(e.target.value);
+        onValidity?.(next !== null);
+        if (next !== null) onChange(next);
+      }}
+    />
+  );
+}
+
+/** What a count row says next to its number: what it comes to, and what to watch. */
+export function countNotes(value: InventoryCountPayload, view: CountView) {
+  const base = view.base === null ? null : formatQuantity(view.base);
+  return {
+    /** A minus a counted item's stock cannot cover: approval would refuse it. */
+    blocked: view.blocked
+      ? `Only ${base} to take it from. Approve what came in first, or switch to Count.`
+      : null,
+    /** A running tally going below zero: allowed, and worth seeing. */
+    short:
+      view.mode === 'change' && view.belowZero && !view.blocked
+        ? 'Below zero until what came in is approved.'
+        : null,
+    countedSince: view.countedSince
+      ? view.mode === 'change'
+        ? 'Counted since this note was written: that count may already include it.'
+        : "Someone counted this item after the note was written. Approving replaces their count with the note's."
+      : null,
+    /** A hard count on an item that keeps a running tally. */
+    replaces:
+      view.mode === 'count' && value.running && view.base !== null && view.base !== value.inStock
+        ? 'A count replaces the running stock.'
+        : null,
+  };
+}
+
 /**
  * A count read out of a note: the number, on an item the admin can swap for
- * another, next to what the list says now and who last counted it. The count
- * is recorded as the note author's, at the note's time, so the admin sees
- * whose look at the shelf they are approving — and whether someone has
- * counted it since the note.
+ * another, next to what the list says now and who last counted it. The
+ * number is either a count of what is on hand or how much the stock moved,
+ * and the admin can say which. A count is recorded as the note author's, at
+ * the note's time, so the admin sees whose look at the shelf they are
+ * approving — and whether someone has counted it since the note. A change is
+ * worked out on the stock as it stands now, and leaves last counted alone.
  */
 function InventoryCountEditor({
   value,
@@ -734,17 +910,13 @@ function InventoryCountEditor({
   names,
 }: EditorProps<'inventory.count'>) {
   const { items, error: loadError } = useInventoryOptions();
-  // The box keeps what the admin types; the payload takes it once it parses.
-  const [text, setText] = useState(formatQuantity(value.inStock));
-  useEffect(() => {
-    setText(formatQuantity(value.inStock));
-  }, [value.inStock]);
-  const parsed = parseQuantity(text);
-  const delta = stockDelta(value.previousInStock, parsed);
-  const countedSince =
-    value.countedAt !== null &&
-    value.lastCountedAt !== null &&
-    Date.parse(value.lastCountedAt) > Date.parse(value.countedAt);
+  const view = countView(value, liveItem(items, value.itemId));
+  const notes = countNotes(value, view);
+  const isChange = value.change !== null;
+  const [valid, setValid] = useState(true);
+  const delta = isChange ? null : stockDelta(view.base, value.inStock);
+  const who = value.countedBy ? personName(value.countedBy, names) : null;
+  const when = value.countedAt ? ` on ${etStamp(value.countedAt)}` : '';
 
   return (
     <div className="space-y-2">
@@ -763,26 +935,51 @@ function InventoryCountEditor({
           />
         </div>
         <div>
-          <label htmlFor={`${idPrefix}-count`} className={labelClass}>
-            In stock
-          </label>
-          <input
-            id={`${idPrefix}-count`}
-            inputMode="decimal"
-            className={`${compactInputClass} w-28 text-right tabular-nums`}
-            value={text}
+          <span className={labelClass}>Reads as</span>
+          <CountModeSwitch
+            value={value}
+            base={view.base}
             disabled={disabled}
-            aria-invalid={parsed === null || undefined}
-            onChange={(e) => {
-              setText(e.target.value);
-              const next = parseQuantity(e.target.value);
-              // A typed number is what is on hand: a set, not a change.
-              if (next !== null) onChange({ ...value, inStock: next, change: null });
+            onChange={(next) => {
+              setValid(true);
+              onChange(next);
             }}
           />
         </div>
+        <div>
+          <label htmlFor={`${idPrefix}-count`} className={labelClass}>
+            {isChange ? 'Change' : 'In stock'}
+          </label>
+          {value.change !== null ? (
+            <StockChangeInput
+              id={`${idPrefix}-count`}
+              className="w-28"
+              value={value.change}
+              disabled={disabled}
+              onValidity={setValid}
+              onChange={(next) => onChange(withChange(value, next, view.base))}
+            />
+          ) : (
+            <QuantityInput
+              id={`${idPrefix}-count`}
+              className="w-28"
+              value={value.inStock}
+              disabled={disabled}
+              onValidity={setValid}
+              onChange={(next) => {
+                if (next !== null) onChange({ ...value, inStock: next, change: null });
+                else setValid(false);
+              }}
+            />
+          )}
+        </div>
+        {isChange && view.total !== null && (
+          <span className="pb-1.5 font-mono text-xs text-white/60">
+            → {formatQuantity(view.total)} in stock
+          </span>
+        )}
         {delta && <span className="pb-1.5 font-mono text-xs text-white/60">{delta}</span>}
-        {!delta && parsed !== null && parsed === value.previousInStock && (
+        {!isChange && !delta && view.base !== null && value.inStock === view.base && (
           <span className="pb-1.5 font-mono text-xs text-white/40">same, recounted</span>
         )}
       </div>
@@ -793,10 +990,10 @@ function InventoryCountEditor({
         >
           {value.itemName || 'Open the item'}
         </a>
-        {value.previousInStock !== null && (
+        {view.base !== null && (
           <>
             {' '}
-            · {formatQuantity(value.previousInStock)} on record
+            · {formatQuantity(view.base)} on record
             {value.reorderAt !== null && `, re-order at ${formatQuantity(value.reorderAt)}`}
           </>
         )}
@@ -806,28 +1003,37 @@ function InventoryCountEditor({
           Couldn’t load the other items to switch to ({loadError}).
         </p>
       )}
-      {parsed === null && (
+      {!valid && (
         <p className="font-mono text-[10px] text-[var(--pyre-red)]">
-          In stock must be a number from 0 to 100000.
+          {isChange
+            ? 'A change is a number like +20 or -10.'
+            : 'In stock must be a number from 0 to 100000.'}
         </p>
       )}
+      {notes.blocked && (
+        <p className="font-mono text-[10px] text-[var(--pyre-red)]">{notes.blocked}</p>
+      )}
       <span className={hintClass}>
-        {value.countedBy
-          ? `Recorded as counted by ${personName(value.countedBy, names)}${
-              value.countedAt ? ` on ${etStamp(value.countedAt)}` : ''
-            }, with a link back to where it was read.`
-          : 'Recorded as a count read from the shift note, with a link back to it.'}
+        {isChange
+          ? `Recorded as ${who ? `${who}'s change${when}` : 'a change read from the shift note'}, applied to the stock as it stands when you approve. Last counted stays as it is.`
+          : who
+            ? `Recorded as counted by ${who}${when}, with a link back to where it was read.`
+            : 'Recorded as a count read from the shift note, with a link back to it.'}
         {value.lastCountedAt &&
           ` Last counted ${etStamp(value.lastCountedAt)}${
             value.lastCountedBy ? ` by ${personName(value.lastCountedBy, names)}` : ''
           }.`}
       </span>
-      {countedSince && (
-        <p className="rounded border border-[var(--pyre-gold)]/40 bg-[var(--pyre-gold)]/10 px-2 py-1.5 font-mono text-[10px] text-[var(--pyre-gold)]">
-          Someone counted this item after the note was written. Approving replaces their count with
-          the note's.
-        </p>
-      )}
+      {[notes.short, notes.replaces, notes.countedSince]
+        .filter((note): note is string => !!note)
+        .map((note) => (
+          <p
+            key={note}
+            className="rounded border border-[var(--pyre-gold)]/40 bg-[var(--pyre-gold)]/10 px-2 py-1.5 font-mono text-[10px] text-[var(--pyre-gold)]"
+          >
+            {note}
+          </p>
+        ))}
     </div>
   );
 }

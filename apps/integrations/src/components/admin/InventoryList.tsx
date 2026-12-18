@@ -801,7 +801,8 @@ function ItemRow({
           editable
           numeric
           confirmUnchanged
-          tone={low ? 'text-[var(--pyre-red)]' : undefined}
+          // Below zero: a running tally waiting on what came in to be approved.
+          tone={low || item.in_stock < 0 ? 'text-[var(--pyre-red)]' : undefined}
           onSave={(v) => {
             const n = parseQuantity(v);
             return n == null ? Promise.resolve(false) : onSave({ in_stock: n });

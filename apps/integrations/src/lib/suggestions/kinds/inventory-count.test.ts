@@ -6,6 +6,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { describe, expect, it, vi } from 'vitest';
 import type { AgentSuggestionRow } from '@/lib/db';
+import { recordChange } from '@/lib/inventory/history';
 import type { InventoryRow } from '@/lib/inventory/types';
 import { parsePayload } from '../types';
 import { inventoryCount } from './inventory-count';
@@ -100,9 +101,54 @@ describe('inventory.count', () => {
     expect(item.in_stock).toBe(93);
   });
 
-  it('refuses a change that would go below zero', async () => {
+  it('refuses a change that would go below zero, saying how it would read', async () => {
     const { db } = fakeDb({ in_stock: 1 });
     const checked = await inventoryCount.validate(db, payloadOf({ change: -2 }));
     expect(checked.ok).toBe(false);
+    expect(checked.ok ? null : checked.detail).toMatchObject({
+      belowZero: true,
+      payload: { change: -2, inStock: 0, previousInStock: 1, itemName: 'Bath Towels' },
+    });
+  });
+
+  it('leaves last counted alone for a change: nobody looked at the shelf', async () => {
+    const { db, item } = fakeDb({ in_stock: 100 });
+    await approve(db, { change: 20, countedAt: '2026-11-20T01:25:00Z' });
+    expect(item.in_stock).toBe(120);
+    expect(item.last_counted_at).toBe('2026-11-01T12:00:00Z');
+    expect(item.last_counted_by).toBe('jo@pyresauna.com');
+    expect(item.last_count_suggestion_id).toBeUndefined();
+    // The history row is still the note author's, at the note's time.
+    expect(vi.mocked(recordChange).mock.lastCall?.[1]).toMatchObject({
+      suggestionId: 'sugg-1',
+      now: new Date('2026-11-20T01:25:00Z'),
+    });
+  });
+
+  it('applies a plus and a minus from two notes to the running stock, in either order', async () => {
+    const first = fakeDb({ in_stock: 100 });
+    await approve(first.db, { change: 20, previousInStock: 100 });
+    await approve(first.db, { change: -10, previousInStock: 100 });
+    expect(first.item.in_stock).toBe(110);
+    const second = fakeDb({ in_stock: 100 });
+    await approve(second.db, { change: -10, previousInStock: 100 });
+    await approve(second.db, { change: 20, previousInStock: 100 });
+    expect(second.item.in_stock).toBe(110);
+  });
+
+  it('lets a running tally dip below zero until what came in is approved', async () => {
+    const { db, item } = fakeDb({ in_stock: 10, stock_mode: 'running' });
+    const used = await approve(db, { change: -60 });
+    expect(used).toMatchObject({ inStock: -50, running: true });
+    expect(item.in_stock).toBe(-50);
+    await approve(db, { change: 250 });
+    expect(item.in_stock).toBe(200);
+  });
+
+  it('still takes a hard count on a running item, and stamps it', async () => {
+    const { db, item } = fakeDb({ in_stock: -50, stock_mode: 'running' });
+    await approve(db, { inStock: 34, countedAt: '2026-11-20T01:25:00Z' });
+    expect(item.in_stock).toBe(34);
+    expect(item.last_counted_at).toBe('2026-11-20T01:25:00.000Z');
   });
 });

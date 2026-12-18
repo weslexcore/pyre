@@ -13,7 +13,7 @@ import { personName } from '@/lib/sops/names';
 import {
   currentPayload,
   describeSuggestion,
-  KIND_LABELS,
+  kindLabel,
   type PayloadByKind,
   parsePayload,
   type SuggestionKind,
@@ -48,8 +48,8 @@ const KIND_TONES: Record<SuggestionKind, string> = {
   'email_template.edit': 'border-sky-400/40 bg-sky-400/10 text-sky-300',
 };
 
-export function KindBadge({ kind }: { kind: SuggestionKind }) {
-  return <span className={`${CHIP_CLASS} ${KIND_TONES[kind]}`}>{KIND_LABELS[kind]}</span>;
+export function KindBadge({ kind, payload }: { kind: SuggestionKind; payload?: unknown }) {
+  return <span className={`${CHIP_CLASS} ${KIND_TONES[kind]}`}>{kindLabel(kind, payload)}</span>;
 }
 
 /** Renders the kind's editor with its payload type intact. */
@@ -149,7 +149,7 @@ export function SuggestionCard({
     const who = suggestion.decided_by ? personName(suggestion.decided_by, names) : null;
     return (
       <div className="flex flex-wrap items-center gap-2 px-1 py-1 font-mono text-[10px] text-white/40">
-        <KindBadge kind={kind} />
+        <KindBadge kind={kind} payload={suggestion.applied_payload ?? saved} />
         <span className="min-w-0 truncate text-white/60">
           {describeSuggestion(kind, suggestion.applied_payload ?? saved)}
         </span>
@@ -190,7 +190,7 @@ export function SuggestionCard({
         className="flex w-full items-center gap-2 rounded border border-[var(--pyre-gold)]/25 bg-black/20 px-3 py-2 text-left transition-colors hover:border-[var(--pyre-gold)]/50 hover:bg-black/30"
       >
         <SparkleIcon className="shrink-0 text-[var(--pyre-gold)]" />
-        <KindBadge kind={kind} />
+        <KindBadge kind={kind} payload={draft ?? saved} />
         <span className="min-w-0 flex-1 truncate text-xs text-white/80">
           {describeSuggestion(kind, draft ?? saved)}
         </span>
@@ -210,7 +210,7 @@ export function SuggestionCard({
     <div className="space-y-3 rounded border border-[var(--pyre-gold)]/25 bg-black/20 p-3">
       <div className="flex flex-wrap items-center gap-2">
         <SparkleIcon className="text-[var(--pyre-gold)]" />
-        <KindBadge kind={kind} />
+        <KindBadge kind={kind} payload={draft ?? saved} />
         {suggestion.confidence !== null && (
           <span className="font-mono text-[10px] text-white/30">
             {Math.round(suggestion.confidence * 100)}% sure

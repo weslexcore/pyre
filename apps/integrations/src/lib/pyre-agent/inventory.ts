@@ -98,6 +98,8 @@ export function itemView(
         ? `${item.how_to_order.slice(0, HOW_TO_ORDER_PREVIEW)}…`
         : item.how_to_order,
     active: item.active,
+    // A running tally (towels): notes say what came in and went out.
+    ...(item.stock_mode === 'running' ? { running: true } : {}),
     // Still to come on open orders (get_inventory_orders has the orders).
     ...(item.on_order ? { onOrder: item.on_order } : {}),
     url: inventoryItemHref(item.id),

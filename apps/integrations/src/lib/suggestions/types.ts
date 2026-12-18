@@ -117,6 +117,22 @@ export const SOURCE_LABELS: Record<SuggestionSourceType, string> = {
   pyre_agent: 'Pyre Agent',
 };
 
+/**
+ * A kind's label for one suggestion: an inventory.count that moves the stock
+ * ("used 52") is a change, not a count.
+ */
+export function kindLabel(kind: SuggestionKind, payload?: unknown): string {
+  if (
+    kind === 'inventory.count' &&
+    payload &&
+    typeof payload === 'object' &&
+    typeof (payload as { change?: unknown }).change === 'number'
+  ) {
+    return 'Inventory change';
+  }
+  return KIND_LABELS[kind];
+}
+
 /** At most this many suggestions from one run, besides inventory changes. */
 export const MAX_SUGGESTIONS_PER_RUN = 8;
 /**
@@ -276,17 +292,26 @@ export interface InventoryCountPayload {
   /**
    * Stock on hand once this is applied. For a set ("2 left") it is the note's
    * number; for a change it is the stock on record plus `change`, resolved
-   * again against the item as it stands each time the payload is checked.
+   * again against the item as it stands each time the payload is checked
+   * (below zero only on a running item; held at 0 for a change a counted
+   * item cannot cover, which approval refuses).
    */
   inStock: number;
   /**
    * How much the note says the stock moved, signed: "used 52" is -52, "got
    * 10 in" is +10. Null for a set, where the note gives the number on hand.
    * Approving applies the change to the stock at approval time, so a count
-   * approved in between is not overwritten. An admin who types a number into
-   * the box turns it into a set.
+   * approved in between is not overwritten, and `inStock` is only what it
+   * came to when last checked. The reviewer can edit the change itself, or
+   * switch the row to a set.
    */
   change: number | null;
+  /**
+   * The item keeps a running tally (inventory.stock_mode, towels): a change
+   * on it may take the stock below zero until the matching increase is
+   * approved. Filled when the payload is checked.
+   */
+  running: boolean;
   itemName: string;
   /** The item's stock when this was last checked: what it changes from. */
   previousInStock: number | null;
@@ -625,10 +650,87 @@ export function parseStockChange(raw: unknown): number | null {
 /**
  * The stock a change leaves on `base` (the stock on record), or null when
  * it would go below zero — the record is wrong, and a person should count.
+ * A running tally (`allowNegative`) may go below zero: the increase that
+ * covers it is still waiting to be approved.
  */
-export function stockAfterChange(base: number, change: number): number | null {
+export function stockAfterChange(
+  base: number,
+  change: number,
+  { allowNegative = false }: { allowNegative?: boolean } = {}
+): number | null {
   const next = Math.round((base + change) * 100) / 100;
-  return next < 0 ? null : next;
+  if (next < 0 && !allowNegative) return null;
+  return Math.abs(next) > 100000 ? null : next;
+}
+
+/** '+20' / '−10': a stock change as the review UI and the notices word it. */
+export function formatStockChange(change: number): string {
+  return change > 0 ? `+${formatQuantity(change)}` : `−${formatQuantity(-change)}`;
+}
+
+/** A stock number that may be below zero (a running tally): -100000 to 100000. */
+function parseSignedQuantity(raw: unknown): number | null {
+  const n = typeof raw === 'number' ? raw : typeof raw === 'string' ? Number(raw.trim()) : NaN;
+  if (typeof raw === 'string' && raw.trim() === '') return null;
+  if (!Number.isFinite(n) || Math.abs(n) > 100000) return null;
+  return Math.round(n * 100) / 100;
+}
+
+/** How one inventory.count reads against the item as it stands now. */
+export interface CountView {
+  /** A hard count of what is on hand, or a plus/minus. */
+  mode: 'count' | 'change';
+  /** The stock it lands on: the live number when known, else the one it was last checked against. */
+  base: number | null;
+  /** What approving it now would leave; null when unknown or refused. */
+  total: number | null;
+  /** A minus the stock on record cannot cover. */
+  belowZero: boolean;
+  /** Below zero on a counted item: approval refuses it until the stock covers it. */
+  blocked: boolean;
+  /** Read from a note written before the item's last hard count. */
+  countedSince: boolean;
+}
+
+/**
+ * A count payload against the live item (`live` null while the list is
+ * loading or the item is gone): a set reads as given; a change is worked out
+ * on the stock as it stands now, not as it stood when it was suggested.
+ */
+export function countView(
+  payload: Pick<
+    InventoryCountPayload,
+    'inStock' | 'change' | 'previousInStock' | 'running' | 'countedAt' | 'lastCountedAt'
+  >,
+  live: { in_stock: number; last_counted_at: string | null; running?: boolean } | null
+): CountView {
+  const base = live ? live.in_stock : payload.previousInStock;
+  const lastCounted = live ? live.last_counted_at : payload.lastCountedAt;
+  const countedSince =
+    payload.countedAt !== null &&
+    lastCounted !== null &&
+    Date.parse(lastCounted) > Date.parse(payload.countedAt);
+  if (payload.change === null) {
+    return {
+      mode: 'count',
+      base,
+      total: payload.inStock,
+      belowZero: false,
+      blocked: false,
+      countedSince,
+    };
+  }
+  const running = live?.running ?? payload.running;
+  const raw = base === null ? null : Math.round((base + payload.change) * 100) / 100;
+  const belowZero = raw !== null && raw < 0;
+  return {
+    mode: 'change',
+    base,
+    total: belowZero && !running ? null : raw,
+    belowZero,
+    blocked: belowZero && !running,
+    countedSince,
+  };
 }
 
 function parseInventoryCountPayload(raw: unknown): ParseResult<InventoryCountPayload> {
@@ -646,14 +748,26 @@ function parseInventoryCountPayload(raw: unknown): ParseResult<InventoryCountPay
   if (hasChange && change === null) {
     return fail('change must be a number from -100000 to 100000 other than 0');
   }
-  const previousInStock = quantity(o.previousInStock);
+  const running = o.running === true;
+  // The stock on record may be below zero on a running item.
+  const previousInStock =
+    o.previousInStock === undefined || o.previousInStock === null
+      ? null
+      : parseSignedQuantity(o.previousInStock);
   // A change with no total yet (the agent sends only the change) is
   // resolved here when the stock on record rides along, and by the
-  // handler's validate() against the item otherwise.
-  const inStock =
-    o.inStock === undefined && change !== null
-      ? Math.max(0, (previousInStock ?? 0) + change)
-      : parseQuantity(o.inStock);
+  // handler's validate() against the item otherwise. Only a change on a
+  // running item comes to less than zero; a set never does.
+  let inStock: number | null;
+  if (change === null) inStock = parseQuantity(o.inStock);
+  else {
+    const total =
+      o.inStock === undefined || o.inStock === null
+        ? Math.round(((previousInStock ?? 0) + change) * 100) / 100
+        : parseSignedQuantity(o.inStock);
+    inStock = total === null ? null : running ? total : Math.max(0, total);
+    if (inStock !== null && Math.abs(inStock) > 100000) inStock = null;
+  }
   if (inStock === null) return fail('inStock must be a number from 0 to 100000');
   const stamp = (value: unknown): string | null =>
     typeof value === 'string' && value.trim() && !Number.isNaN(Date.parse(value))
@@ -669,6 +783,7 @@ function parseInventoryCountPayload(raw: unknown): ParseResult<InventoryCountPay
       itemId: o.itemId,
       inStock,
       change,
+      running,
       itemName: str(o.itemName),
       previousInStock,
       reorderAt: quantity(o.reorderAt),
@@ -894,11 +1009,14 @@ export function describeSuggestion(kind: SuggestionKind, payload: unknown): stri
         ' '
       );
     case 'inventory.count': {
-      const count = parseQuantity(o.inStock);
       const change = parseStockChange(o.change);
-      const moved =
-        change === null ? '' : ` (${change > 0 ? '+' : '−'}${formatQuantity(Math.abs(change))})`;
-      return `Inventory count: ${str(o.itemName) || 'an item'}, ${count === null ? '?' : formatQuantity(count)} in stock${moved}`;
+      // A change says how much it moved: what that comes to depends on the
+      // stock when it is approved, so no total.
+      if (change !== null) {
+        return `Inventory change: ${str(o.itemName) || 'an item'}, ${formatStockChange(change)}`;
+      }
+      const count = parseQuantity(o.inStock);
+      return `Inventory count: ${str(o.itemName) || 'an item'}, ${count === null ? '?' : formatQuantity(count)} in stock`;
     }
     case 'inventory.create': {
       const count = o.inStock === null || o.inStock === undefined ? null : parseQuantity(o.inStock);
@@ -960,6 +1078,8 @@ export interface InventoryOption {
   reorder_at: number | null;
   last_counted_at: string | null;
   last_counted_by: string | null;
+  /** A running tally (inventory.stock_mode): a change may take it below zero. */
+  running?: boolean;
 }
 
 /** A suggestion as the review UI reads it. */

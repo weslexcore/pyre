@@ -6,7 +6,8 @@
 //                              in_stock; every other field needs
 //                              inventory:manage. Any edit counts as a look at
 //                              the item: it stamps last_counted_at / _by
-//                              (except only marking it active or inactive).
+//                              (except only marking it active or inactive,
+//                              or changing how notes report it).
 //
 // Adds and edits are written to inventory_history (who changed what, and the
 // stock after); rows come back with usage_per_day worked out from it.
@@ -131,9 +132,10 @@ export const PATCH: APIRoute = async ({ cookies, request, url }) => {
     .from('inventory')
     .update({
       ...changes,
-      // Setting an item aside (or bringing it back) isn't a look at the shelf.
-      // A look made here is the person's own, not one read from a note.
-      ...(Object.keys(changes).every((key) => key === 'active')
+      // Setting an item aside (or bringing it back), or saying how notes
+      // report it, isn't a look at the shelf. A look made here is the
+      // person's own, not one read from a note.
+      ...(Object.keys(changes).every((key) => key === 'active' || key === 'stock_mode')
         ? {}
         : {
             last_counted_at: new Date().toISOString(),

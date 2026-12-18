@@ -211,17 +211,20 @@ export const GET: APIRoute = async ({ cookies, url }) => {
     const { data, error } = await db
       .from('inventory')
       .select(
-        'id, name, category, location, in_stock, reorder_at, last_counted_at, last_counted_by'
+        'id, name, category, location, in_stock, reorder_at, last_counted_at, last_counted_by, stock_mode'
       )
       .eq('active', true)
       .order('name');
     if (error) return dbError(error);
     return json({
-      items: ((data ?? []) as InventoryOption[]).map((item) => ({
-        ...item,
-        in_stock: Number(item.in_stock),
-        reorder_at: item.reorder_at == null ? null : Number(item.reorder_at),
-      })),
+      items: ((data ?? []) as (InventoryOption & { stock_mode?: string })[]).map(
+        ({ stock_mode, ...item }): InventoryOption => ({
+          ...item,
+          in_stock: Number(item.in_stock),
+          reorder_at: item.reorder_at == null ? null : Number(item.reorder_at),
+          running: stock_mode === 'running',
+        })
+      ),
     });
   }
 

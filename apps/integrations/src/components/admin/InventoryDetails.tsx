@@ -23,7 +23,12 @@ import {
   parseDollars,
   parseQuantity,
 } from '@/lib/inventory/rules';
-import type { InventoryRow } from '@/lib/inventory/types';
+import {
+  type InventoryRow,
+  STOCK_MODE_LABELS,
+  STOCK_MODES,
+  type StockMode,
+} from '@/lib/inventory/types';
 import { ErrorBanner } from './ErrorBanner';
 import { CategoryPicker } from './InventoryCategoryPicker';
 import { InventoryHistory } from './InventoryHistory';
@@ -53,6 +58,7 @@ interface Draft {
   vendor: string;
   how_to_order: string;
   count_instructions: string;
+  stock_mode: StockMode;
 }
 
 function draftOf(item: InventoryRow): Draft {
@@ -70,6 +76,7 @@ function draftOf(item: InventoryRow): Draft {
     vendor: item.vendor ?? '',
     how_to_order: item.how_to_order ?? '',
     count_instructions: item.count_instructions ?? '',
+    stock_mode: item.stock_mode ?? 'counted',
   };
 }
 
@@ -84,9 +91,12 @@ function changesFrom(item: InventoryRow, d: Draft): Record<string, unknown> | st
   const location = d.location.trim() || null;
   if (location !== item.location) out.location = location;
 
-  const stock = parseQuantity(d.in_stock);
-  if (stock == null) return 'In stock must be a number';
-  if (stock !== item.in_stock) out.in_stock = stock;
+  // A running tally can stand below zero; left as it is, that is not an edit.
+  if (d.in_stock.trim() !== formatQuantity(item.in_stock)) {
+    const stock = parseQuantity(d.in_stock);
+    if (stock == null) return 'In stock must be a number, 0 or more';
+    if (stock !== item.in_stock) out.in_stock = stock;
+  }
 
   const reorder = d.reorder_at.trim() ? parseQuantity(d.reorder_at) : null;
   if (d.reorder_at.trim() && reorder == null) return 'Re-order at must be a number';
@@ -111,6 +121,7 @@ function changesFrom(item: InventoryRow, d: Draft): Record<string, unknown> | st
   if (how !== item.how_to_order) out.how_to_order = how;
   const countHow = d.count_instructions.trim() || null;
   if (countHow !== item.count_instructions) out.count_instructions = countHow;
+  if (d.stock_mode !== (item.stock_mode ?? 'counted')) out.stock_mode = d.stock_mode;
   return out;
 }
 
@@ -441,6 +452,30 @@ export function InventoryDetails({
                 placeholder="Shown when someone presses Due to count it, e.g. count unopened bottles only"
                 className={`${inputClass} w-full`}
               />
+            </div>
+
+            <div>
+              <label htmlFor={field('stock-mode')} className={labelClass}>
+                Shift notes report
+              </label>
+              <select
+                id={field('stock-mode')}
+                value={draft.stock_mode}
+                onChange={(e) => pick({ stock_mode: e.target.value as StockMode })}
+                disabled={readOnly}
+                className={`${selectClass} w-full`}
+              >
+                {STOCK_MODES.map((mode) => (
+                  <option key={mode} value={mode}>
+                    {STOCK_MODE_LABELS[mode]}
+                  </option>
+                ))}
+              </select>
+              <p className="mt-1 text-xs text-white/40">
+                {draft.stock_mode === 'running'
+                  ? 'A running tally: suggestions add what a note says came in and take off what it says was used, and the stock can dip below zero until both are approved. A note that says how many are in stock is still a count.'
+                  : 'A number in a note is read as how many are on hand.'}
+              </p>
             </div>
 
             <div className="grid grid-cols-2 gap-3">

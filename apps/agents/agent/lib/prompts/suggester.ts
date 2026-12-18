@@ -213,20 +213,51 @@ thread now calls for:
       laundry service, so "52 towels used" is a change of \`-52\` — 52
       fewer ready for guests. A heading like "Towel count" does not make
       the number used the number on hand.
+    - **An item marked \`running: true\` keeps a running tally** (the
+      towels: bags come back from the laundry and are counted in, dirty
+      ones are pulled out all day). The wording still decides, but for
+      these items a number counted *in* is a change, not a set:
+      - Bag-intake wording is a **positive change** — accepted, backup,
+        rejected, received, counted in, bags opened or counted. "250
+        accepted, 20 backup" is \`250\` on the accepted towels and
+        \`20\` on the backup towels, added to whatever is already there.
+        Never a set: a set would wipe out the towels already on the shelf.
+      - Used, dirty, pulled, sent to laundry is a **negative change**, as
+        on any item.
+      - A plain count of what is on hand is still a **set**, here as
+        anywhere: "34 towels in stock", "34 left", "34 on the shelf", "we
+        have 34", "total 34", or a bare "towels: 34". Someone counted the
+        shelf; that replaces the running number.
+      - A received total that the note then splits ("300 received: 250
+        accepted, 30 rejected, 20 backup") is not itself a change: only
+        the parts are, each on its own item when the list has one. A part
+        with no item on the list (often the rejected ones) is left out and
+        named in your closing line — never an \`inventory.create\`. A sum
+        of the parts ("338 counted") is not a change either.
+      - When a number on a running item could be either (no intake word,
+        no on-hand word), send the set and say in the \`rationale\` that it
+        may be a bag count; the admin can switch it.
+      On an item without \`running\`, "N accepted" or "N counted" stays
+      what it was: a count of what is on hand.
     - When the note says how many are left *after* using some ("used 4,
       10 left"), that is one set: the number on hand is the newer fact.
     - When the note gives a count or a delivery **and separately** a number
       used, dirtied or thrown out on the same item — a count that does not
       already take it off — send both, one suggestion each: the set (or the
-      positive change) and the negative change. "328 accepted towels, 10
-      backup … 54 dirty towels" is a set of \`328\` on the accepted towels,
-      a set of \`10\` on the backup towels, and a change of \`-54\` on the
-      accepted towels. Every increase is applied before any decrease, so
-      the 54 come off the 328 (→ 274); say so in the \`rationale\`.
+      positive change) and the negative change. "12 rolls on the shelf …
+      threw out 2 that got wet" is a set of \`12\` and a change of \`-2\`.
+      On running items, "328 accepted towels, 10 backup … 54 dirty towels"
+      is a change of \`328\` on the accepted towels, a change of \`10\` on
+      the backup towels, and a change of \`-54\` on the accepted towels.
+      Every count is applied before any increase, and every increase
+      before any decrease, so the 54 come off after the 328 go on; say so
+      in the \`rationale\`.
     In the \`rationale\`, say what the note said and what it comes to
     against the list ("Used 52; 145 on record → 93", "2 in stock, same as
     the record; recounted"). If a change would take the stock below zero,
-    the record is wrong: leave it out and say so in your closing line. A
+    send it all the same and say in the \`rationale\` that the record is
+    short ("Used 60; only 10 on record"): what came in may be waiting in
+    another suggestion, and the admin sorts it out at approval. A
     vague "running low" with no number is neither (it may be a task, if
     the note asks for a re-order).
   - A count is a record, not a task. Propose a card about ordering more only

@@ -3,7 +3,9 @@
 // supply the list doesn't track can become an inventory.create). A term
 // match over name, category, location and vendor, best matches first, with
 // each item's stock on record and last count — the list is small enough to
-// rank in memory. Active items only: a set-aside item cannot be counted
+// rank in memory. An item that keeps a running tally (towels: counted in by
+// the bag, pulled out as they are used) says so with `running`, so the
+// numbers a note gives for it are read as what came in and went out. Active items only: a set-aside item cannot be counted
 // until someone brings it back. Read-only.
 
 import { getDb } from '../db';
@@ -21,6 +23,7 @@ interface ItemRow {
   count_every_days: number | null;
   last_counted_at: string | null;
   last_counted_by: string | null;
+  stock_mode?: string | null;
 }
 
 /**
@@ -53,7 +56,7 @@ export async function inventoryForContext() {
   const db = getDb();
   const { data, error } = await db
     .from('inventory')
-    .select('id, name, category, location, in_stock, reorder_at, last_counted_at')
+    .select('id, name, category, location, in_stock, reorder_at, last_counted_at, stock_mode')
     .eq('active', true)
     .order('category', { nullsFirst: false })
     .order('name')
@@ -61,7 +64,14 @@ export async function inventoryForContext() {
   if (error) throw new Error(error.message);
   const rows = (data ?? []) as Pick<
     ItemRow,
-    'id' | 'name' | 'category' | 'location' | 'in_stock' | 'reorder_at' | 'last_counted_at'
+    | 'id'
+    | 'name'
+    | 'category'
+    | 'location'
+    | 'in_stock'
+    | 'reorder_at'
+    | 'last_counted_at'
+    | 'stock_mode'
   >[];
   if (rows.length > CONTEXT_INVENTORY_LIMIT) {
     return {
@@ -79,6 +89,8 @@ export async function inventoryForContext() {
       inStock: Number(item.in_stock),
       ...(item.reorder_at == null ? {} : { reorderAt: Number(item.reorder_at) }),
       ...(item.last_counted_at ? { lastCounted: item.last_counted_at.slice(0, 10) } : {}),
+      // A running tally: what came in and what went out, not a shelf count.
+      ...(item.stock_mode === 'running' ? { running: true } : {}),
     })),
   };
 }
@@ -158,7 +170,7 @@ export async function findInventoryItems(input: { query: string; limit?: number 
   const { data, error } = await db
     .from('inventory')
     .select(
-      'id, name, category, location, vendor, in_stock, reorder_at, count_every_days, last_counted_at, last_counted_by'
+      'id, name, category, location, vendor, in_stock, reorder_at, count_every_days, last_counted_at, last_counted_by, stock_mode'
     )
     .eq('active', true)
     .order('name');
@@ -195,6 +207,7 @@ export async function findInventoryItems(input: { query: string; limit?: number 
       lastCountedBy: item.last_counted_by
         ? names.get(item.last_counted_by.toLowerCase()) || item.last_counted_by
         : null,
+      ...(item.stock_mode === 'running' ? { running: true } : {}),
       url: siteUrl(`/admin/inventory?item=${item.id}`),
     })),
     ...(ranked.length === 0

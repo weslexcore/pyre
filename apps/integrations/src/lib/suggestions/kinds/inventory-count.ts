@@ -9,13 +9,27 @@
 // the suggestion (and through it the note) stamped on the item and the
 // history row, so the list can say who counted it and link where they said
 // so. The approving admin is the suggestion's decider, not the counter.
+//
+// Only a set is a count. A change moves the stock and writes its history
+// row, but nobody looked at the shelf, so "last counted" stays as it was.
+// And on an item that keeps a running tally (stock_mode 'running': towels,
+// counted in by the bag and pulled out as they are used) a change may take
+// the stock below zero — the note that brought them in is still waiting to
+// be approved. On any other item a change the stock cannot cover means the
+// record is wrong: it is still filed (intake), and refused at approval until
+// the stock covers it or the reviewer makes it a count.
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { notifyIfLow } from '@/lib/inventory/alerts';
 import { recordChange } from '@/lib/inventory/history';
 import { formatQuantity } from '@/lib/inventory/rules';
 import { type InventoryRow, inventoryItemHref } from '@/lib/inventory/types';
-import { type InventoryCountPayload, PAYLOAD_PARSERS, stockAfterChange } from '../types';
+import {
+  formatStockChange,
+  type InventoryCountPayload,
+  PAYLOAD_PARSERS,
+  stockAfterChange,
+} from '../types';
 import type { Applied, KindHandler } from './handler';
 
 /** PostgREST hands numeric columns back as strings. */
@@ -57,28 +71,36 @@ export const inventoryCount: KindHandler<'inventory.count'> = {
     }
     // A change lands on the stock as it stands now, so the total the admin
     // sees (and approves) is always against the current record.
-    let inStock = payload.inStock;
-    if (payload.change !== null) {
-      const next = stockAfterChange(item.in_stock, payload.change);
-      if (next === null) {
-        return {
-          ok: false,
-          status: 422,
-          error: `${item.name} has ${formatQuantity(item.in_stock)} on record, so a change of ${formatQuantity(payload.change)} would go below zero; count it instead`,
-        };
-      }
-      inStock = next;
-    }
+    const running = item.stock_mode === 'running';
     // The item as it stands, for the admin reading the suggestion. Who
     // counted it (the note's author) is filled at intake and kept as sent.
-    const value: InventoryCountPayload = {
+    const filled = (inStock: number): InventoryCountPayload => ({
       ...payload,
       inStock,
+      running,
       itemName: item.name,
       previousInStock: item.in_stock,
       reorderAt: item.reorder_at,
       lastCountedAt: item.last_counted_at,
       lastCountedBy: item.last_counted_by,
+    });
+    let inStock = payload.inStock;
+    if (payload.change !== null) {
+      const next = stockAfterChange(item.in_stock, payload.change, { allowNegative: running });
+      if (next === null) {
+        return {
+          ok: false,
+          status: 422,
+          error: `${item.name} has ${formatQuantity(item.in_stock)} on record, so a change of ${formatStockChange(payload.change)} would go below zero; approve what came in first, or count it instead`,
+          // Intake files it all the same, as it would read: the plus that
+          // covers it may be waiting in another suggestion.
+          detail: { belowZero: true, payload: filled(0) },
+        };
+      }
+      inStock = next;
+    }
+    const value: InventoryCountPayload = {
+      ...filled(inStock),
     };
     return { ok: true, payload: value, target: { type: 'inventory_item', id: item.id } };
   },
@@ -93,7 +115,9 @@ export const inventoryCount: KindHandler<'inventory.count'> = {
       .select('id')
       .eq('suggestion_id', context.suggestion.id)
       .maybeSingle();
-    if (existing) return appliedFor(before, payload.inStock);
+    if (existing) {
+      return appliedFor(before, payload.change === null ? payload.inStock : before.in_stock);
+    }
 
     // The count is the note author's, at the note's time; a note the author
     // can't be read from (deleted since) falls back to the approving admin,
@@ -105,10 +129,14 @@ export const inventoryCount: KindHandler<'inventory.count'> = {
 
     // A change is taken off (or added to) the stock as it is this moment.
     const inStock =
-      payload.change === null ? payload.inStock : stockAfterChange(before.in_stock, payload.change);
+      payload.change === null
+        ? payload.inStock
+        : stockAfterChange(before.in_stock, payload.change, {
+            allowNegative: before.stock_mode === 'running',
+          });
     if (inStock === null) {
       throw new Error(
-        `${before.name} has ${formatQuantity(before.in_stock)} on record; a change of ${formatQuantity(payload.change ?? 0)} would go below zero`
+        `${before.name} has ${formatQuantity(before.in_stock)} on record; a change of ${formatStockChange(payload.change ?? 0)} would go below zero`
       );
     }
 
@@ -116,9 +144,15 @@ export const inventoryCount: KindHandler<'inventory.count'> = {
       .from('inventory')
       .update({
         in_stock: inStock,
-        last_counted_at: countedAt.toISOString(),
-        last_counted_by: countedBy,
-        last_count_suggestion_id: context.suggestion.id,
+        // Only a set is a look at the shelf: a change leaves who last
+        // counted it, and when, as they were.
+        ...(payload.change === null
+          ? {
+              last_counted_at: countedAt.toISOString(),
+              last_counted_by: countedBy,
+              last_count_suggestion_id: context.suggestion.id,
+            }
+          : {}),
       })
       .eq('id', before.id)
       .select('*')

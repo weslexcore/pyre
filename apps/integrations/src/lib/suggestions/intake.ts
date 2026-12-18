@@ -27,7 +27,6 @@ import {
   MAX_RATIONALE,
   type SopHunk,
   type SuggestionKind,
-  stockAfterChange,
 } from './types';
 
 export type IntakeResult =
@@ -344,29 +343,40 @@ export async function intakeSuggestions(
     // A change on an item an earlier row in this run already counted is
     // checked as the total it leaves (a set on the same item), then kept a
     // change, so approving still applies it to the stock as it stands then.
+    // A minus the stock cannot cover is filed all the same rather than lost:
+    // a running tally may dip below zero, and on any other item the reviewer
+    // sees it held until what came in is approved (or makes it a count).
     const itemId = kind === 'inventory.count' ? payload.itemId : undefined;
     const change = kind === 'inventory.count' ? payload.change : undefined;
     const base = typeof itemId === 'string' ? projected.get(itemId) : undefined;
     let checked: Awaited<ReturnType<typeof checkPayload>>;
     if (base !== undefined && typeof change === 'number' && Number.isFinite(change)) {
-      const next = stockAfterChange(base, change);
-      if (next === null) {
-        return {
-          ok: false,
-          status: 422,
-          error: `A change of ${change} would take ${String(payload.itemName ?? 'this item')} below zero after the count earlier in this run`,
-          index,
-        };
-      }
-      const asSet = await checkPayload(db, kind, { ...payload, inStock: next, change: null });
+      const next = Math.round((base + change) * 100) / 100;
+      const asSet = await checkPayload(db, kind, {
+        ...payload,
+        inStock: Math.max(0, next),
+        change: null,
+      });
       checked = asSet.ok
         ? {
             ...asSet,
-            payload: { ...asSet.payload, change, previousInStock: base } as typeof asSet.payload,
+            payload: {
+              ...asSet.payload,
+              change,
+              previousInStock: base,
+              inStock: (asSet.payload as { running?: boolean }).running ? next : Math.max(0, next),
+            } as typeof asSet.payload,
           }
         : asSet;
     } else {
       checked = await checkPayload(db, kind, payload);
+      if (!checked.ok && checked.detail?.belowZero === true && typeof itemId === 'string') {
+        checked = {
+          ok: true,
+          payload: checked.detail.payload as Extract<typeof checked, { ok: true }>['payload'],
+          target: { type: 'inventory_item', id: itemId },
+        };
+      }
     }
     if (checked.ok && kind === 'inventory.count') {
       const counted = checked.payload as { itemId: string; inStock: number };
