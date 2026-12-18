@@ -73,6 +73,7 @@ function WaitingCard({
         {suggestion.status === 'approved' ? (
           <>
             Approved{who ? ` by ${who}` : ''}
+            {suggestion.decision_note ? `: “${suggestion.decision_note}”` : ''}
             {result?.href && (
               <>
                 {' — '}

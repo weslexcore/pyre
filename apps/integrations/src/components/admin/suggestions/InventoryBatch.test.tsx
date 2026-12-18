@@ -115,6 +115,11 @@ describe('InventoryBatch', () => {
     expect(html.match(/type="checkbox"[^>]*checked/g)?.length).toBe(2);
   });
 
+  it('takes one optional reason and lets each row swipe', () => {
+    expect(html.match(/aria-label="Reason"/g)?.length).toBe(1);
+    expect(html.match(/touch-pan-y/g)?.length).toBe(2);
+  });
+
   it("credits the counts to the note's author", () => {
     expect(html).toContain('recorded as Maya&#x27;s');
     expect(html).toContain('New items are added as yours');

@@ -2,9 +2,11 @@
 // editor holding the agent's proposal (or the admin's saved edit of it):
 // whatever is in the editor when they press Approve is what gets applied, so a
 // small wording change never needs a second trip to the card or the SOP.
-// Dismiss takes an optional reason, which the agent sees the next time it
-// reads the same record. A decided one collapses to a line with a link to
-// what it made.
+// The reason field sits beside Approve and Dismiss and is optional for both:
+// either is one press with or without one, and the agent sees it the next
+// time it reads the same record. On touch the card also swipes — right
+// approves, left dismisses (SwipeToDecide) — open or folded. A decided one
+// collapses to a line with a link to what it made.
 
 import { useEffect, useMemo, useState } from 'react';
 import { compactInputClass, goldButtonClass } from '@/components/admin/ui';
@@ -24,6 +26,7 @@ import { buttonClass } from '../ShiftNoteComposer';
 import { CHIP_CLASS, SparkleIcon } from '../Signals';
 import * as api from './client';
 import { type EditorProps, SUGGESTION_EDITORS } from './editors';
+import { SwipeToDecide } from './SwipeToDecide';
 
 const KIND_TONES: Record<SuggestionKind, string> = {
   'board_card.create':
@@ -105,8 +108,7 @@ export function SuggestionCard({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
-  const [dismissing, setDismissing] = useState(false);
-  const [dismissNote, setDismissNote] = useState('');
+  const [note, setNote] = useState('');
   const [open, setOpen] = useState(!collapsible);
 
   // A saved edit or a rebase from elsewhere replaces the draft.
@@ -143,7 +145,11 @@ export function SuggestionCard({
     }
   };
 
-  const dismiss = () => void run(() => api.dismiss(suggestion.id, dismissNote.trim()), true);
+  // The buttons and the swipe decide the same way: what is in the editor,
+  // with whatever reason has been typed.
+  const canApprove = !busy && parsed.ok && suggestion.status !== 'applying';
+  const approve = () => void run(() => api.approve(suggestion.id, draft, note.trim()), true);
+  const dismiss = () => void run(() => api.dismiss(suggestion.id, note.trim()), true);
 
   if (!pending) {
     const who = suggestion.decided_by ? personName(suggestion.decided_by, names) : null;
@@ -156,6 +162,7 @@ export function SuggestionCard({
         {suggestion.status === 'approved' ? (
           <span>
             approved{who ? ` by ${who}` : ''}
+            {suggestion.decision_note ? `: “${suggestion.decision_note}”` : ''}
             {result?.href && (
               <>
                 {' → '}
@@ -183,31 +190,44 @@ export function SuggestionCard({
   // and a draft typed before folding it again is kept.
   if (!open) {
     return (
-      <button
-        type="button"
-        aria-expanded={false}
-        onClick={() => setOpen(true)}
-        className="flex w-full items-center gap-2 rounded border border-[var(--pyre-gold)]/25 bg-black/20 px-3 py-2 text-left transition-colors hover:border-[var(--pyre-gold)]/50 hover:bg-black/30"
+      <SwipeToDecide
+        canApprove={canApprove}
+        canDismiss={!busy}
+        onApprove={approve}
+        onDismiss={dismiss}
       >
-        <SparkleIcon className="shrink-0 text-[var(--pyre-gold)]" />
-        <KindBadge kind={kind} payload={draft ?? saved} />
-        <span className="min-w-0 flex-1 truncate text-xs text-white/80">
-          {describeSuggestion(kind, draft ?? saved)}
-        </span>
-        {(dirty || suggestion.edited_by) && (
-          <span className="hidden shrink-0 font-mono text-[10px] text-white/40 sm:inline">
-            edited
+        <button
+          type="button"
+          aria-expanded={false}
+          onClick={() => setOpen(true)}
+          className="flex w-full items-center gap-2 rounded border border-[var(--pyre-gold)]/25 bg-black/20 px-3 py-2 text-left transition-colors hover:border-[var(--pyre-gold)]/50 hover:bg-black/30"
+        >
+          <SparkleIcon className="shrink-0 text-[var(--pyre-gold)]" />
+          <KindBadge kind={kind} payload={draft ?? saved} />
+          <span className="min-w-0 flex-1 truncate text-xs text-white/80">
+            {describeSuggestion(kind, draft ?? saved)}
           </span>
-        )}
-        <span className="shrink-0 font-mono text-[10px] uppercase tracking-wide text-[var(--pyre-gold)]">
-          Review
-        </span>
-      </button>
+          {(dirty || suggestion.edited_by) && (
+            <span className="hidden shrink-0 font-mono text-[10px] text-white/40 sm:inline">
+              edited
+            </span>
+          )}
+          <span className="shrink-0 font-mono text-[10px] uppercase tracking-wide text-[var(--pyre-gold)]">
+            Review
+          </span>
+        </button>
+      </SwipeToDecide>
     );
   }
 
   return (
-    <div className="space-y-3 rounded border border-[var(--pyre-gold)]/25 bg-black/20 p-3">
+    <SwipeToDecide
+      canApprove={canApprove}
+      canDismiss={!busy}
+      onApprove={approve}
+      onDismiss={dismiss}
+      className="space-y-3 rounded border border-[var(--pyre-gold)]/25 bg-black/20 p-3"
+    >
       <div className="flex flex-wrap items-center gap-2">
         <SparkleIcon className="text-[var(--pyre-gold)]" />
         <KindBadge kind={kind} payload={draft ?? saved} />
@@ -282,75 +302,46 @@ export function SuggestionCard({
         </p>
       )}
 
-      {/* Dismiss stays where it is when it opens the reason box, so a second
-          click on the same spot dismisses without one. */}
+      {/* The reason is optional for both decisions, so it sits with them:
+          Approve or Dismiss is one press either way. Enter in it does
+          nothing — it can't know which decision is meant. */}
       <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          className={goldButtonClass}
-          disabled={busy || !parsed.ok || suggestion.status === 'applying'}
-          onClick={() => void run(() => api.approve(suggestion.id, draft), true)}
-        >
+        <input
+          aria-label="Reason"
+          className={`${compactInputClass} w-full sm:w-auto sm:min-w-48 sm:flex-1`}
+          placeholder="Reason (optional, the agent reads this next time)"
+          value={note}
+          maxLength={1000}
+          disabled={busy}
+          onChange={(e) => setNote(e.target.value)}
+        />
+        <button type="button" className={goldButtonClass} disabled={!canApprove} onClick={approve}>
           {editedFromOriginal ? 'Approve with edits' : 'Approve'}
         </button>
-        <button
-          type="button"
-          className={buttonClass}
-          disabled={busy}
-          onClick={() => (dismissing ? dismiss() : setDismissing(true))}
-        >
+        <button type="button" className={buttonClass} disabled={busy} onClick={dismiss}>
           Dismiss
         </button>
-        {dismissing ? (
+        {dirty && parsed.ok && (
           <button
             type="button"
             className={buttonClass}
             disabled={busy}
-            onClick={() => setDismissing(false)}
+            onClick={() => void run(() => api.saveEdit(suggestion.id, draft), false)}
           >
-            Cancel
+            Save for later
           </button>
-        ) : (
-          <>
-            {dirty && parsed.ok && (
-              <button
-                type="button"
-                className={buttonClass}
-                disabled={busy}
-                onClick={() => void run(() => api.saveEdit(suggestion.id, draft), false)}
-              >
-                Save for later
-              </button>
-            )}
-            {editedFromOriginal && (
-              <button
-                type="button"
-                className="font-mono text-[10px] uppercase tracking-wide text-white/40 underline hover:text-white"
-                disabled={busy}
-                onClick={() => setDraft(original)}
-              >
-                Reset to the AI’s version
-              </button>
-            )}
-          </>
+        )}
+        {editedFromOriginal && (
+          <button
+            type="button"
+            className="font-mono text-[10px] uppercase tracking-wide text-white/40 underline hover:text-white"
+            disabled={busy}
+            onClick={() => setDraft(original)}
+          >
+            Reset to the AI’s version
+          </button>
         )}
       </div>
-      {dismissing && (
-        <input
-          className={`${compactInputClass} w-full`}
-          placeholder="Why not? (optional, the agent reads this next time)"
-          value={dismissNote}
-          maxLength={1000}
-          disabled={busy}
-          // biome-ignore lint/a11y/noAutofocus: opened by the Dismiss click, so typing the reason follows on
-          autoFocus
-          onChange={(e) => setDismissNote(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') dismiss();
-            if (e.key === 'Escape') setDismissing(false);
-          }}
-        />
-      )}
-    </div>
+    </SwipeToDecide>
   );
 }
