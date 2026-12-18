@@ -118,19 +118,21 @@ export interface ListOptions {
   query?: string;
   kind?: DesignKind;
   includeArchived?: boolean;
+  /** Include each design's code (for gallery thumbnails). */
+  withFiles?: boolean;
 }
 
 /** The designs, newest change first, without their code. */
 export async function listDesigns(
   access: PageAccess,
   options: ListOptions = {}
-): Promise<DesignSummary[] | StoreError> {
+): Promise<(DesignSummary & { files?: DesignFiles })[] | StoreError> {
   if (!allowed(access)) return NO_ACCESS;
   const db = getDb();
   if (!db) return NO_STORAGE;
   let query = db
     .from('social_designs')
-    .select(SUMMARY_COLUMNS)
+    .select(options.withFiles ? `${SUMMARY_COLUMNS}, files` : SUMMARY_COLUMNS)
     .order('updated_at', { ascending: false })
     .limit(500);
   if (!options.includeArchived) query = query.is('archived_at', null);
@@ -144,7 +146,9 @@ export async function listDesigns(
   }
   const { data, error } = await query;
   if (error) return { error: error.message, status: 503 };
-  return (data as unknown as SocialDesignRow[]).map(toSummary);
+  return (data as unknown as SocialDesignRow[]).map((row) =>
+    options.withFiles ? { ...toSummary(row), files: toFiles(row.files) } : toSummary(row)
+  );
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

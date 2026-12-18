@@ -38,7 +38,7 @@ function loaderFor(path: string): (() => Promise<string>) | null {
 }
 
 export interface Asset {
-  body: Uint8Array;
+  body: Uint8Array<ArrayBuffer>;
   contentType: string;
 }
 
@@ -48,7 +48,7 @@ export function decodeDataUrl(dataUrl: string): Asset | null {
   if (!match) return null;
   const [, contentType = 'application/octet-stream', base64, data = ''] = match;
   const body = base64
-    ? Uint8Array.from(Buffer.from(data, 'base64'))
+    ? new Uint8Array(Buffer.from(data, 'base64'))
     : new TextEncoder().encode(decodeURIComponent(data));
   return { body, contentType };
 }

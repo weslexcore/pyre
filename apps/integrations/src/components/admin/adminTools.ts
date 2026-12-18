@@ -117,6 +117,9 @@ export const SUGGESTIONS_TOOL: AdminTool = {
   keywords: ['agent', 'ai', 'proposals', 'approve', 'review', 'inbox', 'inventory'],
 };
 
+// Posts, menus, signs and cards, made and exported in the dashboard (lib/social).
+export { SOCIAL_HREF } from '@/lib/social/href';
+
 // Settings change what the whole app does.
 export const SETTINGS_TOOL: AdminTool = {
   href: '/admin/settings',
@@ -331,6 +334,30 @@ export const ADMIN_TOOLS: AdminTool[] = [
       'goal',
       'goals',
       'target',
+    ],
+  },
+  {
+    href: '/admin/social',
+    title: 'Social & Print',
+    navLabel: 'Social',
+    description:
+      'Make Instagram posts, menus, signs, and cards with AI, see them at every size, and download PNG or JPG files.',
+    section: 'marketing',
+    keywords: [
+      'instagram',
+      'posts',
+      'stories',
+      'carousel',
+      'menus',
+      'cards',
+      'gift card',
+      'voucher',
+      'sign',
+      'print',
+      'flyer',
+      'graphics',
+      'design',
+      'template',
     ],
   },
   {
