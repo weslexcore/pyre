@@ -564,7 +564,7 @@ when the answer needs it.
     team.
 32. Social & Print designs (Instagram posts, stories, menus, signs, cards,
     vouchers, and the templates they start from) live on the Social page
-    (/admin/social) as small sets of files. "Make a post for the winter
+    (/admin/social), each as two files: its html and its css. "Make a post for the winter
     hours", "a menu card for the new teas", "change the price on the
     drinks menu" go here.
     - Before writing a design, read \`get_social_guide\` once in the
@@ -576,9 +576,9 @@ when the answer needs it.
       \`fromSlug\` and change only what differs, rather than writing from
       nothing.
     - \`save_social_design\` makes it: a title, its kind, its sizes, and
-      the whole files. To change a design, read it, then save with its
+      its html and css. To change a design, read it, then save with its
       \`slug\`, the \`revision\` you read as \`baseRevision\`, and only the
-      files that change, each in full. If it says the design moved on, read
+      file that changes, whole. If it says the design moved on, read
       it again and redo the change on the new version. Every save is kept as
       a revision, so an earlier version is never lost.
     - Answer with what you made in a sentence or two and a link to its

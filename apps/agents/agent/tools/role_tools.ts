@@ -800,14 +800,9 @@ export default defineDynamic({
         }),
         read_social_design: defineTool({
           description:
-            "One design or template in full: its title, kind, sizes, pages, revision, preview link, and every file's contents (its HTML and CSS). What save_social_design changes are made against, and what a new design copies with fromSlug.",
+            "One design or template in full: its title, kind, sizes, pages, revision, preview link, and its files (html and css) in full. What save_social_design changes are made against, and what a new design copies with fromSlug.",
           inputSchema: z.object({
             slug: z.string().min(1).max(80).describe('The slug from get_social_designs.'),
-            files: z
-              .array(z.string().max(120))
-              .max(20)
-              .optional()
-              .describe('Only these file paths (default every file).'),
           }),
           execute(input, ctx) {
             return readArea(scopeOf(ctx), 'social_design', input, ctx.abortSignal);
@@ -815,7 +810,7 @@ export default defineDynamic({
         }),
         save_social_design: defineTool({
           description:
-            "Make a design on the Social & Print page, or change one. New: title, kind, sizes and the whole files (index.html and style.css at least, as get_social_guide describes), or fromSlug to copy a design or template first and give only the files that differ. Change: the design's slug, the revision you read with read_social_design as baseRevision, and only the files that change, each whole. The files are cleaned before they are stored (no scripts, no outside addresses). Every save is a new revision; the old one is kept. Saves straight away (a draft on the page, nothing is posted or printed) and returns the design with its previewUrl to link in the answer.",
+            "Make a design on the Social & Print page, or change one. New: title, kind, sizes and its files (html and css, as get_social_guide describes), or fromSlug to copy a design or template first and give only what differs. Change: the design's slug, the revision you read with read_social_design as baseRevision, and only the file that changes, whole. The files are cleaned before they are stored (no scripts, no outside addresses). Every save is a new revision; the old one is kept. Saves straight away (a draft on the page, nothing is posted or printed) and returns the design with its previewUrl to link in the answer.",
           inputSchema: z.object({
             slug: z.string().min(1).max(80).optional().describe('Omit for a new design; the slug of the design to change.'),
             title: z.string().min(1).max(120).optional().describe('Required for a new design.'),
@@ -832,10 +827,12 @@ export default defineDynamic({
               .describe('Size keys from get_social_guide (square, portrait, story, letter, index-card…).'),
             pages: z.number().int().min(1).max(20).optional().describe('How many pages (carousel slides, card faces). Default 1.'),
             files: z
-              .record(z.string().max(120), z.string().max(200_000))
+              .object({
+                html: z.string().max(300_000).optional().describe('The whole markup: one <section class="page" data-page="N"> per page.'),
+                css: z.string().max(200_000).optional().describe('The whole stylesheet, with the brand tokens.'),
+              })
               .optional()
-              .describe('File path → its whole contents, e.g. {"index.html": "…", "style.css": "…"}.'),
-            removeFiles: z.array(z.string().max(120)).max(20).optional().describe('Paths to delete, on a change.'),
+              .describe('The design\'s files, each whole. On a change, give only the one that changes.'),
             fromSlug: z.string().max(80).optional().describe('New design only: the design or template to copy first.'),
             baseRevision: z.number().int().min(0).optional().describe('Required to change a design: the revision you read.'),
             note: z.string().max(300).optional().describe('One line for the history: what changed and why.'),

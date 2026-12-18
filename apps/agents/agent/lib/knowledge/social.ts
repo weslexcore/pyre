@@ -24,9 +24,12 @@ export function canUseSocial(scope: KnowledgeScope): boolean {
 const NO_SOCIAL =
   'This person does not have the Social & Print page (/admin/social), so designs are not available to them; an admin can grant it on /admin/users.';
 
-/** Paths a design file may have: lower-case words, folders, and a known extension. */
-export const DESIGN_FILE_PATH = /^(?:[a-z0-9][a-z0-9_-]*\/){0,2}[a-z0-9][a-z0-9_.-]*\.(?:html|css|json|md)$/;
-export const MAX_DESIGN_FILES = 20;
+/** A design's files: its markup and its styles, each whole. */
+export interface DesignFiles {
+  html?: string;
+  css?: string;
+}
+
 export const MAX_DESIGN_BYTES = 400_000;
 
 export interface SaveDesignInput {
@@ -36,11 +39,9 @@ export interface SaveDesignInput {
   kind?: string;
   sizes?: string[];
   pages?: number;
-  /** path → whole file contents. On a change, only the files given are replaced. */
-  files?: Record<string, string>;
-  /** Paths to remove on a change. */
-  removeFiles?: string[];
-  /** The design (or template) a new one starts from; its files are copied first. */
+  /** On a change, only the files given are replaced. */
+  files?: DesignFiles;
+  /** The design or template a new one starts from; its files are copied first. */
   fromSlug?: string;
   /** The revision read with read_social_design; required to change a design. */
   baseRevision?: number;
@@ -50,23 +51,20 @@ export interface SaveDesignInput {
 
 /** Local checks the model can fix before the network: the server repeats them, and more. */
 export function checkDesignFiles(input: SaveDesignInput): string | null {
-  const files = input.files ?? {};
-  const paths = Object.keys(files);
-  if (paths.length > MAX_DESIGN_FILES) return `A design holds at most ${MAX_DESIGN_FILES} files.`;
-  for (const path of [...paths, ...(input.removeFiles ?? [])]) {
-    if (!DESIGN_FILE_PATH.test(path) || path.includes('..')) {
-      return `"${path}" is not a design file path: use lower-case names like index.html, style.css or pages/menu.html.`;
-    }
-  }
-  const bytes = paths.reduce((n, p) => n + Buffer.byteLength(files[p] ?? '', 'utf8'), 0);
+  const html = input.files?.html ?? '';
+  const css = input.files?.css ?? '';
+  const bytes = Buffer.byteLength(html, 'utf8') + Buffer.byteLength(css, 'utf8');
   if (bytes > MAX_DESIGN_BYTES) {
     return `The files come to ${Math.round(bytes / 1000)} KB; a design holds at most ${MAX_DESIGN_BYTES / 1000} KB.`;
   }
-  if (!input.slug && !input.fromSlug && !paths.length) {
-    return 'A new design needs its files, or fromSlug to start from an existing design or template.';
+  if (!input.slug && !input.fromSlug && !html.trim()) {
+    return 'A new design needs its html, or fromSlug to start from an existing design or template.';
   }
   if (input.slug && input.baseRevision === undefined) {
     return 'To change a design, read it first with read_social_design and pass the revision it returned as baseRevision.';
+  }
+  if (input.slug && input.fromSlug) {
+    return 'fromSlug is for a new design only; to change one, give its slug and the files that change.';
   }
   return null;
 }

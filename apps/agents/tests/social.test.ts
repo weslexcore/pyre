@@ -29,7 +29,7 @@ const SCOPE = {
   email: 'wes@pyresauna.com',
   reads: ['social_designs', 'social_design', 'social_guide'],
 };
-const FILES = { 'index.html': '<section class="page" data-page="1"></section>', 'style.css': '' };
+const FILES = { html: '<section class="page" data-page="1"></section>', css: '' };
 
 beforeEach(() => postAgentApi.mockClear());
 
@@ -68,22 +68,19 @@ describe('saveSocialDesign', () => {
     const result = await saveSocialDesign(SCOPE, 'sess_1', {
       slug: 'winter-hours',
       baseRevision: 3,
-      files: { 'style.css': 'h1 { color: red; }' },
+      files: { css: 'h1 { color: red; }' },
     });
     expect(result).toEqual({ error: 'The design moved on', revision: 4 });
   });
 });
 
 describe('checkDesignFiles', () => {
-  it('turns away paths that are not design files', () => {
-    expect(checkDesignFiles({ files: { '../secrets.env': 'x' } })).toContain('not a design file');
-    expect(checkDesignFiles({ files: { 'script.js': 'x' } })).toContain('not a design file');
-    expect(checkDesignFiles({ files: { 'Index.HTML': 'x' } })).toContain('not a design file');
-    expect(checkDesignFiles({ title: 'ok', files: { 'pages/menu.html': 'x' } })).toBeNull();
+  it('keeps fromSlug for new designs', () => {
+    expect(checkDesignFiles({ slug: 'a', baseRevision: 1, fromSlug: 'b' })).toContain('new design only');
   });
 
   it('needs files or a design to start from, for a new one', () => {
-    expect(checkDesignFiles({ title: 'x' })).toContain('needs its files');
+    expect(checkDesignFiles({ title: 'x' })).toContain('needs its html');
     expect(checkDesignFiles({ title: 'x', fromSlug: 'gift-card' })).toBeNull();
   });
 
@@ -93,7 +90,7 @@ describe('checkDesignFiles', () => {
   });
 
   it('caps the size', () => {
-    expect(checkDesignFiles({ title: 'x', files: { 'index.html': 'x'.repeat(400_001) } })).toContain(
+    expect(checkDesignFiles({ title: 'x', files: { html: 'x'.repeat(400_001) } })).toContain(
       'KB'
     );
   });
