@@ -3,7 +3,7 @@
 // at the bottom of the page (`claim`). The offer itself (length, perks,
 // checkout link) lives in sessions.ts; the membership upsell comes from
 // membership.ts so the two pages never drift apart.
-import { founding } from './membership';
+import { unlimitedMembership } from './membership';
 import { withBase } from './paths';
 import { introMembershipPerk, introOffer, introPriceNote } from './sessions';
 
@@ -71,7 +71,7 @@ const intro = {
       },
       {
         title: `$${introOffer.membershipDiscount} off your first month`,
-        body: `Join the Founding Unlimited membership before your intro ends and take $${introOffer.membershipDiscount} off your first month. Founding rate through ${founding.deadline}.`,
+        body: `Join the Unlimited membership before your intro ends and take $${introOffer.membershipDiscount} off your first month.`,
       },
     ] satisfies IntroBenefit[],
   },
@@ -93,7 +93,7 @@ const intro = {
       },
       {
         title: 'Decide later',
-        body: `Love it? Join as a founding member before your intro ends and save $${introOffer.membershipDiscount} on month one. Prefer to come less often? Credit packs work too.`,
+        body: `Love it? Join as a member before your intro ends and save $${introOffer.membershipDiscount} on month one. Prefer to come less often? Credit packs work too.`,
       },
     ],
   },
@@ -160,9 +160,9 @@ const intro = {
     },
     finePrint: 'Available once per customer.',
     membership: {
-      label: 'Ready to commit? See the Founding Unlimited membership',
-      href: founding.details.href,
-      ariaLabel: 'Explore the Founding Unlimited membership',
+      label: 'Ready to commit? See the Unlimited membership',
+      href: unlimitedMembership.details.href,
+      ariaLabel: 'Explore the Unlimited membership',
     },
   },
 };

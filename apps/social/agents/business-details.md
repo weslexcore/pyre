@@ -26,8 +26,8 @@ When showing the address in a post, lead with the street address. "Westover Hill
 
 Currently operating **pre-opening and soft-open sessions**. **Grand Opening is Fall 2026.** For posts about memberships or pricing, the relevant nuance:
 
-- Founding members are charged today but **monthly billing pauses until Grand Opening**.
-- **Founding Unlimited** ($199/mo) is the one membership, and the focal point of all pricing copy. See Pricing below.
+- **Unlimited** ($199/mo) is the one membership, and the focal point of all pricing copy. See Pricing below.
+- The Founding Unlimited membership ended December 31, 2026. Existing founding members keep their rate, but don't promote founding pricing in new copy.
 
 ## What people do here
 
@@ -48,7 +48,7 @@ Also available:
 
 Lead with the membership and the intro offer. Credit packs and subscriptions are the secondary options.
 
-**Founding Unlimited: $199/mo**, available only through December 31, 2026.
+**Unlimited: $199/mo**
 
 - Unlimited credits
 - 4 guest passes
@@ -57,7 +57,7 @@ Lead with the membership and the intro offer. Credit packs and subscriptions are
 - Access to members-only events, chat and merch
 - Pause up to 3 months in a 12 month period
 
-**Intro offer: 2 weeks of Founding Unlimited for $50.** Anyone who becomes a member during their intro 2 weeks gets $50 off their first month.
+**Intro offer: 2 weeks of Unlimited for $50.** Anyone who becomes a member during their intro 2 weeks gets $50 off their first month.
 
 **Credit packs** (expire 3 months from purchase)
 

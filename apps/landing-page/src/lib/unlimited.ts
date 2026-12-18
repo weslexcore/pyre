@@ -1,12 +1,12 @@
-// Copy for the /unlimited landing page: sells the Founding Unlimited
-// membership benefits first, and shows the price only in the checkout step at
-// the bottom of the page (`join`). Anyone not ready to commit is sent to the
-// /intro landing page. Prices, links and the deadline come from membership.ts
-// and sessions.ts so they stay in sync with the rest of the site.
-import membership, { founding } from './membership';
+// Copy for the /unlimited landing page: sells the Unlimited membership
+// benefits first, and shows the price only in the checkout step at the bottom
+// of the page (`join`). Anyone not ready to commit is sent to the /intro
+// landing page. Prices and links come from membership.ts and sessions.ts so
+// they stay in sync with the rest of the site.
+import membership, { unlimitedMembership } from './membership';
 import { introOffer, SINGLE_CREDIT_PRICE } from './sessions';
 
-const { price, originalPrice } = founding.unlimited;
+const { price } = unlimitedMembership.unlimited;
 
 const GUEST_PASSES = 4;
 const INTRO_WEEKS = introOffer.days / 7;
@@ -18,20 +18,18 @@ export interface UnlimitedBenefit {
 
 const unlimited = {
   meta: {
-    title: 'Founding Unlimited Membership | Unlimited Sauna + Cold Plunge | Pyre Sauna',
-    description: `Unlimited sauna + cold plunge in Richmond, VA, with your founding rate locked in for life. Only available through ${founding.deadline}. New here? Start with ${introOffer.pitch}.`,
+    title: 'Unlimited Membership | Unlimited Sauna + Cold Plunge | Pyre Sauna',
+    description: `Unlimited sauna + cold plunge in Richmond, VA, with ${GUEST_PASSES} guest passes every month. New here? Start with ${introOffer.pitch}.`,
   },
 
   hero: {
-    eyebrow: founding.eyebrow,
+    eyebrow: unlimitedMembership.eyebrow,
     title: 'Unlimited sauna + cold plunge',
-    subtitle:
-      'Make heat, cold and community part of your week. Join as a founding member and your monthly rate is locked in for life.',
-    pill: founding.availability,
+    subtitle: 'Make heat, cold and community part of your week, as often as you like.',
     primaryCta: {
-      label: 'Become a Founding Member',
+      label: 'Become a Member',
       href: '#join',
-      ariaLabel: 'Jump to the founding membership checkout',
+      ariaLabel: 'Jump to the membership checkout',
     },
     secondaryCta: {
       label: `New here? Try ${INTRO_WEEKS} weeks unlimited`,
@@ -44,7 +42,7 @@ const unlimited = {
   stats: [
     { value: `${GUEST_PASSES}`, label: 'guest passes every month' },
     { value: '15%', label: 'off merch, drinks + rentals' },
-    { value: founding.deadline, label: 'last day to lock in the founding rate' },
+    { value: '3 mo', label: 'of pause in any 12 months' },
   ],
 
   included: {
@@ -72,21 +70,10 @@ const unlimited = {
         body: 'Traveling or need a break? Pause up to 3 months in any 12-month period.',
       },
       {
-        title: 'Founding rate for life',
-        body: `Your monthly rate never goes up, as long as you stay a member. Standard Unlimited will cost more after ${founding.deadline}; founding members never pay it.`,
+        title: 'Guided or on your own',
+        body: 'Join guided sessions led by certified sauna masters, or drop into open hours and go at your own pace.',
       },
     ] satisfies UnlimitedBenefit[],
-  },
-
-  founding: {
-    heading: 'Why founding?',
-    body: `Founding members are the people who help us build Pyre from day one. As a thank-you, your monthly rate is locked in for as long as you're a member, below what standard Unlimited will cost. The founding rate is only available through ${founding.deadline}, and it won't come back.`,
-    points: [
-      'Your rate is locked in for life',
-      'Never pay the standard Unlimited rate',
-      'Pausing never changes your rate',
-      `Only available through ${founding.deadline}`,
-    ],
   },
 
   /**
@@ -108,8 +95,8 @@ const unlimited = {
         body: 'Come as often as you like and bring a friend with your guest pass.',
       },
       {
-        title: 'Join as a founding member',
-        body: `Upgrade before your intro ends and save $${introOffer.membershipDiscount} on month one. Founding rate through ${founding.deadline}.`,
+        title: 'Join as a member',
+        body: `Upgrade before your intro ends and save $${introOffer.membershipDiscount} on month one.`,
       },
     ],
     cta: {
@@ -126,10 +113,6 @@ const unlimited = {
   faqs: {
     heading: 'Membership questions',
     items: [
-      {
-        question: "What do you mean by 'for life'?",
-        answer: `Your founding rate never goes up for as long as you keep your membership. Standard Unlimited costs more, and even if that price rises over the years, yours stays where it started. Pausing your membership doesn't affect your rate. If you cancel, the founding rate ends, and rejoining later would be at the standard rate.`,
-      },
       {
         question: 'What counts as unlimited?',
         answer:
@@ -152,28 +135,22 @@ const unlimited = {
         question: "I've never been. Where should I start?",
         answer: `Start with the intro: ${introOffer.pitch}. Join as a member during your intro and take $${introOffer.membershipDiscount} off your first month.`,
       },
-      {
-        question: 'When does the founding rate end?',
-        answer: `The founding rate is only available through ${founding.deadline}. After that, Unlimited is sold at the standard rate.`,
-      },
     ],
   },
 
   /** Checkout step: the only place on the page that shows the price. */
   join: {
     eyebrow: 'Ready to join?',
-    heading: 'Lock in your founding rate',
-    body: `${founding.availability}.`,
+    heading: 'Join Unlimited',
+    body: 'Unlimited sauna + cold plunge, billed monthly.',
     price,
-    originalPrice,
-    period: '/mo for life',
-    savings: `Save $${(originalPrice - price) * 12} a year vs. standard Unlimited`,
+    period: '/mo',
     recap: [
       'Unlimited sauna + cold plunge',
       `${GUEST_PASSES} guest passes every month`,
-      'Rate locked in for life',
+      'Pause up to 3 months a year',
     ],
-    cta: founding.checkout,
+    cta: unlimitedMembership.checkout,
     finePrint: membership.note,
   },
 };

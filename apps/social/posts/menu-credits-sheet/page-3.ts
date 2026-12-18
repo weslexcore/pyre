@@ -6,7 +6,7 @@ import type {
   MenuSheetOffer,
 } from '../../templates/menu-sheet/types.ts';
 
-/* Page 3: loud editorial poster. Founding Unlimited set as type that spans the page, perks as a
+/* Page 3: loud editorial poster. Unlimited set as type that spans the page, perks as a
    mono list beside a giant price, the intro offer as a tear-off ticket, and credit packs
    and subscriptions demoted to a fine-print table at the foot. */
 export function renderPage3(data: MenuSheetData, root: HTMLElement): void {

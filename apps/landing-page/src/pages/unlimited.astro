@@ -8,7 +8,6 @@ import communityImg from '../assets/images/community_3.webp';
 import Button from '../components/Button.astro';
 import CheckoutBackground from '../components/CheckoutBackground.astro';
 import CtaTracking from '../components/CtaTracking.astro';
-import FoundingCountdown from '../components/FoundingCountdown.astro';
 import GoogleRatingBadge from '../components/GoogleRatingBadge.astro';
 import SectionDivider from '../components/SectionDivider.astro';
 import StickyOfferBar from '../components/StickyOfferBar.astro';
@@ -17,7 +16,7 @@ import testimonials from '../lib/testimonials';
 import unlimited from '../lib/unlimited';
 
 // Benefits first; the price appears only in the `join` (checkout) section at the bottom.
-const { hero, stats, included, founding, intro, faqs, join } = unlimited;
+const { hero, stats, included, intro, faqs, join } = unlimited;
 const quotes = testimonials.items.filter((t) => t.highlight).slice(0, 3);
 const [featuredQuote, ...otherQuotes] = quotes;
 
@@ -66,13 +65,7 @@ const faqSchema = {
         <h1 class="font-primary-semibold text-[clamp(2.5rem,6vw,4.5rem)] tracking-[-0.02em] uppercase leading-[1.05] mb-4 md:mb-6">
           {hero.title}
         </h1>
-        <p class="text-base md:text-lg opacity-85 max-w-xl mx-auto mb-6">{hero.subtitle}</p>
-        <div class="flex flex-wrap items-center justify-center gap-2 mb-8">
-          <p class="inline-block px-3 py-1 bg-[var(--pyre-muted-gold)] text-[var(--pyre-black)] text-xs font-mono-bold uppercase tracking-wide rounded-full">
-            {hero.pill}
-          </p>
-          <FoundingCountdown />
-        </div>
+        <p class="text-base md:text-lg opacity-85 max-w-xl mx-auto mb-8">{hero.subtitle}</p>
         <div class="flex flex-col sm:flex-row gap-3 justify-center">
           <Button
             href={hero.primaryCta.href}
@@ -194,39 +187,6 @@ const faqSchema = {
       </section>
     )}
 
-    <!-- Why founding -->
-    <section id="founding" aria-labelledby="founding-heading" class="border-t border-current/10 py-16 md:py-24 px-4">
-      <div class="max-w-4xl mx-auto md:grid md:grid-cols-2 md:gap-12 md:items-center">
-        <div class="mb-8 md:mb-0 text-center md:text-left">
-          <h2 id="founding-heading" class="font-primary-semibold text-[clamp(1.75rem,4vw,3rem)] tracking-[-0.02em] uppercase mb-4">
-            {founding.heading}
-          </h2>
-          <p class="text-base md:text-lg opacity-80 mb-6">{founding.body}</p>
-          <Button
-            href={hero.primaryCta.href}
-            variant="primary"
-            size="lg"
-            ariaLabel={hero.primaryCta.ariaLabel}
-            data-track-placement="unlimited_founding"
-            class="w-full sm:w-auto"
-          >
-            {hero.primaryCta.label}
-          </Button>
-        </div>
-
-        <ul class="rounded-lg border-2 border-[var(--pyre-muted-gold)] bg-[var(--pyre-muted-gold)]/5 p-6 md:p-8 space-y-4">
-          {founding.points.map((point) => (
-            <li class="flex items-start gap-3">
-              <svg class="w-5 h-5 flex-shrink-0 mt-0.5 text-[var(--pyre-muted-gold)]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d={check} />
-              </svg>
-              <span class="font-mono-bold text-sm md:text-base uppercase tracking-wide">{point}</span>
-            </li>
-          ))}
-        </ul>
-      </div>
-    </section>
-
     <!-- FAQ -->
     <section id="faq" aria-labelledby="faq-heading" class="border-t border-[var(--pyre-muted-gold)]/20 bg-[var(--pyre-black)] py-16 md:py-24 px-4">
       <div class="max-w-3xl mx-auto">
@@ -264,19 +224,14 @@ const faqSchema = {
         <h2 id="join-heading" class="font-primary-semibold text-[clamp(1.75rem,4vw,3rem)] tracking-[-0.02em] uppercase mb-4">
           {join.heading}
         </h2>
-        <p class="text-base md:text-lg opacity-90 mb-4">{join.body}</p>
-        <FoundingCountdown class="mb-8" />
+        <p class="text-base md:text-lg opacity-90 mb-8">{join.body}</p>
 
         <div class="max-w-md mx-auto border-2 border-[var(--pyre-gold)] bg-[var(--pyre-black)]/85 rounded-lg p-6 md:p-8 shadow-2xl">
           <div class="flex items-baseline justify-center gap-2 flex-wrap mb-2">
-            <span class="text-lg opacity-50 line-through">${join.originalPrice}</span>
             <span class="font-primary-semibold text-5xl text-[var(--pyre-muted-gold)] leading-none">${join.price}</span>
             <span class="text-sm opacity-70">{join.period}</span>
           </div>
-          <p class="inline-block rounded-full bg-[var(--pyre-muted-gold)]/15 px-2.5 py-1 font-mono-bold text-[10px] md:text-xs uppercase tracking-wide text-[var(--pyre-muted-gold)] mb-5">
-            {join.savings}
-          </p>
-          <ul class="space-y-2 mb-6 text-left inline-block">
+          <ul class="space-y-2 mt-3 mb-6 text-left inline-block">
             {join.recap.map((item) => (
               <li class="flex items-start gap-2 text-sm">
                 <svg class="w-4 h-4 flex-shrink-0 mt-0.5 text-[var(--pyre-muted-gold)]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -338,8 +293,8 @@ const faqSchema = {
     </section>
   </div>
 
-  <!-- Layout skips the sticky bar on hidePromos pages; this page wants it, founding first, pointing at the checkout step -->
-  <StickyOfferBar mode="founding" foundingHref="#join" foundingAction="Join" placementPrefix="unlimited_sticky_bar" />
+  <!-- Layout skips the sticky bar on hidePromos pages; this page wants it, membership first, pointing at the checkout step -->
+  <StickyOfferBar mode="membership" membershipHref="#join" membershipAction="Join" placementPrefix="unlimited_sticky_bar" />
 </Layout>
 
 <CtaTracking />

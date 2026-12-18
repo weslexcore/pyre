@@ -3,7 +3,6 @@ export const prerender = true;
 
 import { Image } from 'astro:assets';
 import EventsCarousel from '../components/events/EventsCarousel';
-import FoundingCountdown from '../components/FoundingCountdown.astro';
 import GoogleRatingBadge from '../components/GoogleRatingBadge.astro';
 import InstagramIcon from '../components/icons/InstagramIcon.astro';
 import SignupForm from '../components/SignupForm.astro';
@@ -112,7 +111,6 @@ import { introMembershipPerk } from '../lib/sessions';
                   {link.sublabel && (
                     <span class="block text-xs opacity-60 mt-0.5 truncate">{link.sublabel}</span>
                   )}
-                  {link.id === 'membership' && <FoundingCountdown class="mt-2" />}
                 </span>
                 <svg
                   class="w-4 h-4 flex-shrink-0 opacity-40 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:opacity-70"

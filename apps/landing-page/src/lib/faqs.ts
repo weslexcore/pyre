@@ -16,8 +16,8 @@ const faqs: FAQContent = {
       answer: `${introMembershipPerk} Prefer to come less often? Credit packs start at $${smallestPack?.price ?? SINGLE_CREDIT_PRICE} for ${smallestPack?.name.toLowerCase() ?? '1 credit'}, and every credit can be shared with friends and family.`,
     },
     {
-      question: 'Can I pause or cancel my membership?',
-      answer: `You can pause your membership for up to 3 months in any 12-month period, and your founding rate stays the same. If you cancel, the founding rate ends, and rejoining later would be at the standard rate.`,
+      question: 'Can I pause my membership?',
+      answer: 'Yes. You can pause your membership for up to 3 months in any 12-month period.',
     },
     {
       question: 'What should I bring to my session?',
@@ -66,7 +66,7 @@ const faqs: FAQContent = {
     {
       question: 'Can I bring guests?',
       answer:
-        'Yes! You can book for your friends and family when signing up for a session. Founding Unlimited members get 4 guest passes a month, intro guests get 1, and you can book a group session for private events.',
+        'Yes! You can book for your friends and family when signing up for a session. Unlimited members get 4 guest passes a month, intro guests get 1, and you can book a group session for private events.',
     },
   ],
 };

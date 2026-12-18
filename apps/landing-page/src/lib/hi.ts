@@ -6,7 +6,7 @@ import type { ImageMetadata } from 'astro';
 import logoImg from '../assets/logos/creme/single-pine-tree-white.png';
 import giftCards from './gift-cards';
 import location from './location';
-import { founding } from './membership';
+import { unlimitedMembership } from './membership';
 import { withBase } from './paths';
 import { introOffer } from './sessions';
 
@@ -92,8 +92,8 @@ const hi: HiContent = {
     {
       id: 'membership',
       label: 'Memberships',
-      sublabel: `Unlimited, locked in for life — through ${founding.deadline}`,
-      href: founding.details.href,
+      sublabel: 'Unlimited sauna + cold plunge, 4 guest passes a month',
+      href: unlimitedMembership.details.href,
       ariaLabel: 'View Pyre membership options',
     },
     {

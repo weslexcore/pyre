@@ -2,60 +2,56 @@
 // Mobile-only bottom bar that keeps an offer one tap away. It appears once the
 // visitor scrolls past the first screen (the homepage hero has its own CTAs),
 // hides while the homepage offer section (or any `data-sticky-bar-hide`
-// element) is on screen, and switches from the intro offer to the founding
-// membership once the visitor has scrolled past the membership section. The
-// founding variant is dropped after the founding offer ends. With
-// `mode="founding"` (the /unlimited page) it leads with the founding
-// membership the whole way and falls back to the intro after it ends; with
-// `mode="intro"` (the /intro page) it only ever shows the intro. Neither
-// variant shows a price: the links lead to the landing pages, or, via
-// `introHref` / `foundingHref`, to a landing page's own checkout step.
+// element) is on screen, and switches from the intro offer to the Unlimited
+// membership once the visitor has scrolled past the membership section. With
+// `mode="membership"` (the /unlimited page) it leads with the membership the
+// whole way; with `mode="intro"` (the /intro page) it only ever shows the
+// intro. Neither variant shows a price: the links lead to the landing pages,
+// or, via `introHref` / `membershipHref`, to a landing page's own checkout step.
 import stickyOfferBar from '../lib/stickyOfferBar';
 
 interface Props {
-  mode?: 'intro-then-founding' | 'founding' | 'intro';
-  /** Tracking placement prefix: "<prefix>_intro" / "<prefix>_founding". */
+  mode?: 'intro-then-membership' | 'membership' | 'intro';
+  /** Tracking placement prefix: "<prefix>_intro" / "<prefix>_membership". */
   placementPrefix?: string;
   /** Override the intro link and button label, e.g. "#claim" / "Claim" on the /intro page itself. */
   introHref?: string;
   introAction?: string;
-  /** Override the founding link and button label, e.g. "#join" / "Join" on the /unlimited page itself. */
-  foundingHref?: string;
-  foundingAction?: string;
+  /** Override the membership link and button label, e.g. "#join" / "Join" on the /unlimited page itself. */
+  membershipHref?: string;
+  membershipAction?: string;
 }
 
 const {
-  mode = 'intro-then-founding',
+  mode = 'intro-then-membership',
   placementPrefix = 'sticky_bar',
   introHref,
   introAction,
-  foundingHref,
-  foundingAction,
+  membershipHref,
+  membershipAction,
 } = Astro.props;
-const { endsAt } = stickyOfferBar;
 const intro = {
   ...stickyOfferBar.intro,
   href: introHref ?? stickyOfferBar.intro.href,
   action: introAction ?? stickyOfferBar.intro.action,
 };
-const founding = {
-  ...stickyOfferBar.founding,
-  href: foundingHref ?? stickyOfferBar.founding.href,
-  action: foundingAction ?? stickyOfferBar.founding.action,
+const membership = {
+  ...stickyOfferBar.membership,
+  href: membershipHref ?? stickyOfferBar.membership.href,
+  action: membershipAction ?? stickyOfferBar.membership.action,
 };
 const isExternal = (href: string) => /^https?:\/\//.test(href);
 ---
 
 <div
   data-sticky-offer-bar
-  data-ends-at={endsAt}
   data-mode={mode}
   class="fixed inset-x-0 bottom-0 z-40 translate-y-full border-t border-[var(--pyre-muted-gold)]/40 bg-[var(--pyre-black)]/95 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] text-[var(--pyre-creme)] backdrop-blur transition-transform duration-300 motion-reduce:transition-none md:hidden"
   aria-hidden="true"
 >
   {[
     { variant: 'intro', ...intro },
-    { variant: 'founding', ...founding },
+    { variant: 'membership', ...membership },
   ].map((option) => (
     <a
       href={option.href}
@@ -84,26 +80,24 @@ const isExternal = (href: string) => /^https?:\/\//.test(href);
     if (!bar) return;
 
     const introLink = bar.querySelector<HTMLElement>('[data-sticky-variant="intro"]');
-    const foundingLink = bar.querySelector<HTMLElement>('[data-sticky-variant="founding"]');
-    const foundingLive = Date.now() < Date.parse(bar.dataset.endsAt ?? '');
-    const membership = document.getElementById('membership');
+    const membershipLink = bar.querySelector<HTMLElement>('[data-sticky-variant="membership"]');
+    const membershipSection = document.getElementById('membership');
     const hideWhenVisible = document.querySelectorAll<HTMLElement>('#offer, [data-sticky-bar-hide]');
 
     const inView = new Set<Element>();
     let visible = false;
 
-    const foundingFirst = bar.dataset.mode === 'founding';
+    const membershipFirst = bar.dataset.mode === 'membership';
     const introOnly = bar.dataset.mode === 'intro';
 
     function setVariant() {
-      const showFounding =
-        foundingLive &&
+      const showMembership =
         !introOnly &&
-        (foundingFirst || (!!membership && membership.getBoundingClientRect().top < 0));
-      introLink?.classList.toggle('hidden', showFounding);
-      introLink?.classList.toggle('flex', !showFounding);
-      foundingLink?.classList.toggle('hidden', !showFounding);
-      foundingLink?.classList.toggle('flex', showFounding);
+        (membershipFirst || (!!membershipSection && membershipSection.getBoundingClientRect().top < 0));
+      introLink?.classList.toggle('hidden', showMembership);
+      introLink?.classList.toggle('flex', !showMembership);
+      membershipLink?.classList.toggle('hidden', !showMembership);
+      membershipLink?.classList.toggle('flex', showMembership);
     }
 
     function setVisible(next: boolean) {
