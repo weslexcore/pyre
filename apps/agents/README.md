@@ -40,7 +40,9 @@ Both roles run with eve's optional built-in tools off (`defaultTools: false`
 in `agent/agent.ts`: no sandbox, web, delegation, or question tools): the
 scheduler works from
 `get_week_context`, the assistant from the knowledge base, and document text
-never gets a shell.
+never gets a shell. The assistant's reach onto the web is its own pair of
+tools (see "Web access" below), not eve's: a static `agent/tools/web_search.ts`
+would hand the web to the scheduler and the suggester too.
 
 ### Knowledge assistant
 
@@ -138,6 +140,25 @@ never gets a shell.
 - **Who may ask** is the "Ask" checkbox on `/admin/users` (the
   `/admin/ask` page grant); the dashboard's ask route checks it on every
   request.
+- **Web access.** `search_web` and `read_web_page` (`agent/lib/knowledge/web.ts`)
+  let the assistant look outside Pyre, for what the records cannot hold (a
+  manual, a regulation, a vendor's site). They answer only while the
+  `pyre_agent.web` setting is on (/admin/settings, sent as `web` in the
+  scope), and they only read: nothing here can act on another site.
+  - Search is Exa through AI Gateway. The gateway runs it as a tool inside a
+    model request, so a small relay model (`SEARCH_RELAY_MODEL`) makes that
+    one call; no extra key, the gateway's own auth covers it.
+  - Pages are read with eve's `web_fetch` implementation (https only, public
+    addresses only), PDFs by `agent/lib/knowledge/web-pdf.ts` under the same
+    address rules, as text in parts (`fromPage`).
+  - The assistant reads private records and web text side by side, so
+    `read_web_page` opens only a link the person typed (read from the audit
+    log's questions), a link a search returned, or a link on a page already
+    read (kept in session state, `agent/lib/knowledge/web-state.ts`). An
+    address the model composed is refused before any request, which is what
+    stops a page from having records carried out in a URL. A search query
+    with an email address or a phone number is refused too. The dashboard
+    does its part by not loading off-site images in an answer.
 - **Audit log.** Every question lands in `public.knowledge_queries`
   (migration `20260903130000_knowledge_queries`) with the asker, their
   scope, each tool call and its input, the answer, and the outcome. The

@@ -1521,6 +1521,7 @@ export function SopAsk({
                             <SopMarkdown
                               content={relativizeDashboardLinks(turn.answer)}
                               onSopLink={setPeekSlug}
+                              remoteImages={false}
                             />
                           </div>
                         ) : turn.live ? (
@@ -1528,6 +1529,7 @@ export function SopAsk({
                             <SopMarkdown
                               content={relativizeDashboardLinks(turn.live)}
                               onSopLink={setPeekSlug}
+                              remoteImages={false}
                             />
                           </div>
                         ) : (

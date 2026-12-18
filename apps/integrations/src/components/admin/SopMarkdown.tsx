@@ -152,6 +152,11 @@ function markString(text: string, term: string, keyBase: string): ReactNode[] {
   );
 }
 
+/** An image path on this site ("/diagram.png"), as opposed to another host or a data: address. */
+function isSameSiteImage(src: string): boolean {
+  return src.startsWith('/') && !src.startsWith('//');
+}
+
 // Memoized: a checklist renders one of these per task row, and a tap must
 // not re-parse every other row's markdown.
 export const SopMarkdown = memo(function SopMarkdown({
@@ -161,6 +166,7 @@ export const SopMarkdown = memo(function SopMarkdown({
   lineBreaks = false,
   className = '',
   mentions,
+  remoteImages = true,
 }: {
   content: string;
   highlight?: string;
@@ -171,6 +177,13 @@ export const SopMarkdown = memo(function SopMarkdown({
   className?: string;
   /** Names for the people the text @-mentions, drawn as chips (see the header). */
   mentions?: PeopleNames;
+  /**
+   * Whether images hosted on another site are loaded. Off for text an agent
+   * wrote after reading the web: loading an image tells its host the address,
+   * which is a way for a page it read to carry information out. Such an image
+   * is drawn as a link instead. Library and same-site images always load.
+   */
+  remoteImages?: boolean;
 }) {
   const term = highlight?.trim() ?? '';
   const active = term.length >= MIN_QUERY_LENGTH;
@@ -300,6 +313,18 @@ export const SopMarkdown = memo(function SopMarkdown({
               return <SopVideoPlayer id={media.id} title={alt} start={media.start} />;
             }
             if (media?.kind === 'image') return <SopImage id={media.id} alt={alt} />;
+            if (!remoteImages && typeof src === 'string' && !isSameSiteImage(src)) {
+              return (
+                <a
+                  href={/^https?:\/\//i.test(src) ? src : undefined}
+                  className="text-[var(--pyre-gold)] underline hover:text-white"
+                  rel="noopener noreferrer"
+                  target="_blank"
+                >
+                  {alt || 'Image'}
+                </a>
+              );
+            }
             return (
               <img
                 src={typeof src === 'string' ? src : undefined}

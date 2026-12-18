@@ -268,6 +268,7 @@ export function KnowledgeLog() {
                         <SopMarkdown
                           content={relativizeDashboardLinks(row.answer)}
                           onSopLink={setPeekSlug}
+                          remoteImages={false}
                         />
                         {row.status === 'cancelled' && (
                           <p className="mt-2 font-mono text-[11px] uppercase tracking-wide text-white/45">
