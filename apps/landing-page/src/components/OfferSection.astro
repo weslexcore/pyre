@@ -1,12 +1,14 @@
 ---
 // Homepage offer section: the intro → member path in three steps, then the
-// intro offer and the Unlimited membership side by side. Neither card
+// intro offer and the Founding Unlimited membership side by side. Neither card
 // shows a price: each links to its landing page (/intro, /unlimited), which
 // spells out the offer and shows the price at checkout.
 import offer from '../lib/offer';
+import FoundingCountdown from './FoundingCountdown.astro';
+import Phased from './Phased.astro';
 import SectionDivider from './SectionDivider.astro';
 
-const { intro, membership } = offer;
+const { intro, founding, membership } = offer;
 
 const check = 'M5 13l4 4L19 7';
 ---
@@ -20,7 +22,7 @@ const check = 'M5 13l4 4L19 7';
       id="offer-heading"
       class="font-primary-semibold text-[clamp(1.75rem,4vw,3rem)] lg:text-[clamp(1.5rem,2.5vw,2rem)] tracking-[-0.02em] uppercase"
     >
-      {offer.heading}
+      <Phased text={offer.heading} />
     </h2>
   </div>
   <SectionDivider variant="wave" revealAnimation="draw" visibleAnimation="pulse" class="mx-auto w-72 my-4" scrollAware={true} />
@@ -29,8 +31,8 @@ const check = 'M5 13l4 4L19 7';
     {offer.steps.map((step, index) => (
       <li class="border border-current/20 rounded-lg p-4">
         <span class="block font-primary-semibold text-2xl text-[var(--pyre-muted-gold)] leading-none mb-2">{index + 1}</span>
-        <h3 class="font-mono-bold text-sm uppercase tracking-wide mb-1">{step.title}</h3>
-        <p class="text-sm opacity-75">{step.body}</p>
+        <h3 class="font-mono-bold text-sm uppercase tracking-wide mb-1"><Phased text={step.title} /></h3>
+        <p class="text-sm opacity-75"><Phased text={step.body} /></p>
       </li>
     ))}
   </ol>
@@ -51,7 +53,7 @@ const check = 'M5 13l4 4L19 7';
           </li>
         ))}
       </ul>
-      <p class="text-xs text-[var(--pyre-muted-gold)] mb-4">{intro.perk}</p>
+      <p class="text-xs text-[var(--pyre-muted-gold)] mb-4"><Phased text={intro.perk} /></p>
       <a
         href={intro.cta.href}
         aria-label={intro.cta.ariaLabel}
@@ -63,8 +65,36 @@ const check = 'M5 13l4 4L19 7';
       <p class="mt-2 text-center text-xs opacity-60">{intro.finePrint}</p>
     </div>
 
-    <!-- Unlimited membership -->
-    <div class="flex flex-col rounded-lg border border-current/25 p-5">
+    <!-- Founding membership (removed client-side once the founding offer ends) -->
+    <div data-founding-only data-phase="founding" class="flex flex-col rounded-lg border border-current/25 p-5">
+      <div class="flex items-center justify-between gap-2 flex-wrap">
+        <p class="font-mono-bold text-xs uppercase tracking-wide opacity-70">{founding.label}</p>
+        <FoundingCountdown />
+      </div>
+      <h3 class="font-mono-bold text-lg uppercase tracking-wide mt-1">{founding.name}</h3>
+      <p class="mt-2 text-sm opacity-80">{founding.tagline}</p>
+      <ul class="space-y-2 mt-4 mb-4 flex-grow">
+        {founding.perks.map((perk) => (
+          <li class="flex items-start gap-2 text-sm">
+            <svg class="w-4 h-4 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d={check} />
+            </svg>
+            <span>{perk}</span>
+          </li>
+        ))}
+      </ul>
+      <a
+        href={founding.cta.href}
+        aria-label={founding.cta.ariaLabel}
+        data-track-placement="home_offer_founding"
+        class="inline-flex w-full items-center justify-center rounded-md border-2 border-current px-4 py-3 font-mono-bold text-sm uppercase tracking-wide transition-colors hover:bg-[var(--pyre-creme)] hover:text-[var(--pyre-black)]"
+      >
+        {founding.cta.label}
+      </a>
+    </div>
+
+    <!-- Regular Unlimited membership (shown from the switchover on) -->
+    <div data-phase="regular" class="flex flex-col rounded-lg border border-current/25 p-5">
       <p class="font-mono-bold text-xs uppercase tracking-wide opacity-70">{membership.label}</p>
       <h3 class="font-mono-bold text-lg uppercase tracking-wide mt-1">{membership.name}</h3>
       <p class="mt-2 text-sm opacity-80">{membership.tagline}</p>

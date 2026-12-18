@@ -19,7 +19,7 @@
   margin-bottom: 0;
 }
 
-/* Page 2: the Unlimited panel on black instead of blue, still trimmed in gold. */
+/* Page 2: the Founding Unlimited panel on black instead of blue, still trimmed in gold. */
 .menu-sheet--black .tpl-menu-sheet__feature {
   background: var(--pyre-black);
 }
@@ -39,7 +39,7 @@
   }
 }
 
-/* Page 2: logo on top, then credit packs and subscriptions, then the Unlimited
+/* Page 2: logo on top, then credit packs and subscriptions, then the Founding Unlimited
    panel. Rows: pine, categories, feature (takes the slack, pinned to its bottom). Two classes
    so it beats the template's .tpl-menu-sheet--featured.tpl-menu-sheet--headless row layout. */
 .tpl-menu-sheet.menu-sheet--black {

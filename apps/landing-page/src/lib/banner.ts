@@ -1,4 +1,4 @@
-import { unlimitedMembership } from './membership';
+import { founding } from './membership';
 
 export interface BannerConfig {
   /** Unique ID used as the localStorage key. Change this to show a new announcement. */
@@ -20,17 +20,20 @@ export interface BannerConfig {
   enabled: boolean;
   /** Optional ISO 8601 datetime string. Banner auto-hides client-side after this time. */
   expiresAt?: string;
+  /** Show a "N days left" founding-membership countdown after the text. */
+  foundingCountdown?: boolean;
 }
 
 const banner: BannerConfig = {
-  id: 'unlimited-membership',
-  text: 'Unlimited Membership: unlimited sauna + cold plunge.',
-  desktopText: '4 guest passes every month.',
+  id: 'founding-unlimited-through-dec-31',
+  text: founding.announcement,
+  desktopText: founding.announcementDeadline,
   // The /unlimited landing page, not the Momence checkout: the page spells out
   // the benefits and shows the price at its checkout step.
-  href: unlimitedMembership.landing.href,
-  // Off by default now that the founding offer has ended. Set to true to promote Unlimited.
-  enabled: false,
+  href: founding.landing.href,
+  expiresAt: founding.endsAt,
+  foundingCountdown: true,
+  enabled: true,
 };
 
 export default banner;

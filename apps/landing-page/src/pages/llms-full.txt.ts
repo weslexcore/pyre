@@ -5,6 +5,7 @@ import benefits from '@/lib/experiences';
 import faqs from '@/lib/faqs';
 import groupBooking from '@/lib/group-booking';
 import membership from '@/lib/membership';
+import { textAt } from '@/lib/membershipPhase';
 import privateRentals from '@/lib/private-rentals';
 import sessions, { introMembershipPerk, introOffer } from '@/lib/sessions';
 import shop from '@/lib/shop';
@@ -28,7 +29,7 @@ export const GET: APIRoute = async ({ site }) => {
     .join('\n\n');
 
   const faqSection = faqs.items
-    .map((faq) => `**Q: ${faq.question}**\nA: ${faq.answer}`)
+    .map((faq) => `**Q: ${textAt(faq.question)}**\nA: ${textAt(faq.answer)}`)
     .join('\n\n');
 
   const membershipSection = membership.tiers
@@ -89,7 +90,7 @@ Bring a swimsuit, a water bottle, and an optional robe or sandals. We provide to
 
 ## Intro Offer (first-time guests)
 
-${introOffer.sentence}: ${introOffer.perks.join(', ')}. Available once per customer. ${introMembershipPerk}
+${introOffer.sentence}: ${introOffer.perks.join(', ')}. Available once per customer. ${textAt(introMembershipPerk)}
 
 Details: ${baseUrl}/intro
 Buy: ${introOffer.href}

@@ -78,7 +78,7 @@ export interface PartnerContent {
     withDiscountLabel: string;
     discountReminder: string;
   };
-  /** The eyebrow and pitch underneath come from `unlimitedMembership` in membership.ts. */
+  /** The eyebrow and pitch underneath come from `founding` in membership.ts. */
   membershipSection: {
     title: string;
     popularPillLabel: string;

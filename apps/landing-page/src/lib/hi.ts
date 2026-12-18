@@ -6,14 +6,15 @@ import type { ImageMetadata } from 'astro';
 import logoImg from '../assets/logos/creme/single-pine-tree-white.png';
 import giftCards from './gift-cards';
 import location from './location';
-import { unlimitedMembership } from './membership';
+import { founding, unlimitedMembership } from './membership';
+import { phased, type Text } from './membershipPhase';
 import { withBase } from './paths';
 import { introOffer } from './sessions';
 
 export interface HiLink {
   id: string;
   label: string;
-  sublabel?: string;
+  sublabel?: Text;
   href: string;
   ariaLabel?: string;
   external?: boolean;
@@ -92,7 +93,10 @@ const hi: HiContent = {
     {
       id: 'membership',
       label: 'Memberships',
-      sublabel: 'Unlimited sauna + cold plunge, 4 guest passes a month',
+      sublabel: phased(
+        `Unlimited, locked in for life — through ${founding.deadline}`,
+        'Unlimited sauna + cold plunge, 4 guest passes a month'
+      ),
       href: unlimitedMembership.details.href,
       ariaLabel: 'View Pyre membership options',
     },

@@ -1,5 +1,6 @@
 ---
 import faqs from '../lib/faqs';
+import Phased from './Phased.astro';
 import SectionDivider from './SectionDivider.astro';
 ---
 
@@ -16,7 +17,7 @@ import SectionDivider from './SectionDivider.astro';
 
     <div class="faq-list space-y-4 lg:space-y-3">
       {faqs.items.map((faq, index) => (
-        <div class="faq-item border-b border-current/20">
+        <div class="faq-item border-b border-current/20" data-phase={faq.phase}>
           <button
             type="button"
             class="faq-trigger w-full py-5 lg:py-4 flex items-center justify-between text-left gap-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-offset-2"
@@ -25,7 +26,7 @@ import SectionDivider from './SectionDivider.astro';
             id={`faq-trigger-${index}`}
           >
             <span class="font-mono-bold text-base md:text-lg lg:text-base pr-4">
-              {faq.question}
+              <Phased text={faq.question} />
             </span>
             <span class="faq-icon flex-shrink-0 w-6 h-6 lg:w-5 lg:h-5 relative" aria-hidden="true">
               <span class="absolute inset-0 flex items-center justify-center transition-transform duration-300">
@@ -44,7 +45,7 @@ import SectionDivider from './SectionDivider.astro';
           >
             <div class="pb-5 lg:pb-4 pr-10">
               <p class="leading-relaxed lg:text-sm opacity-80">
-                {faq.answer}
+                <Phased text={faq.answer} />
               </p>
             </div>
           </div>

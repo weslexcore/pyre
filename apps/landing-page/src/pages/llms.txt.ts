@@ -3,6 +3,7 @@ import type { APIRoute } from 'astro';
 import experiences from '@/lib/experiences';
 import faqs from '@/lib/faqs';
 import membership from '@/lib/membership';
+import { textAt } from '@/lib/membershipPhase';
 import shop from '@/lib/shop';
 
 export const prerender = true;
@@ -31,7 +32,9 @@ export const GET: APIRoute = async ({ site }) => {
     .map((post) => `- [${post.data.title}](${baseUrl}/blog/${post.id}): ${post.data.description}`)
     .join('\n');
 
-  const faqList = faqs.items.map((faq) => `- ${faq.question}: ${faq.answer}`).join('\n');
+  const faqList = faqs.items
+    .map((faq) => `- ${textAt(faq.question)}: ${textAt(faq.answer)}`)
+    .join('\n');
 
   const content = `# Pyre Sauna + Cold Plunge
 

@@ -6,7 +6,7 @@ import type {
   MenuSheetOffer,
 } from '../../templates/menu-sheet/types.ts';
 
-/* Page 4: calm, centered "member card". The Unlimited membership is drawn as a physical
+/* Page 4: calm, centered "member card". The Founding Unlimited membership is drawn as a physical
    black card on sage, its perks sit in a quiet grid below, the intro offer is a creme tag, and the
    credit packs and subscriptions are fine print at the foot of the page. */
 export function renderPage4(data: MenuSheetData, root: HTMLElement): void {

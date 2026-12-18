@@ -432,3 +432,11 @@
     animation: none;
   }
 }
+
+/* Founding → regular Unlimited switchover (lib/membershipPhase.ts): <html
+   data-membership> says which membership is on sale; hide the other's copy. */
+html[data-membership='founding'] [data-phase='regular'],
+html[data-membership='regular'] [data-phase='founding'],
+html[data-membership='regular'] [data-founding-only] {
+  display: none !important;
+}

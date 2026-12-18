@@ -1,12 +1,14 @@
 ---
 import { Image } from 'astro:assets';
 import Layout from '../layouts/main.astro';
-import membership, { unlimitedMembership } from '../lib/membership';
+import membership, { founding, unlimitedMembership } from '../lib/membership';
+import { phased } from '../lib/membershipPhase';
 import { type PartnerContent, partnerPrice } from '../lib/partner';
 import sessions, { introOffer, introPriceNote } from '../lib/sessions';
 import Button from './Button.astro';
 import CtaTracking from './CtaTracking.astro';
 import PartnerVerifyForm from './PartnerVerifyForm.astro';
+import Phased from './Phased.astro';
 import SectionDivider from './SectionDivider.astro';
 import SignupForm from './SignupForm.astro';
 
@@ -294,7 +296,7 @@ const packHref = (id: string, href?: string): string =>
       <div class="max-w-5xl mx-auto">
         <div class="text-center mb-8 md:mb-12">
           <p class="font-mono-bold text-xs md:text-sm tracking-[0.2em] uppercase text-[var(--pyre-muted-gold)] mb-3">
-            {unlimitedMembership.eyebrow}
+            <Phased text={phased(founding.eyebrow, unlimitedMembership.eyebrow)} />
           </p>
           <h2
             id="membership-heading"
@@ -303,7 +305,7 @@ const packHref = (id: string, href?: string): string =>
             {content.membershipSection.title}
           </h2>
           <p class="text-base md:text-lg opacity-80 max-w-xl mx-auto">
-            {unlimitedMembership.pitch}
+            <Phased text={phased(founding.pitch, unlimitedMembership.pitch)} />
           </p>
         </div>
 

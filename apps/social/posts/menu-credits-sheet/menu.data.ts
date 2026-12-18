@@ -2,8 +2,9 @@ import type { MenuSheetData } from '../../templates/menu-sheet/types.ts';
 
 export const menu: MenuSheetData = {
   feature: {
-    label: 'Membership',
-    name: 'Unlimited',
+    label: 'Founding membership',
+    badge: 'Only through Dec 31',
+    name: 'Founding Unlimited',
     price: '$199/mo',
     perks: [
       'Unlimited credits',
