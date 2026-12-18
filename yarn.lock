@@ -2966,6 +2966,8 @@ __metadata:
     "@vercel/functions": "npm:^3.4.3"
     ai: "npm:7.0.105"
     astro: "npm:^7.4.7"
+    htmlparser2: "npm:^8.0.2"
+    modern-screenshot: "npm:^4.7.0"
     posthog-node: "npm:^5.46.0"
     qr-code-styling: "npm:^1.9.2"
     react: "npm:^19.3.0"
@@ -8406,6 +8408,13 @@ __metadata:
   dependencies:
     minipass: "npm:^7.1.2"
   checksum: 10c0/5aad75ab0090b8266069c9aabe582c021ae53eb33c6c691054a13a45db3b4f91a7fb1bd79151e6b4e9e9a86727b522527c0a06ec7d45206b745d54cd3097bcec
+  languageName: node
+  linkType: hard
+
+"modern-screenshot@npm:^4.7.0":
+  version: 4.7.0
+  resolution: "modern-screenshot@npm:4.7.0"
+  checksum: 10c0/9c5fbe4f4c73d3dcf0ba7fb76c1671ad148fdedffc84700e0b8ca1c1640a6ab1930718ae1424b0a6517b98d8f18c898ea0e62ee0ca57a25bfce7b914df721a63
   languageName: node
   linkType: hard
 
