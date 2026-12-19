@@ -1278,27 +1278,33 @@ export function ShiftNotes() {
                   })}
                 </ul>
               )}
+              {/* Adding photos or video is part of editing the note; an upload
+                  still running after the editor closes keeps its progress line. */}
               {canTouch(note) &&
-                editId !== note.id &&
-                (attachments[note.id]?.length ?? 0) < MAX_ATTACHMENTS_PER_NOTE && (
+                ((editId === note.id &&
+                  (attachments[note.id]?.length ?? 0) < MAX_ATTACHMENTS_PER_NOTE) ||
+                  !!noteUpload[note.id]) && (
                   <div className="mt-2 flex flex-wrap items-center gap-3">
-                    <label
-                      className={`${iconButtonClass} cursor-pointer`}
-                      title="Add photos / video"
-                    >
-                      <ImageIcon />
-                      <span className="sr-only">Add photos / video</span>
-                      <input
-                        type="file"
-                        accept={ACCEPT_ATTRIBUTE}
-                        multiple
-                        className="hidden"
-                        onChange={(e) => {
-                          void attachTo(note.id, e.target.files);
-                          e.target.value = '';
-                        }}
-                      />
-                    </label>
+                    {editId === note.id &&
+                      (attachments[note.id]?.length ?? 0) < MAX_ATTACHMENTS_PER_NOTE && (
+                        <label
+                          className={`${iconButtonClass} cursor-pointer`}
+                          title="Add photos / video"
+                        >
+                          <ImageIcon />
+                          <span className="sr-only">Add photos / video</span>
+                          <input
+                            type="file"
+                            accept={ACCEPT_ATTRIBUTE}
+                            multiple
+                            className="hidden"
+                            onChange={(e) => {
+                              void attachTo(note.id, e.target.files);
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
+                      )}
                     {noteUpload[note.id] && (
                       <span aria-busy className="font-mono text-[10px] text-white/40">
                         {noteUpload[note.id]}
