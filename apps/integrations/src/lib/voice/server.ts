@@ -37,7 +37,8 @@ export async function transcribeTurn(audio: Uint8Array): Promise<string | null> 
 
 /** This text said aloud, as an audio file, or null when no model can be reached. */
 export async function speakText(
-  text: string
+  text: string,
+  speed = 1
 ): Promise<{ bytes: Uint8Array; mediaType: string } | null> {
   const gateway = voiceGateway();
   if (!gateway) return null;
@@ -46,6 +47,7 @@ export async function speakText(
     text,
     voice: SPEECH_VOICE,
     outputFormat: 'mp3',
+    ...(speed !== 1 ? { speed } : {}),
     abortSignal: AbortSignal.timeout(TIMEOUT_MS),
   });
   return { bytes: audio.uint8Array, mediaType: audio.mediaType || 'audio/mpeg' };

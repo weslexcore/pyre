@@ -42,27 +42,31 @@ function wav(samples: Float32Array, rate: number): Buffer {
 }
 
 /**
- * Give the page a microphone. Each time it is opened it hears: quiet, then a
- * voice-like sound (a low pitch with harmonics, rising and falling a few
- * times a second as syllables do), then quiet for as long as it stays open.
+ * Give the page a microphone. Each time it is opened it hears quiet, and at
+ * each of `talkAt` (seconds after opening) a second and a half of a
+ * voice-like sound: a low pitch with harmonics, rising and falling a few
+ * times a second as syllables do.
  */
-async function fakeMicrophone(page: Page): Promise<void> {
-  await page.addInitScript(() => {
-    const QUIET_S = 1;
+async function fakeMicrophone(page: Page, talkAt: number[] = [1]): Promise<void> {
+  await page.addInitScript((starts) => {
     const VOICE_S = 1.5;
     const open = async (): Promise<MediaStream> => {
       const context = new AudioContext();
       void context.resume();
       const rate = context.sampleRate;
-      const buffer = context.createBuffer(1, Math.round(rate * (QUIET_S + VOICE_S)), rate);
+      const last = Math.max(...starts);
+      const buffer = context.createBuffer(1, Math.round(rate * (last + VOICE_S)), rate);
       const samples = buffer.getChannelData(0);
-      for (let i = Math.round(rate * QUIET_S); i < samples.length; i++) {
-        const t = i / rate - QUIET_S;
-        const pitch = 140 + 40 * Math.sin(2 * Math.PI * 0.7 * t);
-        const syllable = 0.5 + 0.5 * Math.sin(2 * Math.PI * 4 * t);
-        let s = 0;
-        for (let h = 1; h <= 8; h++) s += Math.sin(2 * Math.PI * pitch * h * t) / h;
-        samples[i] = 0.35 * syllable * s;
+      for (const start of starts) {
+        const from = Math.round(rate * start);
+        for (let i = from; i < from + Math.round(rate * VOICE_S); i++) {
+          const t = (i - from) / rate;
+          const pitch = 140 + 40 * Math.sin(2 * Math.PI * 0.7 * t);
+          const syllable = 0.5 + 0.5 * Math.sin(2 * Math.PI * 4 * t);
+          let s = 0;
+          for (let h = 1; h <= 8; h++) s += Math.sin(2 * Math.PI * pitch * h * t) / h;
+          samples[i] = 0.35 * syllable * s;
+        }
       }
       const source = context.createBufferSource();
       source.buffer = buffer;
@@ -76,36 +80,41 @@ async function fakeMicrophone(page: Page): Promise<void> {
       configurable: true,
       value: open,
     });
-  });
+  }, talkAt);
 }
 
 test.use({ storageState: ADMIN.storageState as string });
 
-/** Answer the two voice routes; what each was sent is collected. */
-async function answerVoiceRoutes(page: Page, heard: string) {
+/**
+ * Answer the two voice routes; what each was sent is collected. `heard` is
+ * what each recording, in order, is written down as (the last one repeats),
+ * and the audio of anything said lasts `speechSeconds`.
+ */
+async function answerVoiceRoutes(page: Page, heard: string | string[], speechSeconds = 0.5) {
+  const transcripts = Array.isArray(heard) ? heard : [heard];
   const recordings: Buffer[] = [];
   const said: string[] = [];
+  const speeds: number[] = [];
   await page.route('**/api/admin/voice-transcribe', async (route) => {
     const { audio } = route.request().postDataJSON() as { audio: string };
     recordings.push(Buffer.from(audio, 'base64'));
-    await route.fulfill({ json: { text: heard } });
+    const text = transcripts[Math.min(recordings.length, transcripts.length) - 1] as string;
+    await route.fulfill({ json: { text } });
   });
   await page.route('**/api/admin/voice-speak', async (route) => {
-    said.push((route.request().postDataJSON() as { text: string }).text);
-    // Half a second of silence: long enough to see the chat say it.
+    const sent = route.request().postDataJSON() as { text: string; speed: number };
+    said.push(sent.text);
+    speeds.push(sent.speed);
+    // Silence, but real audio: long enough to see the chat say it.
     await route.fulfill({
       contentType: 'audio/wav',
-      body: wav(new Float32Array(8_000), 16_000),
+      body: wav(new Float32Array(Math.round(16_000 * speechSeconds)), 16_000),
     });
   });
-  return { recordings, said };
+  return { recordings, said, speeds };
 }
 
 test.describe('voice chat with Pyre Agent', () => {
-  test.beforeEach(async ({ page }) => {
-    await fakeMicrophone(page);
-  });
-
   test('talking sends the turn when the person pauses, and the answer is said back', async ({
     page,
     marker,
@@ -114,6 +123,7 @@ test.describe('voice chat with Pyre Agent', () => {
     const answer = `It was **shocked on Monday** ${marker}. See [the log](/admin/water).`;
     await eve.script(marker, [{ answer }]);
     const { recordings, said } = await answerVoiceRoutes(page, question);
+    await fakeMicrophone(page);
 
     await open(page, '/admin/water');
     const dock = page.getByRole('dialog', { name: 'Pyre Agent' });
@@ -133,8 +143,14 @@ test.describe('voice chat with Pyre Agent', () => {
 
     // The turn was heard, ended by the pause, and asked as a question.
     await expect(dock.getByText(question)).toBeVisible({ timeout: 20_000 });
+    // The spoken question carries the recording it was written down from.
+    await expect(dock.getByRole('button', { name: 'Play what was heard' })).toHaveText(
+      /Heard · \ds/
+    );
     await expect(dock.getByText(`shocked on Monday ${marker}`)).toBeVisible({ timeout: 30_000 });
-    expect(await eve.knowledgeSessions(marker)).toHaveLength(1);
+    const [session] = await eve.knowledgeSessions(marker);
+    // Asked by voice, to be said back: the assistant is told to keep it short and spoken.
+    expect(session?.messages[0]).toContain('will be read aloud');
 
     // What was sent to be written down: one WAV file, 16 kHz mono, holding
     // the sound, a moment before it and the quiet after it.
@@ -154,6 +170,17 @@ test.describe('voice chat with Pyre Agent', () => {
     await expect(bar).toHaveAttribute('data-voice-status', 'listening', { timeout: 15_000 });
     // The draft was not what was said, and is still there.
     await expect(dock.getByLabel('Your question')).toHaveValue('a draft being typed');
+    // The strip shows its state as pictures, not sentences.
+    await expect(bar.locator('p')).toHaveCount(0);
+    await expect(bar.getByTestId('voice-wave')).toBeVisible();
+
+    // The microphone closes and opens without ending voice chat.
+    const mute = bar.getByRole('button', { name: 'Mute microphone' });
+    await mute.click();
+    await expect(mute).toHaveAttribute('aria-pressed', 'true');
+    await expect(bar).toHaveAttribute('data-voice-status', 'muted');
+    await mute.click();
+    await expect(bar).toHaveAttribute('data-voice-status', 'listening');
 
     // Closing the window turns the microphone off.
     await dock.getByRole('button', { name: 'Close', exact: true }).click();
@@ -170,6 +197,7 @@ test.describe('voice chat with Pyre Agent', () => {
     const answer = `Sam opens ${marker}.`;
     await eve.script(marker, [{ answer }]);
     const { said } = await answerVoiceRoutes(page, question);
+    await fakeMicrophone(page);
 
     await open(page, '/admin/ask');
     const main = page.getByRole('main');
@@ -192,5 +220,122 @@ test.describe('voice chat with Pyre Agent', () => {
     await expect(
       main.getByTestId('voice-bar').getByRole('button', { name: 'Spoken replies' })
     ).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  test('talking over the answer being said stops it and asks what was said', async ({
+    page,
+    marker,
+  }) => {
+    test.setTimeout(90_000);
+    const first = `First spoken question ${marker}`;
+    const second = `And a second one ${marker}`;
+    await eve.script(marker, [
+      { answer: `A long answer ${marker}.` },
+      { answer: `The follow-up answer ${marker}.` },
+    ]);
+    // The answer takes thirty seconds to say; the person talks again at fourteen.
+    const { recordings, said } = await answerVoiceRoutes(page, [first, second], 30);
+    await fakeMicrophone(page, [1, 14]);
+
+    await open(page, '/admin/ask');
+    const main = page.getByRole('main');
+    await main.getByRole('button', { name: 'Voice chat' }).click();
+    const bar = main.getByTestId('voice-bar');
+    await expect(main.getByText(`A long answer ${marker}.`)).toBeVisible({ timeout: 30_000 });
+    await expect(bar).toHaveAttribute('data-voice-status', 'speaking', { timeout: 10_000 });
+
+    // Nothing is pressed: the voice over it is the interruption.
+    await expect(main.getByText(second)).toBeVisible({ timeout: 30_000 });
+    await expect(main.getByText(`The follow-up answer ${marker}.`)).toBeVisible({
+      timeout: 30_000,
+    });
+    expect(recordings).toHaveLength(2);
+    expect(said.slice(0, 2)).toEqual([
+      `A long answer ${marker}.`,
+      `The follow-up answer ${marker}.`,
+    ]);
+    const session = await eve.knowledgeSession(marker);
+    expect((await eve.session(session.id)).messages).toHaveLength(2);
+  });
+
+  test('talking over an answer still being written stops it and asks next', async ({
+    page,
+    marker,
+  }) => {
+    test.setTimeout(90_000);
+    const first = `Start something long ${marker}`;
+    const second = `Actually this instead ${marker}`;
+    await eve.script(marker, [
+      { answer: 'never arrives', hold: { partial: `Working on it ${marker}` } },
+      { answer: `The instead answer ${marker}.` },
+    ]);
+    await answerVoiceRoutes(page, [first, second]);
+    await fakeMicrophone(page, [1, 12]);
+
+    await open(page, '/admin/ask');
+    const main = page.getByRole('main');
+    await main.getByRole('button', { name: 'Voice chat' }).click();
+    await expect(main.getByText(`Working on it ${marker}`)).toBeVisible({ timeout: 30_000 });
+
+    // The second thing said stops the first answer and is asked in its place.
+    await expect(main.getByText(`The instead answer ${marker}.`)).toBeVisible({
+      timeout: 45_000,
+    });
+    await expect(main.getByText('Stopped', { exact: true })).toBeVisible();
+    const session = await eve.knowledgeSession(marker);
+    const view = await eve.session(session.id);
+    expect(view.cancels).toHaveLength(1);
+    expect(view.messages).toHaveLength(2);
+  });
+
+  test('under an answer: read it aloud at a chosen speed, and copy it as markdown', async ({
+    page,
+    marker,
+  }) => {
+    const answer = `It was **shocked on Monday** ${marker}.\n\n- Left tub\n- Right tub`;
+    await eve.script(marker, [{ answer }]);
+    const { said, speeds } = await answerVoiceRoutes(page, 'unused', 20);
+    await page.addInitScript(() => {
+      const holder = window as unknown as { copied: string[] };
+      holder.copied = [];
+      Object.defineProperty(Clipboard.prototype, 'writeText', {
+        configurable: true,
+        value: async (text: string) => {
+          holder.copied.push(text);
+        },
+      });
+    });
+
+    // Typed, with voice chat off: no microphone is involved.
+    await open(page, '/admin/ask');
+    const main = page.getByRole('main');
+    await main.getByLabel('Your question').fill(`When was it shocked ${marker}?`);
+    await main.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(main.getByText(`shocked on Monday ${marker}`)).toBeVisible({ timeout: 30_000 });
+    const session = await eve.knowledgeSession(marker);
+    expect(session.messages[0]).not.toContain('will be read aloud');
+
+    const actions = main.getByTestId('reply-actions');
+    await actions.getByRole('button', { name: 'Copy as markdown' }).click();
+    await expect(actions.getByRole('button', { name: 'Copied' })).toBeVisible();
+    expect(await page.evaluate(() => (window as unknown as { copied: string[] }).copied)).toEqual([
+      answer,
+    ]);
+
+    await actions.getByRole('button', { name: 'Read aloud' }).click();
+    const stop = actions.getByRole('button', { name: 'Stop reading' });
+    await expect(stop).toBeVisible();
+    await expect
+      .poll(() => said)
+      .toEqual([`It was shocked on Monday ${marker}. Left tub. Right tub.`]);
+    expect(speeds).toEqual([1]);
+
+    // The speed sits beside it while it reads, and is used from the next thing said.
+    await actions.getByRole('button', { name: /Speech speed/ }).click();
+    await expect(actions.getByRole('button', { name: 'Speech speed: 1.25 times' })).toBeVisible();
+    await stop.click();
+    await expect(actions.getByRole('button', { name: 'Read aloud' })).toBeVisible();
+    await actions.getByRole('button', { name: 'Read aloud' }).click();
+    await expect.poll(() => speeds).toEqual([1, 1.25]);
   });
 });

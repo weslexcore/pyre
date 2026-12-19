@@ -50,6 +50,9 @@
 // private bucket (lib/knowledge/file-store) so the conversation can show
 // them again; the agent's audit hook records each file's name and path.
 //
+// A question asked in voice chat with spoken replies on says so — { voice: true }
+// — and the assistant is told to answer briefly, as speech (buildVoiceBlock).
+//
 // A question may say which suggestions it is about — { about: { suggestionIds } },
 // from "Chat about this" on a suggestion card. The pending ones the asker
 // decides are named to the assistant ahead of the question (scope.ts
@@ -80,6 +83,7 @@ import {
   buildAskMessage,
   buildQuoteBlock,
   buildSteerMessage,
+  buildVoiceBlock,
   knowledgeHeaders,
   knowledgeScopeFor,
   MAX_QUESTION_LENGTH,
@@ -280,6 +284,9 @@ export const POST: APIRoute = async ({ cookies, request }) => {
       steer ? undefined : await aboutBlock(db, gate.access, body.about),
       quotes.length > 0 ? buildQuoteBlock(quotes) : undefined,
       files.length > 0 ? buildFilesBlock(files) : undefined,
+      // Asked by voice, to be answered aloud: short and spoken (not for a steer,
+      // which joins an answer already being written).
+      !steer && body.voice === true ? buildVoiceBlock() : undefined,
     ]
       .filter(Boolean)
       .join('\n') || undefined;

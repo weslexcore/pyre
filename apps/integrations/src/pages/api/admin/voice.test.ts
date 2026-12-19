@@ -19,7 +19,7 @@ vi.mock('@/lib/db', () => ({ getDb: () => null }));
 vi.mock('@/lib/voice/server', () => ({
   voiceAvailable: () => available,
   transcribeTurn: (audio: Uint8Array) => transcribeTurn(audio),
-  speakText: (text: string) => speakText(text),
+  speakText: (text: string, speed: number) => speakText(text, speed),
 }));
 
 const { POST: transcribe } = await import('./voice-transcribe');
@@ -105,7 +105,15 @@ describe('voice-speak', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toBe('audio/mpeg');
     expect(new Uint8Array(await res.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3]));
-    expect(speakText).toHaveBeenCalledWith('Hello there.');
+    expect(speakText).toHaveBeenCalledWith('Hello there.', 1);
+  });
+
+  it('takes a speed, held to what the voice can do', async () => {
+    speakText.mockResolvedValue({ bytes: new Uint8Array([1]), mediaType: 'audio/mpeg' });
+    await call(speak, { text: 'Hello', speed: 1.5 });
+    await call(speak, { text: 'Hello', speed: 9 });
+    await call(speak, { text: 'Hello', speed: 'fast' });
+    expect(speakText.mock.calls.map((c) => c[1])).toEqual([1.5, 2, 1]);
   });
 
   it('needs text, of a size', async () => {

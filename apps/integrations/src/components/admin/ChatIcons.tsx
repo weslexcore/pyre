@@ -264,6 +264,24 @@ export function MicIcon({ className = 'h-4 w-4' }: IconProps) {
   );
 }
 
+/** A triangle pointing right: play, read this aloud. */
+export function PlayIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <path d="M5 3.25v9.5l7.5-4.75L5 3.25Z" />
+    </svg>
+  );
+}
+
+/** A microphone crossed out: the microphone is muted. */
+export function MicOffIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <path d="M6 6v2a2 2 0 0 0 3.2 1.6M10 7.25v-3.5a2 2 0 0 0-3.7-1.05M3.75 7.5V8a4.25 4.25 0 0 0 6.9 3.3M12.25 7.5V8c0 .5-.1 1-.25 1.4M8 12.25v2M5.75 14.25h4.5M2.25 2.25l11.5 11.5" />
+    </svg>
+  );
+}
+
 /** A loudspeaker with sound coming out: answers are said aloud. */
 export function SpeakerIcon({ className = 'h-4 w-4' }: IconProps) {
   return (

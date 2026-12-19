@@ -10,7 +10,11 @@
 // pump) become background instead of a turn that never ends.
 
 export interface TurnDetectorOptions {
-  /** This long above the threshold before it counts as talking: a click or a cough is not a turn. */
+  /**
+   * This much time above the threshold before it counts as talking: a click
+   * or a cough is not a turn. It need not be unbroken; a gap takes away half
+   * its own length.
+   */
   startMs: number;
   /** This long quiet after talking ends the turn. */
   endSilenceMs: number;
@@ -25,6 +29,17 @@ export interface TurnDetectorOptions {
   /** How slowly the background estimate rises, as a time constant. */
   floorRiseMs: number;
 }
+
+/**
+ * Talking over the assistant: what it takes to count as an interruption while
+ * the assistant's own voice is in the room. Louder and longer than a turn's
+ * start, so the echo of its voice, or a cough, does not cut it off.
+ */
+export const INTERRUPT_DETECTOR: Partial<TurnDetectorOptions> = {
+  startMs: 240,
+  ratio: 4,
+  minLevel: 0.04,
+};
 
 export const DEFAULT_TURN_DETECTOR: TurnDetectorOptions = {
   startMs: 120,
@@ -48,6 +63,11 @@ export interface TurnDetector {
   push(level: number, frameMs: number): TurnEvent | null;
   /** Whether a turn is open. */
   readonly talking: boolean;
+  /**
+   * Open a turn now, as one that already has `speechMs` of talking in it:
+   * for a turn somebody else noticed starting (talking over the assistant).
+   */
+  open(speechMs: number): void;
   /** Forget the open turn, keeping what was learned about the room. */
   reset(): void;
 }
@@ -83,6 +103,13 @@ export function createTurnDetector(overrides: Partial<TurnDetectorOptions> = {})
       talking = false;
       loudRun = 0;
     },
+    open(ms) {
+      talking = true;
+      loudRun = 0;
+      turnMs = ms;
+      speechMs = ms;
+      quietRun = 0;
+    },
     push(level, frameMs) {
       const threshold = Math.max(options.minLevel, floor * options.ratio);
       floor +=
@@ -91,7 +118,9 @@ export function createTurnDetector(overrides: Partial<TurnDetectorOptions> = {})
           : (level - floor) * Math.min(1, frameMs / options.floorRiseMs);
 
       if (!talking) {
-        loudRun = level >= threshold ? loudRun + frameMs : 0;
+        // Quiet drains the count at half speed rather than emptying it:
+        // speech dips between syllables, and a click still falls short.
+        loudRun = level >= threshold ? loudRun + frameMs : Math.max(0, loudRun - frameMs / 2);
         if (loudRun < options.startMs) return null;
         talking = true;
         turnMs = loudRun;

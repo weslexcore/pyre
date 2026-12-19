@@ -365,6 +365,25 @@ export function buildQuoteBlock(quotes: readonly string[]): string {
   );
 }
 
+/**
+ * The block that tells the assistant this question was spoken and its answer
+ * will be read aloud (voice chat with spoken replies on): say it, do not
+ * write it. It sits outside <staff-question>, like the other blocks, and
+ * speaks for this message only, so a typed follow-up gets a written answer.
+ */
+export function buildVoiceBlock(): string {
+  return (
+    'The staff member is talking with you by voice, and this answer will be read aloud to them. ' +
+    'For this message, answer the way you would say it to a colleague across the room: the point first, ' +
+    'in one to three short sentences of plain words. No headings, lists, tables or code, and nothing that only ' +
+    'makes sense on a page. Leave out detail they did not ask for; if there is more worth having ' +
+    '(the full steps, the other items), say so in a few words and let them ask. When the honest answer is ' +
+    'long, give the gist and how much more there is rather than all of it. You may end with one link to the ' +
+    'main document you used: it is shown on screen and not read out. Still look things up as you normally would; ' +
+    'only the answer is shorter.'
+  );
+}
+
 export interface AboutSuggestion {
   id: string;
   /** Its kind as the dashboard names it ("New task", "SOP edit"). */

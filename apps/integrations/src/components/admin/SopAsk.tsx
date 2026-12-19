@@ -95,10 +95,11 @@ import {
   suggestionIdsIn,
 } from '@/lib/pyre-agent/types';
 import type { SuggestionResultLink, SuggestionView } from '@/lib/suggestions/types';
+import { isStopPhrase } from '@/lib/voice/commands';
 import { AgentActions } from './AgentActions';
 import { AgentSuggestions, type ConversationSuggestions, NO_SUGGESTIONS } from './AgentSuggestions';
 import { AskHistory } from './AskHistory';
-import { AskTrail } from './AskTrail';
+import { AskTrail, liveActivityLabel } from './AskTrail';
 import { AttachButton, PendingFiles, SentFiles, type ShownFile, useChatFiles } from './ChatFiles';
 import {
   CheckIcon,
@@ -131,7 +132,17 @@ import { SopMarkdown } from './SopMarkdown';
 import { SopPeekModal } from './SopPeekModal';
 import { useDrawerSwipe } from './useDrawerSwipe';
 import { useVoiceChat } from './useVoiceChat';
-import { readSpokenReplies, VoiceBar, VoiceButton, writeSpokenReplies } from './VoiceChat';
+import {
+  type HeardAudio,
+  HeardClipPlayer,
+  ReplyActions,
+  readSpeechSpeed,
+  readSpokenReplies,
+  VoiceBar,
+  VoiceButton,
+  writeSpeechSpeed,
+  writeSpokenReplies,
+} from './VoiceChat';
 
 interface Turn {
   id: string;
@@ -169,6 +180,8 @@ interface Turn {
   sentBy?: string;
   /** Its ids: their cards are drawn under this turn until a later one revises them. */
   aboutIds?: string[];
+  /** The recording it was written down from, when it was spoken (voice chat); this visit only. */
+  heard?: HeardAudio;
 }
 
 interface AskSession {
@@ -1137,7 +1150,7 @@ export function SopAsk({
   );
 
   const ask = useCallback(
-    async (raw: string): Promise<TurnOutcome | null> => {
+    async (raw: string, heard?: HeardAudio): Promise<TurnOutcome | null> => {
       const text = raw.trim();
       if (!text || busy || openingSessionId) return null;
       setBusy(true);
@@ -1176,6 +1189,7 @@ export function SopAsk({
               }
             : {}),
           ...(sharingRef.current?.role === 'collaborator' ? { sentBy: sharingRef.current.me } : {}),
+          ...(heard ? { heard } : {}),
           answer: '',
           live: '',
           trail: [],
@@ -1200,6 +1214,8 @@ export function SopAsk({
             ...(sentAbout ? { about: { suggestionIds: sentAbout.suggestionIds } } : {}),
             ...(sentQuotes.length > 0 ? { quotes: sentQuotes } : {}),
             ...(sentFiles.length > 0 ? { files: sentFiles } : {}),
+            // The answer will be said aloud: it is asked for short and spoken.
+            ...(speaksRepliesRef.current ? { voice: true } : {}),
             ...(prior
               ? {
                   session: {
@@ -1438,26 +1454,72 @@ export function SopAsk({
   // typed question would be — queued when an answer is being written — and,
   // unless the person chose text only, each answer asked for this visit is
   // said aloud once it is finished. A draft in the composer is left alone.
+  // A spoken question keeps its recording for the visit, playable under it.
+  // While the assistant works, the voice strip names what it is doing (the
+  // trail's own words) and, with spoken replies on, says each new step.
+  // Talking over the assistant interrupts it: the talking stops at once, and
+  // an answer still being written is stopped so that what was said is asked
+  // next. "Stop" or "never mind" said over it only stops it.
   const [spokenReplies, setSpokenReplies] = useState(true);
   useEffect(() => setSpokenReplies(readSpokenReplies()), []);
+  const [speechSpeed, setSpeechSpeedState] = useState(1);
+  useEffect(() => setSpeechSpeedState(readSpeechSpeed()), []);
+  const setSpeechSpeed = (speed: number) => {
+    setSpeechSpeedState(speed);
+    writeSpeechSpeed(speed);
+  };
+  /** The assistant has begun its answer: the wait, and its cue, are over. */
+  const [answerBegun, setAnswerBegun] = useState(false);
+  /** The answer being said aloud, by its turn. */
+  const [readingTurnId, setReadingTurnId] = useState<string | null>(null);
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const questionRef = useRef(question);
   questionRef.current = question;
+  /** An answer was stopped by talking over it: the queue Stop paused carries straight on. */
+  const interrupted = useRef(false);
+  useEffect(() => {
+    if (busy || !interrupted.current) return;
+    interrupted.current = false;
+    if (queuePaused === 'stopped') setQueuePaused(null);
+  }, [busy, queuePaused]);
+  const clipUrls = useRef<string[]>([]);
+  useEffect(
+    () => () => {
+      for (const url of clipUrls.current) URL.revokeObjectURL(url);
+    },
+    []
+  );
   const voice = useVoiceChat({
     hold: busy || openingSessionId !== null,
+    cue: spokenReplies && !answerBegun,
+    speed: speechSpeed,
     onError: setVoiceError,
-    onHeard: (heard) => {
+    onHeard: (heard, clip) => {
       const text = heard.slice(0, MAX_QUESTION_LENGTH);
       const draft = questionRef.current;
       setVoiceError(null);
-      if (busyRef.current) enqueue(text);
-      else void ask(text);
+      if (clip.interrupted && isStopPhrase(text)) {
+        if (busyRef.current) void stop();
+        return;
+      }
+      if (busyRef.current) {
+        // Said over an answer being written: it goes next, and that answer makes way.
+        enqueue(text);
+        if (clip.interrupted) {
+          interrupted.current = true;
+          void stop();
+        }
+      } else {
+        const url = URL.createObjectURL(clip.audio);
+        clipUrls.current.push(url);
+        void ask(text, { url, seconds: clip.seconds });
+      }
       // Asking clears the composer, and the draft in it is not what was said.
       if (draft) setQuestion(draft);
     },
   });
   const voiceOn = voice.status !== 'off';
-  const { stop: stopVoice, speak: speakAnswer, stopSpeaking } = voice;
+  const { stop: stopVoice, speak: speakAnswer, stopSpeaking, say } = voice;
   const toggleVoice = () => {
     setVoiceError(null);
     if (voiceOn) stopVoice();
@@ -1466,6 +1528,17 @@ export function SopAsk({
   useEffect(() => {
     if (!active) stopVoice();
   }, [active, stopVoice]);
+  /** Say one answer, marking it as the one being said until it ends or is stopped. */
+  const readAloud = useCallback(
+    (turnId: string, answer: string) => {
+      setVoiceError(null);
+      setReadingTurnId(turnId);
+      void speakAnswer(answer).finally(() =>
+        setReadingTurnId((current) => (current === turnId ? null : current))
+      );
+    },
+    [speakAnswer]
+  );
   const turnsRef = useRef(turns);
   turnsRef.current = turns;
   const speaksReplies = voiceOn && spokenReplies;
@@ -1478,9 +1551,21 @@ export function SopAsk({
     if (!finished || !speaksRepliesRef.current) return;
     const last = turnsRef.current[turnsRef.current.length - 1];
     if (last && isLocalId(last.id) && last.status === 'done' && !last.stopped && last.answer) {
-      void speakAnswer(last.answer);
+      readAloud(last.id, last.answer);
     }
-  }, [busy, speakAnswer]);
+  }, [busy, readAloud]);
+
+  // What the assistant is doing right now, in the trail's words, while it works.
+  const lastTurn = turns[turns.length - 1];
+  const working =
+    busy && lastTurn && (lastTurn.status === 'pending' || lastTurn.status === 'streaming');
+  const activity = working ? liveActivityLabel(lastTurn.trail) : null;
+  const begun = !!working && (lastTurn.live !== '' || lastTurn.answer !== '');
+  useEffect(() => setAnswerBegun(begun), [begun]);
+  // Each new step is said once ("Searching the web"); plain thinking has the cue.
+  useEffect(() => {
+    if (activity && activity !== 'Thinking' && speaksRepliesRef.current) say(activity);
+  }, [activity, say]);
 
   const confirmLeavingQueue = useCallback((): boolean => {
     if (!queueRef.current.some((m) => isLocalId(m.id))) return true;
@@ -2415,6 +2500,7 @@ export function SopAsk({
                           >
                             {turn.question}
                           </p>
+                          {turn.heard && <HeardClipPlayer clip={turn.heard} />}
                         </>
                       )}
                       {(turn.steers ?? []).map((steer, i) => (
@@ -2493,6 +2579,16 @@ export function SopAsk({
                           <p className="mt-2 font-mono text-[10px] uppercase tracking-wide text-white/45">
                             Stopped
                           </p>
+                        )}
+                        {turn.status === 'done' && turn.answer && (
+                          <ReplyActions
+                            markdown={turn.answer}
+                            reading={voice.speaking && readingTurnId === turn.id}
+                            speed={speechSpeed}
+                            onRead={() => readAloud(turn.id, turn.answer)}
+                            onStop={stopSpeaking}
+                            onSpeedChange={setSpeechSpeed}
+                          />
                         )}
                         {(draftsByTurn.get(turn.id) ?? []).map((week) => (
                           <ScheduleDraftWatch
@@ -2711,8 +2807,13 @@ export function SopAsk({
             )}
             <VoiceBar
               status={voice.status}
+              activity={activity}
               spoken={spokenReplies}
-              meterRef={voice.meterRef}
+              muted={voice.muted}
+              onMutedChange={voice.setMuted}
+              speed={speechSpeed}
+              onSpeedChange={setSpeechSpeed}
+              waveRef={voice.waveRef}
               onSpokenChange={(spoken) => {
                 setSpokenReplies(spoken);
                 writeSpokenReplies(spoken);

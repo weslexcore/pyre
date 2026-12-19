@@ -14,5 +14,17 @@ export const MAX_UTTERANCE_MS = 45_000;
  */
 export const MAX_AUDIO_BASE64_LENGTH = 2_200_000;
 
+/** How fast answers are said, as a multiple of the voice's own pace: the choices, and the bounds the route holds to. */
+export const SPEECH_SPEEDS = [1, 1.25, 1.5, 2, 0.75] as const;
+export const MIN_SPEECH_SPEED = 0.5;
+export const MAX_SPEECH_SPEED = 2;
+
+/** A speed from anywhere (storage, a request) as one the voice can take; 1 when it is not a number. */
+export function clampSpeechSpeed(value: unknown): number {
+  const speed = typeof value === 'number' ? value : Number.NaN;
+  if (!Number.isFinite(speed)) return 1;
+  return Math.min(MAX_SPEECH_SPEED, Math.max(MIN_SPEECH_SPEED, speed));
+}
+
 /** One request's worth of text to say aloud. */
 export const MAX_SPEECH_TEXT = 1_200;

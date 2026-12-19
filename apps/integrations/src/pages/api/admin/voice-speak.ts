@@ -3,13 +3,14 @@
 // a time (lib/voice/speakable) so the voice starts before the whole of it is
 // ready.
 //
-//   POST { text }  → the audio (audio/mpeg)
+//   POST { text, speed? }  → the audio (audio/mpeg); speed is a multiple of
+//                            the voice's own pace, held to 0.5–2
 //
 // Gated on the Pyre Agent page grant, like the chat.
 
 import type { APIRoute } from 'astro';
 import { gateMutation, json, readJsonBody } from '@/lib/http/route';
-import { MAX_SPEECH_TEXT } from '@/lib/voice/limits';
+import { clampSpeechSpeed, MAX_SPEECH_TEXT } from '@/lib/voice/limits';
 import { speakText, voiceAvailable } from '@/lib/voice/server';
 
 export const prerender = false;
@@ -29,7 +30,7 @@ export const POST: APIRoute = async ({ cookies, request }) => {
   if (text.length > MAX_SPEECH_TEXT) return json({ error: 'text is too long' }, 413);
 
   try {
-    const spoken = await speakText(text);
+    const spoken = await speakText(text, clampSpeechSpeed(body.speed ?? 1));
     if (!spoken) return json({ error: 'Voice chat is not set up here' }, 503);
     return new Response(spoken.bytes as BodyInit, {
       headers: { 'Content-Type': spoken.mediaType, 'Cache-Control': 'no-store' },

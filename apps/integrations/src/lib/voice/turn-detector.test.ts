@@ -1,7 +1,12 @@
 // Turn detection from made-up microphone levels: 20 ms frames, quiet at 0.002
 // and talking at 0.1 unless a test says otherwise.
 import { describe, expect, it } from 'vitest';
-import { createTurnDetector, frameLevel, type TurnEvent } from './turn-detector';
+import {
+  createTurnDetector,
+  frameLevel,
+  INTERRUPT_DETECTOR,
+  type TurnEvent,
+} from './turn-detector';
 
 const FRAME_MS = 20;
 const QUIET = 0.002;
@@ -81,6 +86,40 @@ describe('createTurnDetector', () => {
     detector.reset();
     expect(detector.talking).toBe(false);
     expect(feed(detector, QUIET, 2000)).toEqual([]);
+  });
+});
+
+describe('talking over the assistant', () => {
+  it('takes a clear voice for an interruption, and not a quieter echo or a cough', () => {
+    const detector = createTurnDetector(INTERRUPT_DETECTOR);
+    // The assistant's own voice coming back through the microphone, faintly.
+    expect(feed(detector, 0.02, 5000)).toEqual([]);
+    // A cough: loud, but over at once.
+    expect(feed(detector, 0.3, 200)).toEqual([]);
+    expect(feed(detector, 0.02, 500)).toEqual([]);
+    // Somebody talking.
+    expect(feed(detector, 0.3, 1000)).toEqual([['start', 240]]);
+  });
+
+  it('hears speech through the dips between syllables', () => {
+    const detector = createTurnDetector(INTERRUPT_DETECTOR);
+    feed(detector, 0.02, 2000);
+    // 120 ms of voice, 80 ms of nearly nothing, over and over.
+    const events: TurnEvent[] = [];
+    for (let i = 0; i < 6 && events.length === 0; i++) {
+      events.push(...feed(detector, 0.3, 120).map(([event]) => event));
+      events.push(...feed(detector, 0.01, 80).map(([event]) => event));
+    }
+    expect(events).toEqual(['start']);
+  });
+
+  it('carries on as a turn opened by the interruption, ending on the pause', () => {
+    const detector = createTurnDetector();
+    feed(detector, QUIET, 500);
+    detector.open(300);
+    expect(detector.talking).toBe(true);
+    expect(feed(detector, TALK, 400)).toEqual([]);
+    expect(feed(detector, QUIET, 1000)).toEqual([['end', 900]]);
   });
 });
 
