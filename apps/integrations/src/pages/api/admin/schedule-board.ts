@@ -38,6 +38,7 @@ import {
   type TimeOffRow,
 } from '@/lib/db';
 import { dbError, json } from '@/lib/http/route';
+import { orderAssignments } from '@/lib/schedule/assignment-order';
 import { loadScheduleEventDates } from '@/lib/schedule/core-hours';
 import { loadPayRules } from '@/lib/schedule/pay-rules';
 import { getScheduleSettings, type ScheduleSettings } from '@/lib/schedule/settings';
@@ -260,9 +261,7 @@ export const GET: APIRoute = async ({ cookies, url }) => {
   const none = Promise.resolve({ data: null, error: null });
 
   let assignmentsQuery =
-    shifts.length > 0
-      ? db.from('shift_assignments').select('*').in('shift_id', shiftIds).order('starts_at')
-      : null;
+    shifts.length > 0 ? db.from('shift_assignments').select('*').in('shift_id', shiftIds) : null;
   if (assignmentsQuery && !includeDrafts) {
     assignmentsQuery = assignmentsQuery.eq('is_draft', false);
   }
@@ -375,6 +374,11 @@ export const GET: APIRoute = async ({ cookies, url }) => {
   const byShift = new Map(shifts.map((s) => [s.id, s]));
   for (const assignment of (assignmentsRes.data ?? []) as ShiftAssignmentRow[]) {
     byShift.get(assignment.shift_id)?.assignments.push(assignment);
+  }
+  // A fixed order for each shift's people, so an edit never moves a name.
+  const staffNames = new Map(staff.map((s) => [s.id, s.display_name]));
+  for (const shift of shifts) {
+    shift.assignments = orderAssignments(shift.assignments, (id) => staffNames.get(id) ?? '');
   }
 
   const shiftRequests = (requestsRes.data ?? []) as ShiftRequestRow[];
