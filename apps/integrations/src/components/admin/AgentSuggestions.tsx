@@ -11,10 +11,10 @@ import type { PeopleNames } from '@/lib/sops/names';
 import { personName } from '@/lib/sops/names';
 import {
   currentPayload,
-  describeSuggestion,
   type SuggestionKind,
   type SuggestionResultLink,
   type SuggestionView,
+  suggestionTitle,
 } from '@/lib/suggestions/types';
 import { groupForReview } from './suggestions/grouping';
 import { InventoryBatch } from './suggestions/InventoryBatch';
@@ -63,7 +63,7 @@ function WaitingCard({
       <div className="flex flex-wrap items-center gap-2">
         <KindBadge kind={suggestion.kind} />
         <span className="min-w-0 flex-1 text-xs text-white/80">
-          {describeSuggestion(suggestion.kind, payload)}
+          {suggestionTitle(suggestion.kind, payload)}
         </span>
       </div>
       {suggestion.rationale && (

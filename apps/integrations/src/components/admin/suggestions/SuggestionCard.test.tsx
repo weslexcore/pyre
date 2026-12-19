@@ -95,7 +95,9 @@ describe('SuggestionCard', () => {
       <SuggestionCard suggestion={suggestion({})} names={{}} onChange={noop} collapsible />
     );
     expect(html).toContain('aria-expanded="false"');
-    expect(html).toContain('New task: Replace left tub filter');
+    // The chip says the kind; the line beside it is just the title.
+    expect(html).toContain('>Replace left tub filter<');
+    expect(html).not.toContain('New task: Replace left tub filter');
     expect(html).toContain('Review');
     // The editor isn't drawn until it is opened.
     expect(html).not.toContain('value="Replace left tub filter"');

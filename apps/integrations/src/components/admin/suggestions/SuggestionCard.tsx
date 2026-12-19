@@ -26,6 +26,7 @@ import {
   type SuggestionKind,
   type SuggestionResultLink,
   type SuggestionView,
+  suggestionTitle,
 } from '@/lib/suggestions/types';
 import { CheckIcon, ChevronDownIcon, ChevronUpIcon, CloseIcon, SpeechIcon } from '../ChatIcons';
 import { buttonClass } from '../ShiftNoteComposer';
@@ -176,7 +177,7 @@ export function SuggestionCard({
       <div className="flex flex-wrap items-center gap-2 px-1 py-1 font-mono text-[10px] text-white/40">
         <KindBadge kind={kind} payload={suggestion.applied_payload ?? saved} />
         <span className="min-w-0 truncate text-white/60">
-          {describeSuggestion(kind, suggestion.applied_payload ?? saved)}
+          {suggestionTitle(kind, suggestion.applied_payload ?? saved)}
         </span>
         {suggestion.status === 'approved' ? (
           <span>
@@ -225,7 +226,7 @@ export function SuggestionCard({
           <SparkleIcon className="shrink-0 text-[var(--pyre-gold)]" />
           <KindBadge kind={kind} payload={draft ?? saved} />
           <span className="min-w-0 flex-1 truncate text-xs text-white/80">
-            {describeSuggestion(kind, draft ?? saved)}
+            {suggestionTitle(kind, draft ?? saved)}
           </span>
           {(dirty || suggestion.edited_by) && (
             <span className="hidden shrink-0 font-mono text-[10px] text-white/40 sm:inline">
