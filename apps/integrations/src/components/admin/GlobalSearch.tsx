@@ -37,6 +37,7 @@ import type { BoardRow } from '@/lib/db';
 import type { SearchPage } from './adminTools';
 import { Marked } from './Marked';
 import { SearchTaskCreate } from './SearchTaskCreate';
+import { ToolIcon } from './ToolIcon';
 import { type SheetSwipeOptions, useSheetSwipe } from './useSheetSwipe';
 
 // Quick actions are rendered above these, without a heading.
@@ -115,13 +116,14 @@ function AskRow({
       aria-selected={active}
       onMouseEnter={() => onSelect(index)}
       onClick={onOpen}
-      className={`mb-2 flex items-baseline gap-2 rounded border px-3 py-2.5 transition-colors ${
+      className={`mb-2 flex items-center gap-3 rounded border px-3 py-2.5 transition-colors ${
         active
           ? 'border-[var(--pyre-gold)] bg-[var(--pyre-gold)]/20'
           : 'border-[var(--pyre-gold)]/50 bg-[var(--pyre-gold)]/10 hover:border-[var(--pyre-gold)]'
       }`}
     >
-      <span className="text-sm font-semibold text-[var(--pyre-gold)]">{item.title}</span>
+      <ToolIcon href={item.href} className="h-4 w-4 shrink-0 text-[var(--pyre-gold)]" />
+      <span className="min-w-0 text-sm font-semibold text-[var(--pyre-gold)]">{item.title}</span>
       <span className="ml-auto shrink-0 font-mono text-[10px] uppercase tracking-wide text-[var(--pyre-gold)]/70">
         {item.hint} →
       </span>
@@ -218,32 +220,38 @@ export function SearchResults({
                       aria-selected={active}
                       onMouseEnter={() => onSelect(index)}
                       onClick={onOpen}
-                      className={`block rounded px-2 py-2 transition-colors ${
+                      className={`flex items-start gap-3 rounded px-2 py-2 transition-colors ${
                         active ? 'bg-white/10' : 'hover:bg-white/5'
                       }`}
                     >
-                      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                        <span
-                          className={`text-sm font-semibold ${
-                            active ? 'text-white' : 'text-[var(--pyre-creme)]'
-                          }`}
-                        >
-                          {group === 'entries' || group === 'notes' || group === 'ask' ? (
-                            item.title
-                          ) : (
-                            <Marked text={item.title} term={term} />
-                          )}
-                        </span>
-                        <span className="font-mono text-[10px] uppercase tracking-wide text-white/40">
-                          {item.hint}
-                          {item.meta ? ` · ${item.meta}` : ''}
-                        </span>
+                      <ToolIcon
+                        href={item.href}
+                        className="mt-0.5 h-4 w-4 shrink-0 text-[var(--pyre-gold)]"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                          <span
+                            className={`text-sm font-semibold ${
+                              active ? 'text-white' : 'text-[var(--pyre-creme)]'
+                            }`}
+                          >
+                            {group === 'entries' || group === 'notes' || group === 'ask' ? (
+                              item.title
+                            ) : (
+                              <Marked text={item.title} term={term} />
+                            )}
+                          </span>
+                          <span className="font-mono text-[10px] uppercase tracking-wide text-white/40">
+                            {item.hint}
+                            {item.meta ? ` · ${item.meta}` : ''}
+                          </span>
+                        </div>
+                        {item.snippet && (
+                          <p className="mt-0.5 line-clamp-2 text-xs text-white/60">
+                            <Marked text={item.snippet} term={term} />
+                          </p>
+                        )}
                       </div>
-                      {item.snippet && (
-                        <p className="mt-0.5 line-clamp-2 text-xs text-white/60">
-                          <Marked text={item.snippet} term={term} />
-                        </p>
-                      )}
                     </a>
                   </li>
                 );

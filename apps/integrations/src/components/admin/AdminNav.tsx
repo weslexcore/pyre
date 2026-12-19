@@ -4,6 +4,7 @@ import { useDismiss } from '@/lib/client/useDismiss';
 import { HEADER_PANEL_EXIT_MS, usePresence } from '@/lib/client/usePresence';
 import { ACCOUNT_HREF, ADMIN_TOOL_SECTIONS, type AdminTool, STAFF_PAGES } from './adminTools';
 import { StaffAvatar } from './StaffAvatar';
+import { ToolIcon } from './ToolIcon';
 
 interface AdminNavProps {
   currentPath: string;
@@ -188,15 +189,21 @@ export function AdminNav({
                         // before the click completes.
                         data-astro-prefetch="tap"
                         aria-current={isActive(currentPath, item.href) ? 'page' : undefined}
-                        className={`block rounded py-3 font-mono text-sm font-bold uppercase tracking-wide transition-colors md:px-2 md:py-2 md:text-xs md:hover:bg-white/10 ${
+                        className={`flex items-center gap-3 rounded py-3 font-mono text-sm font-bold uppercase tracking-wide transition-colors md:px-2 md:py-2 md:text-xs md:hover:bg-white/10 ${
                           isActive(currentPath, item.href)
                             ? 'text-[var(--pyre-red)]'
                             : 'text-[var(--pyre-creme)] hover:text-white'
                         }`}
                       >
-                        {item.label}
+                        <ToolIcon
+                          href={item.href}
+                          className={`h-5 w-5 shrink-0 md:h-4 md:w-4 ${
+                            isActive(currentPath, item.href) ? '' : 'text-[var(--pyre-gold)]'
+                          }`}
+                        />
+                        <span className="min-w-0">{item.label}</span>
                         {(badges[item.href] ?? 0) > 0 && (
-                          <span className="ml-2 rounded-full bg-[var(--pyre-gold)]/20 px-1.5 py-0.5 text-[10px] text-[var(--pyre-gold)]">
+                          <span className="rounded-full bg-[var(--pyre-gold)]/20 px-1.5 py-0.5 text-[10px] text-[var(--pyre-gold)]">
                             {badges[item.href]}
                           </span>
                         )}

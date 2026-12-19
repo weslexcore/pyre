@@ -1,10 +1,14 @@
-// The line icon for each admin tool, shown beside its title on the dashboard.
+// The line icon for each admin tool, shown beside its title on the dashboard
+// in the nav menu (which also lists Home and the pages every staff member has),
+// and beside the global search's results.
 // Kept apart from adminTools.ts, which server code imports for access checks.
 // A new tool needs an entry here: ToolIcon.test.ts fails without one.
 import {
   ASK_HREF,
   BOARDS_HREF,
   BUSINESS_TOOL,
+  MESSAGES_HREF,
+  NOTIFICATIONS_HREF,
   SETTINGS_TOOL,
   SHIFT_NOTES_HREF,
   SUGGESTIONS_HREF,
@@ -14,6 +18,14 @@ import { FlameIcon } from './ChatIcons';
 
 /** Path data on a 24x24 grid, by tool href. Pyre Agent uses its launcher's flame instead. */
 const TOOL_ICON_PATHS: Record<string, string> = {
+  // A house.
+  '/admin': 'M4 10.5L12 4l8 6.5V19a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-8.5ZM9.5 20v-6h5v6',
+  // A speech bubble.
+  [MESSAGES_HREF]:
+    'M5 4.5h14a1 1 0 0 1 1 1V15a1 1 0 0 1-1 1h-7l-4.5 4v-4H5a1 1 0 0 1-1-1V5.5a1 1 0 0 1 1-1ZM8 8.5h8M8 12h5',
+  // A bell.
+  [NOTIFICATIONS_HREF]:
+    'M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15L6 16.5ZM10 20.5a2.1 2.1 0 0 0 4 0',
   // A person with a check: guests checking in.
   '/admin/guests':
     'M15 20v-1.5a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4V20M8.5 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM16 11l2 2 4-4',
@@ -78,11 +90,27 @@ export function hasToolIcon(href: string): boolean {
   return href === ASK_HREF || href in TOOL_ICON_PATHS;
 }
 
-/** Decorative: the tool's title always sits next to it. */
+/**
+ * The tool a link belongs to, so anything under a tool (a sub-page, a board, a
+ * task's #card link, a note's ?q= link) wears that tool's icon. Never falls
+ * back to Home, which is the parent of everything.
+ */
+export function toolIconHref(href: string): string | null {
+  let path = href.split(/[?#]/)[0];
+  if (path === '/admin') return path;
+  while (path.startsWith('/admin/')) {
+    if (hasToolIcon(path)) return path;
+    path = path.slice(0, path.lastIndexOf('/'));
+  }
+  return null;
+}
+
+/** Decorative: a title always sits next to it. */
 export function ToolIcon({ href, className = 'h-5 w-5' }: { href: string; className?: string }) {
-  if (href === ASK_HREF) return <FlameIcon className={className} />;
-  const path = TOOL_ICON_PATHS[href];
-  if (!path) return null;
+  const tool = toolIconHref(href);
+  if (!tool) return null;
+  if (tool === ASK_HREF) return <FlameIcon className={className} />;
+  const path = TOOL_ICON_PATHS[tool];
   return (
     <svg
       viewBox="0 0 24 24"
