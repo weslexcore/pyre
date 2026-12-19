@@ -44,7 +44,7 @@ import type {
   StipendOverrideRow,
   TimeOffRow,
 } from '@/lib/db';
-import { firstNameOf } from '@/lib/staff/name';
+import { shortNameOf } from '@/lib/staff/name';
 
 interface BoardData {
   staff: StaffRow[];
@@ -479,7 +479,7 @@ export function ScheduleHours() {
                   {byPeriod && <th className="whitespace-nowrap py-2 pr-3 text-center">Paid</th>}
                   {staffColumns.map((s) => (
                     <th key={s.id} className="whitespace-nowrap py-2 pr-3 text-right">
-                      {firstNameOf(s)}
+                      {shortNameOf(s)}
                       {s.is_founder && <span title="Founder"> ✦</span>}
                     </th>
                   ))}
@@ -692,7 +692,7 @@ function StipendsPanel({
   const [ovHours, setOvHours] = useState('');
   const [ovNote, setOvNote] = useState('');
 
-  const nameById = useMemo(() => new Map(staff.map((s) => [s.id, firstNameOf(s)])), [staff]);
+  const nameById = useMemo(() => new Map(staff.map((s) => [s.id, shortNameOf(s)])), [staff]);
   const stipendById = useMemo(() => new Map(stipends.map((s) => [s.id, s])), [stipends]);
 
   const call = async (method: string, body?: unknown, query = ''): Promise<boolean> => {

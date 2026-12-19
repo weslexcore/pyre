@@ -22,7 +22,7 @@ import {
 } from '@pyre/schedule-core';
 import { IconTip } from '@/components/admin/IconTip';
 import type { StaffRow } from '@/lib/db';
-import { firstNameOf } from '@/lib/staff/name';
+import { shortNameOf } from '@/lib/staff/name';
 
 const chipClass =
   'rounded border border-[var(--pyre-sage)]/40 bg-[var(--pyre-sage)]/10 px-1.5 py-0.5 font-mono text-[10px] text-[var(--pyre-sage)]';
@@ -127,7 +127,7 @@ export function OffShiftDuties({
   ];
   if (keys.length === 0) return null;
 
-  const nameOf = (id: string) => firstNameOf(staff.find((s) => s.id === id)) ?? 'Someone';
+  const nameOf = (id: string) => shortNameOf(staff.find((s) => s.id === id)) ?? 'Someone';
 
   return (
     <div className="mt-2 rounded border border-white/10 bg-white/[0.02] px-2 py-1.5">
@@ -200,7 +200,7 @@ export function OffShiftDuties({
                   </option>
                   {candidates.map((s) => (
                     <option key={s.id} value={s.id}>
-                      {firstNameOf(s)}
+                      {shortNameOf(s)}
                     </option>
                   ))}
                 </select>

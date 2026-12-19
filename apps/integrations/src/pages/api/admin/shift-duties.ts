@@ -36,7 +36,7 @@ import {
   normalizeDutyOrder,
   normalizeDutyPatch,
 } from '@/lib/schedule/duty-validate';
-import { firstNameOf } from '@/lib/staff/name';
+import { shortNameOf, withShortNames } from '@/lib/staff/name';
 
 type Db = NonNullable<ReturnType<typeof getDb>>;
 
@@ -124,9 +124,9 @@ export const GET: APIRoute = async ({ cookies }) => {
       uses[d.key] = counts[i];
     });
     sops = (sopRes.data ?? []) as typeof sops;
-    staff = ((staffRes.data ?? []) as StaffRow[]).map((s) => ({
+    staff = withShortNames((staffRes.data ?? []) as StaffRow[]).map((s) => ({
       id: s.id,
-      display_name: firstNameOf(s),
+      display_name: shortNameOf(s),
       active: s.active,
     }));
   }

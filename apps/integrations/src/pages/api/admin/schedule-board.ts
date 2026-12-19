@@ -43,6 +43,7 @@ import { loadScheduleEventDates } from '@/lib/schedule/core-hours';
 import { loadPayRules } from '@/lib/schedule/pay-rules';
 import { getScheduleSettings, type ScheduleSettings } from '@/lib/schedule/settings';
 import { loadSwapCandidates, type SwapCandidate } from '@/lib/schedule/swap';
+import { withShortNames } from '@/lib/staff/name';
 
 export const prerender = false;
 
@@ -248,7 +249,7 @@ export const GET: APIRoute = async ({ cookies, url }) => {
   const shiftIds = shifts.map((s) => s.id);
 
   const email = (gate.user.email ?? '').toLowerCase();
-  const staff = (staffRes.data ?? []) as StaffRow[];
+  const staff = withShortNames((staffRes.data ?? []) as StaffRow[]);
   const selfStaffId = email
     ? (staff.find((s) => (s.email ?? '').toLowerCase() === email)?.id ?? null)
     : null;

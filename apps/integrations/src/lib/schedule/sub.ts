@@ -11,9 +11,13 @@ import type { ShiftAssignmentRow, ShiftRow, StaffRow, SubRequestRow } from '@/li
 import { sendToEach } from '@/lib/email/send-each';
 import { adminEmails } from '@/lib/notifications/recipients';
 import { notifySubEvent } from '@/lib/notifications/schedule';
-import { type ChangeActor, describeShift, logScheduleChange } from '@/lib/schedule/change-log';
+import {
+  type ChangeActor,
+  describeShift,
+  logScheduleChange,
+  staffNameOf,
+} from '@/lib/schedule/change-log';
 import { loadDutyCatalog, loadDutyTraining } from '@/lib/schedule/duties';
-import { firstNameOf } from '@/lib/staff/name';
 
 /** "Thursday, August 14" from YYYY-MM-DD (dates are already ET wall-clock). */
 export const formatDateLabel = (date: string): string =>
@@ -85,7 +89,7 @@ export async function claimSubRequest(
   if (sub.status === 'claimed') {
     return {
       outcome: 'already-claimed',
-      byName: firstNameOf(await staffRow(db, sub.claimed_by_staff_id)) ?? null,
+      byName: sub.claimed_by_staff_id ? await staffNameOf(db, sub.claimed_by_staff_id) : null,
     };
   }
   if (sub.requester_staff_id === claimerId) return { outcome: 'own-request' };
@@ -144,11 +148,10 @@ export async function claimSubRequest(
       .select('claimed_by_staff_id')
       .eq('id', subRequestId)
       .maybeSingle();
+    const winnerId = (lost?.claimed_by_staff_id as string | null) ?? null;
     return {
       outcome: 'already-claimed',
-      byName:
-        firstNameOf(await staffRow(db, (lost?.claimed_by_staff_id as string | null) ?? null)) ??
-        null,
+      byName: winnerId ? await staffNameOf(db, winnerId) : null,
     };
   }
   const claimed = claimedRow as SubRequestRow;
@@ -193,11 +196,11 @@ export async function claimSubRequest(
   // Anyone who offered a swap instead lost the race to a plain take.
   await declinePendingOffersForSub(db, sub.id);
 
-  // First names in the schedule's history, full names in the admins' email.
+  // Short names in the schedule's history, full names in the admins' email.
   const requester = await staffRow(db, sub.requester_staff_id);
   const claimer = await staffRow(db, claimerId);
-  const requesterName = firstNameOf(requester) ?? 'Unknown staff';
-  const claimerName = firstNameOf(claimer) ?? 'Unknown staff';
+  const requesterName = await staffNameOf(db, sub.requester_staff_id);
+  const claimerName = await staffNameOf(db, claimerId);
   const shiftDesc = describeShift(shift);
 
   await logScheduleChange(db, {

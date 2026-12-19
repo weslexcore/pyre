@@ -19,6 +19,11 @@ export interface StaffRow {
 	/** '' when none is known. */
 	last_name: string;
 	/**
+	 * What the schedule and shift notes call them. Not a column: worked out
+	 * from the whole roster when rows are read (integrations lib/staff/name).
+	 */
+	short_name?: string;
+	/**
 	 * Login email — the key a dashboard sign-in is matched against, for both
 	 * "whose schedule is this" and "may they use the dashboard". Null until the
 	 * person's email is confirmed.

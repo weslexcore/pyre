@@ -28,7 +28,7 @@ import { ErrorBanner } from '@/components/admin/ErrorBanner';
 import { buttonClass } from '@/components/admin/ui';
 import { useCachedJson } from '@/lib/client/cachedJson';
 import type { ShiftAssignmentRow, ShiftRow, StaffRow, TimeOffRow } from '@/lib/db';
-import { firstNameOf } from '@/lib/staff/name';
+import { shortNameOf } from '@/lib/staff/name';
 import { readMyShiftsPref, writeMyShiftsPref } from './myShiftsPref';
 import { dayEventLabel, eventsOn, partClosuresOn, ScheduleDayEvents } from './ScheduleDayEvents';
 import { StaffMultiSelect } from './StaffMultiSelect';
@@ -453,7 +453,7 @@ export function ScheduleCalendar() {
                       {shifts.map((shift, index) => {
                         const assigned = selfFirst(shift.assignments, selfId);
                         const names = assigned
-                          .map((a) => firstNameOf(staffById.get(a.staff_id)) ?? '?')
+                          .map((a) => shortNameOf(staffById.get(a.staff_id)) ?? '?')
                           .join(', ');
                         const notes = formatShiftNotes(shift);
                         const noLead =
@@ -489,7 +489,7 @@ export function ScheduleCalendar() {
                                         : undefined
                                     }
                                   >
-                                    {firstNameOf(staffById.get(a.staff_id)) ?? '?'}
+                                    {shortNameOf(staffById.get(a.staff_id)) ?? '?'}
                                   </span>
                                 </Fragment>
                               ))}
@@ -522,7 +522,7 @@ export function ScheduleCalendar() {
                             href={`/admin/schedule?view=week&date=${date}`}
                             title={`${duty.label} (off-shift) · ${
                               duty.staffId
-                                ? (firstNameOf(staffById.get(duty.staffId)) ?? '?')
+                                ? (shortNameOf(staffById.get(duty.staffId)) ?? '?')
                                 : 'nobody yet'
                             }`}
                             className="block truncate rounded-sm border border-[var(--pyre-sage)]/40 bg-[var(--pyre-sage)]/10 px-1 font-mono text-[10px] leading-4 text-[var(--pyre-sage)]"
@@ -536,7 +536,7 @@ export function ScheduleCalendar() {
                                     : 'text-white/70'
                                 }
                               >
-                                {firstNameOf(staffById.get(duty.staffId)) ?? '?'}
+                                {shortNameOf(staffById.get(duty.staffId)) ?? '?'}
                               </span>
                             ) : (
                               <span className="text-[var(--pyre-red)]">open</span>
@@ -551,7 +551,7 @@ export function ScheduleCalendar() {
                         {markers.map((marker) => (
                           <span
                             key={marker.staff.id}
-                            title={`${firstNameOf(marker.staff)} off — ${marker.detail}`}
+                            title={`${shortNameOf(marker.staff)} off — ${marker.detail}`}
                             className="rounded-sm px-1 font-mono text-[9px] leading-4"
                             style={{
                               color: marker.color,
@@ -559,7 +559,7 @@ export function ScheduleCalendar() {
                               border: `1px solid ${marker.color}55`,
                             }}
                           >
-                            {firstNameOf(marker.staff)[0]}
+                            {shortNameOf(marker.staff)[0]}
                           </span>
                         ))}
                       </div>
@@ -615,7 +615,7 @@ export function ScheduleCalendar() {
           .filter((s) => s.active && (data?.canManage || s.id === selfId))
           .map((s) => (
             <span key={s.id} style={{ color: personColor.get(s.id) }}>
-              ▪ {firstNameOf(s)}
+              ▪ {shortNameOf(s)}
             </span>
           ))}
       </div>

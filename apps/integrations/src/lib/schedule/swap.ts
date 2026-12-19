@@ -29,7 +29,12 @@ import type {
 } from '@/lib/db';
 import { sendToEach } from '@/lib/email/send-each';
 import { notifySubEvent } from '@/lib/notifications/schedule';
-import { type ChangeActor, describeShift, logScheduleChange } from '@/lib/schedule/change-log';
+import {
+  type ChangeActor,
+  describeShift,
+  logScheduleChange,
+  staffNameOf,
+} from '@/lib/schedule/change-log';
 import { loadDutyCatalog, loadDutyTraining } from '@/lib/schedule/duties';
 import {
   declinePendingOffersForSub,
@@ -37,7 +42,6 @@ import {
   formatWindowLabel,
   listAdminRecipients,
 } from '@/lib/schedule/sub';
-import { firstNameOf } from '@/lib/staff/name';
 
 /** A shift the viewer could put up in exchange for a requested one. */
 export interface SwapCandidate {
@@ -429,9 +433,9 @@ export async function acceptSwapOffer(
   const people = (peopleRows ?? []) as StaffRow[];
   const requester = people.find((p) => p.id === sub.requester_staff_id);
   const offerer = people.find((p) => p.id === offer.offerer_staff_id);
-  // First names in the schedule's history, full names in the emails.
-  const requesterName = firstNameOf(requester) ?? 'Unknown staff';
-  const offererName = firstNameOf(offerer) ?? 'Unknown staff';
+  // Short names in the schedule's history, full names in the emails.
+  const requesterName = await staffNameOf(db, sub.requester_staff_id);
+  const offererName = await staffNameOf(db, offer.offerer_staff_id);
   const shiftDesc = describeShift(shift);
   const offeredDesc = describeShift(offeredShift);
   const droppedOffererLabel =

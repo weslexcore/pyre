@@ -19,7 +19,7 @@ import { type DutyAssignmentRow, dutyRunsOn } from '@pyre/schedule-core';
 import type { APIRoute } from 'astro';
 import { hasScheduleManage } from '@/components/admin/adminTools';
 import { type AdminGate, requireScheduleManage } from '@/lib/auth/admin';
-import { getDb, type StaffRow } from '@/lib/db';
+import { getDb } from '@/lib/db';
 import { normalizeEmail } from '@/lib/email/address';
 import { dbError, gateMutation, isUuid, json, readJsonBody } from '@/lib/http/route';
 import { actorFromGate, logScheduleChange, staffNameOf } from '@/lib/schedule/change-log';
@@ -27,7 +27,6 @@ import { resolveProposalIfDone } from '@/lib/schedule/draft-accept';
 import { loadDutyCatalog, loadDutyTraining } from '@/lib/schedule/duties';
 import { DUTY_KEY_RE } from '@/lib/schedule/duty-validate';
 import { DATE_RE, trainingError } from '@/lib/schedule/validate';
-import { firstNameOf } from '@/lib/staff/name';
 
 export const prerender = false;
 
@@ -80,7 +79,7 @@ export const POST: APIRoute = async ({ cookies, request }) => {
     .maybeSingle();
   if (personError) return dbError(personError);
   if (!person) return json({ error: 'Staff member not found' }, 404);
-  const personName = firstNameOf(person as StaffRow);
+  const personName = await staffNameOf(db, staffId);
   if (!person.active) return json({ error: `${personName} is off the roster` }, 400);
 
   const untrained = trainingError(catalog, await loadDutyTraining(db), staffId, personName, [

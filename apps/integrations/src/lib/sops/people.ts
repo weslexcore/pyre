@@ -6,7 +6,7 @@
 import { listStaff } from '@/lib/auth/access';
 import type { StaffRow } from '@/lib/db';
 import { normalizeEmail } from '@/lib/email/address';
-import { firstNameOf } from '@/lib/staff/name';
+import { shortNameOf, withShortNames } from '@/lib/staff/name';
 import { canUseDashboard, roleForStaffRow, type SopRole } from './levels';
 import type { PeopleNames } from './names';
 
@@ -19,9 +19,9 @@ export function getPeopleNames(emails: Iterable<string>): Promise<PeopleNames> {
   return namesFor(emails, (row) => row.display_name ?? '');
 }
 
-/** The same directory by first name alone, for the shift notes log. */
-export function getPeopleFirstNames(emails: Iterable<string>): Promise<PeopleNames> {
-  return namesFor(emails, firstNameOf);
+/** The same directory by short name (first name, see withShortNames), for the shift notes log. */
+export function getPeopleShortNames(emails: Iterable<string>): Promise<PeopleNames> {
+  return namesFor(emails, shortNameOf);
 }
 
 async function namesFor(
@@ -35,9 +35,9 @@ async function namesFor(
   }
   if (wanted.size === 0) return {};
 
-  const rows = await listStaff();
+  const rows = withShortNames((await listStaff()) ?? []);
   const names: PeopleNames = {};
-  for (const row of rows ?? []) {
+  for (const row of rows) {
     const email = normalizeEmail(row.email);
     const name = nameOf(row).trim();
     if (email && name && wanted.has(email)) names[email] = name;

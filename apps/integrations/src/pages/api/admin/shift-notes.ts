@@ -88,7 +88,7 @@ import type { ShiftNoteReactionRow } from '@/lib/shift-notes/reactions';
 import { NOTE_CHUNK, rowsForNotes } from '@/lib/shift-notes/rows';
 import { type SearchableReply, threadMatches } from '@/lib/shift-notes/search';
 import { isNoteDate, normalizeBody } from '@/lib/shift-notes/validate';
-import { getPeopleFirstNames } from '@/lib/sops/people';
+import { getPeopleShortNames } from '@/lib/sops/people';
 import { suggestionsEnabled } from '@/lib/suggestions/eligibility';
 import { suggestionNoticeSource } from '@/lib/suggestions/notify';
 
@@ -147,7 +147,7 @@ function peopleFor(
   replies: ShiftNoteReplyRow[] = [],
   reactions: ShiftNoteReactionRow[] = []
 ) {
-  return getPeopleFirstNames([
+  return getPeopleShortNames([
     ...reactions.map((r) => r.author_email),
     ...notes.flatMap((n) => [
       n.author_email,
@@ -481,7 +481,7 @@ export const GET: APIRoute = async ({ cookies, url }) => {
   // independent, again together.
   const [people, authorNames, classifications, suggestions] = await Promise.all([
     peopleFor(notes, sentReplies, Object.values(reactions).flat()),
-    authors ? getPeopleFirstNames(authors) : Promise.resolve({}),
+    authors ? getPeopleShortNames(authors) : Promise.resolve({}),
     viewer.isAdmin ? loadClassifications(db, 'shift_note', noteIds) : Promise.resolve(null),
     viewer.isAdmin ? suggestionsEnabled() : Promise.resolve(false),
   ]);

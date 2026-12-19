@@ -20,7 +20,7 @@ import {
   loadDutyTrainingRows,
 } from '@/lib/schedule/duties';
 import { DUTY_KEY_RE } from '@/lib/schedule/duty-validate';
-import { firstNameOf } from '@/lib/staff/name';
+import { shortNameOf, withShortNames } from '@/lib/staff/name';
 
 export const prerender = false;
 
@@ -46,7 +46,9 @@ export const PUT: APIRoute = async ({ cookies, request }) => {
 
   const { data: staffRows, error: staffError } = await db.from('staff').select('*');
   if (staffError) return dbError(staffError);
-  const nameById = new Map(((staffRows ?? []) as StaffRow[]).map((s) => [s.id, firstNameOf(s)]));
+  const nameById = new Map(
+    withShortNames((staffRows ?? []) as StaffRow[]).map((s) => [s.id, shortNameOf(s)])
+  );
   const unknown = [...wanted].find((id) => !nameById.has(id));
   if (unknown) return json({ error: 'Unknown staff id' }, 400);
 

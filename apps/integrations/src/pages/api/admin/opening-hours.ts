@@ -62,7 +62,7 @@ import {
 } from '@/lib/schedule/core-hours';
 import { getScheduleSettings } from '@/lib/schedule/settings';
 import { type SyncShiftsSummary, syncShifts } from '@/lib/schedule/sync';
-import { firstNameOf } from '@/lib/staff/name';
+import { shortNameOf, withShortNames } from '@/lib/staff/name';
 
 export const prerender = false;
 
@@ -73,16 +73,11 @@ const MAX_SPANS_PER_DAY = 6;
 async function loadRoster(): Promise<Array<{ id: string; name: string }>> {
   const db = getDb();
   if (!db) return [];
-  const { data, error } = await db
-    .from('staff')
-    .select('*')
-    .eq('active', true)
-    .order('display_name');
+  const { data, error } = await db.from('staff').select('*').order('display_name');
   if (error) throw new Error(`roster: ${error.message}`);
-  return ((data ?? []) as StaffRow[]).map((s) => ({
-    id: s.id,
-    name: firstNameOf(s),
-  }));
+  return withShortNames((data ?? []) as StaffRow[])
+    .filter((s) => s.active)
+    .map((s) => ({ id: s.id, name: shortNameOf(s) }));
 }
 
 async function state() {
