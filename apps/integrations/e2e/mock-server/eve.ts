@@ -9,7 +9,8 @@
 // The mock carries out each call the way pyre-agents' tools do (the same
 // /api/agent/pyre ops and the same wrapping of results), writes the turn to
 // the audit log the chat reads back (knowledge_queries), reports a routine
-// run's end (/api/agent/routines), and records the events the chat streams.
+// run's end (/api/agent/routines) and a task-comment mention's
+// (/api/agent/card-mentions), and records the events the chat streams.
 // So which tool the model would choose is not tested here; what the app does
 // with each call is.
 //
@@ -46,6 +47,8 @@
 //                                             it ('gone')
 //   POST /agents/__sessions/:id/report-routine report completion after the
 //                                             app has stored the session id
+//   POST /agents/__sessions/:id/report-mention the same, for a session a task
+//                                             comment naming the agent opened
 //   POST /agents/__sessions/:id/release       finish a held turn with its answer
 
 import type { MockRequest, MockResponse, MockRoute } from '@pyre/e2e-utils/server';
@@ -74,6 +77,8 @@ export interface EveSessionView {
   state: EveState;
   scope: Record<string, unknown> | null;
   routineRunId: string | null;
+  /** The task-comment mention the session was opened for (x-pyre-card-mention). */
+  cardMentionId: string | null;
   /** Suggester sessions: the run to save into, and the record (`shift_note:<id>`). */
   suggestRunId: string | null;
   suggestSource: string | null;
@@ -395,6 +400,7 @@ async function openSession(request: MockRequest): Promise<MockResponse> {
     state: 'waiting',
     scope,
     routineRunId: header(request, 'x-pyre-routine-run') ?? null,
+    cardMentionId: header(request, 'x-pyre-card-mention') ?? null,
     suggestRunId: header(request, 'x-pyre-suggest-run') ?? null,
     suggestSource: header(request, 'x-pyre-suggest-source') ?? null,
     createdAt: Date.now(),
@@ -545,6 +551,7 @@ function view(session: Session): EveSessionView {
     state,
     scope,
     routineRunId,
+    cardMentionId,
     suggestRunId,
     suggestSource,
     createdAt,
@@ -558,6 +565,7 @@ function view(session: Session): EveSessionView {
     state,
     scope,
     routineRunId,
+    cardMentionId,
     suggestRunId,
     suggestSource,
     createdAt,
@@ -573,6 +581,7 @@ export function eveRoutes(): MockRoute[] {
   const streamPath = new RegExp(`^${SESSION_BASE}/[^/]+/stream$`);
   const controlPath = new RegExp(`^${AGENTS_PATH}/__sessions/[^/]+$`);
   const reportPath = new RegExp(`^${AGENTS_PATH}/__sessions/[^/]+/report-routine$`);
+  const mentionPath = new RegExp(`^${AGENTS_PATH}/__sessions/[^/]+/report-mention$`);
   const cancelPath = new RegExp(`^${SESSION_BASE}/[^/]+/cancel$`);
   const releasePath = new RegExp(`^${AGENTS_PATH}/__sessions/[^/]+/release$`);
   return [
@@ -601,6 +610,21 @@ export function eveRoutes(): MockRoute[] {
         }
         const result = await callApp('/api/agent/routines', {
           runId: session.routineRunId,
+          sessionId: session.id,
+        });
+        return { status: result.status, json: result.body };
+      },
+    },
+    {
+      method: 'POST',
+      path: mentionPath,
+      handler: async ({ path }) => {
+        const session = sessions.get(decodeURIComponent(path.split('/').at(-2) ?? ''));
+        if (!session?.cardMentionId || session.state !== 'waiting') {
+          return { status: 409, json: { error: 'No completed mention turn to report' } };
+        }
+        const result = await callApp('/api/agent/card-mentions', {
+          runId: session.cardMentionId,
           sessionId: session.id,
         });
         return { status: result.status, json: result.body };

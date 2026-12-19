@@ -7,6 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import { canViewSop, type SopRow } from '../agent/lib/knowledge/sops';
 import {
+  cardMentionOf,
   DEFAULT_KNOWLEDGE_SCOPE,
   parseKnowledgeScope,
   resolveRole,
@@ -213,6 +214,26 @@ describe('routineRunOf', () => {
     ).toBeNull();
     expect(
       routineRunOf({ initiator: principal({ agent: 'knowledge', routine: 'x' }), current: principal({}) })
+    ).toBeNull();
+  });
+});
+
+describe('cardMentionOf', () => {
+  const run = '0b9f6c1e-5a2d-4e77-8c31-7d4a2e9b1f06';
+
+  it('reads the mention off a knowledge session a task comment opened', () => {
+    expect(
+      cardMentionOf({ initiator: principal({ agent: 'knowledge', cardMention: run }), current: principal({}) })
+    ).toBe(run);
+  });
+
+  it('is null for any other conversation, another role, or a malformed id', () => {
+    expect(cardMentionOf({ initiator: principal({ agent: 'knowledge' }), current: principal({}) })).toBeNull();
+    expect(
+      cardMentionOf({ initiator: principal({ agent: 'suggester', cardMention: run }), current: principal({}) })
+    ).toBeNull();
+    expect(
+      cardMentionOf({ initiator: principal({ agent: 'knowledge', cardMention: 'x' }), current: principal({}) })
     ).toBeNull();
   });
 });

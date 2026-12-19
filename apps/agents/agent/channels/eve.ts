@@ -32,10 +32,13 @@ import {
   auditTrailResult,
   auditTurnStarted,
 } from '../lib/knowledge/audit';
+import { reportCardMentionEnded } from '../lib/knowledge/card-mentions';
 import { reportRoutineEnded } from '../lib/knowledge/routines';
 import { reportTurnEnded } from '../lib/suggester/report';
 import {
   AGENT_HEADER,
+  CARD_MENTION_HEADER,
+  cardMentionOf,
   type KnowledgeScope,
   parseKnowledgeScope,
   parseSuggestRun,
@@ -118,6 +121,9 @@ export default eveChannel({
     // A saved routine's run (Pyre Agent routines): reported back on when the
     // turn ends, so its owner is told the answer is ready.
     const routine = parseSuggestRun(ctx.eve.request.headers.get(ROUTINE_RUN_HEADER));
+    // A task comment that named the agent: reported back on when the turn
+    // ends, so the answer is posted on the task as a comment.
+    const cardMention = parseSuggestRun(ctx.eve.request.headers.get(CARD_MENTION_HEADER));
     return {
       auth: {
         ...caller,
@@ -126,6 +132,7 @@ export default eveChannel({
           agent: 'knowledge',
           scope: JSON.stringify(scope),
           ...(routine ? { routine } : {}),
+          ...(cardMention ? { cardMention } : {}),
         },
       },
     };
@@ -207,6 +214,8 @@ export default eveChannel({
       await auditOutcome(ctx.session.id, data.turnId, 'answered');
       const routine = routineRunOf(ctx.session.auth);
       if (routine) await reportRoutineEnded(routine, ctx.session.id);
+      const mention = cardMentionOf(ctx.session.auth);
+      if (mention) await reportCardMentionEnded(mention, ctx.session.id);
     },
     async 'turn.failed'(data, _channel, ctx) {
       const run = suggestRunOf(ctx);
@@ -218,6 +227,8 @@ export default eveChannel({
       await auditOutcome(ctx.session.id, data.turnId, 'failed', `${data.code}: ${data.message}`);
       const routine = routineRunOf(ctx.session.auth);
       if (routine) await reportRoutineEnded(routine, ctx.session.id, `${data.code}: ${data.message}`);
+      const mention = cardMentionOf(ctx.session.auth);
+      if (mention) await reportCardMentionEnded(mention, ctx.session.id, `${data.code}: ${data.message}`);
     },
     async 'turn.cancelled'(data, _channel, ctx) {
       const run = suggestRunOf(ctx);
@@ -229,6 +240,8 @@ export default eveChannel({
       await auditOutcome(ctx.session.id, data.turnId, 'cancelled');
       const routine = routineRunOf(ctx.session.auth);
       if (routine) await reportRoutineEnded(routine, ctx.session.id, 'The run was cancelled');
+      const mention = cardMentionOf(ctx.session.auth);
+      if (mention) await reportCardMentionEnded(mention, ctx.session.id, 'The reply was cancelled');
     },
   },
 });

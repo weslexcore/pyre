@@ -230,6 +230,15 @@ would hand the web to the scheduler and the suggester too.
   `POST /api/agent/routines` (`agent/lib/knowledge/routines.ts`), which closes
   the run and notifies the owner. Tables: `pyre_agent_routines`,
   `pyre_agent_routine_runs` (migration `20261016170216_pyre_agent_routines`).
+- **Task comments.** Naming the agent in a comment on a card (`@pyre`, or
+  the name set by `pyre_agent.mentionHandle` on `/admin/settings`) opens a
+  knowledge session as the person who wrote the comment, with the card and
+  its thread in the opening message and `x-pyre-card-mention: <mention id>`;
+  the channel stamps it on the session as `cardMention`, and when the turn
+  ends it reports to the integrations app's `POST /api/agent/card-mentions`
+  (`agent/lib/knowledge/card-mentions.ts`), which posts the answer on the
+  card as a comment from the agent. Proposals made there wait in the
+  conversation for the person who asked. Table: `pyre_agent_card_mentions`.
 - **Internal email.** `send_email` (`agent/lib/knowledge/email.ts`) sends an
   email now, written by the agent for the person in the conversation — or
   for a routine's owner, which is the point: "Every Monday, email the shift
