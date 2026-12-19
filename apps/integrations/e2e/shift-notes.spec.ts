@@ -156,4 +156,132 @@ test.describe('the rules', { tag: DESKTOP_ONLY_TAG }, () => {
     expect(await bodies(STAFF)).not.toContain('Owner called, picking up Friday');
     expect(await bodies(ADMIN)).toContain('Owner called, picking up Friday');
   });
+
+  interface LogPage {
+    notes: { id: string }[];
+    replies: Record<string, { body: string }[]>;
+    threads: Record<string, { events: number; earlier: number }>;
+    nextCursor: string | null;
+  }
+
+  async function log(client: APIRequestContext, query: Record<string, string>): Promise<LogPage> {
+    const response = await client.get('/api/admin/shift-notes', { params: query });
+    expect(response.status(), await response.text()).toBe(200);
+    return (await response.json()) as LogPage;
+  }
+
+  test('the log comes a page at a time, and a filter reaches every page', async ({ as, tag }) => {
+    const sam = await as(STAFF);
+    const ids: string[] = [];
+    for (const what of ['first', 'second', 'third']) ids.push(await write(sam, `${what} ${tag}`));
+
+    const top = await log(sam, { q: tag, limit: '2' });
+    expect(top.notes.map((n) => n.id)).toEqual([ids[2], ids[1]]);
+    expect(top.nextCursor).not.toBeNull();
+
+    const rest = await log(sam, { q: tag, limit: '2', before: top.nextCursor as string });
+    expect(rest.notes.map((n) => n.id)).toEqual([ids[0]]);
+    expect(rest.nextCursor).toBeNull();
+
+    // A status nobody gave these notes finds none of them.
+    const resolved = await log(sam, { q: tag, status: 'resolved' });
+    expect(resolved.notes).toEqual([]);
+    expect((await sam.get('/api/admin/shift-notes?before=yesterday')).status()).toBe(400);
+  });
+
+  test('a note brings its latest replies; the rest and its history are counted', async ({
+    as,
+    tag,
+  }) => {
+    const sam = await as(STAFF);
+    const id = await write(sam, `Cold plunge chiller is loud ${tag}`);
+    for (let n = 1; n <= 12; n++) {
+      const reply = await sam.post('/api/admin/shift-note-replies', {
+        data: { noteId: id, body: `update ${n}` },
+      });
+      expect(reply.status(), await reply.text()).toBe(201);
+    }
+    const status = await (await as(ADMIN)).patch('/api/admin/shift-notes', {
+      data: { id, status: 'todo' },
+    });
+    expect(status.status(), await status.text()).toBe(200);
+
+    // Found by who wrote it and where it stands, not by a search: a search sends threads whole.
+    const page = await log(sam, { author: STAFF.email, status: 'todo', limit: '100' });
+    expect(page.notes.map((n) => n.id)).toContain(id);
+    expect((page.replies[id] ?? []).map((r) => r.body)).toEqual(
+      Array.from({ length: 10 }, (_, i) => `update ${i + 3}`)
+    );
+    expect(page.threads[id]?.earlier).toBe(2);
+    expect(page.threads[id]?.events).toBeGreaterThanOrEqual(1);
+
+    const found = await log(sam, { q: tag });
+    expect(found.replies[id]).toHaveLength(12);
+  });
+});
+
+test.describe('reading a thread', () => {
+  test.use({ storageState: ADMIN.storageState as string });
+
+  test('earlier replies and the history load when asked for', async ({ page, as, tag }) => {
+    const admin = await as(ADMIN);
+    const created = await admin.post('/api/admin/shift-notes', {
+      data: { noteDate: todayEastern(), body: `Front door sticks ${tag}` },
+    });
+    expect(created.status(), await created.text()).toBeLessThan(300);
+    const id = ((await created.json()).note as { id: string }).id;
+    for (let n = 1; n <= 11; n++) {
+      const reply = await admin.post('/api/admin/shift-note-replies', {
+        data: { noteId: id, body: `door update ${n} ${tag}` },
+      });
+      expect(reply.status(), await reply.text()).toBe(201);
+    }
+    const status = await admin.patch('/api/admin/shift-notes', {
+      data: { id, status: 'resolved' },
+    });
+    expect(status.status(), await status.text()).toBe(200);
+
+    await open(page, `/admin/shift-notes#note-${id}`);
+    const note = page.locator(`#note-${id}`);
+    await expect(note.getByText(`door update 11 ${tag}`)).toBeVisible();
+    await expect(note.getByText(`door update 1 ${tag}`, { exact: true })).toHaveCount(0);
+
+    await note.getByRole('button', { name: 'Show 1 earlier reply' }).click();
+    await expect(note.getByText(`door update 1 ${tag}`, { exact: true })).toBeVisible();
+
+    // A new reply stays on screen once the live re-read of the log has come back.
+    await note.getByRole('textbox', { name: /^Reply to/ }).fill(`fixed it ${tag}`);
+    await note.getByRole('button', { name: 'Reply', exact: true }).click();
+    await expect(note.getByText(`fixed it ${tag}`)).toBeVisible();
+    await page.waitForTimeout(2_000);
+    await expect(note.getByText(`fixed it ${tag}`)).toBeVisible();
+
+    await note.getByRole('button', { name: /^History \(\d+\)$/ }).click();
+    await expect(note.getByRole('button', { name: 'Hide history' })).toBeVisible();
+    await expect(note.getByText(/moved this from|marked this/).first()).toBeVisible();
+  });
+
+  test('older notes load as the reader reaches the end of the page', async ({ page, db, tag }) => {
+    // One more than a page, a minute apart, oldest first.
+    const start = Date.now() - 60 * 60_000;
+    const { error } = await db.from('shift_notes').insert(
+      Array.from({ length: 31 }, (_, i) => ({
+        note_date: todayEastern(),
+        body: `paged ${i + 1} ${tag}`,
+        author_email: ADMIN.email,
+        created_at: new Date(start + i * 60_000).toISOString(),
+      }))
+    );
+    expect(error).toBeNull();
+
+    await open(page, `/admin/shift-notes?q=${encodeURIComponent(tag)}`);
+    const cards = page.locator('article[id^="note-"]').filter({ hasText: tag });
+    await expect(cards).toHaveCount(30);
+    await expect(page.getByText(`paged 1 ${tag}`, { exact: true })).toHaveCount(0);
+
+    await cards.last().scrollIntoViewIfNeeded();
+    await expect(page.getByText(`paged 1 ${tag}`, { exact: true })).toBeVisible();
+    await expect(cards).toHaveCount(31);
+    await expect(page.getByRole('button', { name: 'Load older notes' })).toHaveCount(0);
+  });
 });

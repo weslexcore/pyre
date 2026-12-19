@@ -16,6 +16,12 @@
 // with an emoji (lib/shift-notes/reactions); admins also manage the
 // composer's templates here (ShiftNoteTemplates).
 //
+// The log is read a page at a time, newest first (lib/shift-notes/paging):
+// older notes load as the reader scrolls toward them, each note arrives with
+// its latest comments and a count of the rest, and a note's history is read
+// when it is opened. The filters and the search are answered by the server,
+// so they cover the whole log and not only the pages that are loaded.
+//
 // Each note also carries a triage status — open, to do, resolved — that only
 // admins flip, so a request or piece of feedback gets tracked to completion,
 // and an activity thread: comments, which anyone who can see the note may
@@ -90,6 +96,15 @@ import {
   MAX_ATTACHMENTS_PER_NOTE,
 } from '@/lib/shift-notes/media';
 import { noteMentionPeople, SHIFT_NOTE_MENTION_PEOPLE_URL } from '@/lib/shift-notes/mentions';
+import {
+  foldPage,
+  LOG_PAGE,
+  LOG_PAGE_MAX,
+  type LogFilters,
+  type LogSlice,
+  logUrl,
+  type ThreadInfo,
+} from '@/lib/shift-notes/paging';
 import {
   canReact,
   groupReactions,
@@ -256,13 +271,53 @@ interface LogResponse {
   notes: ShiftNoteRow[];
   attachments?: Record<string, ShiftNoteAttachmentRow[]>;
   replies?: Record<string, ShiftNoteReplyRow[]>;
+  /** What of each thread did not come with the page (history, earlier comments). */
+  threads?: Record<string, ThreadInfo>;
   reactions?: Record<string, ShiftNoteReactionRow[]>;
   people?: PeopleNames;
+  /** Where the next page starts; null (or absent) at the end of the log. */
+  nextCursor?: string | null;
+  /** Everyone who has written a note the viewer can read (first page only). */
+  authors?: string[];
   viewer?: Viewer;
   scope?: Scope;
   classifications?: Record<string, ClassificationView>;
   suggestionsEnabled?: boolean;
 }
+
+/** What the bulk panel chooses from: every note in brief (admins; read when the panel opens). */
+const INDEX_URL = `${LOG_URL}?view=index`;
+
+interface IndexResponse {
+  notes: Pick<ShiftNoteRow, 'id' | 'author_email' | 'status' | 'note_date'>[];
+  classifications: Record<string, ClassificationView>;
+}
+
+type Slice = LogSlice<
+  ShiftNoteRow,
+  ShiftNoteAttachmentRow,
+  ShiftNoteReplyRow,
+  ShiftNoteReactionRow
+>;
+
+const EMPTY_SLICE: Slice = {
+  notes: [],
+  attachments: {},
+  replies: {},
+  reactions: {},
+  threads: {},
+  nextCursor: null,
+};
+
+const NO_FILTERS: LogFilters = { statuses: [], authors: [], signals: [], term: '' };
+
+/** How long the filters rest before the server is asked (the list narrows at once meanwhile). */
+const FILTER_SETTLE_MS = 250;
+
+const NOTE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const quietLinkClass =
+  'font-mono text-[10px] uppercase tracking-wide text-white/40 hover:text-white';
 
 async function requestJson<T>(url: string, init: RequestInit): Promise<T> {
   const res = await fetch(url, init);
@@ -285,7 +340,24 @@ export function ShiftNotes() {
   // because the mutations below touch them one at a time; the response is
   // folded into that state when it lands, and the state is mirrored back
   // into the cache so what was changed here is what shows on return.
-  const log = useCachedJson<LogResponse>(LOG_URL);
+  //
+  // The log comes a page at a time (lib/shift-notes/paging): the hook reads
+  // the first page for the filters in force, scrolling reads the next ones,
+  // and a live change re-reads what is loaded. Filters go to the server,
+  // once they have rested a moment, so they cover the whole log.
+  const [serverFilters, setServerFilters] = useState<LogFilters>(() => {
+    if (typeof window === 'undefined') return NO_FILTERS;
+    const q = new URLSearchParams(window.location.search).get('q')?.trim();
+    return q ? { ...NO_FILTERS, term: q } : NO_FILTERS;
+  });
+  // A link to one note (#note-<id>) asks for it with the first page, wherever it sits.
+  const [include] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const id = window.location.hash.replace(/^#note-/, '');
+    return NOTE_ID.test(id) ? id : null;
+  });
+  const url = useMemo(() => logUrl(LOG_URL, serverFilters, { include }), [serverFilters, include]);
+  const log = useCachedJson<LogResponse>(url);
   // Who a note or a reply may @-mention: the page's holders, narrowed per
   // note by who can read it (lib/shift-notes/mentions). Their names also
   // draw the mentions in text the server hasn't named yet.
@@ -295,6 +367,19 @@ export function ShiftNotes() {
   const [attachments, setAttachments] = useState<Record<string, ShiftNoteAttachmentRow[]>>({});
   // Each note's thread, in writing order (only the replies this viewer may see).
   const [replies, setReplies] = useState<Record<string, ShiftNoteReplyRow[]>>({});
+  // What of each thread is still on the server: its history and its earlier
+  // comments, as counts. A note with no entry here has its thread whole.
+  const [threadInfo, setThreadInfo] = useState<Record<string, ThreadInfo>>({});
+  // Where the next page of notes starts; null once the log is loaded to its end.
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreFailed, setMoreFailed] = useState(false);
+  // Everyone who has written a note, for the Person filter (not only the loaded pages' authors).
+  const [allAuthors, setAllAuthors] = useState<string[]>([]);
+  // The URL the notes on screen were read from; behind `url` while new filters load.
+  const [shownUrl, setShownUrl] = useState<string | null>(null);
+  // The bulk panel's own read of the whole log, in brief, once it has been opened.
+  const [bulkOpened, setBulkOpened] = useState(false);
   // Emoji reactions per note: the note's own (reply_id null) and its comments'.
   const [reactions, setReactions] = useState<Record<string, ShiftNoteReactionRow[]>>({});
   const [names, setNames] = useState<PeopleNames>({});
@@ -307,9 +392,9 @@ export function ShiftNotes() {
   // the log. Shared notes arrive on one channel; admin-only notes on the
   // admins' channel or the author's own, so nobody hears about a note they
   // cannot read (lib/shift-notes/realtime).
-  const { reload: reloadLog } = log;
-  useBroadcastTopic(SHIFT_NOTES_TOPIC, () => void reloadLog());
-  useBroadcastTopic(shiftNotesViewerTopic(viewer), () => void reloadLog());
+  const refreshLoadedRef = useRef<() => void>(() => {});
+  useBroadcastTopic(SHIFT_NOTES_TOPIC, () => refreshLoadedRef.current());
+  useBroadcastTopic(shiftNotesViewerTopic(viewer), () => refreshLoadedRef.current());
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -344,7 +429,11 @@ export function ShiftNotes() {
    * has answered, its reading is in the thread and the note may have moved
    * to To do or Resolved.
    */
-  const refreshThread = useCallback(async (noteId: string) => {
+  // Notes whose whole thread someone asked for (history opened, earlier
+  // replies shown): a re-read of the log leaves those threads whole.
+  const wholeThreadsRef = useRef(new Set<string>());
+  const refreshThread = useCallback(async (noteId: string, options?: { keepWhole?: boolean }) => {
+    if (options?.keepWhole) wholeThreadsRef.current.add(noteId);
     try {
       const res = await fetch(`/api/admin/shift-note-replies?noteId=${encodeURIComponent(noteId)}`);
       if (!res.ok) return;
@@ -356,6 +445,12 @@ export function ShiftNotes() {
       setNames((prev) => ({ ...prev, ...data.people }));
       setNotes((prev) => prev.map((n) => (n.id === noteId ? data.note : n)));
       setReplies((prev) => ({ ...prev, [noteId]: data.replies }));
+      // The thread is whole now: nothing of it is left to count.
+      setThreadInfo((prev) => {
+        if (!prev[noteId]) return prev;
+        const { [noteId]: _whole, ...rest } = prev;
+        return rest;
+      });
     } catch {
       // The entry is saved; it shows on the next load.
     }
@@ -391,41 +486,181 @@ export function ShiftNotes() {
   // names the note to scroll to once the log has rendered.
   const landOnRef = useRef<string | null>(null);
   useEffect(() => {
-    const q = new URLSearchParams(window.location.search).get('q');
+    const q = new URLSearchParams(window.location.search).get('q')?.trim();
     if (q) setQuery(q);
     const hash = window.location.hash;
     if (hash.startsWith('#note-')) landOnRef.current = hash.slice(1);
   }, []);
 
-  // Each response — the cached one on mount, then every revalidation —
-  // becomes the working state. The ref keeps the same response from being
-  // folded in twice (the mirror below never changes `log.data`, so a
-  // response is only ever seen here once).
+  // What is loaded, as one value, for folding a page into it (the pieces
+  // live in their own state because the mutations touch them one at a time).
+  const sliceRef = useRef<Slice>(EMPTY_SLICE);
+  sliceRef.current = { notes, attachments, replies, reactions, threads: threadInfo, nextCursor };
+  const urlRef = useRef(url);
+  urlRef.current = url;
+  const filtersRef = useRef(serverFilters);
+  filtersRef.current = serverFilters;
+
+  /**
+   * Fold a piece of the log into the working state: the first page for the
+   * filters in force ('replace'), the top read again ('refresh'), or the
+   * next page down ('append'). See foldPage.
+   */
+  const applyPage = useCallback(
+    (data: LogResponse, mode: 'replace' | 'refresh' | 'append') => {
+      const whole = wholeThreadsRef.current;
+      const next = foldPage(
+        sliceRef.current,
+        {
+          notes: data.notes,
+          attachments: data.attachments ?? {},
+          replies: data.replies ?? {},
+          reactions: data.reactions ?? {},
+          threads: data.threads ?? {},
+          nextCursor: data.nextCursor ?? null,
+        },
+        mode,
+        whole
+      );
+      // Two pages folded back to back build on each other, not on the last render.
+      sliceRef.current = next;
+      setNotes(next.notes);
+      setAttachments(next.attachments);
+      setReplies(next.replies);
+      setReactions(next.reactions);
+      setThreadInfo(next.threads);
+      setNextCursor(next.nextCursor);
+      if (mode === 'replace') {
+        setNames(data.people ?? {});
+        resetSignals(data.classifications);
+      } else {
+        setNames((prev) => ({ ...prev, ...data.people }));
+        for (const [id, view] of Object.entries(data.classifications ?? {})) mergeSignals(id, view);
+      }
+      if (data.authors) setAllAuthors(data.authors);
+      if (data.viewer) setViewer(data.viewer);
+      if (data.scope) setScope(data.scope);
+      if (data.suggestionsEnabled !== undefined) setCanSuggest(data.suggestionsEnabled === true);
+      if (data.viewer?.isAdmin) void refreshSuggestions(data.notes.map((n) => n.id));
+      // A thread that is open whole kept its entries; read it again in full.
+      for (const note of data.notes) {
+        if (whole.has(note.id)) void refreshThread(note.id);
+      }
+    },
+    [resetSignals, mergeSignals, refreshSuggestions, refreshThread]
+  );
+
+  // Each response of the hook — the cached one on mount, then every
+  // revalidation, then the first page of new filters — is folded in. The ref
+  // keeps the same response from being folded in twice (the mirror below
+  // never changes `log.data`, so a response is only ever seen here once).
+  // The first response for a URL is the log; a later one refreshes its top.
   const hydratedRef = useRef<LogResponse | null>(null);
+  const hydratedUrlRef = useRef<string | null>(null);
   const { data: logData } = log;
   useEffect(() => {
     if (!logData || logData === hydratedRef.current) return;
     hydratedRef.current = logData;
-    setNotes(logData.notes);
-    resetSignals(logData.classifications);
-    setAttachments(logData.attachments ?? {});
-    setReplies(logData.replies ?? {});
-    setReactions(logData.reactions ?? {});
-    setNames(logData.people ?? {});
-    if (logData.viewer) setViewer(logData.viewer);
-    if (logData.scope) setScope(logData.scope);
-    setCanSuggest(logData.suggestionsEnabled === true);
-    if (logData.viewer?.isAdmin) void refreshSuggestions(logData.notes.map((n) => n.id));
-  }, [logData, resetSignals, refreshSuggestions]);
+    const mode = hydratedUrlRef.current === url ? 'refresh' : 'replace';
+    hydratedUrlRef.current = url;
+    setShownUrl(url);
+    setMoreFailed(false);
+    applyPage(logData, mode);
+  }, [logData, url, applyPage]);
 
   // Mirror what was changed here back into the cache (without touching the
   // hook's own data, which would read as a new response), so leaving and
-  // coming back paints the log as it was left, not as it was first loaded.
+  // coming back paints the log as it was left — every page that was loaded —
+  // not as it was first loaded.
+  const { classifications: signalViews } = signals;
   useEffect(() => {
     const base = hydratedRef.current;
-    if (!base) return;
-    primeJson(LOG_URL, { ...base, notes, attachments, replies, reactions, people: names });
-  }, [notes, attachments, replies, reactions, names]);
+    const key = hydratedUrlRef.current;
+    if (!base || !key) return;
+    primeJson(key, {
+      ...base,
+      notes,
+      attachments,
+      replies,
+      reactions,
+      threads: threadInfo,
+      nextCursor,
+      people: names,
+      ...(base.classifications ? { classifications: signalViews } : {}),
+    });
+  }, [notes, attachments, replies, reactions, threadInfo, nextCursor, names, signalViews]);
+
+  // Live: read what is loaded again, from the top (up to LOG_PAGE_MAX notes),
+  // and fold it in. Only the newest of overlapping reads counts.
+  const refreshSeq = useRef(0);
+  const refreshLoaded = useCallback(async () => {
+    const forUrl = urlRef.current;
+    const seq = ++refreshSeq.current;
+    const limit = Math.min(LOG_PAGE_MAX, Math.max(LOG_PAGE, sliceRef.current.notes.length));
+    try {
+      const res = await fetch(logUrl(LOG_URL, filtersRef.current, { include, limit }));
+      if (!res.ok) return;
+      const data = (await res.json()) as LogResponse;
+      // New filters, or a newer read, superseded this one.
+      if (urlRef.current !== forUrl || hydratedUrlRef.current !== forUrl) return;
+      if (seq !== refreshSeq.current) return;
+      applyPage(data, 'refresh');
+    } catch {
+      // The next change, or the next visit, reads it again.
+    }
+  }, [applyPage, include]);
+  refreshLoadedRef.current = () => void refreshLoaded();
+
+  /** Read the next page of older notes. */
+  const loadingMoreRef = useRef(false);
+  const loadMore = useCallback(async () => {
+    const cursor = sliceRef.current.nextCursor;
+    const forUrl = urlRef.current;
+    if (!cursor || loadingMoreRef.current || hydratedUrlRef.current !== forUrl) return;
+    loadingMoreRef.current = true;
+    setLoadingMore(true);
+    try {
+      const data = await requestJson<LogResponse>(
+        logUrl(LOG_URL, filtersRef.current, { before: cursor }),
+        {}
+      );
+      if (urlRef.current === forUrl) {
+        setMoreFailed(false);
+        applyPage(data, 'append');
+      }
+    } catch {
+      // Stop reading ahead on its own; the button below asks again.
+      setMoreFailed(true);
+    } finally {
+      loadingMoreRef.current = false;
+      setLoadingMore(false);
+    }
+  }, [applyPage]);
+
+  // The next page is read as the end of the loaded notes comes near.
+  const moreRef = useRef<HTMLDivElement | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: shownUrl re-arms the watch once new filters have loaded
+  useEffect(() => {
+    const el = moreRef.current;
+    if (!el || !nextCursor || loadingMore || moreFailed) return;
+    if (typeof IntersectionObserver === 'undefined') return;
+    const watch = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) void loadMore();
+      },
+      { rootMargin: '600px' }
+    );
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [nextCursor, loadingMore, moreFailed, loadMore, shownUrl]);
+
+  const bulkIndex = useCachedJson<IndexResponse>(viewer.isAdmin && bulkOpened ? INDEX_URL : null, {
+    freshMs: 0,
+  });
+  const bulkClassifications = useMemo(
+    () => ({ ...bulkIndex.data?.classifications, ...signalViews }),
+    [bulkIndex.data, signalViews]
+  );
 
   const loading = log.loading;
 
@@ -617,6 +852,10 @@ export function ShiftNotes() {
       return rest;
     });
     setReplies((prev) => {
+      const { [note.id]: _gone, ...rest } = prev;
+      return rest;
+    });
+    setThreadInfo((prev) => {
       const { [note.id]: _gone, ...rest } = prev;
       return rest;
     });
@@ -864,11 +1103,11 @@ export function ShiftNotes() {
 
   // Author options for the filter, ordered by display name.
   const authorOptions = useMemo(() => {
-    const set = new Set(notes.map((n) => n.author_email));
+    const set = new Set([...allAuthors, ...notes.map((n) => n.author_email)]);
     return [...set]
       .map((email) => ({ value: email, label: personName(email, names) }))
       .sort((a, b) => a.label.localeCompare(b.label));
-  }, [notes, names]);
+  }, [allAuthors, notes, names]);
 
   // The trimmed term drives both the filter and the highlight, so what marks
   // is exactly what matched.
@@ -906,6 +1145,26 @@ export function ShiftNotes() {
     signals.classifications,
     term,
   ]);
+
+  // The same filters, sent to the server once they have rested, so they
+  // reach the notes that are not loaded. Until its answer lands the filter
+  // above narrows what is on screen.
+  const filtering =
+    personFilter.size > 0 || statusFilter.size > 0 || signalFilter.size > 0 || term !== '';
+  useEffect(() => {
+    const next: LogFilters = {
+      statuses: [...statusFilter],
+      authors: [...personFilter],
+      signals: [...signalFilter],
+      term,
+    };
+    const timer = window.setTimeout(
+      () => setServerFilters((prev) => (logUrl('', prev) === logUrl('', next) ? prev : next)),
+      FILTER_SETTLE_MS
+    );
+    return () => window.clearTimeout(timer);
+  }, [personFilter, statusFilter, signalFilter, term]);
+  const settling = shownUrl !== url;
 
   // The lightbox browses one note's photos and videos (PDFs open in a tab).
   const viewable = useCallback(
@@ -963,7 +1222,7 @@ export function ShiftNotes() {
         <ErrorBanner>{error ?? signals.error ?? suggestions.error}</ErrorBanner>
       )}
 
-      {notes.length > 0 && (
+      {(notes.length > 0 || filtering) && (
         <div className="flex flex-wrap items-center gap-3">
           <FilterMultiSelect
             placeholder="Person"
@@ -994,9 +1253,9 @@ export function ShiftNotes() {
             onChange={(e) => setQuery(e.target.value)}
             aria-label="Search shift notes"
           />
-          {visible.length !== notes.length && (
-            <span className="font-mono text-[10px] text-white/40">
-              {visible.length} of {notes.length} notes match.
+          {settling && (
+            <span aria-busy className="font-mono text-[10px] text-white/40">
+              Searching…
             </span>
           )}
         </div>
@@ -1004,10 +1263,12 @@ export function ShiftNotes() {
 
       {/* Admins can read old notes again — with its own filters, since what
           to reclassify is a different question from what to read. */}
-      {viewer.isAdmin && notes.length > 0 && (
+      {viewer.isAdmin && (notes.length > 0 || filtering) && (
         <BulkClassify
-          notes={notes}
-          classifications={signals.classifications}
+          // The panel chooses from the whole log, read in brief when it opens.
+          notes={bulkIndex.data?.notes ?? notes}
+          classifications={bulkClassifications}
+          onOpen={() => setBulkOpened(true)}
           names={names}
           authors={authorOptions.map((o) => o.value)}
           onRun={(ids, { suggest }) =>
@@ -1017,19 +1278,19 @@ export function ShiftNotes() {
         />
       )}
 
-      {/* Whose log this is, so a non-admin isn't left wondering where the
-          rest of the team's notes went. */}
-      <p className="font-mono text-xs text-white/40">
-        {byDay.length === 0 && notes.length > 0
-          ? 'No notes match.'
-          : scope === 'all'
-            ? notes.length === 0
+      {/* Said only when there is nothing to show: no notes yet, or none
+          that match the filters. */}
+      {(notes.length === 0 || byDay.length === 0) && (
+        <p className="font-mono text-xs text-white/40">
+          {byDay.length === 0 && (notes.length > 0 || filtering)
+            ? settling || nextCursor
+              ? 'Looking through the log…'
+              : 'No notes match.'
+            : scope === 'all'
               ? 'No notes yet — feedback, issues, and anything worth passing along land here as the team adds them.'
-              : 'Every note anyone has left, newest first.'
-            : notes.length === 0
-              ? 'No notes yet — add one above whenever something comes up, no need to wait for the end of your shift.'
-              : 'Notes shared with the team, and your own, newest first. Notes marked admins only stay with the admins and their author.'}
-      </p>
+              : 'No notes yet — add one above whenever something comes up, no need to wait for the end of your shift.'}
+        </p>
+      )}
 
       {byDay.map(([date, dayNotes]) => (
         <section key={date} className="space-y-2">
@@ -1359,15 +1620,35 @@ export function ShiftNotes() {
                   />
                 </div>
               )}
-              {((replies[note.id]?.length ?? 0) > 0 || canReply(note, viewer)) && (
+              {((replies[note.id]?.length ?? 0) > 0 ||
+                !!threadInfo[note.id] ||
+                canReply(note, viewer)) && (
                 <div className="mt-3 space-y-2 border-t border-white/10 pt-3">
                   <HistoryToggle
-                    count={(replies[note.id] ?? []).filter((r) => r.kind !== 'comment').length}
-                    open={!!historyOpen[note.id]}
-                    onToggle={() =>
-                      setHistoryOpen((prev) => ({ ...prev, [note.id]: !prev[note.id] }))
+                    // Entries still on the server, plus any already here.
+                    count={
+                      (threadInfo[note.id]?.events ?? 0) +
+                      (replies[note.id] ?? []).filter((r) => r.kind !== 'comment').length
                     }
+                    open={!!historyOpen[note.id]}
+                    onToggle={() => {
+                      // The history is read when it is first opened.
+                      if (!historyOpen[note.id] && threadInfo[note.id]) {
+                        void refreshThread(note.id, { keepWhole: true });
+                      }
+                      setHistoryOpen((prev) => ({ ...prev, [note.id]: !prev[note.id] }));
+                    }}
                   />
+                  {(threadInfo[note.id]?.earlier ?? 0) > 0 && (
+                    <button
+                      type="button"
+                      className={`${quietLinkClass} block`}
+                      onClick={() => void refreshThread(note.id, { keepWhole: true })}
+                    >
+                      Show {threadInfo[note.id]?.earlier} earlier{' '}
+                      {threadInfo[note.id]?.earlier === 1 ? 'reply' : 'replies'}
+                    </button>
+                  )}
                   {(replies[note.id] ?? []).map((reply) =>
                     reply.kind !== 'comment' ? (
                       // Events sit in writing order among the comments, shown
@@ -1570,6 +1851,21 @@ export function ShiftNotes() {
           ))}
         </section>
       ))}
+
+      {/* Older notes: read as this comes into view, or on the button. */}
+      {nextCursor && !settling && (
+        <div ref={moreRef} className="flex justify-center py-2">
+          {loadingMore ? (
+            <span aria-busy className="font-mono text-xs text-white/40">
+              Loading older notes…
+            </span>
+          ) : (
+            <button type="button" className={buttonClass} onClick={() => void loadMore()}>
+              {moreFailed ? 'Could not load older notes — try again' : 'Load older notes'}
+            </button>
+          )}
+        </div>
+      )}
 
       {lightbox && lightboxItems.length > 0 && (
         <ShiftNoteViewer

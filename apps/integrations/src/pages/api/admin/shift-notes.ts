@@ -30,8 +30,16 @@
 // on it. Admins, who triage the log, get the signals with each note (and a
 // pending marker right after a write); authors never do.
 //
-//   GET                          → { notes, attachments, replies, reactions, people, viewer, scope,
+// The log is read a page at a time (lib/shift-notes/paging): each page is
+// LOG_PAGE notes, newest first, with the latest comments of each thread and a
+// count of what was left out (earlier comments, history). Filters are query
+// parameters, so they cover the whole log rather than the loaded part.
+//
+//   GET    ?limit&before&status&author&signal&q&include
+//                                → { notes, attachments, replies, threads, reactions, people,
+//                                    nextCursor, authors (first page), viewer, scope,
 //                                    classifications (admins) }
+//   GET    ?view=index (admins)  → { notes (in brief), classifications }
 //   POST   { body, adminOnly?, attachmentIds?, noteDate? } (noteDate defaults to today, ET) → { note, attachments, people, classification? }
 //   PATCH  { id, noteDate?, body?, adminOnly?, status? } → { note, activity, people, classification? }
 //   DELETE ?id=<uuid>            → { ok: true }
@@ -65,15 +73,23 @@ import {
 } from '@/lib/shift-notes/access';
 import { recordEdit, recordStatusChange } from '@/lib/shift-notes/activity';
 import { MAX_ATTACHMENTS_PER_NOTE } from '@/lib/shift-notes/media';
+import {
+  collectPage,
+  type LogQuery,
+  latestComments,
+  parseLogQuery,
+  REPLY_PREVIEW,
+  SCAN_BATCH,
+  SCAN_MAX,
+  type ThreadInfo,
+} from '@/lib/shift-notes/paging';
 import type { ShiftNoteReactionRow } from '@/lib/shift-notes/reactions';
+import { NOTE_CHUNK, rowsForNotes } from '@/lib/shift-notes/rows';
+import { type SearchableReply, threadMatches } from '@/lib/shift-notes/search';
 import { isNoteDate, normalizeBody } from '@/lib/shift-notes/validate';
 import { getPeopleNames } from '@/lib/sops/people';
 import { suggestionsEnabled } from '@/lib/suggestions/eligibility';
 import { suggestionNoticeSource } from '@/lib/suggestions/notify';
-
-// The log is young and notes are short; a cap this size is years of shifts.
-// Revisit with paging if the page ever feels heavy.
-const LIST_LIMIT = 500;
 
 // Staged uploads nobody claimed within a day are abandoned composer sessions.
 const STAGED_TTL_MS = 24 * 60 * 60 * 1000;
@@ -189,7 +205,118 @@ async function loadEditableNote(
   return note;
 }
 
-export const GET: APIRoute = async ({ cookies }) => {
+/** A read that failed, carried out of the page walk to the route's one error answer. */
+class ReadError extends Error {}
+
+type Db = NonNullable<ReturnType<typeof getDb>>;
+type Viewer = ReturnType<typeof viewerOf>;
+
+/** The notes query every read of the log starts from: the viewer's own slice (order it newest first). */
+function visibleNotes(db: Db, viewer: Viewer, columns: string) {
+  const query = db.from('shift_notes').select(columns);
+  // Admins read the whole log; everyone else reads the shared notes plus
+  // their own admin-only ones.
+  return viewer.isAdmin ? query : query.or(visibleNotesFilter(viewer.email));
+}
+
+/**
+ * One page of the log for `query`. Status and author are the database's to
+ * filter; a search term and a signal are matched here (the matcher ignores
+ * spaces and hyphens and reads the comments too, and signals live with the
+ * classifier), a batch of notes at a time.
+ */
+function loadPage(db: Db, viewer: Viewer, query: LogQuery) {
+  const scanning = query.term !== '' || query.signals.length > 0;
+  return collectPage<ShiftNoteRow>({
+    limit: query.limit,
+    before: query.before,
+    // Without a scan the page is one read, one note longer to learn whether more follow.
+    batch: scanning ? SCAN_BATCH : query.limit + 1,
+    maxScan: SCAN_MAX,
+    read: async (before, count) => {
+      let notes = visibleNotes(db, viewer, '*');
+      if (query.statuses.length > 0) notes = notes.in('status', query.statuses);
+      if (query.authors.length > 0) notes = notes.in('author_email', query.authors);
+      if (before) notes = notes.lt('created_at', before);
+      const { data, error } = await notes.order('created_at', { ascending: false }).limit(count);
+      if (error) throw new ReadError(error.message);
+      return (data ?? []) as unknown as ShiftNoteRow[];
+    },
+    keep: async (rows) => {
+      // The filter in the query is the query; this is the rule, so the two can't drift.
+      let kept = rows.filter((note) => canSeeNote(note, viewer));
+      if (kept.length > 0 && query.signals.length > 0) {
+        const found = await loadClassifications(
+          db,
+          'shift_note',
+          kept.map((n) => n.id)
+        );
+        kept = kept.filter((note) =>
+          query.signals.some((type) => found[note.id]?.signals.some((s) => s.type === type))
+        );
+      }
+      if (kept.length > 0 && query.term) {
+        const comments = await rowsForNotes<SearchableReply & { note_id: string }>(
+          kept.map((n) => n.id),
+          (ids) =>
+            db
+              .from('shift_note_replies')
+              .select('id, note_id, body, author_email, is_private, kind')
+              .eq('kind', 'comment')
+              .in('note_id', ids)
+              .order('created_at', { ascending: true })
+              .order('id', { ascending: true })
+        );
+        if (comments.error) throw new ReadError(comments.error.message);
+        const threads = new Map<string, SearchableReply[]>();
+        for (const reply of comments.data) {
+          const thread = threads.get(reply.note_id);
+          if (thread) thread.push(reply);
+          else threads.set(reply.note_id, [reply]);
+        }
+        kept = kept.filter((note) =>
+          threadMatches(note.body, threads.get(note.id) ?? [], query.term, viewer)
+        );
+      }
+      return kept;
+    },
+  });
+}
+
+/** The newest notes one index read covers (the bulk panel, the Person filter). */
+const INDEX_LIMIT = 1000;
+
+/**
+ * Every note in brief, with what the classifier made of each: what the bulk
+ * panel chooses from. Admins only, and read only when the panel is opened.
+ */
+async function logIndex(db: Db, viewer: Viewer): Promise<Response> {
+  if (!viewer.isAdmin) return json({ error: 'Admins only' }, 403);
+  const { data, error } = await visibleNotes(
+    db,
+    viewer,
+    'id, author_email, status, note_date, created_at'
+  )
+    .order('created_at', { ascending: false })
+    .limit(INDEX_LIMIT);
+  if (error) return dbError(error);
+  const notes = (data ?? []) as unknown as Pick<
+    ShiftNoteRow,
+    'id' | 'author_email' | 'status' | 'note_date' | 'created_at'
+  >[];
+  const classifications: Record<string, ClassificationView> = {};
+  const ids = notes.map((n) => n.id);
+  const chunks: string[][] = [];
+  for (let at = 0; at < ids.length; at += NOTE_CHUNK) chunks.push(ids.slice(at, at + NOTE_CHUNK));
+  for (const found of await Promise.all(
+    chunks.map((chunk) => loadClassifications(db, 'shift_note', chunk))
+  )) {
+    Object.assign(classifications, found);
+  }
+  return json({ notes, classifications });
+}
+
+export const GET: APIRoute = async ({ cookies, url }) => {
   const gate = await requirePage(cookies, SHIFT_NOTES_HREF);
   if (gate instanceof Response) return gate;
 
@@ -197,84 +324,150 @@ export const GET: APIRoute = async ({ cookies }) => {
   if (!db) return json({ error: 'Storage unavailable' }, 503);
 
   const viewer = viewerOf(gate);
+  if (url.searchParams.get('view') === 'index') return logIndex(db, viewer);
 
-  let query = db
-    .from('shift_notes')
-    .select('*')
-    // Newest post first: a note is dated by when it was written.
-    .order('created_at', { ascending: false })
-    .limit(LIST_LIMIT);
-
-  // Admins read the whole log; everyone else reads the shared notes plus
-  // their own admin-only ones.
-  if (!viewer.isAdmin) query = query.or(visibleNotesFilter(viewer.email));
+  const query = parseLogQuery(url.searchParams, viewer);
+  if (typeof query === 'string') return json({ error: query }, 400);
+  const firstPage = query.before === null;
 
   // The sweep only touches staged (note-less) attachment rows, which the
   // list below never reads, so it runs beside the list query rather than
   // ahead of it. Awaited, not fire-and-forget — a serverless runtime may
-  // freeze the instance the moment the response goes out.
-  const [{ data, error }] = await Promise.all([query, sweepStagedAttachments(db)]);
-  if (error) return dbError(error);
+  // freeze the instance the moment the response goes out. The first page
+  // also names who has written notes at all, for the Person filter.
+  let page: Awaited<ReturnType<typeof loadPage>>;
+  let authors: string[] | undefined;
+  try {
+    const [loaded, authorRows] = await Promise.all([
+      loadPage(db, viewer, query),
+      firstPage
+        ? visibleNotes(db, viewer, 'author_email')
+            .order('created_at', { ascending: false })
+            .limit(INDEX_LIMIT)
+        : null,
+      firstPage ? sweepStagedAttachments(db) : null,
+    ]);
+    page = loaded;
+    if (authorRows && !authorRows.error) {
+      const rows = (authorRows.data ?? []) as unknown as { author_email: string }[];
+      authors = [...new Set(rows.map((row) => row.author_email))];
+    }
+  } catch (e) {
+    if (e instanceof ReadError) return dbError(e);
+    throw e;
+  }
 
-  // The filter above is the query; this is the rule, so the two can't drift.
-  const notes = ((data ?? []) as ShiftNoteRow[]).filter((note) => canSeeNote(note, viewer));
+  const notes = page.notes;
+  // A link to one note was followed: send it with the first page wherever it sits.
+  if (firstPage && query.include && !notes.some((n) => n.id === query.include)) {
+    const { data, error } = await db
+      .from('shift_notes')
+      .select('*')
+      .eq('id', query.include)
+      .maybeSingle();
+    if (error) return dbError(error);
+    const linked = (data as ShiftNoteRow) ?? null;
+    if (linked && canSeeNote(linked, viewer)) notes.push(linked);
+  }
   const noteIds = notes.map((n) => n.id);
 
-  // Each note's media and each note's thread are independent of each other,
-  // so they are read together.
-  const [attachRes, replyRes, reactionRes] = await Promise.all([
-    notes.length > 0
-      ? db
-          .from('shift_note_attachments')
-          .select('*')
-          .in('note_id', noteIds)
-          .order('created_at', { ascending: true })
-      : Promise.resolve({ data: [], error: null }),
-    notes.length > 0
-      ? db
+  // Each note's media, comments, history and reactions are independent of
+  // each other, so they are read together — each in full (rowsForNotes): one
+  // request stops at 1000 rows, and the rows it drops are the newest. The
+  // history is only counted here; its entries are read when a note's
+  // history is opened (shift-note-replies GET).
+  const [attachRes, commentRes, eventRes, reactionRes] = await Promise.all([
+    rowsForNotes<ShiftNoteAttachmentRow>(noteIds, (ids) =>
+      db
+        .from('shift_note_attachments')
+        .select('*')
+        .in('note_id', ids)
+        .order('created_at', { ascending: true })
+        .order('id', { ascending: true })
+    ),
+    rowsForNotes<ShiftNoteReplyRow>(noteIds, (ids) =>
+      db
+        .from('shift_note_replies')
+        .select('*')
+        .eq('kind', 'comment')
+        .in('note_id', ids)
+        .order('created_at', { ascending: true })
+        .order('id', { ascending: true })
+    ),
+    rowsForNotes<Pick<ShiftNoteReplyRow, 'note_id' | 'author_email' | 'is_private' | 'kind'>>(
+      noteIds,
+      (ids) =>
+        db
           .from('shift_note_replies')
-          .select('*')
-          .in('note_id', noteIds)
+          .select('id, note_id, author_email, is_private, kind')
+          .neq('kind', 'comment')
+          .in('note_id', ids)
           .order('created_at', { ascending: true })
-      : Promise.resolve({ data: [], error: null }),
-    notes.length > 0
-      ? db
-          .from('shift_note_reactions')
-          .select('*')
-          .in('note_id', noteIds)
-          .order('created_at', { ascending: true })
-      : Promise.resolve({ data: [], error: null }),
+          .order('id', { ascending: true })
+    ),
+    rowsForNotes<ShiftNoteReactionRow>(noteIds, (ids) =>
+      db
+        .from('shift_note_reactions')
+        .select('*')
+        .in('note_id', ids)
+        .order('created_at', { ascending: true })
+        .order('id', { ascending: true })
+    ),
   ]);
   if (attachRes.error) return dbError(attachRes.error);
-  if (replyRes.error) return dbError(replyRes.error);
+  if (commentRes.error) return dbError(commentRes.error);
+  if (eventRes.error) return dbError(eventRes.error);
   if (reactionRes.error) return dbError(reactionRes.error);
 
   // Each note's media, keyed by note id, in upload order.
   const attachments: Record<string, ShiftNoteAttachmentRow[]> = {};
-  for (const row of (attachRes.data ?? []) as ShiftNoteAttachmentRow[]) {
+  for (const row of attachRes.data) {
     if (!row.note_id) continue; // staged rows never match the .in() filter
     const group = attachments[row.note_id];
     if (group) group.push(row);
     else attachments[row.note_id] = [row];
   }
 
-  // Each note's thread, keyed by note id, in writing order — minus the
-  // admin-private replies when the viewer isn't one.
-  const replies: Record<string, ShiftNoteReplyRow[]> = {};
-  const visibleReplies: ShiftNoteReplyRow[] = [];
-  for (const row of (replyRes.data ?? []) as ShiftNoteReplyRow[]) {
+  // Each note's comments, keyed by note id, in writing order — minus the
+  // admin-private ones when the viewer isn't an admin.
+  const comments: Record<string, ShiftNoteReplyRow[]> = {};
+  const visibleReplyIds = new Set<string>();
+  for (const row of commentRes.data) {
     if (!canSeeReply(row, viewer)) continue;
-    visibleReplies.push(row);
-    const group = replies[row.note_id];
+    visibleReplyIds.add(row.id);
+    const group = comments[row.note_id];
     if (group) group.push(row);
-    else replies[row.note_id] = [row];
+    else comments[row.note_id] = [row];
+  }
+  const eventCounts: Record<string, number> = {};
+  for (const row of eventRes.data) {
+    if (!canSeeReply(row, viewer)) continue;
+    eventCounts[row.note_id] = (eventCounts[row.note_id] ?? 0) + 1;
+  }
+
+  // What goes out: the latest comments of each thread, and what was left
+  // behind (earlier comments, history entries) as counts. A search sends
+  // each thread's comments whole, since the match may be in any of them.
+  const replies: Record<string, ShiftNoteReplyRow[]> = {};
+  const threads: Record<string, ThreadInfo> = {};
+  const sentReplies: ShiftNoteReplyRow[] = [];
+  for (const id of noteIds) {
+    const all = comments[id] ?? [];
+    const { shown, earlier } = query.term
+      ? { shown: all, earlier: 0 }
+      : latestComments(all, REPLY_PREVIEW);
+    if (shown.length > 0) {
+      replies[id] = shown;
+      sentReplies.push(...shown);
+    }
+    const events = eventCounts[id] ?? 0;
+    if (events > 0 || earlier > 0) threads[id] = { events, earlier };
   }
 
   // Emoji reactions, keyed by note id: the note's own and those on the
   // comments the viewer can see (a private comment's stay with the admins).
-  const visibleReplyIds = new Set(visibleReplies.map((r) => r.id));
   const reactions: Record<string, ShiftNoteReactionRow[]> = {};
-  for (const row of (reactionRes.data ?? []) as ShiftNoteReactionRow[]) {
+  for (const row of reactionRes.data) {
     if (row.reply_id !== null && !visibleReplyIds.has(row.reply_id)) continue;
     const group = reactions[row.note_id];
     if (group) group.push(row);
@@ -283,8 +476,9 @@ export const GET: APIRoute = async ({ cookies }) => {
 
   // The names, the classifier's findings, and the settings switch: again
   // independent, again together.
-  const [people, classifications, suggestions] = await Promise.all([
-    peopleFor(notes, visibleReplies, Object.values(reactions).flat()),
+  const [people, authorNames, classifications, suggestions] = await Promise.all([
+    peopleFor(notes, sentReplies, Object.values(reactions).flat()),
+    authors ? getPeopleNames(authors) : Promise.resolve({}),
     viewer.isAdmin ? loadClassifications(db, 'shift_note', noteIds) : Promise.resolve(null),
     viewer.isAdmin ? suggestionsEnabled() : Promise.resolve(false),
   ]);
@@ -293,8 +487,14 @@ export const GET: APIRoute = async ({ cookies }) => {
     notes,
     attachments,
     replies,
+    // What of each thread was left out: { events, earlier } by note id.
+    threads,
     reactions,
-    people,
+    people: { ...authorNames, ...people },
+    // Where the next page starts (?before=); null at the end of the log.
+    nextCursor: page.nextCursor,
+    // Everyone who has written a note the viewer can read (first page only).
+    ...(authors ? { authors } : {}),
     // What the classifier found in each note, keyed by note id — admins only.
     ...(viewer.isAdmin
       ? {
