@@ -29,7 +29,13 @@
 
 import { todayEastern } from '@pyre/schedule-core';
 import { useMemo, useRef, useState } from 'react';
-import { EditIcon, PlusIcon } from '@/components/admin/ChatIcons';
+import {
+  BoardIcon,
+  CalendarIcon,
+  EditIcon,
+  FormIcon,
+  PlusIcon,
+} from '@/components/admin/ChatIcons';
 import { buttonClass } from '@/components/admin/ui';
 import { cardsByColumn, columnPatch, defaultColumn } from '@/lib/boards/cards';
 import { appendColumn, type renameColumn } from '@/lib/boards/columns';
@@ -564,18 +570,22 @@ export function BoardView({ slug }: { slug: string }) {
               type="button"
               className={pillClass(mode === 'board')}
               aria-pressed={mode === 'board'}
+              aria-label="Board"
+              title="Board"
               onClick={() => showView('board')}
             >
-              Board
+              <BoardIcon />
             </button>
             {hasCalendar && (
               <button
                 type="button"
                 className={pillClass(mode === 'calendar')}
                 aria-pressed={mode === 'calendar'}
+                aria-label="Calendar"
+                title="Calendar"
                 onClick={() => showView('calendar')}
               >
-                Calendar
+                <CalendarIcon />
               </button>
             )}
             {views.map((saved) => (
@@ -615,8 +625,8 @@ export function BoardView({ slug }: { slug: string }) {
             )}
           </span>
           {canManage && (
-            <a className={buttonClass} href={formBuilderHref(slug)}>
-              Form
+            <a className={buttonClass} href={formBuilderHref(slug)} aria-label="Form" title="Form">
+              <FormIcon />
             </a>
           )}
           {board.archived && <QuietChip>archived</QuietChip>}

@@ -28,6 +28,7 @@ import { BOARD_LIMITS } from '@/lib/boards/types';
 import { formatYmd } from '@/lib/boards/validate';
 import { useDismiss } from '@/lib/client/useDismiss';
 import type { BoardColumnRow } from '@/lib/db';
+import { CalendarIcon } from '../ChatIcons';
 import { AvatarStack, ColumnDot, inputBaseClass, inputClass, RepeatIcon } from '../goalsUi';
 
 /** The chip every picker opens from: quiet until hovered. */
@@ -489,7 +490,7 @@ export function DuePicker({
       panelClassName="w-72"
       trigger={
         <span className={`inline-flex items-center gap-1.5 ${tone}`}>
-          {repeat ? <RepeatIcon className="h-3 w-3" /> : <CalendarIcon />}
+          {repeat ? <RepeatIcon className="h-3 w-3" /> : <CalendarIcon className="h-3 w-3" />}
           <span>{value ? formatYmd(value) : 'Due date'}</span>
         </span>
       }
@@ -620,22 +621,5 @@ function Check() {
     <span aria-hidden="true" className="text-[var(--pyre-gold)]">
       ✓
     </span>
-  );
-}
-
-function CalendarIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      className="h-3 w-3"
-    >
-      <rect x="2" y="3" width="12" height="11" rx="1.5" />
-      <path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3" />
-    </svg>
   );
 }

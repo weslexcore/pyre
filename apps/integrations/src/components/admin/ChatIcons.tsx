@@ -375,3 +375,33 @@ export function SidebarIcon({ className = 'h-4 w-4' }: IconProps) {
     </svg>
   );
 }
+
+/** Columns of cards: a board drawn as a board. */
+export function BoardIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <rect x="2" y="2.5" width="4.5" height="11" rx="1" />
+      <rect x="9.5" y="2.5" width="4.5" height="7" rx="1" />
+    </svg>
+  );
+}
+
+/** A calendar page: a date, or a board drawn as a month. */
+export function CalendarIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <rect x="2" y="3" width="12" height="11" rx="1.5" />
+      <path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3" />
+    </svg>
+  );
+}
+
+/** A label over an empty field: a form to fill in. */
+export function FormIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <path d="M2.5 2.5h5M2.5 13.5h3" />
+      <rect x="2" y="5.5" width="12" height="5" rx="1" />
+    </svg>
+  );
+}
