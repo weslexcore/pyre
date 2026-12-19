@@ -42,9 +42,15 @@ export function useRowSwipe<A extends string>({
   actionAt,
   onAction,
   ignore,
+  mouse = false,
 }: {
   /** False where the row takes no input at all (a finished run). */
   enabled: boolean;
+  /**
+   * Let a mouse drag the row too (left button). Off unless the row holds
+   * nothing a mouse drag already means, such as text to select.
+   */
+  mouse?: boolean;
   /** The action a release at this delta would commit; null in a dead direction. */
   actionAt: (dx: number) => A | null;
   onAction: (action: A) => void;
@@ -59,8 +65,8 @@ export function useRowSwipe<A extends string>({
 
   // The gesture reads the latest row state and callback at pointer time, not
   // the render the handler was created in.
-  const latest = useRef({ enabled, actionAt, onAction, ignore });
-  latest.current = { enabled, actionAt, onAction, ignore };
+  const latest = useRef({ enabled, actionAt, onAction, ignore, mouse });
+  latest.current = { enabled, actionAt, onAction, ignore, mouse };
 
   // Live gesture bookkeeping: nothing here should re-render on its own.
   const gesture = useRef({
@@ -87,9 +93,11 @@ export function useRowSwipe<A extends string>({
     // never come — otherwise it would swallow the next real tap. Any click
     // owed to the previous gesture has already fired by now.
     suppressClick.current = false;
-    // Mouse stays out of it: selecting text and the drag-to-reorder lists
-    // elsewhere in admin should behave exactly as they always have.
-    if (!latest.current.enabled || e.pointerType === 'mouse' || !e.isPrimary) return;
+    // Mouse stays out of it unless the row asks for it: selecting text and
+    // the drag-to-reorder lists elsewhere in admin should behave exactly as
+    // they always have.
+    if (!latest.current.enabled || !e.isPrimary) return;
+    if (e.pointerType === 'mouse' && (!latest.current.mouse || e.button !== 0)) return;
     if (latest.current.ignore?.(e.target)) return;
     gesture.current = {
       pointerId: e.pointerId,

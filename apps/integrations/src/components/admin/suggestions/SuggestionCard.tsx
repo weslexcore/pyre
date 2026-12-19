@@ -213,6 +213,7 @@ export function SuggestionCard({
         canDismiss={!busy}
         onApprove={approve}
         onDismiss={dismiss}
+        mouse
       >
         <button
           type="button"

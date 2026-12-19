@@ -1,6 +1,7 @@
 // A suggestion that swipes on touch: right approves, left dismisses. The
 // wrapper around a suggestion card (open or folded) and around each row of
-// an inventory batch. The gesture is useRowSwipe's — touch and pen only, it
+// an inventory batch. The gesture is useRowSwipe's — touch and pen, and a
+// mouse too on a folded card (the one line under a shift note), it
 // yields to a vertical scroll, and a release short of the threshold springs
 // back — and what a release would do is drawn in the track the content
 // uncovers. A swipe commits exactly what the matching button would, so the
@@ -46,8 +47,14 @@ export function SwipeToDecide({
   onApprove,
   onDismiss,
   className = '',
+  mouse = false,
   children,
 }: {
+  /**
+   * A mouse can drag it too. For the folded one-line card only: an open card
+   * holds text, and dragging across text selects it.
+   */
+  mouse?: boolean;
   /** The same rule as the Approve button: false leaves the right swipe dead. */
   canApprove: boolean;
   canDismiss: boolean;
@@ -62,6 +69,7 @@ export function SwipeToDecide({
     actionAt: (dx) => suggestionSwipeAction(dx, { approve: canApprove, dismiss: canDismiss }),
     onAction: (action) => (action === 'approve' ? onApprove() : onDismiss()),
     ignore: inTextField,
+    mouse,
   });
 
   // The content is clipped only while it is off its resting place (the drag
