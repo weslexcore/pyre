@@ -152,6 +152,7 @@ import {
 } from './Signals';
 import { SopMarkdown } from './SopMarkdown';
 import { StaffAvatar } from './StaffAvatar';
+import { SwipeRow } from './SwipeRow';
 import { SuggestionPanel } from './suggestions/SuggestionPanel';
 import { useSuggestions } from './suggestions/useSuggestions';
 
@@ -1297,544 +1298,570 @@ export function ShiftNotes() {
             {formatDay(date)}
           </h2>
           {dayNotes.map((note) => (
-            <article
+            // An admin swipes a note right to resolve it, or to reopen one
+            // already resolved: the same change as the status menu.
+            <SwipeRow
               key={note.id}
-              id={`note-${note.id}`}
-              className="scroll-mt-20 rounded border border-white/10 bg-white/5 p-3 target:border-[var(--pyre-gold)]/60"
+              labelAt="top"
+              right={
+                !canSetStatus(viewer) || editId === note.id
+                  ? undefined
+                  : note.status === 'resolved'
+                    ? { label: 'Reopen', tone: 'gold', run: () => void setStatus(note, 'open') }
+                    : {
+                        label: 'Resolve',
+                        tone: 'sage',
+                        run: () => void setStatus(note, 'resolved'),
+                      }
+              }
             >
-              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                <span className="inline-flex items-center gap-2 self-center text-sm font-semibold">
-                  <StaffAvatar
-                    email={note.author_email}
-                    name={personName(note.author_email, names)}
-                    size="md"
-                  />
-                  {personName(note.author_email, names)}
-                </span>
-                <span className="font-mono text-[10px] text-white/40">
-                  {etTime(note.created_at)}
-                  {note.updated_by && ` · edited by ${personName(note.updated_by, names)}`}
-                </span>
-                {/* Status, then what the classifier found (admins only), on
+              <article
+                id={`note-${note.id}`}
+                className="scroll-mt-20 rounded border border-white/10 bg-white/5 p-3 target:border-[var(--pyre-gold)]/60"
+              >
+                <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                  <span className="inline-flex items-center gap-2 self-center text-sm font-semibold">
+                    <StaffAvatar
+                      email={note.author_email}
+                      name={personName(note.author_email, names)}
+                      size="md"
+                    />
+                    {personName(note.author_email, names)}
+                  </span>
+                  <span className="font-mono text-[10px] text-white/40">
+                    {etTime(note.created_at)}
+                    {note.updated_by && ` · edited by ${personName(note.updated_by, names)}`}
+                  </span>
+                  {/* Status, then what the classifier found (admins only), on
                     one line: the status is often the classifier's call. */}
-                <span className="flex flex-wrap items-center gap-2">
-                  <StatusBadge status={note.status} />
-                  {note.admin_only && <AdminOnlyBadge />}
-                  {viewer.isAdmin && signals.classifications[note.id] && (
-                    <>
-                      <span
-                        aria-hidden="true"
-                        className="font-mono text-[10px] leading-4 text-white/20"
+                  <span className="flex flex-wrap items-center gap-2">
+                    <StatusBadge status={note.status} />
+                    {note.admin_only && <AdminOnlyBadge />}
+                    {viewer.isAdmin && signals.classifications[note.id] && (
+                      <>
+                        <span
+                          aria-hidden="true"
+                          className="font-mono text-[10px] leading-4 text-white/20"
+                        >
+                          |
+                        </span>
+                        <SignalChips classification={signals.classifications[note.id]} />
+                      </>
+                    )}
+                    {viewer.isAdmin && suggestions.pendingCount(note.id) > 0 && (
+                      <a
+                        href={`#note-${note.id}-suggestions`}
+                        className={`${CHIP_CLASS} border-[var(--pyre-gold)]/50 text-[var(--pyre-gold)] hover:bg-[var(--pyre-gold)]/10`}
                       >
-                        |
-                      </span>
-                      <SignalChips classification={signals.classifications[note.id]} />
-                    </>
-                  )}
-                  {viewer.isAdmin && suggestions.pendingCount(note.id) > 0 && (
-                    <a
-                      href={`#note-${note.id}-suggestions`}
-                      className={`${CHIP_CLASS} border-[var(--pyre-gold)]/50 text-[var(--pyre-gold)] hover:bg-[var(--pyre-gold)]/10`}
-                    >
-                      {suggestions.pendingCount(note.id)} suggested
-                    </a>
-                  )}
-                </span>
-                {canTouch(note) && editId !== note.id && (
-                  <span className="ml-auto flex flex-wrap gap-2">
-                    {/* Reads the note and, if no admin has set its status,
+                        {suggestions.pendingCount(note.id)} suggested
+                      </a>
+                    )}
+                  </span>
+                  {canTouch(note) && editId !== note.id && (
+                    <span className="ml-auto flex flex-wrap gap-2">
+                      {/* Reads the note and, if no admin has set its status,
                         sorts it into To do or Resolved; then, when
                         suggestions are on, has the agent draft tasks,
                         comments, or SOP edits from it for review. It sits
                         with the note's other actions rather than the chips. */}
-                    {viewer.isAdmin && (
+                      {viewer.isAdmin && (
+                        <button
+                          type="button"
+                          className={`${buttonClass} flex items-center px-2`}
+                          disabled={
+                            signals.rerunning === note.id ||
+                            suggestions.runs[note.id]?.status === 'queued' ||
+                            suggestions.runs[note.id]?.status === 'running'
+                          }
+                          aria-label={
+                            canSuggest
+                              ? 'Read this note and suggest tasks'
+                              : signals.classifications[note.id]
+                                ? 'Reclassify note'
+                                : 'Classify note'
+                          }
+                          title={
+                            canSuggest
+                              ? 'Read this note for anything actionable, mark it To do or Resolved unless an admin has set its status, and have the agent suggest tasks or SOP edits for you to review'
+                              : 'Read this note for anything actionable and, unless an admin has set its status, mark it To do or Resolved'
+                          }
+                          onClick={() =>
+                            void signals.rerun(note.id, canSuggest ? { suggest: true } : undefined)
+                          }
+                        >
+                          {/* Pulses while a read is under way. */}
+                          <SparkleIcon
+                            className={
+                              signals.rerunning === note.id ||
+                              signals.classifications[note.id]?.state === 'pending'
+                                ? 'animate-pulse'
+                                : undefined
+                            }
+                          />
+                        </button>
+                      )}
+                      {canSetStatus(viewer) && (
+                        // An icon button whose click opens the browser's own
+                        // picker: the select lies invisibly over the icon.
+                        <span
+                          className={`${iconButtonClass} relative focus-within:border-white/30 focus-within:text-white`}
+                          title={`Status: ${statusLabel(note.status)}. Click to change it`}
+                        >
+                          <StatusIcon status={note.status} />
+                          <select
+                            className="absolute inset-0 h-full w-full cursor-pointer opacity-0 [&>option]:bg-[var(--pyre-black)]"
+                            aria-label="Status"
+                            value={note.status}
+                            onChange={(e) =>
+                              void setStatus(note, e.target.value as ShiftNoteStatus)
+                            }
+                          >
+                            {SHIFT_NOTE_STATUSES.map((status) => (
+                              <option key={status} value={status}>
+                                {statusLabel(status)}
+                              </option>
+                            ))}
+                          </select>
+                        </span>
+                      )}
                       <button
                         type="button"
-                        className={`${buttonClass} flex items-center px-2`}
-                        disabled={
-                          signals.rerunning === note.id ||
-                          suggestions.runs[note.id]?.status === 'queued' ||
-                          suggestions.runs[note.id]?.status === 'running'
-                        }
-                        aria-label={
-                          canSuggest
-                            ? 'Read this note and suggest tasks'
-                            : signals.classifications[note.id]
-                              ? 'Reclassify note'
-                              : 'Classify note'
-                        }
+                        className={`${iconButtonClass} ${
+                          note.admin_only
+                            ? '!border-[var(--pyre-gold)]/60 !text-[var(--pyre-gold)]'
+                            : ''
+                        }`}
+                        aria-label={note.admin_only ? 'Share with everyone' : 'Make admins only'}
                         title={
-                          canSuggest
-                            ? 'Read this note for anything actionable, mark it To do or Resolved unless an admin has set its status, and have the agent suggest tasks or SOP edits for you to review'
-                            : 'Read this note for anything actionable and, unless an admin has set its status, mark it To do or Resolved'
+                          note.admin_only
+                            ? 'Admins only. Share with everyone: let everyone with Shift Notes see this note'
+                            : "Shared. Make admins only: keep this note to the admins and the note's author"
                         }
-                        onClick={() =>
-                          void signals.rerun(note.id, canSuggest ? { suggest: true } : undefined)
-                        }
+                        onClick={() => void setAdminOnly(note, !note.admin_only)}
                       >
-                        {/* Pulses while a read is under way. */}
-                        <SparkleIcon
-                          className={
-                            signals.rerunning === note.id ||
-                            signals.classifications[note.id]?.state === 'pending'
-                              ? 'animate-pulse'
-                              : undefined
-                          }
-                        />
+                        {note.admin_only ? <LockIcon /> : <UnlockIcon />}
                       </button>
-                    )}
-                    {canSetStatus(viewer) && (
-                      // An icon button whose click opens the browser's own
-                      // picker: the select lies invisibly over the icon.
-                      <span
-                        className={`${iconButtonClass} relative focus-within:border-white/30 focus-within:text-white`}
-                        title={`Status: ${statusLabel(note.status)}. Click to change it`}
+                      <button
+                        type="button"
+                        className={iconButtonClass}
+                        title="Edit"
+                        aria-label="Edit note"
+                        onClick={() => {
+                          setEditId(note.id);
+                          setEditBody(note.body);
+                        }}
                       >
-                        <StatusIcon status={note.status} />
-                        <select
-                          className="absolute inset-0 h-full w-full cursor-pointer opacity-0 [&>option]:bg-[var(--pyre-black)]"
-                          aria-label="Status"
-                          value={note.status}
-                          onChange={(e) => void setStatus(note, e.target.value as ShiftNoteStatus)}
-                        >
-                          {SHIFT_NOTE_STATUSES.map((status) => (
-                            <option key={status} value={status}>
-                              {statusLabel(status)}
-                            </option>
-                          ))}
-                        </select>
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      className={`${iconButtonClass} ${
-                        note.admin_only
-                          ? '!border-[var(--pyre-gold)]/60 !text-[var(--pyre-gold)]'
-                          : ''
-                      }`}
-                      aria-label={note.admin_only ? 'Share with everyone' : 'Make admins only'}
-                      title={
-                        note.admin_only
-                          ? 'Admins only. Share with everyone: let everyone with Shift Notes see this note'
-                          : "Shared. Make admins only: keep this note to the admins and the note's author"
-                      }
-                      onClick={() => void setAdminOnly(note, !note.admin_only)}
-                    >
-                      {note.admin_only ? <LockIcon /> : <UnlockIcon />}
-                    </button>
-                    <button
-                      type="button"
-                      className={iconButtonClass}
-                      title="Edit"
-                      aria-label="Edit note"
-                      onClick={() => {
-                        setEditId(note.id);
-                        setEditBody(note.body);
-                      }}
-                    >
-                      <EditIcon />
-                    </button>
-                    <button
-                      type="button"
-                      className={`${iconButtonClass} hover:!border-[var(--pyre-red)]/60 hover:!text-[var(--pyre-red)]`}
-                      title="Delete"
-                      aria-label="Delete note"
-                      onClick={() => void deleteNote(note)}
-                    >
-                      <TrashIcon />
-                    </button>
-                  </span>
-                )}
-              </div>
-              {editId === note.id ? (
-                <div className="mt-2 space-y-2">
-                  <MentionTextarea
-                    className={textareaClass}
-                    maxLength={NOTE_BODY_MAX}
-                    value={editBody}
-                    onChange={setEditBody}
-                    people={noteMentionPeople(mentionCandidates, note)}
-                    aria-label="Edit note"
-                  />
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      className={goldButtonClass}
-                      disabled={!editBody.trim()}
-                      onClick={() => void saveEdit()}
-                    >
-                      Save
-                    </button>
-                    <button type="button" className={buttonClass} onClick={() => setEditId(null)}>
-                      Cancel
-                    </button>
-                  </div>
+                        <EditIcon />
+                      </button>
+                      <button
+                        type="button"
+                        className={`${iconButtonClass} hover:!border-[var(--pyre-red)]/60 hover:!text-[var(--pyre-red)]`}
+                        title="Delete"
+                        aria-label="Delete note"
+                        onClick={() => void deleteNote(note)}
+                      >
+                        <TrashIcon />
+                      </button>
+                    </span>
+                  )}
                 </div>
-              ) : (
-                <SopMarkdown
-                  content={note.body}
-                  highlight={term}
-                  lineBreaks
-                  className={NOTE_MARKDOWN_CLASS}
-                  mentions={mentionNames}
-                />
-              )}
-              {(attachments[note.id]?.length ?? 0) > 0 && (
-                <ul className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  {(attachments[note.id] ?? []).map((attachment) => {
-                    const src = attachmentSrc(attachment);
-                    const openViewer = () =>
-                      setLightbox({
-                        noteId: note.id,
-                        index: Math.max(
-                          0,
-                          viewable(note.id).findIndex((a) => a.id === attachment.id)
-                        ),
-                      });
-                    return (
-                      <li
-                        key={attachment.id}
-                        className="rounded border border-white/10 bg-white/5 p-1.5"
+                {editId === note.id ? (
+                  <div className="mt-2 space-y-2">
+                    <MentionTextarea
+                      className={textareaClass}
+                      maxLength={NOTE_BODY_MAX}
+                      value={editBody}
+                      onChange={setEditBody}
+                      people={noteMentionPeople(mentionCandidates, note)}
+                      aria-label="Edit note"
+                    />
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        className={goldButtonClass}
+                        disabled={!editBody.trim()}
+                        onClick={() => void saveEdit()}
                       >
-                        {attachment.kind === 'photo' ? (
-                          <button
-                            type="button"
-                            onClick={openViewer}
-                            aria-label={`View ${attachment.file_name}`}
-                            className="block w-full cursor-zoom-in"
-                          >
-                            <img
-                              src={src}
-                              alt={attachment.file_name}
-                              loading="lazy"
-                              className="h-24 w-full rounded object-cover"
-                            />
-                          </button>
-                        ) : attachment.kind === 'video' ? (
-                          <button
-                            type="button"
-                            onClick={openViewer}
-                            aria-label={`Play ${attachment.file_name}`}
-                            className="relative block w-full cursor-zoom-in"
-                          >
-                            <video
-                              src={src}
-                              muted
-                              playsInline
-                              preload="metadata"
-                              tabIndex={-1}
-                              className="pointer-events-none h-24 w-full rounded bg-black object-contain"
-                            />
-                            <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                              <span className="rounded border border-white/40 bg-black/60 px-2 py-1 font-mono text-[10px] uppercase tracking-wide text-white">
-                                Play
-                              </span>
-                            </span>
-                          </button>
-                        ) : (
-                          <a
-                            href={src}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="flex h-24 w-full items-center justify-center rounded bg-white/5 font-mono text-xs uppercase tracking-wide text-white/40"
-                          >
-                            PDF
-                          </a>
-                        )}
-                        <div className="mt-1 flex items-center gap-2 font-mono text-[10px] text-white/30">
-                          <span className="min-w-0 flex-1 truncate" title={attachment.file_name}>
-                            {attachment.file_name}
-                          </span>
-                          <a href={`${src}&download=1`} className="uppercase hover:text-white">
-                            download
-                          </a>
-                          {canTouch(note) && (
+                        Save
+                      </button>
+                      <button type="button" className={buttonClass} onClick={() => setEditId(null)}>
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <SopMarkdown
+                    content={note.body}
+                    highlight={term}
+                    lineBreaks
+                    className={NOTE_MARKDOWN_CLASS}
+                    mentions={mentionNames}
+                  />
+                )}
+                {(attachments[note.id]?.length ?? 0) > 0 && (
+                  <ul className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    {(attachments[note.id] ?? []).map((attachment) => {
+                      const src = attachmentSrc(attachment);
+                      const openViewer = () =>
+                        setLightbox({
+                          noteId: note.id,
+                          index: Math.max(
+                            0,
+                            viewable(note.id).findIndex((a) => a.id === attachment.id)
+                          ),
+                        });
+                      return (
+                        <li
+                          key={attachment.id}
+                          className="rounded border border-white/10 bg-white/5 p-1.5"
+                        >
+                          {attachment.kind === 'photo' ? (
                             <button
                               type="button"
-                              className="hover:text-[var(--pyre-red)]"
-                              aria-label={`Remove ${attachment.file_name}`}
-                              onClick={() => void removeAttachment(attachment)}
+                              onClick={openViewer}
+                              aria-label={`View ${attachment.file_name}`}
+                              className="block w-full cursor-zoom-in"
                             >
-                              ✕
-                            </button>
-                          )}
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-              {/* Adding photos or video is part of editing the note; an upload
-                  still running after the editor closes keeps its progress line. */}
-              {canTouch(note) &&
-                ((editId === note.id &&
-                  (attachments[note.id]?.length ?? 0) < MAX_ATTACHMENTS_PER_NOTE) ||
-                  !!noteUpload[note.id]) && (
-                  <div className="mt-2 flex flex-wrap items-center gap-3">
-                    {editId === note.id &&
-                      (attachments[note.id]?.length ?? 0) < MAX_ATTACHMENTS_PER_NOTE && (
-                        <label
-                          className={`${iconButtonClass} cursor-pointer`}
-                          title="Add photos / video"
-                        >
-                          <ImageIcon />
-                          <span className="sr-only">Add photos / video</span>
-                          <input
-                            type="file"
-                            accept={ACCEPT_ATTRIBUTE}
-                            multiple
-                            className="hidden"
-                            onChange={(e) => {
-                              void attachTo(note.id, e.target.files);
-                              e.target.value = '';
-                            }}
-                          />
-                        </label>
-                      )}
-                    {noteUpload[note.id] && (
-                      <span aria-busy className="font-mono text-[10px] text-white/40">
-                        {noteUpload[note.id]}
-                      </span>
-                    )}
-                  </div>
-                )}
-              <ReactionBar
-                groups={groupReactions(reactions[note.id] ?? [], null, viewer.email)}
-                names={names}
-                canReact={canReact(note, null, viewer)}
-                label="React to this note"
-                onToggle={(emoji) => void toggleReactionOn(note.id, null, emoji)}
-              />
-              {viewer.isAdmin && (
-                <div id={`note-${note.id}-suggestions`} className="scroll-mt-20">
-                  <SuggestionPanel
-                    suggestions={suggestions.suggestions[note.id] ?? []}
-                    run={suggestions.runs[note.id]}
-                    results={suggestions.results}
-                    targets={suggestions.targets}
-                    names={names}
-                    onRetry={() => void suggestions.suggest(note.id)}
-                    onChange={suggestions.replace}
-                    onDecided={(next) => suggestions.decided(next.source_id)}
-                  />
-                </div>
-              )}
-              {((replies[note.id]?.length ?? 0) > 0 ||
-                !!threadInfo[note.id] ||
-                canReply(note, viewer)) && (
-                <div className="mt-3 space-y-2 border-t border-white/10 pt-3">
-                  <HistoryToggle
-                    // Entries still on the server, plus any already here.
-                    count={
-                      (threadInfo[note.id]?.events ?? 0) +
-                      (replies[note.id] ?? []).filter((r) => r.kind !== 'comment').length
-                    }
-                    open={!!historyOpen[note.id]}
-                    onToggle={() => {
-                      // The history is read when it is first opened.
-                      if (!historyOpen[note.id] && threadInfo[note.id]) {
-                        void refreshThread(note.id, { keepWhole: true });
-                      }
-                      setHistoryOpen((prev) => ({ ...prev, [note.id]: !prev[note.id] }));
-                    }}
-                  />
-                  {(threadInfo[note.id]?.earlier ?? 0) > 0 && (
-                    <button
-                      type="button"
-                      className={`${quietLinkClass} block`}
-                      onClick={() => void refreshThread(note.id, { keepWhole: true })}
-                    >
-                      Show {threadInfo[note.id]?.earlier} earlier{' '}
-                      {threadInfo[note.id]?.earlier === 1 ? 'reply' : 'replies'}
-                    </button>
-                  )}
-                  {(replies[note.id] ?? []).map((reply) =>
-                    reply.kind !== 'comment' ? (
-                      // Events sit in writing order among the comments, shown
-                      // only while the note's history is open.
-                      historyOpen[note.id] ? (
-                        <ActivityEvent key={reply.id} entry={reply} names={names} />
-                      ) : null
-                    ) : (
-                      <div
-                        key={reply.id}
-                        className={`rounded border px-3 py-2 ${
-                          reply.is_private
-                            ? 'border-dashed border-white/20 bg-transparent'
-                            : 'border-white/10 bg-white/5'
-                        }`}
-                      >
-                        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                          <span className="inline-flex items-center gap-1.5 self-center text-xs font-semibold">
-                            {reply.author_email && (
-                              <StaffAvatar
-                                email={reply.author_email}
-                                name={personName(reply.author_email, names)}
+                              <img
+                                src={src}
+                                alt={attachment.file_name}
+                                loading="lazy"
+                                className="h-24 w-full rounded object-cover"
                               />
-                            )}
-                            {personName(reply.author_email ?? '', names)}
-                          </span>
-                          <span className="font-mono text-[10px] text-white/40">
-                            {etStamp(reply.created_at)}
-                            {reply.updated_by &&
-                              ` · edited by ${personName(reply.updated_by, names)}`}
-                          </span>
-                          {reply.is_private && (
-                            <span className="rounded border border-white/15 px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wide text-white/40">
-                              admins only
-                            </span>
+                            </button>
+                          ) : attachment.kind === 'video' ? (
+                            <button
+                              type="button"
+                              onClick={openViewer}
+                              aria-label={`Play ${attachment.file_name}`}
+                              className="relative block w-full cursor-zoom-in"
+                            >
+                              <video
+                                src={src}
+                                muted
+                                playsInline
+                                preload="metadata"
+                                tabIndex={-1}
+                                className="pointer-events-none h-24 w-full rounded bg-black object-contain"
+                              />
+                              <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                                <span className="rounded border border-white/40 bg-black/60 px-2 py-1 font-mono text-[10px] uppercase tracking-wide text-white">
+                                  Play
+                                </span>
+                              </span>
+                            </button>
+                          ) : (
+                            <a
+                              href={src}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="flex h-24 w-full items-center justify-center rounded bg-white/5 font-mono text-xs uppercase tracking-wide text-white/40"
+                            >
+                              PDF
+                            </a>
                           )}
-                          {canTouchReply(reply, viewer) && replyEditId !== reply.id && (
-                            <span className="ml-auto flex gap-2 font-mono text-[10px] uppercase tracking-wide text-white/40">
-                              <button
-                                type="button"
-                                className="hover:text-white"
-                                title="Edit"
-                                aria-label="Edit reply"
-                                onClick={() => {
-                                  setReplyEditId(reply.id);
-                                  setReplyEditBody(reply.body);
-                                }}
-                              >
-                                <EditIcon className="h-3.5 w-3.5" />
-                              </button>
-                              {viewer.isAdmin && (
-                                <button
-                                  type="button"
-                                  className={
-                                    reply.is_private
-                                      ? 'text-[var(--pyre-gold)] hover:text-white'
-                                      : 'hover:text-white'
-                                  }
-                                  aria-label={
-                                    reply.is_private ? 'Share with author' : 'Make private'
-                                  }
-                                  title={
-                                    reply.is_private
-                                      ? 'Admins only. Share with author'
-                                      : 'Shared. Make private to the admins'
-                                  }
-                                  onClick={() => void toggleReplyPrivate(reply)}
-                                >
-                                  {reply.is_private ? (
-                                    <LockIcon className="h-3.5 w-3.5" />
-                                  ) : (
-                                    <UnlockIcon className="h-3.5 w-3.5" />
-                                  )}
-                                </button>
-                              )}
+                          <div className="mt-1 flex items-center gap-2 font-mono text-[10px] text-white/30">
+                            <span className="min-w-0 flex-1 truncate" title={attachment.file_name}>
+                              {attachment.file_name}
+                            </span>
+                            <a href={`${src}&download=1`} className="uppercase hover:text-white">
+                              download
+                            </a>
+                            {canTouch(note) && (
                               <button
                                 type="button"
                                 className="hover:text-[var(--pyre-red)]"
-                                title="Delete"
-                                aria-label="Delete reply"
-                                onClick={() => void deleteReply(reply)}
+                                aria-label={`Remove ${attachment.file_name}`}
+                                onClick={() => void removeAttachment(attachment)}
                               >
-                                <TrashIcon className="h-3.5 w-3.5" />
+                                ✕
                               </button>
-                            </span>
-                          )}
-                        </div>
-                        {replyEditId === reply.id ? (
-                          <div className="mt-2 space-y-2">
-                            <MentionTextarea
-                              className={replyTextareaClass}
-                              maxLength={REPLY_BODY_MAX}
-                              value={replyEditBody}
-                              onChange={setReplyEditBody}
-                              people={noteMentionPeople(mentionCandidates, note, {
-                                privateReply: reply.is_private,
-                              })}
-                              aria-label="Edit reply"
-                            />
-                            <div className="flex gap-2">
-                              <button
-                                type="button"
-                                className={goldButtonClass}
-                                disabled={!replyEditBody.trim()}
-                                onClick={() => void saveReplyEdit()}
-                              >
-                                Save
-                              </button>
-                              <button
-                                type="button"
-                                className={buttonClass}
-                                onClick={() => setReplyEditId(null)}
-                              >
-                                Cancel
-                              </button>
-                            </div>
+                            )}
                           </div>
-                        ) : (
-                          <SopMarkdown
-                            content={reply.body}
-                            lineBreaks
-                            className={REPLY_MARKDOWN_CLASS}
-                            mentions={mentionNames}
-                          />
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+                {/* Adding photos or video is part of editing the note; an upload
+                  still running after the editor closes keeps its progress line. */}
+                {canTouch(note) &&
+                  ((editId === note.id &&
+                    (attachments[note.id]?.length ?? 0) < MAX_ATTACHMENTS_PER_NOTE) ||
+                    !!noteUpload[note.id]) && (
+                    <div className="mt-2 flex flex-wrap items-center gap-3">
+                      {editId === note.id &&
+                        (attachments[note.id]?.length ?? 0) < MAX_ATTACHMENTS_PER_NOTE && (
+                          <label
+                            className={`${iconButtonClass} cursor-pointer`}
+                            title="Add photos / video"
+                          >
+                            <ImageIcon />
+                            <span className="sr-only">Add photos / video</span>
+                            <input
+                              type="file"
+                              accept={ACCEPT_ATTRIBUTE}
+                              multiple
+                              className="hidden"
+                              onChange={(e) => {
+                                void attachTo(note.id, e.target.files);
+                                e.target.value = '';
+                              }}
+                            />
+                          </label>
                         )}
-                        <ReactionBar
-                          groups={groupReactions(reactions[note.id] ?? [], reply.id, viewer.email)}
-                          names={names}
-                          // A comment still being saved has no id the server knows yet.
-                          canReact={!isTempId(reply.id) && canReact(note, reply, viewer)}
-                          label="React to this reply"
-                          onToggle={(emoji) => void toggleReactionOn(note.id, reply.id, emoji)}
-                        />
-                      </div>
-                    )
-                  )}
-                  {canReply(note, viewer) && (
-                    <div className="space-y-2">
-                      <ComposerField
-                        id={`note-${note.id}-reply`}
-                        size="line"
-                        placeholder={
-                          viewer.isAdmin && replyPrivate[note.id]
-                            ? 'Reply to the admins only… (@ to mention someone)'
-                            : 'Reply to this note… (@ to mention someone)'
-                        }
-                        maxLength={REPLY_BODY_MAX}
-                        value={replyDrafts[note.id] ?? ''}
-                        onChange={(next) =>
-                          setReplyDrafts((prev) => ({ ...prev, [note.id]: next }))
-                        }
-                        people={noteMentionPeople(mentionCandidates, note, {
-                          privateReply: viewer.isAdmin && !!replyPrivate[note.id],
-                        })}
-                        aria-label={`Reply to ${personName(note.author_email, names)}'s note`}
-                        // The lock keeps the reply to the admins.
-                        end={
-                          viewer.isAdmin && (
-                            <button
-                              type="button"
-                              aria-pressed={!!replyPrivate[note.id]}
-                              aria-label="Only admins can see this reply"
-                              title={
-                                replyPrivate[note.id]
-                                  ? 'Only admins will see this reply. Click to share it with the author too'
-                                  : 'Make this reply admins only'
-                              }
-                              className={composerToolClass(!!replyPrivate[note.id])}
-                              onClick={() =>
-                                setReplyPrivate((prev) => ({ ...prev, [note.id]: !prev[note.id] }))
-                              }
-                            >
-                              {replyPrivate[note.id] ? <LockIcon /> : <UnlockIcon />}
-                            </button>
-                          )
-                        }
-                        send={{
-                          label: 'Reply',
-                          disabled: !(replyDrafts[note.id] ?? '').trim(),
-                          onClick: () => void addReply(note),
-                        }}
-                      />
+                      {noteUpload[note.id] && (
+                        <span aria-busy className="font-mono text-[10px] text-white/40">
+                          {noteUpload[note.id]}
+                        </span>
+                      )}
                     </div>
                   )}
-                </div>
-              )}
-            </article>
+                <ReactionBar
+                  groups={groupReactions(reactions[note.id] ?? [], null, viewer.email)}
+                  names={names}
+                  canReact={canReact(note, null, viewer)}
+                  label="React to this note"
+                  onToggle={(emoji) => void toggleReactionOn(note.id, null, emoji)}
+                />
+                {viewer.isAdmin && (
+                  <div id={`note-${note.id}-suggestions`} className="scroll-mt-20">
+                    <SuggestionPanel
+                      suggestions={suggestions.suggestions[note.id] ?? []}
+                      run={suggestions.runs[note.id]}
+                      results={suggestions.results}
+                      targets={suggestions.targets}
+                      names={names}
+                      onRetry={() => void suggestions.suggest(note.id)}
+                      onChange={suggestions.replace}
+                      onDecided={(next) => suggestions.decided(next.source_id)}
+                    />
+                  </div>
+                )}
+                {((replies[note.id]?.length ?? 0) > 0 ||
+                  !!threadInfo[note.id] ||
+                  canReply(note, viewer)) && (
+                  <div className="mt-3 space-y-2 border-t border-white/10 pt-3">
+                    <HistoryToggle
+                      // Entries still on the server, plus any already here.
+                      count={
+                        (threadInfo[note.id]?.events ?? 0) +
+                        (replies[note.id] ?? []).filter((r) => r.kind !== 'comment').length
+                      }
+                      open={!!historyOpen[note.id]}
+                      onToggle={() => {
+                        // The history is read when it is first opened.
+                        if (!historyOpen[note.id] && threadInfo[note.id]) {
+                          void refreshThread(note.id, { keepWhole: true });
+                        }
+                        setHistoryOpen((prev) => ({ ...prev, [note.id]: !prev[note.id] }));
+                      }}
+                    />
+                    {(threadInfo[note.id]?.earlier ?? 0) > 0 && (
+                      <button
+                        type="button"
+                        className={`${quietLinkClass} block`}
+                        onClick={() => void refreshThread(note.id, { keepWhole: true })}
+                      >
+                        Show {threadInfo[note.id]?.earlier} earlier{' '}
+                        {threadInfo[note.id]?.earlier === 1 ? 'reply' : 'replies'}
+                      </button>
+                    )}
+                    {(replies[note.id] ?? []).map((reply) =>
+                      reply.kind !== 'comment' ? (
+                        // Events sit in writing order among the comments, shown
+                        // only while the note's history is open.
+                        historyOpen[note.id] ? (
+                          <ActivityEvent key={reply.id} entry={reply} names={names} />
+                        ) : null
+                      ) : (
+                        <div
+                          key={reply.id}
+                          className={`rounded border px-3 py-2 ${
+                            reply.is_private
+                              ? 'border-dashed border-white/20 bg-transparent'
+                              : 'border-white/10 bg-white/5'
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                            <span className="inline-flex items-center gap-1.5 self-center text-xs font-semibold">
+                              {reply.author_email && (
+                                <StaffAvatar
+                                  email={reply.author_email}
+                                  name={personName(reply.author_email, names)}
+                                />
+                              )}
+                              {personName(reply.author_email ?? '', names)}
+                            </span>
+                            <span className="font-mono text-[10px] text-white/40">
+                              {etStamp(reply.created_at)}
+                              {reply.updated_by &&
+                                ` · edited by ${personName(reply.updated_by, names)}`}
+                            </span>
+                            {reply.is_private && (
+                              <span className="rounded border border-white/15 px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wide text-white/40">
+                                admins only
+                              </span>
+                            )}
+                            {canTouchReply(reply, viewer) && replyEditId !== reply.id && (
+                              <span className="ml-auto flex gap-2 font-mono text-[10px] uppercase tracking-wide text-white/40">
+                                <button
+                                  type="button"
+                                  className="hover:text-white"
+                                  title="Edit"
+                                  aria-label="Edit reply"
+                                  onClick={() => {
+                                    setReplyEditId(reply.id);
+                                    setReplyEditBody(reply.body);
+                                  }}
+                                >
+                                  <EditIcon className="h-3.5 w-3.5" />
+                                </button>
+                                {viewer.isAdmin && (
+                                  <button
+                                    type="button"
+                                    className={
+                                      reply.is_private
+                                        ? 'text-[var(--pyre-gold)] hover:text-white'
+                                        : 'hover:text-white'
+                                    }
+                                    aria-label={
+                                      reply.is_private ? 'Share with author' : 'Make private'
+                                    }
+                                    title={
+                                      reply.is_private
+                                        ? 'Admins only. Share with author'
+                                        : 'Shared. Make private to the admins'
+                                    }
+                                    onClick={() => void toggleReplyPrivate(reply)}
+                                  >
+                                    {reply.is_private ? (
+                                      <LockIcon className="h-3.5 w-3.5" />
+                                    ) : (
+                                      <UnlockIcon className="h-3.5 w-3.5" />
+                                    )}
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  className="hover:text-[var(--pyre-red)]"
+                                  title="Delete"
+                                  aria-label="Delete reply"
+                                  onClick={() => void deleteReply(reply)}
+                                >
+                                  <TrashIcon className="h-3.5 w-3.5" />
+                                </button>
+                              </span>
+                            )}
+                          </div>
+                          {replyEditId === reply.id ? (
+                            <div className="mt-2 space-y-2">
+                              <MentionTextarea
+                                className={replyTextareaClass}
+                                maxLength={REPLY_BODY_MAX}
+                                value={replyEditBody}
+                                onChange={setReplyEditBody}
+                                people={noteMentionPeople(mentionCandidates, note, {
+                                  privateReply: reply.is_private,
+                                })}
+                                aria-label="Edit reply"
+                              />
+                              <div className="flex gap-2">
+                                <button
+                                  type="button"
+                                  className={goldButtonClass}
+                                  disabled={!replyEditBody.trim()}
+                                  onClick={() => void saveReplyEdit()}
+                                >
+                                  Save
+                                </button>
+                                <button
+                                  type="button"
+                                  className={buttonClass}
+                                  onClick={() => setReplyEditId(null)}
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <SopMarkdown
+                              content={reply.body}
+                              lineBreaks
+                              className={REPLY_MARKDOWN_CLASS}
+                              mentions={mentionNames}
+                            />
+                          )}
+                          <ReactionBar
+                            groups={groupReactions(
+                              reactions[note.id] ?? [],
+                              reply.id,
+                              viewer.email
+                            )}
+                            names={names}
+                            // A comment still being saved has no id the server knows yet.
+                            canReact={!isTempId(reply.id) && canReact(note, reply, viewer)}
+                            label="React to this reply"
+                            onToggle={(emoji) => void toggleReactionOn(note.id, reply.id, emoji)}
+                          />
+                        </div>
+                      )
+                    )}
+                    {canReply(note, viewer) && (
+                      <div className="space-y-2">
+                        <ComposerField
+                          id={`note-${note.id}-reply`}
+                          size="line"
+                          placeholder={
+                            viewer.isAdmin && replyPrivate[note.id]
+                              ? 'Reply to the admins only… (@ to mention someone)'
+                              : 'Reply to this note… (@ to mention someone)'
+                          }
+                          maxLength={REPLY_BODY_MAX}
+                          value={replyDrafts[note.id] ?? ''}
+                          onChange={(next) =>
+                            setReplyDrafts((prev) => ({ ...prev, [note.id]: next }))
+                          }
+                          people={noteMentionPeople(mentionCandidates, note, {
+                            privateReply: viewer.isAdmin && !!replyPrivate[note.id],
+                          })}
+                          aria-label={`Reply to ${personName(note.author_email, names)}'s note`}
+                          // The lock keeps the reply to the admins.
+                          end={
+                            viewer.isAdmin && (
+                              <button
+                                type="button"
+                                aria-pressed={!!replyPrivate[note.id]}
+                                aria-label="Only admins can see this reply"
+                                title={
+                                  replyPrivate[note.id]
+                                    ? 'Only admins will see this reply. Click to share it with the author too'
+                                    : 'Make this reply admins only'
+                                }
+                                className={composerToolClass(!!replyPrivate[note.id])}
+                                onClick={() =>
+                                  setReplyPrivate((prev) => ({
+                                    ...prev,
+                                    [note.id]: !prev[note.id],
+                                  }))
+                                }
+                              >
+                                {replyPrivate[note.id] ? <LockIcon /> : <UnlockIcon />}
+                              </button>
+                            )
+                          }
+                          send={{
+                            label: 'Reply',
+                            disabled: !(replyDrafts[note.id] ?? '').trim(),
+                            onClick: () => void addReply(note),
+                          }}
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
+              </article>
+            </SwipeRow>
           ))}
         </section>
       ))}
