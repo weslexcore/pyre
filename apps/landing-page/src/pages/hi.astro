@@ -6,6 +6,7 @@ import EventsCarousel from '../components/events/EventsCarousel';
 import FoundingCountdown from '../components/FoundingCountdown.astro';
 import GoogleRatingBadge from '../components/GoogleRatingBadge.astro';
 import InstagramIcon from '../components/icons/InstagramIcon.astro';
+import Phased from '../components/Phased.astro';
 import SignupForm from '../components/SignupForm.astro';
 import Layout from '../layouts/main.astro';
 import { SPECIAL_EVENT_TAG } from '../lib/events-config';
@@ -88,7 +89,7 @@ import { introMembershipPerk } from '../lib/sessions';
           >
             {hi.hero.cta.label}
           </a>
-          <p class="mt-3 text-xs text-[var(--pyre-muted-gold)]">{introMembershipPerk}</p>
+          <p class="mt-3 text-xs text-[var(--pyre-muted-gold)]"><Phased text={introMembershipPerk} /></p>
         </div>
       </section>
 
@@ -110,7 +111,7 @@ import { introMembershipPerk } from '../lib/sessions';
                     {link.label}
                   </span>
                   {link.sublabel && (
-                    <span class="block text-xs opacity-60 mt-0.5 truncate">{link.sublabel}</span>
+                    <span class="block text-xs opacity-60 mt-0.5 truncate"><Phased text={link.sublabel} /></span>
                   )}
                   {link.id === 'membership' && <FoundingCountdown class="mt-2" />}
                 </span>

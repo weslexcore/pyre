@@ -4,7 +4,8 @@
 // hides while the homepage offer section (or any `data-sticky-bar-hide`
 // element) is on screen, and switches from the intro offer to the founding
 // membership once the visitor has scrolled past the membership section. The
-// founding variant is dropped after the founding offer ends. With
+// founding variant gives way to the regular Unlimited variant at the
+// switchover (membershipPhase.ts; CSS hides the one that's off sale). With
 // `mode="founding"` (the /unlimited page) it leads with the founding
 // membership the whole way and falls back to the intro after it ends; with
 // `mode="intro"` (the /intro page) it only ever shows the intro. Neither
@@ -32,7 +33,6 @@ const {
   foundingHref,
   foundingAction,
 } = Astro.props;
-const { endsAt } = stickyOfferBar;
 const intro = {
   ...stickyOfferBar.intro,
   href: introHref ?? stickyOfferBar.intro.href,
@@ -43,19 +43,24 @@ const founding = {
   href: foundingHref ?? stickyOfferBar.founding.href,
   action: foundingAction ?? stickyOfferBar.founding.action,
 };
+const membership = {
+  ...stickyOfferBar.membership,
+  href: foundingHref ?? stickyOfferBar.membership.href,
+  action: foundingAction ?? stickyOfferBar.membership.action,
+};
 const isExternal = (href: string) => /^https?:\/\//.test(href);
 ---
 
 <div
   data-sticky-offer-bar
-  data-ends-at={endsAt}
   data-mode={mode}
   class="fixed inset-x-0 bottom-0 z-40 translate-y-full border-t border-[var(--pyre-muted-gold)]/40 bg-[var(--pyre-black)]/95 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] text-[var(--pyre-creme)] backdrop-blur transition-transform duration-300 motion-reduce:transition-none md:hidden"
   aria-hidden="true"
 >
   {[
     { variant: 'intro', ...intro },
-    { variant: 'founding', ...founding },
+    { variant: 'founding', phase: 'founding', ...founding },
+    { variant: 'membership', phase: 'regular', ...membership },
   ].map((option) => (
     <a
       href={option.href}
@@ -64,6 +69,7 @@ const isExternal = (href: string) => /^https?:\/\//.test(href);
       tabindex="-1"
       aria-label={option.ariaLabel}
       data-sticky-variant={option.variant}
+      data-phase={'phase' in option ? option.phase : undefined}
       data-track-placement={`${placementPrefix}_${option.variant}`}
       class={`${option.variant === 'intro' ? 'flex' : 'hidden'} items-center justify-between gap-3`}
     >
@@ -84,8 +90,11 @@ const isExternal = (href: string) => /^https?:\/\//.test(href);
     if (!bar) return;
 
     const introLink = bar.querySelector<HTMLElement>('[data-sticky-variant="intro"]');
-    const foundingLink = bar.querySelector<HTMLElement>('[data-sticky-variant="founding"]');
-    const foundingLive = Date.now() < Date.parse(bar.dataset.endsAt ?? '');
+    // Founding and regular Unlimited links share the membership slot; CSS
+    // hides whichever is off sale.
+    const membershipLinks = bar.querySelectorAll<HTMLElement>(
+      '[data-sticky-variant="founding"], [data-sticky-variant="membership"]',
+    );
     const membership = document.getElementById('membership');
     const hideWhenVisible = document.querySelectorAll<HTMLElement>('#offer, [data-sticky-bar-hide]');
 
@@ -97,13 +106,14 @@ const isExternal = (href: string) => /^https?:\/\//.test(href);
 
     function setVariant() {
       const showFounding =
-        foundingLive &&
         !introOnly &&
         (foundingFirst || (!!membership && membership.getBoundingClientRect().top < 0));
       introLink?.classList.toggle('hidden', showFounding);
       introLink?.classList.toggle('flex', !showFounding);
-      foundingLink?.classList.toggle('hidden', !showFounding);
-      foundingLink?.classList.toggle('flex', showFounding);
+      membershipLinks.forEach((link) => {
+        link.classList.toggle('hidden', !showFounding);
+        link.classList.toggle('flex', showFounding);
+      });
     }
 
     function setVisible(next: boolean) {

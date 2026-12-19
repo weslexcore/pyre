@@ -1,3 +1,4 @@
+import type { MembershipPhase, Text } from './membershipPhase';
 // TypeScript interfaces for Pyre design system components
 
 export interface ServiceCardProps {
@@ -362,8 +363,11 @@ export interface LocationContent {
 // ------------------------------------------------------------
 
 export interface FAQItem {
-  question: string;
-  answer: string;
+  /** Phased wording changes at the founding → regular switchover (membershipPhase.ts). */
+  question: Text;
+  answer: Text;
+  /** Only shown before (founding) or after (regular) the switchover. */
+  phase?: MembershipPhase;
 }
 
 export interface FAQContent {

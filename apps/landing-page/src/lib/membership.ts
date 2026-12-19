@@ -1,15 +1,17 @@
+import { FOUNDING_ENDS_AT, type MembershipPhase, membershipPhase } from './membershipPhase';
 import { withBase } from './paths';
 import type { MembershipContent } from './types';
 
-// Founding-membership facts, in one place. Tier features, the site banner,
-// /hi, partner pages and the Rest Fest page all build their wording from
-// these, so a price or deadline change is one edit here.
+// Membership facts, in one place. Tier features, the site banner, /hi,
+// partner pages and the Rest Fest page all build their wording from these, so
+// a price, link or deadline change is one edit here. The founding membership
+// is sold until FOUNDING_ENDS_AT, the regular Unlimited membership after it
+// (see membershipPhase.ts for how the site switches).
+
+export { FOUNDING_ENDS_AT };
 
 /** Last day the founding membership can be bought, for display. */
 export const FOUNDING_DEADLINE = 'Dec 31';
-
-/** End of the founding offer (exclusive), for anything that auto-expires. */
-export const FOUNDING_ENDS_AT = '2027-01-01T00:00:00-05:00';
 
 const UNLIMITED = {
   price: 199,
@@ -75,5 +77,69 @@ export const founding = {
   /** Deadline sentence after the banner announcement; hidden on mobile, where the day countdown covers it. */
   announcementDeadline: `Only available through ${FOUNDING_DEADLINE}.`,
 };
+
+/** Regular Unlimited: sold from FOUNDING_ENDS_AT on. */
+const REGULAR_UNLIMITED = {
+  price: 199,
+  href: 'https://momence.com/m/1012456',
+};
+
+/** Membership section content once the founding offer has ended. */
+export const regularMembership: MembershipContent = {
+  title: membership.title,
+  subtitle: membership.subtitle,
+  note: 'Memberships are not shareable.',
+  tiers: [
+    {
+      id: 'unlimited',
+      name: 'Unlimited',
+      price: REGULAR_UNLIMITED.price,
+      period: '/month',
+      description:
+        'Unlimited sauna + cold plunge. The deepest way to make Pyre part of your routine.',
+      popular: true,
+      features: [
+        { text: 'Unlimited monthly credits', highlighted: true },
+        { text: '4 guest passes per month' },
+        { text: '15% off merch + drinks + private rentals' },
+        { text: 'Access to members-only events + merch + members-only WhatsApp group' },
+        { text: 'Pause up to 3 months in any 12-month period' },
+      ],
+      cta: {
+        label: 'Join Unlimited',
+        href: REGULAR_UNLIMITED.href,
+        ariaLabel: `Join the Unlimited membership: $${REGULAR_UNLIMITED.price} per month`,
+      },
+    },
+  ],
+};
+
+/** Wording shared by every page that pitches the regular Unlimited membership. */
+export const unlimitedMembership = {
+  unlimited: REGULAR_UNLIMITED,
+  /** Monthly price: "$199/mo". */
+  fromPrice: REGULAR_UNLIMITED.price,
+  eyebrow: 'Unlimited Membership',
+  /** The /unlimited landing page with every membership detail. The price is shown there, at checkout. */
+  details: { label: "See everything that's included", href: withBase('/unlimited') },
+  /** Primary call to action on promo surfaces: sends people to /unlimited rather than straight to checkout. */
+  landing: { label: 'Explore Unlimited Membership', href: withBase('/unlimited') },
+  /** Momence checkout, linked only from the /unlimited checkout step. */
+  checkout: {
+    label: 'Join Unlimited',
+    href: REGULAR_UNLIMITED.href,
+    ariaLabel: `Join the Unlimited membership: $${REGULAR_UNLIMITED.price} per month`,
+  },
+  /** One-line pitch, used on partner pages. */
+  pitch: `Unlimited sauna + cold plunge for $${REGULAR_UNLIMITED.price}/mo, with 4 guest passes every month.`,
+};
+
+/**
+ * The membership tiers for a phase: founding until FOUNDING_ENDS_AT, regular after.
+ * Use it where the page can't switch in the browser (JSON-LD, llms.txt).
+ */
+export function membershipAt(phase: MembershipPhase = membershipPhase()): MembershipContent {
+  return phase === 'regular' ? regularMembership : membership;
+}
 
 export default membership;

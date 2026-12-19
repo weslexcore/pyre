@@ -1,6 +1,7 @@
 ---
 import sessions, { introMembershipPerk } from '../lib/sessions';
 import Button from './Button.astro';
+import Phased from './Phased.astro';
 import SectionDivider from './SectionDivider.astro';
 ---
 
@@ -48,7 +49,7 @@ import SectionDivider from './SectionDivider.astro';
             </div>
             <p class="text-sm opacity-70 mt-1 lg:mt-0.5">{item.description}</p>
             {item.id === 'intro' && (
-              <p class="text-xs text-[var(--pyre-muted-gold)] mt-1">{introMembershipPerk}</p>
+              <p class="text-xs text-[var(--pyre-muted-gold)] mt-1"><Phased text={introMembershipPerk} /></p>
             )}
           </div>
           {item.subscription ? (
