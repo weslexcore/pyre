@@ -10,6 +10,9 @@ import { expect, open, test } from './test';
 
 test.describe('the notification bell', () => {
   test.use({ storageState: WATER_STAFF.storageState as string });
+  // One inbox between them: marking all read in one test would reach the
+  // rows the other has just seeded.
+  test.describe.configure({ mode: 'serial' });
 
   test(
     'icons mark all read and open preferences; a row is swiped away',
@@ -93,7 +96,7 @@ test.describe('the notification bell', () => {
   );
 
   test(
-    'the inbox filters by several types at once from the filter menu',
+    'the inbox searches, and filters by several types at once from the filter menu',
     { tag: DESKTOP_ONLY_TAG },
     async ({ page, db }, testInfo) => {
       const tag = uniqueTag(testInfo, 'inbox');
@@ -118,7 +121,14 @@ test.describe('the notification bell', () => {
         await open(page, '/admin/notifications');
         const row = (title: string) => page.getByRole('listitem').filter({ hasText: title });
         await expect(row(seeded[0].title)).toBeVisible();
-        await expect(page.getByText('All notifications', { exact: true })).toBeVisible();
+
+        // The search box narrows by the words typed.
+        const search = page.getByRole('textbox', { name: 'Search', exact: true });
+        await search.fill(`${tag} mention`);
+        await expect(row(seeded[2].title)).toBeVisible();
+        await expect(row(seeded[0].title)).toHaveCount(0);
+        await search.fill('');
+        await expect(row(seeded[0].title)).toBeVisible();
 
         // Two types ticked: both show, the third does not, and the URL says so.
         await page.getByRole('button', { name: 'Filter notifications' }).click();
@@ -146,6 +156,35 @@ test.describe('the notification bell', () => {
         await page.getByRole('button', { name: 'Clear filters' }).click();
         await expect(row(seeded[2].title)).toBeVisible();
         await expect(row(seeded[1].title)).toBeVisible();
+
+        // Rows swipe with the mouse here too: right flips read and unread,
+        // left removes the row for good.
+        const drag = async (title: string, by: number) => {
+          await row(title).scrollIntoViewIfNeeded();
+          const box = await row(title).boundingBox();
+          if (!box) throw new Error('row has no box');
+          const x = box.x + box.width / 2;
+          const y = box.y + box.height / 2;
+          await page.mouse.move(x, y);
+          await page.mouse.down();
+          await page.mouse.move(x + by, y, { steps: 12 });
+          await page.mouse.up();
+        };
+        const stored = async (index: number) => {
+          const { data } = await db
+            .from('staff_notifications')
+            .select('read_at, dismissed_at')
+            .eq('source_id', `${tag}-${index}`)
+            .single();
+          return data;
+        };
+        // The SOP row was seeded read: a right swipe makes it unread again.
+        await drag(seeded[1].title, 200);
+        await expect(row(seeded[1].title)).toHaveAttribute('data-unread', 'true');
+        await expect.poll(async () => (await stored(1))?.read_at ?? null).toBeNull();
+        await drag(seeded[1].title, -200);
+        await expect(row(seeded[1].title)).toHaveCount(0);
+        await expect.poll(async () => (await stored(1))?.dismissed_at ?? null).not.toBeNull();
       } finally {
         await db
           .from('staff_notifications')

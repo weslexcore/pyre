@@ -2,10 +2,9 @@
 // on /admin/notifications: a kind chip, the title (a link when the event has
 // a page to open), the detail line, when it happened, an unread dot, and a
 // dismiss button. A row also swipes: left dismisses it, right marks it read
-// or unread — with a finger anywhere, and with the mouse too in the popover,
-// whose one-line rows hold no text worth selecting. Reading and dismissing
-// are the parent's to persist — this component only says which row was
-// touched.
+// or unread — with a finger or a sideways drag of the mouse. Reading and
+// dismissing are the parent's to persist — this component only says which
+// row was touched.
 
 import { etStamp } from '@/lib/client/format';
 import { timeAgo } from '@/lib/client/relativeTime';
@@ -89,7 +88,9 @@ function NotificationRow({
   const offered = { dismiss: !!onDismiss, toggleRead: !!onToggleRead };
   const swipe = useRowSwipe<InboxSwipe>({
     enabled: offered.dismiss || offered.toggleRead,
-    mouse: compact,
+    // A sideways mouse drag swipes too, here and in the popover alike: it is
+    // the only way to flip a row back to unread without a touch screen.
+    mouse: true,
     actionAt: (dx) => inboxSwipeAction(unread, dx, offered),
     onAction: (action) => {
       if (action === 'dismiss') onDismiss?.(n);

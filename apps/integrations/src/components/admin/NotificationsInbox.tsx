@@ -6,9 +6,9 @@
 //
 // The list narrows by read state and by kind from the filter menu (unread
 // only, and any number of the kinds present, each with its count); the filter
-// lives in the URL so a reload or a shared link lands on the same view, and
-// the line beside the menu says what is showing. "Mark read" follows the
-// filter. The Preferences panel sets which kinds reach the inbox at all.
+// lives in the URL so a reload or a shared link lands on the same view. The
+// search box beside the menu narrows what is left by the words typed (title,
+// detail, type name). "Mark read" follows both. The Preferences panel sets which kinds reach the inbox at all.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
 import { readError } from '@/lib/client/api';
@@ -28,6 +28,7 @@ import {
   sortInbox,
 } from '@/lib/notifications/types';
 import { NOTIFICATION_PREFS_HASH } from './adminTools';
+import { SearchField } from './boards/SearchField';
 import { CheckAllIcon, FilterIcon, GearIcon } from './ChatIcons';
 import { IconTip } from './IconTip';
 import { chipClass } from './messagesUi';
@@ -65,12 +66,18 @@ function emptyText(filter: InboxFilter, total: number): string {
   return kind ? `No ${kind} in your inbox.` : 'No notifications yet.';
 }
 
-/** What the list is showing, in words, beside the filter button. */
-function filterSummary(filter: InboxFilter): string {
-  const kinds = filter.kinds.map((kind) => KIND_DETAILS[kind].label).join(', ');
-  if (!kinds) return filter.unreadOnly ? 'Unread' : 'All notifications';
-  return filter.unreadOnly ? `Unread: ${kinds}` : kinds;
+/** The rows whose title, detail or type name holds every word typed. */
+function searchInbox(rows: StaffNotificationRow[], query: string): StaffNotificationRow[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return rows;
+  return rows.filter((n) => {
+    const text = `${n.title} ${n.body} ${KIND_DETAILS[n.kind].label}`.toLowerCase();
+    return words.every((word) => text.includes(word));
+  });
 }
+
+/** The bar's icon buttons, as tall as the search field beside them. */
+const toolButtonClass = `${iconButtonClass} h-10 w-10`;
 
 const menuRowClass =
   'flex cursor-pointer items-center gap-2.5 rounded px-2 py-1.5 hover:bg-white/5 has-[:focus-visible]:bg-white/10';
@@ -81,6 +88,7 @@ export function NotificationsInbox() {
   const [filter, setFilterState] = useState<InboxFilter>(DEFAULT_FILTER);
   const [showPrefs, setShowPrefs] = useState(false);
   const [showFilter, setShowFilter] = useState(false);
+  const [query, setQuery] = useState('');
   const filterRef = useRef<HTMLDivElement>(null);
   const closeFilter = useCallback(() => setShowFilter(false), []);
   useDismiss(filterRef, showFilter, closeFilter);
@@ -117,10 +125,14 @@ export function NotificationsInbox() {
   const rows = useMemo(() => sortInbox(feed.data?.notifications ?? []), [feed.data]);
   const unreadCount = rows.filter((n) => isUnread(n)).length;
   const counts = useMemo(() => kindCounts(rows), [rows]);
-  const shown = filterInbox(rows, filter);
-  // What "Mark read" covers: the whole inbox, or the chosen kinds' unread rows.
+  const searching = query.trim() !== '';
+  const shown = searchInbox(filterInbox(rows, filter), query);
+  // What "Mark read" covers: the whole inbox, or the unread rows of the
+  // chosen kinds that match the search.
   const unreadInView =
-    filter.kinds.length > 0 ? filterInbox(rows, { unreadOnly: true, kinds: filter.kinds }) : null;
+    filter.kinds.length > 0 || searching
+      ? searchInbox(filterInbox(rows, { unreadOnly: true, kinds: filter.kinds }), query)
+      : null;
   const markableCount = unreadInView ? unreadInView.length : unreadCount;
 
   const settle = (unread: number) => {
@@ -215,8 +227,9 @@ export function NotificationsInbox() {
     }
   };
 
-  const markLabel =
-    filter.kinds.length === 0
+  const markLabel = searching
+    ? 'Mark results read'
+    : filter.kinds.length === 0
       ? 'Mark all read'
       : filter.kinds.length === 1
         ? `Mark ${KIND_DETAILS[filter.kinds[0]].label} read`
@@ -246,7 +259,7 @@ export function NotificationsInbox() {
               aria-expanded={showFilter}
               aria-controls="notification-filter"
               onClick={() => setShowFilter((open) => !open)}
-              className={`relative ${iconButtonClass} ${
+              className={`relative ${toolButtonClass} ${
                 showFilter || activeFilters > 0 ? 'border-white/40 text-white' : ''
               }`}
             >
@@ -314,9 +327,12 @@ export function NotificationsInbox() {
             </div>
           )}
         </div>
-        <span className="min-w-0 truncate font-mono text-xs text-white/50">
-          {filterSummary(filter)}
-        </span>
+        <SearchField
+          id="notifications-search"
+          value={query}
+          onChange={setQuery}
+          placeholder="Search notifications"
+        />
         <div className="ml-auto flex items-center gap-2">
           {feed.refreshing && (
             <span className="font-mono text-[10px] text-white/30">refreshing…</span>
@@ -325,7 +341,7 @@ export function NotificationsInbox() {
             <button
               type="button"
               aria-label={markLabel}
-              className={iconButtonClass}
+              className={toolButtonClass}
               disabled={busy || markableCount === 0}
               onClick={() => void markAllRead()}
             >
@@ -336,7 +352,7 @@ export function NotificationsInbox() {
             <button
               type="button"
               aria-label="Preferences"
-              className={`${iconButtonClass} ${showPrefs ? 'border-white/40 text-white' : ''}`}
+              className={`${toolButtonClass} ${showPrefs ? 'border-white/40 text-white' : ''}`}
               aria-expanded={showPrefs}
               aria-controls="notification-prefs"
               onClick={() => setShowPrefs((open) => !open)}
@@ -365,7 +381,11 @@ export function NotificationsInbox() {
       ) : (
         <NotificationList
           notifications={shown}
-          emptyText={emptyText(filter, rows.length)}
+          emptyText={
+            searching && rows.length > 0
+              ? `Nothing matches "${query.trim()}".`
+              : emptyText(filter, rows.length)
+          }
           onOpen={open}
           onDismiss={(n) => void dismissRow(n)}
           onToggleRead={(n, read) => void toggleRead(n, read)}
