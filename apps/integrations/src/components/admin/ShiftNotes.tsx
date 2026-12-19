@@ -1298,7 +1298,7 @@ export function ShiftNotes() {
             {formatDay(date)}
           </h2>
           {dayNotes.map((note) => (
-            // An admin swipes a note right to resolve it, or to reopen one
+            // An admin swipes a note left to resolve it, or to reopen one
             // already resolved: the same change as the status menu.
             <SwipeRow
               key={note.id}
@@ -1306,7 +1306,7 @@ export function ShiftNotes() {
               // A mouse too: dragging sideways across a note swipes it rather
               // than selecting its text (double-click or shift-click selects).
               mouse
-              right={
+              left={
                 !canSetStatus(viewer) || editId === note.id
                   ? undefined
                   : note.status === 'resolved'
