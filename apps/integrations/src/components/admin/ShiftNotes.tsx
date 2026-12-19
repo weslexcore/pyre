@@ -102,7 +102,7 @@ import { threadMatches } from '@/lib/shift-notes/search';
 import { NOTE_BODY_MAX, REPLY_BODY_MAX } from '@/lib/shift-notes/validate';
 import { type PeopleNames, personName } from '@/lib/sops/names';
 import { BulkClassify } from './BulkClassify';
-import { EditIcon, ImageIcon, SendIcon, TrashIcon } from './ChatIcons';
+import { EditIcon, ImageIcon, LockIcon, SendIcon, TrashIcon, UnlockIcon } from './ChatIcons';
 import { FilterMultiSelect } from './FilterMultiSelect';
 import { MentionTextarea } from './MentionTextarea';
 import {
@@ -1126,15 +1126,20 @@ export function ShiftNotes() {
                       ))}
                     <button
                       type="button"
-                      className={buttonClass}
+                      className={`${iconButtonClass} ${
+                        note.admin_only
+                          ? '!border-[var(--pyre-gold)]/60 !text-[var(--pyre-gold)]'
+                          : ''
+                      }`}
+                      aria-label={note.admin_only ? 'Share with everyone' : 'Make admins only'}
                       title={
                         note.admin_only
-                          ? 'Let everyone with Shift Notes see this note'
-                          : "Keep this note to the admins and the note's author"
+                          ? 'Admins only. Share with everyone: let everyone with Shift Notes see this note'
+                          : "Shared. Make admins only: keep this note to the admins and the note's author"
                       }
                       onClick={() => void setAdminOnly(note, !note.admin_only)}
                     >
-                      {note.admin_only ? 'Share with everyone' : 'Make admins only'}
+                      {note.admin_only ? <LockIcon /> : <UnlockIcon />}
                     </button>
                     <button
                       type="button"
@@ -1395,10 +1400,26 @@ export function ShiftNotes() {
                               {viewer.isAdmin && (
                                 <button
                                   type="button"
-                                  className="hover:text-white"
+                                  className={
+                                    reply.is_private
+                                      ? 'text-[var(--pyre-gold)] hover:text-white'
+                                      : 'hover:text-white'
+                                  }
+                                  aria-label={
+                                    reply.is_private ? 'Share with author' : 'Make private'
+                                  }
+                                  title={
+                                    reply.is_private
+                                      ? 'Admins only. Share with author'
+                                      : 'Shared. Make private to the admins'
+                                  }
                                   onClick={() => void toggleReplyPrivate(reply)}
                                 >
-                                  {reply.is_private ? 'Share with author' : 'Make private'}
+                                  {reply.is_private ? (
+                                    <LockIcon className="h-3.5 w-3.5" />
+                                  ) : (
+                                    <UnlockIcon className="h-3.5 w-3.5" />
+                                  )}
                                 </button>
                               )}
                               <button

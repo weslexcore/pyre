@@ -163,6 +163,26 @@ export function CheckIcon({ className = 'h-4 w-4' }: IconProps) {
   );
 }
 
+/** A closed padlock: kept to the admins. */
+export function LockIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <rect x="3.5" y="7" width="9" height="6.5" rx="1.5" />
+      <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" />
+    </svg>
+  );
+}
+
+/** An open padlock: shared. */
+export function UnlockIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <rect x="3.5" y="7" width="9" height="6.5" rx="1.5" />
+      <path d="M5.5 7V5a2.5 2.5 0 0 1 4.9-.7" />
+    </svg>
+  );
+}
+
 /** A camera: take a photo. */
 export function CameraIcon({ className = 'h-4 w-4' }: IconProps) {
   return (
