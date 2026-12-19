@@ -20,16 +20,17 @@
 // field is focused, since the header's composer sits on every admin page.
 
 import { type Ref, useCallback, useEffect, useId, useRef, useState } from 'react';
-import { CameraIcon, ImageIcon, LockIcon, UnlockIcon } from '@/components/admin/ChatIcons';
+import {
+  CameraIcon,
+  ImageIcon,
+  LockIcon,
+  SendIcon,
+  UnlockIcon,
+} from '@/components/admin/ChatIcons';
 import { confirmAction } from '@/components/admin/ConfirmDialog';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
 import { MentionTextarea } from '@/components/admin/MentionTextarea';
-import {
-  compactInputClass,
-  goldButtonClass,
-  iconButtonClass,
-  microLabelClass,
-} from '@/components/admin/ui';
+import { compactInputClass, iconButtonClass, microLabelClass } from '@/components/admin/ui';
 import type { ClassificationView } from '@/lib/classify/view';
 import { readError } from '@/lib/client/api';
 import { useCachedJson } from '@/lib/client/cachedJson';
@@ -409,13 +410,15 @@ export function ShiftNoteComposer({
         </div>
       )}
 
-      <div>
+      {/* The lock and the send button sit inside the field, as they do on a
+          reply; the field grows with the text where the browser can size it. */}
+      <div className="relative">
         <MentionTextarea
           id={`${fieldId}-body`}
           ref={textareaRef}
           aria-label="Shift note"
           rows={6}
-          className={`${compactInputClass} block min-h-40 w-full px-3.5 py-3 text-base leading-relaxed sm:text-sm`}
+          className={`${compactInputClass} block field-sizing-content min-h-40 w-full resize-none !rounded-xl px-3.5 py-3 pb-12 text-base leading-relaxed sm:text-sm`}
           placeholder="We used 20 towels today // cold plunge is warming up // @ to mention someone"
           maxLength={NOTE_BODY_MAX}
           value={draftBody}
@@ -423,6 +426,43 @@ export function ShiftNoteComposer({
           people={mentionPeople}
           onFocus={() => setWantsPeople(true)}
         />
+        <div className="absolute right-1.5 bottom-1.5 flex items-center gap-1">
+          {(waitingUploads || adminOnly) && (
+            <span className="mr-1 font-mono text-[10px] uppercase tracking-wide text-[var(--pyre-gold)]">
+              {waitingUploads ? 'Waiting for uploads…' : 'Only admins can see this'}
+            </span>
+          )}
+          <button
+            type="button"
+            aria-pressed={adminOnly}
+            aria-label="Only admins can see this"
+            title={
+              adminOnly
+                ? 'Only admins will see this note. Click to share it with everyone'
+                : 'Make this note admins only'
+            }
+            className={`rounded-lg border p-1.5 transition-colors ${
+              adminOnly
+                ? 'border-[var(--pyre-gold)]/60 text-[var(--pyre-gold)]'
+                : 'border-transparent text-white/40 hover:text-white'
+            }`}
+            onClick={() => setAdminOnly(!adminOnly)}
+          >
+            {adminOnly ? <LockIcon /> : <UnlockIcon />}
+          </button>
+          <button
+            type="button"
+            aria-label="Add note"
+            title="Add note"
+            className="rounded-lg border border-[var(--pyre-gold)]/50 bg-[var(--pyre-gold)]/10 p-1.5 text-[var(--pyre-gold)] transition-colors hover:border-[var(--pyre-gold)] disabled:opacity-40"
+            disabled={busy || !draftBody.trim()}
+            onClick={() => void addNote()}
+          >
+            <SendIcon
+              className={waitingUploads ? 'h-4 w-4 motion-safe:animate-pulse' : 'h-4 w-4'}
+            />
+          </button>
+        </div>
       </div>
 
       <div className="space-y-2">
@@ -510,40 +550,6 @@ export function ShiftNoteComposer({
       </div>
 
       {error && <ErrorBanner>{error}</ErrorBanner>}
-
-      <div className="flex flex-col gap-3 border-t border-white/10 pt-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            aria-pressed={adminOnly}
-            aria-label="Only admins can see this"
-            title={
-              adminOnly
-                ? 'Only admins will see this note. Click to share it with everyone'
-                : 'Make this note admins only'
-            }
-            className={`${iconButtonClass} ${
-              adminOnly ? '!border-[var(--pyre-gold)]/60 !text-[var(--pyre-gold)]' : ''
-            }`}
-            onClick={() => setAdminOnly(!adminOnly)}
-          >
-            {adminOnly ? <LockIcon /> : <UnlockIcon />}
-          </button>
-          {adminOnly && (
-            <span className="font-mono text-[10px] uppercase tracking-wide text-[var(--pyre-gold)]">
-              Only admins can see this
-            </span>
-          )}
-        </div>
-        <button
-          type="button"
-          className={`${goldButtonClass} w-full py-2.5 sm:w-auto sm:px-5`}
-          disabled={busy || !draftBody.trim()}
-          onClick={() => void addNote()}
-        >
-          {waitingUploads ? 'Waiting for uploads…' : 'Add note'}
-        </button>
-      </div>
     </div>
   );
 }
