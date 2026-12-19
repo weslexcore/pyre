@@ -102,7 +102,17 @@ import { threadMatches } from '@/lib/shift-notes/search';
 import { NOTE_BODY_MAX, REPLY_BODY_MAX } from '@/lib/shift-notes/validate';
 import { type PeopleNames, personName } from '@/lib/sops/names';
 import { BulkClassify } from './BulkClassify';
-import { EditIcon, ImageIcon, LockIcon, SendIcon, TrashIcon, UnlockIcon } from './ChatIcons';
+import {
+  CircleCheckIcon,
+  CircleDotIcon,
+  CircleIcon,
+  EditIcon,
+  ImageIcon,
+  LockIcon,
+  SendIcon,
+  TrashIcon,
+  UnlockIcon,
+} from './ChatIcons';
 import { FilterMultiSelect } from './FilterMultiSelect';
 import { MentionTextarea } from './MentionTextarea';
 import {
@@ -207,6 +217,12 @@ function describeEvent(entry: ShiftNoteReplyRow): string {
     default:
       return '';
   }
+}
+
+/** The status button's face: the note's status as a circle, empty, dotted or ticked. */
+function StatusIcon({ status }: { status: ShiftNoteStatus }) {
+  if (status === 'resolved') return <CircleCheckIcon />;
+  return status === 'todo' ? <CircleDotIcon /> : <CircleIcon />;
 }
 
 function StatusBadge({ status }: { status: ShiftNoteStatus }) {
@@ -1107,23 +1123,28 @@ export function ShiftNotes() {
                         />
                       </button>
                     )}
-                    {canSetStatus(viewer) &&
-                      SHIFT_NOTE_STATUSES.map((status) => (
-                        <button
-                          key={status}
-                          type="button"
-                          className={`${buttonClass} ${
-                            note.status === status
-                              ? 'border-[var(--pyre-gold)]/60 text-[var(--pyre-gold)]'
-                              : ''
-                          }`}
-                          aria-pressed={note.status === status}
-                          disabled={note.status === status}
-                          onClick={() => void setStatus(note, status)}
+                    {canSetStatus(viewer) && (
+                      // An icon button whose click opens the browser's own
+                      // picker: the select lies invisibly over the icon.
+                      <span
+                        className={`${iconButtonClass} relative focus-within:border-white/30 focus-within:text-white`}
+                        title={`Status: ${statusLabel(note.status)}. Click to change it`}
+                      >
+                        <StatusIcon status={note.status} />
+                        <select
+                          className="absolute inset-0 h-full w-full cursor-pointer opacity-0 [&>option]:bg-[var(--pyre-black)]"
+                          aria-label="Status"
+                          value={note.status}
+                          onChange={(e) => void setStatus(note, e.target.value as ShiftNoteStatus)}
                         >
-                          {statusLabel(status)}
-                        </button>
-                      ))}
+                          {SHIFT_NOTE_STATUSES.map((status) => (
+                            <option key={status} value={status}>
+                              {statusLabel(status)}
+                            </option>
+                          ))}
+                        </select>
+                      </span>
+                    )}
                     <button
                       type="button"
                       className={`${iconButtonClass} ${

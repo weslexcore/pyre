@@ -163,6 +163,35 @@ export function CheckIcon({ className = 'h-4 w-4' }: IconProps) {
   );
 }
 
+/** An empty circle: open, nothing decided. */
+export function CircleIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <circle cx="8" cy="8" r="5.5" />
+    </svg>
+  );
+}
+
+/** A circle with a dot: to do. */
+export function CircleDotIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <circle cx="8" cy="8" r="5.5" />
+      <circle cx="8" cy="8" r="1.75" fill="currentColor" />
+    </svg>
+  );
+}
+
+/** A circle with a tick: resolved. */
+export function CircleCheckIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <circle cx="8" cy="8" r="5.5" />
+      <path d="M5.5 8.25l1.75 1.75 3.25-3.5" />
+    </svg>
+  );
+}
+
 /** A closed padlock: kept to the admins. */
 export function LockIcon({ className = 'h-4 w-4' }: IconProps) {
   return (
