@@ -1306,6 +1306,23 @@ export function ShiftNotes() {
               // A mouse too: dragging sideways across a note swipes it rather
               // than selecting its text (double-click or shift-click selects).
               mouse
+              // The other way has the agent read the note and its replies
+              // again: the same as the AI button.
+              right={
+                !viewer.isAdmin ||
+                !canTouch(note) ||
+                editId === note.id ||
+                signals.rerunning === note.id ||
+                suggestions.runs[note.id]?.status === 'queued' ||
+                suggestions.runs[note.id]?.status === 'running'
+                  ? undefined
+                  : {
+                      label: canSuggest ? 'Run AI' : 'Reclassify',
+                      tone: 'gold',
+                      run: () =>
+                        void signals.rerun(note.id, canSuggest ? { suggest: true } : undefined),
+                    }
+              }
               left={
                 !canSetStatus(viewer) || editId === note.id
                   ? undefined
