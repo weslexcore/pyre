@@ -57,9 +57,16 @@ import {
   workingOnCall,
 } from '@pyre/schedule-core';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  CheckIcon,
+  EditIcon,
+  PersonXIcon,
+  PlusIcon,
+  SlidersIcon,
+} from '@/components/admin/ChatIcons';
 import { confirmAction } from '@/components/admin/ConfirmDialog';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
-import { buttonClass } from '@/components/admin/ui';
+import { buttonClass, iconButtonClass } from '@/components/admin/ui';
 import { clearBackup, readBackup, writeBackup } from '@/lib/client/autosave';
 import { invalidateJson, useCachedJson } from '@/lib/client/cachedJson';
 import { tempId } from '@/lib/client/optimistic';
@@ -1821,10 +1828,12 @@ export function ScheduleBoard() {
                       {canManage && calendarView && (
                         <button
                           type="button"
-                          className={buttonClass}
+                          className={iconButtonClass}
+                          title="Add a shift"
+                          aria-label={`Add a shift on ${date}`}
                           onClick={() => openNewShift(date)}
                         >
-                          + Shift
+                          <PlusIcon />
                         </button>
                       )}
                     </span>
@@ -2479,10 +2488,6 @@ function ShiftDetail({
     shift.status === 'active' &&
     !shift.is_draft &&
     shift.shift_date >= addDays(todayLocal(), -HOURS_CHANGE_LOOKBACK_DAYS);
-
-  // Add-to-calendar only means something for a shift you're actually on, and
-  // only while it's still ahead of you.
-  const canAddToCalendar = !!selfId && upcoming && assignedIds.has(selfId);
 
   // The first open sub request someone else made — what "Take this shift"
   // claims. (In practice there's at most one per shift.)
@@ -3423,8 +3428,6 @@ function ShiftDetail({
         </div>
       )}
 
-      {canAddToCalendar && <AddToCalendar shiftId={shift.id} />}
-
       {canRequest && (
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-2">
@@ -3631,32 +3634,47 @@ function ShiftDetail({
         </div>
       )}
 
+      {/* The card's icon actions sit together at its bottom right. */}
       {canManage && (
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
           {editMode ? (
             <>
-              <button type="button" className={buttonClass} onClick={onEdit}>
-                Edit shift
+              <button
+                type="button"
+                className={iconButtonClass}
+                title="Edit shift"
+                aria-label="Edit shift"
+                onClick={onEdit}
+              >
+                <SlidersIcon />
               </button>
-              <button type="button" className={buttonClass} onClick={onToggleEditMode}>
-                Done
+              <button
+                type="button"
+                className={iconButtonClass}
+                title="Done"
+                aria-label="Done"
+                onClick={onToggleEditMode}
+              >
+                <CheckIcon />
               </button>
             </>
           ) : (
             <button
               type="button"
-              className={buttonClass}
-              title="Change anyone's hours or duties or add people to this shift"
+              className={iconButtonClass}
+              title="Edit: change anyone's hours or duties or add people to this shift"
+              aria-label="Edit"
               onClick={onToggleEditMode}
             >
-              Edit
+              <EditIcon />
             </button>
           )}
           {shift.assignments.some((a) => !a.is_draft) && (
             <button
               type="button"
-              className={`${buttonClass} text-[var(--pyre-red)]`}
-              title="Remove everyone from this shift so it can be set up from scratch"
+              className={`${iconButtonClass} !text-[var(--pyre-red)]`}
+              title="Clear: remove everyone from this shift so it can be set up from scratch"
+              aria-label="Clear"
               disabled={busy}
               onClick={async () => {
                 if (
@@ -3675,7 +3693,7 @@ function ShiftDetail({
                 );
               }}
             >
-              Clear
+              <PersonXIcon />
             </button>
           )}
         </div>
@@ -3914,44 +3932,6 @@ function DayOnCall({
         </span>
       )}
     </>
-  );
-}
-
-/**
- * Drop one shift into a personal calendar. All three targets are plain links
- * to /api/schedule/shift-calendar — the server builds the provider URLs and
- * the .ics, so nothing about calendars ships in this bundle.
- *
- * This is the immediate path; the subscribed feed on the Calendar tab is the
- * standing one, and Google can take hours to re-poll it.
- */
-function AddToCalendar({ shiftId }: { shiftId: string }) {
-  const [open, setOpen] = useState(false);
-  const href = (to: string) => `/api/schedule/shift-calendar?shift=${shiftId}&to=${to}`;
-  const linkClass = 'font-mono text-xs text-[var(--pyre-creme)] underline hover:text-white';
-
-  return (
-    <div className="flex flex-wrap items-center gap-3">
-      <button type="button" className={buttonClass} onClick={() => setOpen(!open)}>
-        {open ? 'Close' : 'Add to calendar'}
-      </button>
-      {open && (
-        <>
-          <a className={linkClass} href={href('google')} target="_blank" rel="noreferrer">
-            Google
-          </a>
-          <a className={linkClass} href={href('outlook')} target="_blank" rel="noreferrer">
-            Outlook
-          </a>
-          <a className={linkClass} href={href('ics')}>
-            Apple / download
-          </a>
-          <span className="font-mono text-[10px] text-white/40">
-            Adds this one shift as it stands now — it won't follow later changes.
-          </span>
-        </>
-      )}
-    </div>
   );
 }
 

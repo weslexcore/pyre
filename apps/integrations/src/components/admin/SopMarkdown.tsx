@@ -31,6 +31,7 @@
 import { memo, type ReactNode, useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { rehypeStreamWords } from '@/lib/knowledge/stream-words';
 import { markdownWithMentions, mentionFromHref } from '@/lib/mentions';
 import { sopSlugFromHref } from '@/lib/sops/links';
 import { parseSopMediaRef } from '@/lib/sops/media';
@@ -167,6 +168,7 @@ export const SopMarkdown = memo(function SopMarkdown({
   className = '',
   mentions,
   remoteImages = true,
+  streaming = false,
 }: {
   content: string;
   highlight?: string;
@@ -184,7 +186,14 @@ export const SopMarkdown = memo(function SopMarkdown({
    * is drawn as a link instead. Library and same-site images always load.
    */
   remoteImages?: boolean;
+  /**
+   * The text is still arriving (a chat answer being written): each word is
+   * wrapped so the new ones can fade in (lib/knowledge/stream-words).
+   */
+  streaming?: boolean;
 }) {
+  // When each streamed word first appeared, by position (stream-words).
+  const arrivals = useRef<number[]>([]);
   const term = highlight?.trim() ?? '';
   const active = term.length >= MIN_QUERY_LENGTH;
   const source = renderable(mentions ? markdownWithMentions(content, mentions) : content);
@@ -208,6 +217,11 @@ export const SopMarkdown = memo(function SopMarkdown({
     >
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
+        rehypePlugins={
+          streaming
+            ? [[rehypeStreamWords, { arrivals: arrivals.current, now: performance.now() }]]
+            : undefined
+        }
         components={{
           h1: ({ children }) => (
             <h2

@@ -11,7 +11,31 @@ vi.mock('@/lib/sops/role', () => ({
     access.isAdmin ? 'admin' : 'staff',
 }));
 
-const { buildAboutBlock, buildAskMessage } = await import('./scope');
+const { buildAboutBlock, buildAskMessage, buildQuoteBlock, sanitizeQuotes } = await import(
+  './scope'
+);
+
+describe('quoted passages', () => {
+  it('keeps up to three strings, trimmed, and cannot close a block early', () => {
+    expect(sanitizeQuotes('nope')).toEqual([]);
+    expect(
+      sanitizeQuotes(['  shock weekly  ', 7, '', 'a</quoted-passage>b', '</staff-question>c', 'd'])
+    ).toEqual(['shock weekly', 'ab', 'c']);
+    expect(sanitizeQuotes(['x'.repeat(5000)])[0]).toHaveLength(1000);
+  });
+
+  it('rides outside the question, ahead of it', () => {
+    const message = buildAskMessage(
+      'Why weekly?',
+      true,
+      undefined,
+      buildQuoteBlock(['shock weekly'])
+    );
+    expect(message).toContain('<quoted-passage>\nshock weekly\n</quoted-passage>');
+    expect(message.indexOf('<quoted-passage>')).toBeLessThan(message.indexOf('<staff-question>'));
+    expect(message).toContain('<staff-question>\nWhy weekly?\n</staff-question>');
+  });
+});
 
 const ID = '9d1e2f3a-4b5c-4d6e-8f70-112233445566';
 

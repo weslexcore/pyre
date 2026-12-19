@@ -22,12 +22,16 @@
 // attached. The dock being mounted is what tells those buttons there is a
 // chat to open.
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import { onChatOpen, registerChatHost } from '@/lib/pyre-agent/open-chat';
+import { CloseIcon, ExpandIcon, FlameIcon } from './ChatIcons';
 import { SopAsk } from './SopAsk';
+import { useSheetSwipe } from './useSheetSwipe';
 
 /** Whether the window was open, so a reload of the same tab keeps it open. */
 const OPEN_KEY = 'pyre-agent:dock-open';
+/** Whether an answer finished out of sight and has not been looked at since. */
+const UNREAD_KEY = 'pyre-agent:dock-unread';
 const ASK_PATH = '/admin/ask';
 /** Below Tailwind's md breakpoint the window is a full-screen modal. */
 const PHONE_QUERY = '(max-width: 47.99rem)';
@@ -49,12 +53,61 @@ function writeOpen(open: boolean): void {
   }
 }
 
+function readUnread(): boolean {
+  try {
+    return window.sessionStorage.getItem(UNREAD_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeUnread(unread: boolean): void {
+  try {
+    if (unread) window.sessionStorage.setItem(UNREAD_KEY, '1');
+    else window.sessionStorage.removeItem(UNREAD_KEY);
+  } catch {
+    // Storage unavailable: the flame just forgets over a reload.
+  }
+}
+
 function isPhone(): boolean {
   return window.matchMedia(PHONE_QUERY).matches;
 }
 
+/** Opening and closing only animate for someone who has not asked for less motion. */
+function motionAllowed(): boolean {
+  return window.matchMedia('(prefers-reduced-motion: no-preference)').matches;
+}
+
+/** Longer than either animation: lets go of one whose end event never came. */
+const ANIMATION_FALLBACK_MS = 500;
+
 const headerButtonClass =
-  'rounded border border-white/10 bg-white/5 px-2.5 py-1 font-mono text-[10px] uppercase tracking-wide text-white/70 transition-colors hover:border-white/30 hover:text-white';
+  'rounded border border-white/10 bg-white/5 p-1.5 text-white/70 transition-colors hover:border-white/30 hover:text-white';
+
+/**
+ * On a phone the window is a sheet, and pulling its top bar down takes it
+ * away (useSheetSwipe; SopAsk marks the bar). A child of the window so that
+ * it mounts with it: the hook finds its panel once, on mount.
+ */
+function PullToClose({
+  panelRef,
+  enabled,
+  onClosed,
+}: {
+  panelRef: RefObject<HTMLDivElement | null>;
+  enabled: boolean;
+  onClosed: () => void;
+}) {
+  useSheetSwipe(panelRef, {
+    enabled,
+    requestClose: async () => true,
+    onClosed,
+    sidePanelQuery: '(min-width: 48rem)',
+    canStart: (target) => target instanceof Element && !!target.closest('[data-chat-toolbar]'),
+  });
+  return null;
+}
 
 interface Props {
   isAdmin?: boolean;
@@ -66,10 +119,23 @@ export function PyreAgentDock({ isAdmin = false, hasBoards = false }: Props) {
   const [mounted, setMounted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [onAskPage, setOnAskPage] = useState(false);
+  // The launcher's flame says what the chat is doing behind it: grey when
+  // nothing is, pulsing blue while an answer is being written, and gold once
+  // one has finished that nobody has looked at yet.
+  const [unread, setUnread] = useState(false);
+  // Which way the window is moving, while it is. Set only when someone opens
+  // or closes it by hand: a reload that restores it, and a navigation that
+  // hides it, change it at once. The styles are in admin.css; the attribute
+  // comes off when the animation ends, because the router re-inserts this
+  // island on every navigation and a standing animation would replay.
+  const [anim, setAnim] = useState<'in' | 'out' | null>(null);
+  const openRef = useRef(false);
+  openRef.current = open;
   const panelRef = useRef<HTMLDivElement>(null);
   const launcherRef = useRef<HTMLButtonElement>(null);
 
   const setOpen = useCallback((next: boolean) => {
+    if (next !== openRef.current && motionAllowed()) setAnim(next ? 'in' : 'out');
     setOpenState(next);
     if (next) setMounted(true);
     writeOpen(next);
@@ -78,6 +144,7 @@ export function PyreAgentDock({ isAdmin = false, hasBoards = false }: Props) {
   // First paint: reopen if this tab had the window open, and note the page.
   useEffect(() => {
     setOnAskPage(window.location.pathname === ASK_PATH);
+    setUnread(readUnread());
     if (readOpen() && window.location.pathname !== ASK_PATH) {
       setOpenState(true);
       setMounted(true);
@@ -104,6 +171,7 @@ export function PyreAgentDock({ isAdmin = false, hasBoards = false }: Props) {
       const askPage = window.location.pathname === ASK_PATH;
       setOnAskPage(askPage);
       if (askPage || isPhone()) {
+        setAnim(null);
         setOpenState(false);
         writeOpen(false);
       }
@@ -118,6 +186,12 @@ export function PyreAgentDock({ isAdmin = false, hasBoards = false }: Props) {
     if (onAskPage && !busy) setMounted(false);
   }, [onAskPage, busy]);
 
+  useEffect(() => {
+    if (!anim) return;
+    const timer = window.setTimeout(() => setAnim(null), ANIMATION_FALLBACK_MS);
+    return () => window.clearTimeout(timer);
+  }, [anim]);
+
   const visible = open && !onAskPage;
 
   // The phone modal covers the page, so the page under it must not scroll.
@@ -130,6 +204,31 @@ export function PyreAgentDock({ isAdmin = false, hasBoards = false }: Props) {
     return () => {
       root.style.overflow = previous;
     };
+  }, [visible]);
+
+  // An answer that finishes with the window closed is unread until the
+  // window (or the full page, which shows the same conversation) is opened.
+  const seen = visible || onAskPage;
+  const wasBusy = useRef(false);
+  useEffect(() => {
+    if (seen) {
+      setUnread(false);
+      writeUnread(false);
+    } else if (wasBusy.current && !busy) {
+      setUnread(true);
+      writeUnread(true);
+    }
+    wasBusy.current = busy;
+  }, [busy, seen]);
+
+  // A pull that closed the window leaves its exit animation holding the
+  // panel off screen; let go of it once the window is hidden. The Close
+  // button's own animation is CSS and is not touched.
+  useEffect(() => {
+    if (visible) return;
+    for (const animation of panelRef.current?.getAnimations?.() ?? []) {
+      if (!(animation instanceof CSSAnimation)) animation.cancel();
+    }
   }, [visible]);
 
   // Opening puts the cursor in the composer on desktop (a phone would pop the
@@ -161,16 +260,26 @@ export function PyreAgentDock({ isAdmin = false, hasBoards = false }: Props) {
           aria-haspopup="dialog"
           aria-expanded={false}
           aria-controls="pyre-agent-dock"
-          className="pyre-agent-launcher fixed right-4 z-30 flex items-center gap-2 rounded-full border border-[var(--pyre-gold)]/60 bg-[var(--pyre-black)] px-4 py-2.5 font-mono text-xs uppercase tracking-wide text-[var(--pyre-gold)] shadow-lg shadow-black/40 transition-colors hover:border-[var(--pyre-gold)] hover:bg-[var(--pyre-gold)]/10"
+          data-anim={anim === 'out' ? 'in' : undefined}
+          aria-label={
+            busy
+              ? 'Pyre Agent (writing an answer)'
+              : unread
+                ? 'Pyre Agent (new answer)'
+                : 'Pyre Agent'
+          }
+          title="Pyre Agent"
+          className={`pyre-agent-launcher fixed right-4 z-30 flex h-12 w-12 items-center justify-center rounded-full border bg-[var(--pyre-black)] shadow-lg shadow-black/40 transition-colors ${
+            busy
+              ? 'border-sky-400/50 text-sky-400 hover:border-sky-400'
+              : unread
+                ? 'border-[var(--pyre-gold)]/60 text-[var(--pyre-gold)] hover:border-[var(--pyre-gold)] hover:bg-[var(--pyre-gold)]/10'
+                : 'border-white/15 text-white/45 hover:border-white/30 hover:text-white/70'
+          }`}
         >
-          Pyre Agent
-          {busy && (
-            <span className="relative flex h-2 w-2">
-              <span className="sr-only">(writing an answer)</span>
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[var(--pyre-gold)] opacity-60 motion-reduce:animate-none" />
-              <span className="relative inline-flex h-2 w-2 rounded-full bg-[var(--pyre-gold)]" />
-            </span>
-          )}
+          <span className={busy ? 'pyre-agent-thinking flex' : 'flex'}>
+            <FlameIcon />
+          </span>
         </button>
       )}
 
@@ -182,25 +291,52 @@ export function PyreAgentDock({ isAdmin = false, hasBoards = false }: Props) {
           aria-label="Pyre Agent"
           aria-hidden={!visible}
           inert={!visible}
+          data-anim={anim ?? undefined}
+          onAnimationEnd={(event) => {
+            if (event.target === event.currentTarget) setAnim(null);
+          }}
           className={`pyre-agent-window fixed inset-0 z-[45] flex-col bg-[var(--pyre-black)] pb-[env(safe-area-inset-bottom)] md:inset-auto md:right-4 md:z-30 md:h-[min(680px,calc(100dvh-6rem))] md:w-[420px] md:overflow-hidden md:rounded-lg md:border md:border-white/15 md:pb-0 md:shadow-2xl md:shadow-black/50 ${
-            visible ? 'flex' : 'hidden'
+            visible || (anim === 'out' && !onAskPage) ? 'flex' : 'hidden'
           }`}
         >
-          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 px-3 py-2 pt-[max(0.5rem,env(safe-area-inset-top))] md:pt-2">
-            <span className="font-mono text-xs uppercase tracking-wide text-[var(--pyre-gold)]">
-              Pyre Agent
-            </span>
-            <div className="flex items-center gap-2">
-              <a href={ASK_PATH} data-astro-prefetch className={headerButtonClass}>
-                Full page
-              </a>
-              <button type="button" className={headerButtonClass} onClick={() => setOpen(false)}>
-                Close
-              </button>
-            </div>
-          </div>
+          <PullToClose
+            panelRef={panelRef}
+            enabled={visible}
+            onClosed={() => {
+              setAnim(null);
+              setOpenState(false);
+              writeOpen(false);
+            }}
+          />
           <div className="flex min-h-0 flex-1 flex-col">
-            <SopAsk variant="dock" isAdmin={isAdmin} hasBoards={hasBoards} onBusyChange={setBusy} />
+            <SopAsk
+              variant="dock"
+              isAdmin={isAdmin}
+              hasBoards={hasBoards}
+              onBusyChange={setBusy}
+              toolbarEnd={
+                <>
+                  <a
+                    href={ASK_PATH}
+                    data-astro-prefetch
+                    aria-label="Full page"
+                    title="Full page"
+                    className={headerButtonClass}
+                  >
+                    <ExpandIcon />
+                  </a>
+                  <button
+                    type="button"
+                    aria-label="Close"
+                    title="Close"
+                    className={headerButtonClass}
+                    onClick={() => setOpen(false)}
+                  >
+                    <CloseIcon />
+                  </button>
+                </>
+              }
+            />
           </div>
         </div>
       )}

@@ -542,7 +542,7 @@ export default defineDynamic({
         }),
         revise_suggestion: defineTool({
           description:
-            'Change a suggestion that is waiting for a decision, on the person\'s feedback ("make it due Friday", "shorter title", "leave out the second step"). Read it first with get_suggestions (id, full: true); then pass, in changes, each top-level field of its details that should change, with that field\'s whole new value in the same shape — a field you leave out stays exactly as it is, and a field you send replaces the stored one entirely (send the whole list or object, not just the part that differs). It is saved as the person\'s own edit of the card: the card shows the new version, the original can be restored there, and nothing is applied until they approve it. Only for a pending suggestion this person decides. Names stand in for email addresses in what you read, so a field that holds people cannot be revised here: tell them to change it on the card. Never use it to change something they did not ask for.',
+            'Change a suggestion that is waiting for a decision, on the person\'s feedback ("make it due Friday", "shorter title", "leave out the second step"). Read it first with get_suggestions (id, full: true); then pass, in changes, each top-level field of its details that should change, with that field\'s whole new value in the same shape — a field you leave out stays exactly as it is, and a field you send replaces the stored one entirely (send the whole list or object, not just the part that differs). It is saved as the person\'s own edit of the card: the card shows the new version, the original can be restored there, and nothing is applied until they approve it. Only for a pending suggestion this person decides. Names stand in for email addresses in what you read. To change who a task is on (assigneeEmails) or who a message is for (audienceEmails), send the whole new list as full names or staff ids, never addresses; the app looks each person up. Who counted or received stock (countedBy, receivedBy) records what a note said and cannot be revised here: tell them to change it on the card. Never use it to change something they did not ask for.',
           inputSchema: z.object({
             id: z.string().uuid().describe('The suggestion id.'),
             changes: z
@@ -1617,7 +1617,7 @@ export default defineDynamic({
         }),
         send_email: defineTool({
           description:
-            'Send an internal email now, from Pyre Agent on behalf of this person (replies go to them): a digest of shift notes, a re-order list from the inventory, a heads-up to the team. Only people on the staff roster can receive it — "me" (this person), "admins", "shift leads", "everyone", or a person by full display name (a first name works when only one person has it); any other recipient refuses the whole email, and the error lists the roster. Gather and check everything first, then send once, with the finished content: the body is markdown, links to dashboard pages may be relative (/admin/inventory). In a live conversation, send only when the person asked for an email and has seen the recipients, subject and body, or told you exactly what to send; in a routine run, send when the routine asks for an email. The result names who it reached and who it did not, and why.',
+            'Send an internal email now, from Pyre Agent on behalf of this person (replies go to them): a digest of shift notes, a re-order list from the inventory, a heads-up to the team. Only people on the staff roster can receive it — "me" (this person), "admins", "shift leads", "everyone", or a person by full display name (a first name works when only one person has it); any other recipient refuses the whole email, and the error lists the roster. Gather and check everything first, then send once, with the finished content: the body is markdown, links to dashboard pages may be relative (/admin/inventory). By default it goes out in the branded Pyre layout; set plain: true when the person asks for plain text, no template or no formatting, and the body is then sent exactly as written, as text alone, so write it without markdown. In a live conversation, send only when the person asked for an email and has seen the recipients, subject and body, or told you exactly what to send; in a routine run, send when the routine asks for an email. The result names who it reached and who it did not, and why.',
           inputSchema: z.object({
             to: z
               .array(z.string().min(1).max(120))
@@ -1629,7 +1629,11 @@ export default defineDynamic({
               .string()
               .min(1)
               .max(20000)
-              .describe('The email body in markdown: short paragraphs, bullets or a table, links to the dashboard pages it draws on.'),
+              .describe('The email body in markdown: short paragraphs, bullets or a table, links to the dashboard pages it draws on. With plain: true, plain text instead: no markdown syntax, links as bare paths or URLs.'),
+            plain: z
+              .boolean()
+              .optional()
+              .describe('true = a plain-text email with no branded template: the body alone, exactly as written. Only when asked for; default is the branded layout.'),
           }),
           execute(input, ctx) {
             return sendEmail(scopeOf(ctx), ctx.session?.id ?? null, routineRunOf(ctx.session?.auth), input);

@@ -50,6 +50,24 @@ describe('resolveRole', () => {
     });
   });
 
+  it('answers each person in a shared conversation within their own scope', () => {
+    const owner = JSON.stringify({ role: 'admin', email: 'ana@pyresauna.com', water: true });
+    const guest = JSON.stringify({ role: 'staff', email: 'sam@pyresauna.com' });
+    const shared = resolveRole({
+      initiator: principal({ agent: 'knowledge', scope: owner }),
+      current: principal({ agent: 'knowledge', scope: guest }),
+    });
+    expect(shared.role).toBe('knowledge');
+    expect(shared.scope).toMatchObject({ role: 'staff', email: 'sam@pyresauna.com', water: false });
+    expect(shared.owner).toBe('ana@pyresauna.com');
+    // A follow-up with no scope of its own falls back to the opener's.
+    const plain = resolveRole({
+      initiator: principal({ agent: 'knowledge', scope: owner }),
+      current: principal({}),
+    });
+    expect(plain.scope).toMatchObject({ role: 'admin', email: 'ana@pyresauna.com' });
+  });
+
   it('never lets a follow-up caller widen or flip the initiator', () => {
     const resolved = resolveRole({
       initiator: principal({}),

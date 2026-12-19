@@ -188,3 +188,19 @@ describe('keepLineBreaks', () => {
     expect(html).not.toMatch(/<p[^>]*>(?:(?!<\/p>).)*<(?:div|figure)/);
   });
 });
+
+describe('streaming', () => {
+  it('wraps each word so new ones can fade in, and only when asked', () => {
+    const html = renderToStaticMarkup(
+      <SopMarkdown content="Shock the **left tub** now" streaming />
+    );
+    expect(html.match(/class="ask-stream-word"/g)).toHaveLength(5);
+    expect(html).toContain(
+      '<span class="ask-stream-word" style="animation-delay:-0ms">left </span>'
+    );
+    expect(html.replace(/<[^>]+>/g, '')).toBe('Shock the left tub now');
+    expect(renderToStaticMarkup(<SopMarkdown content="Shock the tub" />)).not.toContain(
+      'ask-stream-word'
+    );
+  });
+});

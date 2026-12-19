@@ -41,6 +41,8 @@ interface Props {
   subtitle?: string;
   /** Widens the content column (email templates preview needs the room). */
   wide?: boolean;
+  /** No cap on the content column: the page (and the header over it) runs edge to edge. */
+  full?: boolean;
   /**
    * Pins the page to the viewport height and hands the slot the remaining
    * room (a flex column, min-height 0) instead of letting the document grow —
@@ -48,9 +50,22 @@ interface Props {
    * at the bottom.
    */
   fill?: boolean;
+  /**
+   * No heading on the page: the title is still the page's h1 for a screen
+   * reader and the tab, but takes no room (the Pyre Agent chat, which wants
+   * the height).
+   */
+  hideHeading?: boolean;
 }
 
-const { title, subtitle, wide = false, fill = false } = Astro.props;
+const {
+  title,
+  subtitle,
+  wide = false,
+  full = false,
+  fill = false,
+  hideHeading = false,
+} = Astro.props;
 
 Astro.response.headers.set('Cache-Control', 'private, no-store');
 
@@ -96,7 +111,7 @@ const canAddShiftNote = !!access && canViewPath(access, SHIFT_NOTES_HREF);
 const canAskAgent = allowed && !!access && canViewPath(access, ASK_HREF);
 // The count only shows beside a Suggestions entry that is actually in the menu.
 const pendingSuggestions = tools.some((tool) => tool.href === SUGGESTIONS_HREF) ? pendingCount : 0;
-const widthClass = wide ? 'max-w-7xl' : 'max-w-6xl';
+const widthClass = full ? 'max-w-none' : wide ? 'max-w-7xl' : 'max-w-6xl';
 ---
 
 <!doctype html>
@@ -196,7 +211,7 @@ const widthClass = wide ? 'max-w-7xl' : 'max-w-6xl';
               fill ? 'flex min-h-0 flex-1 flex-col pt-4 pb-3' : 'py-6'
             }`}
           >
-            <div class={fill ? 'mb-3 shrink-0' : 'mb-8'}>
+            <div class={hideHeading ? 'sr-only' : fill ? 'mb-3 shrink-0' : 'mb-8'}>
               <h1 class="text-2xl font-semibold">{title}</h1>
               {subtitle && <p class="mt-1 font-mono text-xs text-white/40">{subtitle}</p>}
             </div>

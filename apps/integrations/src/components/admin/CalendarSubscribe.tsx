@@ -156,8 +156,7 @@ export function CalendarSubscribe() {
         </p>
         <p className="pt-1 text-white/50">
           Because of that lag, treat this as a background copy of the schedule. For a change
-          happening soon, use Add to calendar on the shift itself, and go by the board and your
-          email.
+          happening soon, go by the board and your email.
         </p>
       </div>
 

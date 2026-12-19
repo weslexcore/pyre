@@ -74,30 +74,125 @@ export function extractQuestion(message: string): string {
   return (match ? match[1] : message).trim().slice(0, 2000);
 }
 
+const QUOTE_RE = /<quoted-passage>\s*([\s\S]*?)\s*<\/quoted-passage>/gi;
+/** Mirrors MAX_QUOTES and MAX_QUOTE_LENGTH in the integrations app (lib/knowledge/question.ts). */
+const QUOTES_MAX = 3;
+const QUOTE_MAX_LENGTH = 1000;
+
+/**
+ * The passages the staff member highlighted and attached to their question:
+ * the <quoted-passage> blocks the dashboard puts ahead of <staff-question>.
+ * Only what comes before the question is read, so a question that happens
+ * to contain the tag quotes nothing.
+ */
+export function extractQuotes(message: string): string[] {
+  const end = message.toLowerCase().lastIndexOf('<staff-question>');
+  const lead = end === -1 ? '' : message.slice(0, end);
+  return [...lead.matchAll(QUOTE_RE)]
+    .map((match) => match[1].trim().slice(0, QUOTE_MAX_LENGTH))
+    .filter(Boolean)
+    .slice(0, QUOTES_MAX);
+}
+
+const FILES_RE = /<attached-files>\s*([\s\S]*?)\s*<\/attached-files>/i;
+/** Mirrors MAX_FILES in the integrations app (lib/knowledge/files.ts). */
+const FILES_MAX = 4;
+const FILE_NAME_MAX = 120;
+/** Mirrors FILE_PATH_RE in the integrations app: a stored object's path. */
+const FILE_REF_RE = /\s*\(ref:\s*(chat\/[0-9a-f-]{36}\/[A-Za-z0-9._-]{1,140})\)\s*$/;
+
+/** A file as the log keeps it: a name, or a name and where the object is stored. */
+export type AuditAttachment = string | { name: string; path: string };
+
+/**
+ * The names of the files the staff member attached to their question: the
+ * list in the <attached-files> block the dashboard puts ahead of
+ * <staff-question>. Like the quotes, only what comes before the question is
+ * read. The files themselves go to the model with the turn and are not kept.
+ */
+export function extractAttachments(message: string): AuditAttachment[] {
+  const end = message.toLowerCase().lastIndexOf('<staff-question>');
+  const match = FILES_RE.exec(end === -1 ? '' : message.slice(0, end));
+  if (!match) return [];
+  const files: AuditAttachment[] = [];
+  for (const line of match[1].split('\n')) {
+    const entry = line.replace(/^\s*-\s*/, '').trim();
+    if (!entry) continue;
+    // "(ref: <path>)" is where the dashboard stored an image or PDF.
+    const ref = FILE_REF_RE.exec(entry);
+    const name = (ref ? entry.slice(0, ref.index) : entry).trim().slice(0, FILE_NAME_MAX);
+    if (!name) continue;
+    files.push(ref ? { name, path: ref[1] } : name);
+  }
+  return files.slice(0, FILES_MAX);
+}
+
+const SENDER_RE = /<sent-by>\s*([^<\s]{3,320})\s*<\/sent-by>/i;
+
+/**
+ * Who sent a question into a shared conversation, when it was not its owner:
+ * the <sent-by> line the dashboard puts ahead of <staff-question>. Null for
+ * the owner's own questions, and for a tag typed into the question.
+ */
+export function extractSender(message: string): string | null {
+  const end = message.toLowerCase().lastIndexOf('<staff-question>');
+  const match = SENDER_RE.exec(end === -1 ? '' : message.slice(0, end));
+  return match ? match[1].toLowerCase() : null;
+}
+
 function warn(step: string, error: unknown): void {
   console.warn(`[knowledge-audit] ${step} failed:`, error instanceof Error ? error.message : error);
 }
 
-/** A turn began: record who is asking and what they may see. */
+/**
+ * Whose conversation a turn is logged in, and who sent it when that is
+ * somebody else. `owner` opened the session; in a conversation they shared,
+ * `asker` can be another person, asking with their own access.
+ */
+export function turnPeople(
+  asker: string,
+  owner: string | undefined
+): { askedBy: string; sentBy: string | null } {
+  const askedBy = owner || asker;
+  return { askedBy, sentBy: asker && asker !== askedBy ? asker : null };
+}
+
+/**
+ * A turn began: record whose conversation it is, who is asking and what
+ * they may see. `scope` is the asker's own; `owner` is the person who opened
+ * the session (the same person, unless they shared the conversation).
+ */
 export async function auditTurnStarted(
   sessionId: string,
   turnId: string,
-  scope: KnowledgeScope
+  scope: KnowledgeScope,
+  owner?: string
 ): Promise<void> {
+  const { askedBy, sentBy } = turnPeople(scope.email, owner);
   try {
-    const { error } = await getDb()
+    const db = getDb();
+    const { error } = await db
       .from(TABLE)
       .upsert(
         {
           session_id: sessionId,
           turn_id: turnId,
-          asked_by: scope.email,
+          asked_by: askedBy,
           viewer_scope: scope,
           status: 'pending',
         },
         { onConflict: CONFLICT }
       );
     if (error) throw new Error(error.message);
+    // In a write of its own: a database without the column still logs the turn.
+    if (sentBy) {
+      const { error: senderError } = await db
+        .from(TABLE)
+        .update({ sent_by: sentBy })
+        .eq('session_id', sessionId)
+        .eq('turn_id', turnId);
+      if (senderError) warn('sent_by', senderError.message);
+    }
   } catch (error) {
     warn('turn start', error);
   }
@@ -138,7 +233,9 @@ export function questionUpdate(
  * cannot see the session's role, and a scheduler session has no row to
  * update, so the update simply matches nothing there. One short retry covers
  * the handlers landing in the other order. The first message is the
- * question; a later one in the same turn is a steer (questionUpdate).
+ * question; a later one in the same turn is a steer (questionUpdate). The
+ * passages quoted with a question are recorded beside it (extractQuotes),
+ * and so are the names of the files sent with it (extractAttachments).
  */
 export async function auditQuestion(
   sessionId: string,
@@ -165,6 +262,31 @@ export async function auditQuestion(
         if (!change) return;
         const { error: updateError } = await db.from(TABLE).update(change).eq('id', data.id);
         if (updateError) throw new Error(updateError.message);
+        // What they quoted goes with the question, in a write of its own: a
+        // database that does not have the column yet still gets the question.
+        const quotes = 'question' in change ? extractQuotes(message) : [];
+        if (quotes.length > 0) {
+          const { error: quotesError } = await db.from(TABLE).update({ quotes }).eq('id', data.id);
+          if (quotesError) warn('quotes', quotesError.message);
+        }
+        // The same for the names of the files they attached.
+        const attachments = 'question' in change ? extractAttachments(message) : [];
+        if (attachments.length > 0) {
+          const { error: filesError } = await db
+            .from(TABLE)
+            .update({ attachments })
+            .eq('id', data.id);
+          if (filesError) warn('attachments', filesError.message);
+        }
+        // And for who sent it, in a conversation its owner shared.
+        const sentBy = 'question' in change ? extractSender(message) : null;
+        if (sentBy) {
+          const { error: senderError } = await db
+            .from(TABLE)
+            .update({ sent_by: sentBy })
+            .eq('id', data.id);
+          if (senderError) warn('sent_by', senderError.message);
+        }
         return;
       }
     } catch (error) {

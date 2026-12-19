@@ -197,25 +197,41 @@ function attribute(auth: SessionAuthContext | null, key: string): string | undef
 }
 
 /**
- * The role and scope of a session. The initiator decides: a follow-up in the
- * same conversation must not flip an agent mid-session, so `current` is only
- * consulted when there is no initiator (which should not happen, but the
- * scheduler default keeps a stray session harmless — its tools cannot read
- * the knowledge base).
+ * The role and scope of a session. The initiator decides the role: a
+ * follow-up in the same conversation must not flip an agent mid-session, so
+ * `current` is only consulted for it when there is no initiator (which
+ * should not happen, but the scheduler default keeps a stray session harmless
+ * — its tools cannot read the knowledge base).
+ *
+ * In a knowledge session the scope is the person asking this turn. A
+ * conversation can be shared (the dashboard's pyre_agent_conversation_shares),
+ * and each person in it asks with their own access: a follow-up that carries
+ * a knowledge scope of its own is answered within that scope, not the
+ * scope of whoever opened the session. `owner` is the opener's email, whose
+ * conversation it stays in the audit log.
  */
 export function resolveRole(auth: SessionAuth | undefined): {
   role: AgentRole;
   scope: KnowledgeScope;
   suggest: SuggestTarget | null;
+  /** Knowledge sessions: the email of the person who opened the session. */
+  owner?: string;
 } {
   const principal = auth?.initiator ?? auth?.current ?? null;
   switch (attribute(principal, 'agent')) {
-    case 'knowledge':
+    case 'knowledge': {
+      const current = auth?.current ?? null;
+      const asker =
+        attribute(current, 'agent') === 'knowledge' && attribute(current, 'scope')
+          ? current
+          : principal;
       return {
         role: 'knowledge',
-        scope: parseKnowledgeScope(attribute(principal, 'scope')),
+        scope: parseKnowledgeScope(attribute(asker, 'scope')),
         suggest: null,
+        owner: parseKnowledgeScope(attribute(principal, 'scope')).email,
       };
+    }
     case 'suggester':
       return {
         role: 'suggester',

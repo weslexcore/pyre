@@ -122,6 +122,7 @@ export function AgentSuggestions({ suggestions, context, onChange }: Props) {
             suggestions={entry.suggestions}
             names={context.people}
             onChange={onChange}
+            inChat
           />
         ) : (
           <SuggestionCard
@@ -131,6 +132,7 @@ export function AgentSuggestions({ suggestions, context, onChange }: Props) {
             target={context.targets[entry.suggestion.id]}
             names={context.people}
             onChange={onChange}
+            inChat
           />
         )
       )}

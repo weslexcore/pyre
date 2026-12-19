@@ -16,7 +16,7 @@
 // a click. A refused or failed change puts the row back to pending with the
 // route's error, so the card can say why and be tried again.
 //
-//   GET  ?sessionId=…               → { actions, suggestions } — every session
+//   GET  ?sessionId=…&about=id,id    → { actions, suggestions } — every session
 //                                     of the conversation that session is in.
 //                                     `suggestions` are the SOP and message
 //                                     suggestions it filed (lib/pyre-agent/
@@ -25,7 +25,12 @@
 //                                     (the email kinds their pages let them
 //                                     decide too). They are decided
 //                                     through /api/admin/suggestions, like a
-//                                     shift note's, by whoever may.
+//                                     shift note's, by whoever may. `about`
+//                                     adds suggestions from anywhere in the
+//                                     queue that the chat is about or revised
+//                                     (only those the caller decides); with it
+//                                     sessionId may be left out, for a chat
+//                                     that has not sent its first message.
 //   POST { id, action: 'apply' }   → { action }   (409 when it is no longer pending)
 //   POST { id, action: 'dismiss' } → { action }
 
@@ -37,11 +42,15 @@ import { dbError, json } from '@/lib/http/route';
 import { conversationOf, sessionsOf } from '@/lib/knowledge/conversation';
 import { actionView, replayAction, type StepResponse } from '@/lib/pyre-agent/actions';
 import { SHIFT_SYNC_API } from '@/lib/pyre-agent/opening-hours';
-import { canDecideSuggestions, decidableKinds } from '@/lib/pyre-agent/suggestions';
+import {
+  canDecideSuggestion,
+  canDecideSuggestions,
+  decidableKinds,
+} from '@/lib/pyre-agent/suggestions';
 import { type ApplyStep, PYRE_AGENT_HREF } from '@/lib/pyre-agent/types';
 import { getPeopleNames } from '@/lib/sops/people';
 import { resolveLinks } from '@/lib/suggestions/store';
-import type { SuggestionView } from '@/lib/suggestions/types';
+import { currentPayload, isUuid, type SuggestionView } from '@/lib/suggestions/types';
 import * as boardCards from './board-cards';
 import * as boardEvents from './board-events';
 import * as boards from './boards';
@@ -110,29 +119,41 @@ export const GET: APIRoute = async ({ cookies, url }) => {
   if (!db) return json({ error: 'Storage unavailable' }, 503);
 
   const sessionId = (url.searchParams.get('sessionId') ?? '').trim();
-  if (!sessionId) return json({ error: 'sessionId is required' }, 400);
+  // Suggestions the chat is about ("Chat about this" on a card) or that the
+  // agent revised in it: drawn in the chat like the ones it filed, for
+  // whoever decides them. A conversation not yet started has only these.
+  const aboutIds = [
+    ...new Set((url.searchParams.get('about') ?? '').split(',').filter(isUuid)),
+  ].slice(0, MAX_ACTIONS);
+  if (!sessionId && aboutIds.length === 0) return json({ error: 'sessionId is required' }, 400);
 
   const email = normalizeEmail(gate.user.email);
-  const conversationId = await conversationOf(db, email, sessionId);
-  const sessions = await sessionsOf(db, email, conversationId);
-  const { data, error } = await db
-    .from('pyre_agent_actions')
-    .select('*')
-    .in('session_id', sessions)
-    .eq('asked_by', email)
-    .order('created_at', { ascending: true })
-    .limit(MAX_ACTIONS);
-  if (error) return dbError(error);
+  const conversationId = sessionId ? await conversationOf(db, email, sessionId) : '';
+  const sessions = sessionId ? await sessionsOf(db, email, conversationId) : [];
+  let data: unknown[] | null = [];
+  if (sessions.length > 0) {
+    const found = await db
+      .from('pyre_agent_actions')
+      .select('*')
+      .in('session_id', sessions)
+      .eq('asked_by', email)
+      .order('created_at', { ascending: true })
+      .limit(MAX_ACTIONS);
+    if (found.error) return dbError(found.error);
+    data = found.data;
+  }
 
   // The conversation's suggestions: only runs this person filed, so another
   // person's conversation id reads as empty.
-  const { data: runs, error: runError } = await db
-    .from('agent_suggestion_runs')
-    .select('id')
-    .eq('source_type', 'pyre_agent')
-    .eq('source_id', conversationId)
-    .eq('requested_by', email)
-    .limit(MAX_ACTIONS);
+  const { data: runs, error: runError } = conversationId
+    ? await db
+        .from('agent_suggestion_runs')
+        .select('id')
+        .eq('source_type', 'pyre_agent')
+        .eq('source_id', conversationId)
+        .eq('requested_by', email)
+        .limit(MAX_ACTIONS)
+    : { data: [], error: null };
   // A failed read (e.g. before the pyre_agent_suggestions migration, when
   // source_id is still a uuid) must not take the proposals down with it.
   if (runError) console.error('[agent-actions] suggestion runs read failed:', runError.message);
@@ -149,6 +170,27 @@ export const GET: APIRoute = async ({ cookies, url }) => {
       console.error('[agent-actions] suggestions read failed:', suggestionError.message);
     } else {
       rows = (found ?? []) as AgentSuggestionRow[];
+    }
+  }
+  // The ones it is about come from anywhere in the queue, so only those this
+  // person decides are shown; another person's id reads as nothing.
+  const wanted = aboutIds.filter((id) => !rows.some((r) => r.id === id));
+  if (wanted.length > 0) {
+    const { data: found, error: aboutError } = await db
+      .from('agent_suggestions')
+      .select('*')
+      .in('id', wanted)
+      .neq('status', 'superseded')
+      .order('created_at', { ascending: true });
+    if (aboutError) {
+      console.error('[agent-actions] about suggestions read failed:', aboutError.message);
+    } else {
+      rows = [
+        ...rows,
+        ...((found ?? []) as AgentSuggestionRow[]).filter((row) =>
+          canDecideSuggestion(gate.access, row.kind, currentPayload(row))
+        ),
+      ];
     }
   }
   const links = await resolveLinks(db, rows);

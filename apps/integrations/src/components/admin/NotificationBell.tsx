@@ -14,13 +14,14 @@
 // until the next fetch so the swipe can be taken back. Header islands
 // remount on every ClientRouter navigation, so the poll timer never
 // outlives a page.
-// Popover mechanics follow AdminNav.
+// Popover mechanics follow AdminNav; the panel opens and closes as the Pyre
+// Agent window does, turned upside down (styles/admin.css).
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { readError } from '@/lib/client/api';
 import { invalidateJson, useCachedJson } from '@/lib/client/cachedJson';
 import { optimistic } from '@/lib/client/optimistic';
 import { useDismiss } from '@/lib/client/useDismiss';
-import { DROPDOWN_CLOSED, DROPDOWN_MOTION, usePresence } from '@/lib/client/usePresence';
+import { HEADER_PANEL_EXIT_MS, usePresence } from '@/lib/client/usePresence';
 import { useRealtimeNotifications } from '@/lib/client/useRealtimeNotifications';
 import type { StaffNotificationRow } from '@/lib/db';
 import { isUnread, NOTIFICATIONS_EVENT } from '@/lib/notifications/types';
@@ -68,7 +69,7 @@ function BellIcon() {
 export function NotificationBell({ initialCount }: { initialCount: number }) {
   const [count, setCount] = useState(initialCount);
   const [open, setOpen] = useState(false);
-  const { mounted, closing } = usePresence(open);
+  const { mounted, closing } = usePresence(open, HEADER_PANEL_EXIT_MS);
   const [error, setError] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -263,7 +264,8 @@ export function NotificationBell({ initialCount }: { initialCount: number }) {
         <div
           id="notification-panel"
           inert={closing}
-          className={`absolute inset-x-0 top-full z-50 flex max-h-[calc(100dvh-4.25rem)] flex-col border-t border-white/10 bg-[var(--pyre-black)] shadow-lg md:inset-x-auto md:right-0 md:mt-2 md:max-h-[calc(100dvh-5rem)] md:w-80 md:rounded-md md:border md:border-white/10 ${DROPDOWN_MOTION} ${closing ? DROPDOWN_CLOSED : ''}`}
+          data-closing={closing || undefined}
+          className={`header-panel absolute inset-x-0 top-full z-50 flex max-h-[calc(100dvh-4.25rem)] flex-col border-t border-white/10 bg-[var(--pyre-black)] shadow-lg md:inset-x-auto md:right-0 md:mt-2 md:max-h-[calc(100dvh-5rem)] md:w-80 md:rounded-md md:border md:border-white/10`}
         >
           <div className="flex items-center justify-between gap-2 border-b border-white/10 px-3 py-2">
             <span className="font-mono text-[10px] font-bold uppercase tracking-wide text-white/40">

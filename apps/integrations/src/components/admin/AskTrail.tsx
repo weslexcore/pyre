@@ -69,16 +69,25 @@ export function AskTrail({ steps, live, open, onToggle }: Props) {
   if (steps.length === 0 && !live) return null;
 
   const headline = live ? `${liveActivityLabel(steps)}…` : summarizeTrail(steps);
+  // While the answer is being worked out, the box, its label and each step
+  // ease in as they arrive (styles/admin.css) instead of popping into place.
+  // A finished trail, or one reopened from history, is simply there.
+  const stepIn = live ? 'ask-trail-in' : '';
 
   return (
-    <div className="mb-3 rounded border border-white/10 bg-black/20 text-xs">
+    <div
+      className={`mb-3 rounded border border-white/10 bg-black/20 text-xs ${live ? 'ask-trail-in' : ''}`}
+    >
       <button
         type="button"
         className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left font-mono uppercase tracking-wide text-white/50 hover:text-white/80"
         onClick={onToggle}
         aria-expanded={open}
       >
-        <span className={live ? 'animate-pulse' : ''}>{headline}</span>
+        {/* Keyed on the label while live, so each new activity fades in over the last. */}
+        <span key={live ? headline : 'done'} className={live ? 'ask-trail-in' : ''}>
+          <span className={live ? 'animate-pulse' : ''}>{headline}</span>
+        </span>
         <span className="shrink-0 text-[10px] text-white/40">
           {open ? 'Hide steps' : `Show ${steps.length} ${steps.length === 1 ? 'step' : 'steps'}`}
         </span>
@@ -92,7 +101,7 @@ export function AskTrail({ steps, live, open, onToggle }: Props) {
             if (step.kind === 'thought') {
               const long = step.text.length > THOUGHT_PREVIEW_LENGTH;
               return (
-                <li key={key} className="border-b border-white/5 last:border-b-0">
+                <li key={key} className={`border-b border-white/5 last:border-b-0 ${stepIn}`}>
                   <button
                     type="button"
                     className="flex w-full items-start gap-2 px-3 py-1.5 text-left text-white/60 hover:text-white/90"
@@ -112,7 +121,7 @@ export function AskTrail({ steps, live, open, onToggle }: Props) {
               );
             }
             return (
-              <li key={key} className="border-b border-white/5 last:border-b-0">
+              <li key={key} className={`border-b border-white/5 last:border-b-0 ${stepIn}`}>
                 <button
                   type="button"
                   className="flex w-full items-start gap-2 px-3 py-1.5 text-left text-white/70 hover:text-white"

@@ -1,0 +1,214 @@
+// Icons for Pyre Agent's chat chrome and the schedule board. All decorative: each sits alone in a
+// button or link that carries the name itself (aria-label), since there is
+// no text beside it.
+
+interface IconProps {
+  className?: string;
+}
+
+const base = {
+  viewBox: '0 0 16 16',
+  fill: 'none',
+  stroke: 'currentColor',
+  strokeWidth: 1.5,
+  strokeLinecap: 'round',
+  strokeLinejoin: 'round',
+} as const;
+
+/** An X: close. */
+export function CloseIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <path d="M3.5 3.5l9 9M12.5 3.5l-9 9" />
+    </svg>
+  );
+}
+
+/** Arrows to opposite corners: open the chat as its full page. */
+export function ExpandIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <path d="M9.5 2.5h4v4M13.5 2.5L9 7M6.5 13.5h-4v-4M2.5 13.5L7 9" />
+    </svg>
+  );
+}
+
+/** A paper plane: send. */
+export function SendIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} viewBox="0 0 24 24" aria-hidden="true" className={className}>
+      <path d="M6 12 3.269 3.125A59.769 59.769 0 0 1 21.485 12 59.768 59.768 0 0 1 3.27 20.875L5.999 12Zm0 0h7.5" />
+    </svg>
+  );
+}
+
+/** A flame: Pyre Agent's launcher. */
+export function FlameIcon({ className = 'h-6 w-6' }: IconProps) {
+  return (
+    <svg {...base} viewBox="0 0 24 24" aria-hidden="true" className={className}>
+      <path d="M15.362 5.214A8.252 8.252 0 0 1 12 21 8.25 8.25 0 0 1 6.038 7.047 8.287 8.287 0 0 0 9 9.601a8.983 8.983 0 0 1 3.361-6.867 8.21 8.21 0 0 0 3 2.48Z" />
+      <path d="M12 18a3.75 3.75 0 0 0 .495-7.468 5.99 5.99 0 0 0-1.925 3.547 5.975 5.975 0 0 1-2.133-1.001A3.75 3.75 0 0 0 12 18Z" />
+    </svg>
+  );
+}
+
+/** Quotation marks: quote the highlighted text. */
+export function QuoteIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <path d="M3 9.5c0-2.5 1-4 3-5M3 9.5h3v3H3v-3ZM9.5 9.5c0-2.5 1-4 3-5M9.5 9.5h3v3h-3v-3Z" />
+    </svg>
+  );
+}
+
+/** Two people: share the conversation. */
+export function PeopleIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <path d="M6 7.5a2.25 2.25 0 1 0 0-4.5 2.25 2.25 0 0 0 0 4.5ZM1.75 13c0-2.2 1.9-3.5 4.25-3.5s4.25 1.3 4.25 3.5M10.5 7.25a2 2 0 1 0-.6-3.9M11.75 9.6c1.5.3 2.5 1.4 2.5 3.15" />
+    </svg>
+  );
+}
+
+/** A paperclip: attach a file. */
+export function PaperclipIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <path d="M13 7.5 7.8 12.7a3 3 0 0 1-4.3-4.3l5.6-5.6a2 2 0 0 1 2.9 2.9L6.5 11.2a1 1 0 0 1-1.5-1.5L10 4.8" />
+    </svg>
+  );
+}
+
+/** A funnel: filter the list. */
+export function FilterIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <path d="M2.5 3.5h11L9.5 8.25v4L6.5 13.5V8.25L2.5 3.5Z" />
+    </svg>
+  );
+}
+
+/** Two overlapping sheets: copy. */
+export function CopyIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" />
+      <path d="M10.5 5.5v-2a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2" />
+    </svg>
+  );
+}
+
+/** A slash in a box: save as a /command. */
+export function CommandIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <rect x="2.5" y="2.5" width="11" height="11" rx="2" />
+      <path d="M9.5 5l-3 6" />
+    </svg>
+  );
+}
+
+/** A clock: save as a routine that runs on a schedule. */
+export function RoutineIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <circle cx="8" cy="8" r="5.5" />
+      <path d="M8 5v3l2 1.5" />
+    </svg>
+  );
+}
+
+/** A filled square: stop the answer being written. */
+export function StopIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor" />
+    </svg>
+  );
+}
+
+/** Lines with a plus: add the message to the queue. */
+export function QueueIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <path d="M2.5 4h8M2.5 8h5M2.5 12h5M12 8.5v5M9.5 11h5" />
+    </svg>
+  );
+}
+
+/** A pencil: edit. */
+export function EditIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <path d="M10.5 3l2.5 2.5L6 12.5l-3 .5.5-3L10.5 3Z" />
+    </svg>
+  );
+}
+
+/** A bin: remove. */
+export function TrashIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.5 8.5h6l.5-8.5M6.75 7v3.5M9.25 7v3.5" />
+    </svg>
+  );
+}
+
+/** A tick: save. */
+export function CheckIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <path d="M3 8.5l3.25 3.25L13 4.75" />
+    </svg>
+  );
+}
+
+/** A person with an X: take people off. */
+export function PersonXIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <path d="M6 7.5A2.25 2.25 0 1 0 6 3a2.25 2.25 0 0 0 0 4.5ZM1.75 13c0-2.2 1.9-3.5 4.25-3.5s4.25 1.3 4.25 3.5M11 5.5l3 3M14 5.5l-3 3" />
+    </svg>
+  );
+}
+
+/** Three sliders: change the details. */
+export function SlidersIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <path d="M2.5 4.5h6M11.5 4.5h2M2.5 8h2M7.5 8h6M2.5 11.5h6M11.5 11.5h2" />
+      <circle cx="10" cy="4.5" r="1.5" />
+      <circle cx="6" cy="8" r="1.5" />
+      <circle cx="10" cy="11.5" r="1.5" />
+    </svg>
+  );
+}
+
+/** A plus: start a new chat. */
+export function PlusIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <path d="M8 3v10M3 8h10" />
+    </svg>
+  );
+}
+
+/** A magnifying glass: search the conversations. */
+export function SearchIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <circle cx="7" cy="7" r="4" />
+      <path d="M10 10l3.5 3.5" />
+    </svg>
+  );
+}
+
+/** A window with a side panel: the conversation history. */
+export function SidebarIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <rect x="2" y="3" width="12" height="10" rx="1.5" />
+      <path d="M6 3v10" />
+    </svg>
+  );
+}

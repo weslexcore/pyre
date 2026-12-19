@@ -88,6 +88,7 @@ export function SuggestionCard({
   onChange,
   onDecided,
   collapsible = false,
+  inChat = false,
 }: {
   suggestion: SuggestionView;
   result?: SuggestionResultLink;
@@ -102,6 +103,8 @@ export function SuggestionCard({
    * a shift note, where an open editor would crowd out the note itself).
    */
   collapsible?: boolean;
+  /** Drawn inside the Pyre Agent chat itself, where "Chat about this" would point at itself. */
+  inChat?: boolean;
 }) {
   const kind = suggestion.kind;
   const saved = currentPayload(suggestion);
@@ -115,7 +118,8 @@ export function SuggestionCard({
   const [conflict, setConflict] = useState(false);
   const [note, setNote] = useState('');
   const [open, setOpen] = useState(!collapsible);
-  const canChat = useAgentChatAvailable();
+  const chatAvailable = useAgentChatAvailable();
+  const canChat = chatAvailable && !inChat;
 
   // A saved edit or a rebase from elsewhere replaces the draft.
   // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the saved copy's identity
@@ -283,7 +287,7 @@ export function SuggestionCard({
             onChange={(next) => setDraft(next as unknown as Record<string, unknown>)}
             target={target}
             disabled={busy}
-            idPrefix={`suggestion-${suggestion.id}`}
+            idPrefix={`${inChat ? 'chat-' : ''}suggestion-${suggestion.id}`}
             names={names}
           />
           {!parsed.ok && (

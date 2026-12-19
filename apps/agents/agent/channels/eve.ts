@@ -133,7 +133,16 @@ export default eveChannel({
   events: {
     async 'turn.started'(data, _channel, ctx) {
       const scope = knowledgeScopeOf(ctx);
-      if (scope) await auditTurnStarted(ctx.session.id, data.turnId, scope);
+      // The scope is the person asking this turn; the row stays in the
+      // conversation of whoever opened the session.
+      if (scope) {
+        await auditTurnStarted(
+          ctx.session.id,
+          data.turnId,
+          scope,
+          resolveRole(ctx.session.auth).owner
+        );
+      }
     },
     async 'actions.requested'(data, _channel, ctx) {
       if (!knowledgeScopeOf(ctx)) return;

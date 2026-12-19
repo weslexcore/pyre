@@ -19,6 +19,7 @@ import type { AgentSuggestionRow } from '@/lib/db';
 import { canEditTemplate, isEditableTemplateKey } from '@/lib/email/templates/catalog';
 import { conversationOf } from '@/lib/knowledge/conversation';
 import { canViewMessage } from '@/lib/messages/access';
+import { resolvePeopleFields } from '@/lib/pyre-agent/people';
 import { getSetting } from '@/lib/settings/store';
 import { canViewSop, type SopViewer } from '@/lib/sops/levels';
 import { editSuggestion } from '@/lib/suggestions/approve';
@@ -256,7 +257,9 @@ export function mergeRevision(
  * copy, exactly as if they had edited the card by hand (lib/suggestions
  * editSuggestion: shape-checked, the agent's original kept to reset to), so
  * only someone who decides this suggestion can have it revised, and nothing
- * is applied until they approve it.
+ * is applied until they approve it. The model never holds an address, so a
+ * people field it sends (who a task is on, who a message is for) comes as
+ * names or staff ids and is turned into roster addresses here (./people).
  */
 export async function reviseFromConversation(
   db: SupabaseClient,
@@ -284,8 +287,10 @@ export async function reviseFromConversation(
       error: `This suggestion is already ${row.status}, so it can no longer be revised`,
     };
   }
+  const people = await resolvePeopleFields(row.kind, input.changes);
+  if (!people.ok) return { ok: false, status: 422, error: `${people.error}. Nothing was saved.` };
   const saved = await editSuggestion(db, input.id, {
-    payload: mergeRevision(currentPayload(row), input.changes),
+    payload: mergeRevision(currentPayload(row), people.changes),
     by: input.by,
   });
   if (!saved.ok) {
@@ -294,7 +299,7 @@ export async function reviseFromConversation(
       status: saved.status,
       error:
         saved.status === 422
-          ? `${saved.error}. Nothing was saved. Send the whole field in the shape get_suggestions (full) showed it; a field that names people can only be changed on the card.`
+          ? `${saved.error}. Nothing was saved. Send the whole field in the shape get_suggestions (full) showed it; for who a task is on or who a message is for, send full names or staff ids; who counted or received stock can only be changed on the card.`
           : saved.error,
     };
   }

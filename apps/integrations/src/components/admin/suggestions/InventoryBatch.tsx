@@ -72,12 +72,15 @@ export function InventoryBatch({
   names,
   onChange,
   onDecided,
+  inChat = false,
 }: {
   /** The run's open inventory suggestions, in the order the agent sent them. */
   suggestions: SuggestionView[];
   names: PeopleNames;
   onChange: (next: SuggestionView, result?: SuggestionResultLink) => void;
   onDecided?: (next: SuggestionView) => void;
+  /** Drawn inside the Pyre Agent chat itself, where "Chat about this" would point at itself. */
+  inChat?: boolean;
 }) {
   const { items, error: loadError } = useInventoryOptions();
   // Keyed on the rows and their saved copies, not the array's identity.
@@ -95,7 +98,10 @@ export function InventoryBatch({
   const [badText, setBadText] = useState<Set<string>>(new Set());
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
-  const canChat = useAgentChatAvailable();
+  const chatAvailable = useAgentChatAvailable();
+  const canChat = chatAvailable && !inChat;
+  // The same batch can be on the page under the chat; its field ids must not collide.
+  const domId = (id: string) => (inChat ? `chat-${id}` : id);
   /** The optional reason, recorded on whatever is decided next. */
   const [note, setNote] = useState('');
 
@@ -394,7 +400,7 @@ export function InventoryBatch({
                     </span>
                   ) : s.kind === 'inventory_order.receive' ? (
                     <ReceiveFields
-                      id={`batch-${s.id}-received`}
+                      id={`batch-${domId(s.id)}-received`}
                       value={draft as InventoryReceivePayload}
                       disabled={busy || applying}
                       onChange={(next) => setDraft(s.id, next)}
@@ -402,7 +408,7 @@ export function InventoryBatch({
                     />
                   ) : isCount(s) ? (
                     <CountRow
-                      id={s.id}
+                      id={domId(s.id)}
                       value={draft as InventoryCountPayload}
                       live={liveFor(s, draft as InventoryCountPayload)}
                       afterOthers={landsOn[s.id] !== undefined}
@@ -413,7 +419,7 @@ export function InventoryBatch({
                     />
                   ) : (
                     <CreateRow
-                      id={s.id}
+                      id={domId(s.id)}
                       value={draft as InventoryCreatePayload}
                       disabled={busy || applying}
                       onChange={(next) => setDraft(s.id, next)}
@@ -509,8 +515,8 @@ export function InventoryBatch({
         {credit?.countedBy
           ? `${changes > 0 ? (counts > 0 ? 'Counts and changes' : 'Changes') : 'Counts'} are recorded as ${personName(credit.countedBy, names)}'s${
               credit.countedAt ? `, on ${etStamp(credit.countedAt)}` : ''
-            }, with a link back to where they were read.`
-          : 'Counts link back to where they were read.'}
+            }.`
+          : ''}
         {changes > 0 &&
           ' A change is applied to the stock as it stands when you approve, and leaves last counted as it is.'}
         {additions > 0 && ' New items are added as yours.'}

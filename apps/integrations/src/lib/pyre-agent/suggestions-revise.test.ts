@@ -27,6 +27,21 @@ vi.mock('@/lib/suggestions/approve', () => ({
   },
 }));
 
+vi.mock('@/lib/boards/people', () => ({
+  listAssignable: async () => [
+    { email: 'wes@pyresauna.com', name: 'Wes Moon' },
+    { email: 'sam@pyresauna.com', name: 'Sam Lee' },
+    { email: 'sam.r@pyresauna.com', name: 'Sam Rivera' },
+  ],
+}));
+vi.mock('@/lib/auth/access', () => ({
+  listStaff: async () => [
+    { id: 'aaaaaaaa-0000-4000-8000-000000000001', email: 'wes@pyresauna.com' },
+    { id: 'aaaaaaaa-0000-4000-8000-000000000002', email: 'Sam@PyreSauna.com' },
+    { id: 'aaaaaaaa-0000-4000-8000-000000000003', email: 'sam.r@pyresauna.com' },
+  ],
+}));
+
 const { mergeRevision, reviseFromConversation } = await import('./suggestions');
 
 const ID = '9d1e2f3a-4b5c-4d6e-8f70-112233445566';
@@ -128,6 +143,47 @@ describe('reviseFromConversation', () => {
       status: 404,
     });
     expect(edits).toHaveLength(0);
+  });
+
+  it('takes people as names or staff ids and saves their addresses', async () => {
+    seed();
+    await reviseFromConversation(DB, ADMIN, {
+      id: ID,
+      changes: { assigneeEmails: ['Sam Lee', 'aaaaaaaa-0000-4000-8000-000000000003', 'wes'] },
+      by: 'a@b.co',
+    });
+    expect(edits[0]?.payload).toMatchObject({
+      assigneeEmails: ['sam@pyresauna.com', 'sam.r@pyresauna.com', 'wes@pyresauna.com'],
+      title: 'Replace left tub filter',
+    });
+  });
+
+  it('saves nothing when a name is unknown or could be two people', async () => {
+    seed();
+    const twoSams = await reviseFromConversation(DB, ADMIN, {
+      id: ID,
+      changes: { assigneeEmails: ['Sam'], title: 'x' },
+      by: 'a@b.co',
+    });
+    expect(twoSams).toMatchObject({ ok: false, status: 422 });
+    expect(twoSams.ok ? '' : twoSams.error).toMatch(/Sam Lee or Sam Rivera.*Nothing was saved/);
+    const nobody = await reviseFromConversation(DB, ADMIN, {
+      id: ID,
+      changes: { assigneeEmails: ['Jordan'] },
+      by: 'a@b.co',
+    });
+    expect(nobody.ok ? '' : nobody.error).toMatch(/Nobody on the roster is called "Jordan"/);
+    expect(edits).toHaveLength(0);
+  });
+
+  it('leaves a field alone that is not a list of people for that kind', async () => {
+    seed({ kind: 'sop.create', payload: { title: 'T', slug: 't' } as never });
+    await reviseFromConversation(DB, ADMIN, {
+      id: ID,
+      changes: { assigneeEmails: ['Sam Lee'] },
+      by: 'a@b.co',
+    });
+    expect(edits[0]?.payload).toMatchObject({ assigneeEmails: ['Sam Lee'] });
   });
 
   it('refuses an empty change and passes a shape error back', async () => {

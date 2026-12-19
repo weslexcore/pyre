@@ -535,8 +535,12 @@ test.describe('reviewing a new SOP in the inbox', () => {
       // The small window opens beside the page, on a new conversation with
       // the suggestion attached; nothing has been sent and the page stays.
       const chat = page.getByRole('dialog', { name: 'Pyre Agent' });
-      await expect(chat.getByText(title)).toBeVisible();
+      // (The chip over the composer; the card under it names it too.)
+      await expect(chat.getByText(title).first()).toBeVisible();
       await expect(page).toHaveURL(/\/admin\/suggestions/);
+      // The suggestion itself is in the chat, editor and all, before a word is sent.
+      await expect(chat.getByLabel('Title')).toHaveValue(title);
+      await expect(chat.getByRole('button', { name: 'Chat about this' })).toHaveCount(0);
       await expect(card.getByLabel('Title')).toBeVisible();
       expect(await eve.knowledgeSessions(feedback)).toHaveLength(0);
 
@@ -549,7 +553,10 @@ test.describe('reviewing a new SOP in the inbox', () => {
       expect(opened.messages[0]).toContain('<about-suggestions>');
       expect(opened.messages[0]).toContain(id);
 
-      // The card under the chat shows the revision, as the admin's own edit.
+      // The card in the chat shows the revision, and so does the one on the
+      // page under it, as the admin's own edit.
+      await expect(chat.getByLabel('Title')).toHaveValue(revised);
+      await expect(chat.getByLabel('Title')).toHaveCount(1);
       await expect(card.getByLabel('Title')).toHaveValue(revised);
       const { data } = await db
         .from('agent_suggestions')
@@ -575,6 +582,16 @@ test.describe('reviewing a new SOP in the inbox', () => {
         session
       );
       expect(refused.status, JSON.stringify(refused.body)).toBe(403);
+
+      // Decided from the chat, without going back to the page; the page follows.
+      made.slugs.push(slug);
+      await chat.getByRole('button', { name: 'Approve with edits' }).click();
+      await expect(chat.getByRole('link', { name: revised })).toHaveAttribute(
+        'href',
+        `/admin/sops/${slug}`
+      );
+      await expect(card).toHaveCount(0);
+      expect((await sopBySlug(db, slug))?.title).toBe(revised);
     }
   );
 });

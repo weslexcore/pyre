@@ -39,6 +39,17 @@
 //                                  then live — so a question sent before the
 //                                  person left the page picks up where it is
 //
+// A question may carry passages the asker highlighted in the conversation —
+// { quotes: string[] } — which ride in a block of their own ahead of it
+// (buildQuoteBlock), for context.
+//
+// A question may come with files — { files: [{ name, mediaType, data | text }] },
+// images and PDFs as base64 data URLs, text files as their text. They are
+// checked (lib/knowledge/files), named to the assistant ahead of the question,
+// and handed over with it for that turn. Images and PDFs are also kept in a
+// private bucket (lib/knowledge/file-store) so the conversation can show
+// them again; the agent's audit hook records each file's name and path.
+//
 // A question may say which suggestions it is about — { about: { suggestionIds } },
 // from "Chat about this" on a suggestion card. The pending ones the asker
 // decides are named to the assistant ahead of the question (scope.ts
@@ -61,16 +72,21 @@ import { json } from '@/lib/http/route';
 import { createAskSessionToken, verifyAskSessionToken } from '@/lib/knowledge/ask-token';
 import { buildCarryOver } from '@/lib/knowledge/carry';
 import { conversationOf, conversationTurns, linkSession } from '@/lib/knowledge/conversation';
+import { storeChatFiles } from '@/lib/knowledge/file-store';
+import { buildFilesBlock, validateFiles, withFileParts } from '@/lib/knowledge/files';
 import {
   type AboutSuggestion,
   buildAboutBlock,
   buildAskMessage,
+  buildQuoteBlock,
   buildSteerMessage,
   knowledgeHeaders,
   knowledgeScopeFor,
   MAX_QUESTION_LENGTH,
   sanitizeQuestion,
+  sanitizeQuotes,
 } from '@/lib/knowledge/scope';
+import { buildSenderBlock, conversationAccess } from '@/lib/knowledge/sharing';
 import {
   type AskStreamEvent,
   catchUpEvent,
@@ -149,6 +165,31 @@ function verifiedSession(raw: unknown, email: string): { id: string; token: stri
   return null;
 }
 
+/**
+ * Whether the turn a session is answering was sent by `email`: the newest
+ * row of its log, whose sender is sent_by, or the conversation's owner when
+ * that is empty. True when the log cannot say (no row yet, or a database
+ * without the column and the caller is the owner).
+ */
+async function runningTurnIsFrom(
+  db: SupabaseClient,
+  sessionId: string,
+  ownerEmail: string,
+  email: string
+): Promise<boolean> {
+  const { data, error } = await db
+    .from('knowledge_queries')
+    .select('sent_by')
+    .eq('session_id', sessionId)
+    .eq('asked_by', ownerEmail)
+    .order('asked_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) return email === ownerEmail;
+  const sender = (data as { sent_by: string | null } | null)?.sent_by ?? ownerEmail;
+  return sender === email;
+}
+
 function turnIdOf(raw: unknown): string | null {
   return typeof raw === 'string' && raw.trim() && raw.length <= 200 ? raw.trim() : null;
 }
@@ -179,6 +220,11 @@ export const POST: APIRoute = async ({ cookies, request }) => {
   if (body.action === 'cancel') {
     const own = verifiedSession(body.session, email);
     if (!own) return json({ error: 'Not your conversation' }, 403);
+    // A conversation shared with them, until it no longer is.
+    const shared = getDb();
+    if (shared && (await conversationAccess(shared, email, own.id)).role === 'none') {
+      return json({ error: 'Not your conversation' }, 403);
+    }
     const cancelled = await cancelEveTurn(config, own.id, turnIdOf(body.turnId));
     if (!cancelled.ok)
       return json({ error: `Could not stop the answer: ${cancelled.detail}` }, 502);
@@ -194,13 +240,16 @@ export const POST: APIRoute = async ({ cookies, request }) => {
     if (!partial) return json({ ok: true, recorded: false });
     const db = getDb();
     if (!db) return json({ error: 'Storage unavailable' }, 503);
+    // In a shared conversation the row is its owner's, whoever pressed Stop.
+    const stoppedIn = await conversationAccess(db, email, own.id);
+    if (stoppedIn.role === 'none') return json({ error: 'Not your conversation' }, 403);
     // Only a turn that never finished: a full answer is never overwritten.
     const { data, error } = await db
       .from('knowledge_queries')
       .update({ answer: partial.slice(0, MAX_PARTIAL_LENGTH), status: 'cancelled' })
       .eq('session_id', own.id)
       .eq('turn_id', turnId)
-      .eq('asked_by', email)
+      .eq('asked_by', stoppedIn.ownerEmail)
       .in('status', ['pending', 'cancelled'])
       .select('id');
     if (error) return json({ error: `Could not save the stopped answer: ${error.message}` }, 502);
@@ -219,7 +268,21 @@ export const POST: APIRoute = async ({ cookies, request }) => {
   if (!db) return json({ error: 'Storage unavailable' }, 503);
   const scope = await knowledgeScopeFor(gate);
   // Not on a steer: that joins an answer already about something.
-  const about = steer ? undefined : await aboutBlock(db, gate.access, body.about);
+  // Nor are the passages they highlighted ({ quotes }, lib/knowledge/scope).
+  const quotes = steer ? [] : sanitizeQuotes(body.quotes);
+  // Nor are files: a steer is a line of text into an answer under way.
+  const checked = steer ? { files: [] } : validateFiles(body.files);
+  if ('error' in checked) return json({ error: checked.error }, 400);
+  // Images and PDFs are kept, so the conversation can show them again.
+  const files = await storeChatFiles(db, checked.files);
+  const about =
+    [
+      steer ? undefined : await aboutBlock(db, gate.access, body.about),
+      quotes.length > 0 ? buildQuoteBlock(quotes) : undefined,
+      files.length > 0 ? buildFilesBlock(files) : undefined,
+    ]
+      .filter(Boolean)
+      .join('\n') || undefined;
   const sessionConfig: EveConfig = { ...config, headers: knowledgeHeaders(scope) };
 
   // A follow-up into the caller's own conversation, when it is still there.
@@ -228,12 +291,25 @@ export const POST: APIRoute = async ({ cookies, request }) => {
   // to stream from (the session's event count before this follow-up).
   const session = body.session as { id?: unknown; token?: unknown; resume?: unknown } | undefined;
   const own = verifiedSession(session, email);
+  // A conversation somebody shared with the caller is its owner's: its log is
+  // read as the owner's, and the question says who sent it. A token outlives
+  // a share, so the share is checked on every send.
+  const access = own ? await conversationAccess(db, email, own.id) : null;
+  if (access?.role === 'none') return json({ error: 'Not your conversation' }, 403);
+  const guest = access?.role === 'collaborator';
+  const ownerEmail = access?.ownerEmail ?? email;
+  const lead = guest ? [buildSenderBlock(email), about].filter(Boolean).join('\n') : about;
 
   // "Send now": into the running turn, or not at all — the chat then sends it
   // as the next turn, so nothing is lost and nothing jumps the queue twice.
   if (steer) {
     const tail = own ? await readEveSessionTail(sessionConfig, own.id) : null;
     if (!own || tail?.state !== 'running') {
+      return json({ error: NOT_RUNNING_ERROR, code: 'not_running' }, 409);
+    }
+    // In a shared conversation a turn is answered with its sender's access,
+    // so only that person's messages join it; anyone else's waits its turn.
+    if (!(await runningTurnIsFrom(db, own.id, ownerEmail, email))) {
       return json({ error: NOT_RUNNING_ERROR, code: 'not_running' }, 409);
     }
     const sent = await sendEveFollowUp(sessionConfig, own.id, buildSteerMessage(question), {
@@ -244,7 +320,7 @@ export const POST: APIRoute = async ({ cookies, request }) => {
         {
           ok: true,
           sessionId: own.id,
-          conversationId: await conversationOf(db, email, own.id),
+          conversationId: await conversationOf(db, ownerEmail, own.id),
           token: own.token,
           fresh: false,
           steered: true,
@@ -270,14 +346,14 @@ export const POST: APIRoute = async ({ cookies, request }) => {
         const sent = await sendEveFollowUp(
           sessionConfig,
           own.id,
-          buildAskMessage(question, true, undefined, about)
+          withFileParts(buildAskMessage(question, true, undefined, lead), files)
         );
         if (sent.ok) {
           return json(
             {
               ok: true,
               sessionId: own.id,
-              conversationId: await conversationOf(db, email, own.id),
+              conversationId: await conversationOf(db, ownerEmail, own.id),
               token: own.token,
               fresh: false,
               ...(nextIndex !== undefined ? { nextIndex } : {}),
@@ -293,6 +369,19 @@ export const POST: APIRoute = async ({ cookies, request }) => {
       }
     }
     // 'gone' — fall through to a fresh session that carries the conversation.
+  }
+
+  // Only its owner can carry a conversation into a new session: the log
+  // files a session under whoever opens it, and this one is not the caller's.
+  if (guest) {
+    return json(
+      {
+        error:
+          "This shared conversation's session has ended. Its owner can carry it on by sending the next message.",
+        code: 'ended',
+      },
+      409
+    );
   }
 
   // The session behind this conversation has ended: a new one is handed the
@@ -315,7 +404,7 @@ export const POST: APIRoute = async ({ cookies, request }) => {
   try {
     sessionId = await startEveSession(
       sessionConfig,
-      buildAskMessage(question, false, carry?.block, about)
+      withFileParts(buildAskMessage(question, false, carry?.block, about), files)
     );
   } catch (error) {
     return json(
@@ -372,7 +461,13 @@ export const GET: APIRoute = async ({ cookies, request }) => {
   if (!sessionId || !token || !Number.isFinite(startIndex) || startIndex < 0) {
     return json({ error: 'sessionId, token, and startIndex are required' }, 400);
   }
-  if (!verifyAskSessionToken(token, sessionId, normalizeEmail(gate.user.email))) {
+  const viewer = normalizeEmail(gate.user.email);
+  if (!verifyAskSessionToken(token, sessionId, viewer)) {
+    return json({ error: 'Not your conversation' }, 403);
+  }
+  // A token outlives a share, so a shared conversation is checked each time.
+  const shares = getDb();
+  if (shares && (await conversationAccess(shares, viewer, sessionId)).role === 'none') {
     return json({ error: 'Not your conversation' }, 403);
   }
 

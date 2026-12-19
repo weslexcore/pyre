@@ -24,11 +24,14 @@ describe('SopAsk variants', () => {
     expect(html).toContain('id="ask-question"');
   });
 
-  it('drops the sidebar in the dock and shows History / New chat at every width', () => {
+  it('drops the sidebar in the dock and shows the History bar at every width', () => {
     const html = renderToStaticMarkup(<SopAsk variant="dock" />);
     expect(html).not.toContain('<aside');
     expect(html).toContain('id="ask-question-dock"');
-    const toolbar = /<div class="([^"]*)"><button[^>]*>History/.exec(html)?.[1] ?? '';
+    const toolbar =
+      /<div data-chat-toolbar="true" class="([^"]*)"><button[^>]*aria-label="History"/.exec(
+        html
+      )?.[1] ?? '';
     expect(toolbar).not.toBe('');
     expect(toolbar.split(' ')).not.toContain('md:hidden');
   });

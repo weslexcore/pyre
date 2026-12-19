@@ -139,7 +139,8 @@ export function proposalIdOf(output: string | undefined): string | null {
  * through /api/admin/suggestions.
  */
 export function isSuggestTool(tool: string): boolean {
-  return tool.startsWith('suggest_');
+  // revise_suggestion changes one that already exists; its result names it the same way.
+  return tool.startsWith('suggest_') || tool === 'revise_suggestion';
 }
 
 /** The suggestion id in a suggest tool's output (JSON with { suggestion: { id } }). */

@@ -183,6 +183,11 @@ export interface PyreAgentEmailProps {
   subject: string;
   /** The body, markdown, with relative links already made absolute. */
   bodyMd: string;
+  /**
+   * Send the body alone as a plain-text email: no branded layout, no HTML,
+   * nothing added around the words. The body is then plain text, not markdown.
+   */
+  plain?: boolean;
   /** The saved routine that wrote it, when a routine run sent it. */
   routineTitle?: string;
   /** The dashboard's Pyre Agent page. */

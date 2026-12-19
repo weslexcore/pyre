@@ -240,7 +240,9 @@ would hand the web to the scheduler and the suggester too.
   leads", "everyone", a display name, or the email on their staff row — and
   refuses the whole email if any is not on it, so it can never reach a guest,
   a vendor, or an address read out of a document. It sends through
-  `sendTemplate` as the `pyre-agent-email` template (Reply-To: the person),
+  `sendTemplate` as the `pyre-agent-email` template (Reply-To: the person) —
+  in the branded layout, or, with `plain: true` (asked for in plain text),
+  as the body alone in a text-only email with nothing added —
   logged in `email_sends` with a send key of session + content, so a
   replayed tool step cannot send twice; a session may send at most 10
   emails. Recipients come back by display name only. Like every template,
