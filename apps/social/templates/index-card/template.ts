@@ -32,7 +32,7 @@ function buildCard(card: IndexCardData): HTMLElement {
 
   const logo = document.createElement('img');
   logo.className = 'tpl-index-card__logo';
-  logo.src = '/shared/logos/pyre_logo.svg';
+  logo.src = new URL('../../shared/logos/pyre_logo.svg', import.meta.url).href;
   logo.alt = 'Pyre';
 
   header.append(eyebrow, logo);

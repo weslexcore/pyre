@@ -22,6 +22,7 @@ Staff admin dashboard (`src/pages/admin`), Momence webhooks, email journeys and 
 - `security.checkOrigin` is off in `astro.config.mjs`, so every cookie-authenticated mutating route must require JSON and call `assertSameOrigin()`. Copy the pattern in `src/pages/api/admin/water-tests.ts`.
 - Guard pages and routes with the helpers in `src/lib/auth/admin.ts` (`requireAdmin`, `requirePage`, `requireStaff`, …). Access comes from the `staff` table.
 - Keep the immutable cache header for `/email/(.*)` in `vercel.json`, and version email asset URLs instead of replacing files.
+- `/admin/social` serves `apps/social`'s build from `dist/hosted-bundle.json` (`src/lib/social/hosted.ts`), and turbo builds it before this app (`@pyre/integrations#build` in `turbo.json`). Its files go out only through `src/pages/admin/social/app/[...path].ts`, which checks the Social page grant, never from `public/`.
 - Cron jobs are registered in `src/lib/cron/jobs.ts` and run from `/api/cron/tick` (QStash, `Bearer CRON_SECRET`; `?dryRun=1` and `?job=<name>` for testing).
 
 ## Env

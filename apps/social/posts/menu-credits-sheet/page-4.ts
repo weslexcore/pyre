@@ -40,7 +40,7 @@ function buildCard(feature: MenuSheetFeature): HTMLElement {
   const brand = el('div', 'alt-page-4__brand');
   const logo = document.createElement('img');
   logo.className = 'alt-page-4__logo';
-  logo.src = '/shared/logos/pyre_logo.svg';
+  logo.src = new URL('../../shared/logos/pyre_logo.svg', import.meta.url).href;
   logo.alt = '';
   brand.append(logo, el('span', 'alt-page-4__wordmark', 'Pyre'));
   top.append(brand);

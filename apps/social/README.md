@@ -27,6 +27,15 @@ yarn workspace @pyre/social render example-summer-launch --size square   # just 
 yarn workspace @pyre/social render:all                                    # every post in posts/
 ```
 
+## On the admin dashboard
+
+The same preview shell runs on the integrations app at `/admin/social` (**Social & Print**), behind the dashboard sign-in, so nobody needs the dev server to preview, export, or print. There, **Export** draws PNG/JPG in your browser and **Print** tiles print pieces onto Letter sheets; reels (MP4) and saved reel timings still need the local app.
+
+```bash
+yarn workspace @pyre/social build                   # dist/hosted-bundle.json, served by the dashboard
+SOCIAL_BASE=/ yarn workspace @pyre/social build     # dist/site for any static server, at the site root
+```
+
 ## Directory layout
 
 ```

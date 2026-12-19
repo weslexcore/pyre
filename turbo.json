@@ -45,6 +45,18 @@
       ],
       "outputs": [".next/**", "!.next/cache/**", "dist/**", ".astro/**"]
     },
+    "@pyre/integrations#build": {
+      "dependsOn": ["^build", "@pyre/social#build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "apps/booking-system/.env*",
+        "apps/landing-page/.env*",
+        "apps/data-dashboard/.env*",
+        "apps/automations/.env*",
+        "apps/integrations/.env*"
+      ],
+      "outputs": [".next/**", "!.next/cache/**", "dist/**", ".astro/**"]
+    },
     "dev": {
       "cache": false,
       "persistent": true,

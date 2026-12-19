@@ -67,7 +67,7 @@ function buildBack(card: GiftCardData): HTMLElement {
 
   const header = el('header', 'tpl-gift-card__header');
   const logo = el('img', 'tpl-gift-card__logo');
-  logo.src = '/shared/logos/pyre_logo_gold.svg';
+  logo.src = new URL('../../shared/logos/pyre_logo_gold.svg', import.meta.url).href;
   logo.alt = 'Pyre';
   header.append(el('span', 'tpl-gift-card__eyebrow', 'Gift card'), logo);
 

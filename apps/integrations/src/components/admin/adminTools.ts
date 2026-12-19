@@ -137,6 +137,10 @@ export const SUGGESTIONS_TOOL: AdminTool = {
   keywords: ['agent', 'ai', 'proposals', 'approve', 'review', 'inbox', 'inventory'],
 };
 
+// The social authoring tool (apps/social), built and served behind this page:
+// preview posts, menus, and cards, export images, print sheets.
+export const SOCIAL_HREF = '/admin/social';
+
 // Settings change what the whole app does.
 export const SETTINGS_TOOL: AdminTool = {
   href: '/admin/settings',
@@ -351,6 +355,29 @@ export const ADMIN_TOOLS: AdminTool[] = [
       'goal',
       'goals',
       'target',
+    ],
+  },
+  {
+    href: SOCIAL_HREF,
+    title: 'Social & Print',
+    navLabel: 'Social',
+    description:
+      'Preview every Instagram post, menu, sign, and card at each of its sizes, download PNG or JPG, and print cards and menus onto Letter sheets.',
+    section: 'marketing',
+    keywords: [
+      'instagram',
+      'posts',
+      'reels',
+      'carousel',
+      'menus',
+      'cards',
+      'gift card',
+      'voucher',
+      'sign',
+      'print',
+      'flyer',
+      'graphics',
+      'design',
     ],
   },
   {
