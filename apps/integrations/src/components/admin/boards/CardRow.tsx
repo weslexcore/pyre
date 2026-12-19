@@ -14,15 +14,7 @@ import { hasAnyTerm, termSnippet } from '@/lib/boards/search';
 import { formatProperty } from '@/lib/boards/validate';
 import type { BoardCardRow, BoardColumnRow, BoardFieldRow } from '@/lib/db';
 import { type PeopleNames, personName } from '@/lib/sops/names';
-import {
-  AvatarStack,
-  ColumnDot,
-  cardAnchorId,
-  DueChip,
-  QuietChip,
-  rowClass,
-  WaitingBadge,
-} from '../goalsUi';
+import { AvatarStack, ColumnDot, cardAnchorId, DueChip, QuietChip, rowClass } from '../goalsUi';
 import { TermsMarked } from '../Marked';
 
 export interface CardRowProps {
@@ -92,9 +84,7 @@ export function CardRow({
     .filter((field) => field.show_on_card && card.properties[field.key] != null)
     .map((field) => ({ field, text: shownText(field, card.properties[field.key], links) }))
     .filter(({ text }) => text !== '');
-  const notesOnly = highlight.filter(
-    (term) => !hasAnyTerm(card.title, [term]) && !hasAnyTerm(card.waiting_on ?? '', [term])
-  );
+  const notesOnly = highlight.filter((term) => !hasAnyTerm(card.title, [term]));
   const snippet = notesOnly.length > 0 ? termSnippet(card.notes_md, notesOnly) : null;
 
   return (
@@ -140,9 +130,6 @@ export function CardRow({
                 finished={finished}
                 repeat={repeat ? describeRepeat(repeat) : null}
               />
-            )}
-            {card.waiting_on && !finished && (
-              <WaitingBadge waitingOn={card.waiting_on} highlight={highlight} />
             )}
             {goalTitle && <QuietChip className={chipClip}>{goalTitle}</QuietChip>}
             {boardName && <QuietChip className={chipClip}>{boardName}</QuietChip>}

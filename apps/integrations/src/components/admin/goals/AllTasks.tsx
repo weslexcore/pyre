@@ -31,7 +31,6 @@ import { SearchField } from '../boards/SearchField';
 import { useCardDeepLink } from '../boards/useCardDeepLink';
 import { useOptimisticCardSave } from '../boards/useOptimisticCardSave';
 import { cardClass, inputBaseClass, selectBaseClass } from '../goalsUi';
-import { filterChipClass } from '../scheduleUi';
 
 type TasksData = AllTasksData & { owners?: Assignable[] };
 
@@ -146,7 +145,6 @@ export function AllTasks({ viewerEmail = '' }: { viewerEmail?: string }) {
 
   const [groupBy, setGroupBy] = useState<GroupBy>('board');
   const [ownerFilter, setOwnerFilter] = useState('all');
-  const [waitingOnly, setWaitingOnly] = useState(false);
   const [query, setQuery] = useState('');
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(readCollapsed);
   const [openCardId, setOpenCardId] = useState<string | null>(null);
@@ -169,7 +167,7 @@ export function AllTasks({ viewerEmail = '' }: { viewerEmail?: string }) {
   };
 
   // The search matches what a board's own search does: title, notes, who
-  // owns it, what it is waiting on, and its area.
+  // owns it and its area.
   const filtered = useMemo(() => {
     if (!data) return [];
     const terms = searchTerms(query);
@@ -179,10 +177,9 @@ export function AllTasks({ viewerEmail = '' }: { viewerEmail?: string }) {
           (ownerFilter === 'none'
             ? card.assignee_emails.length === 0
             : card.assignee_emails.includes(ownerFilter))) &&
-        (!waitingOnly || card.waiting_on !== null) &&
         cardMatches(card, terms, [], data.people)
     );
-  }, [data, ownerFilter, waitingOnly, query]);
+  }, [data, ownerFilter, query]);
 
   const built = useMemo(() => {
     if (!data) return null;
@@ -280,14 +277,6 @@ export function AllTasks({ viewerEmail = '' }: { viewerEmail?: string }) {
             </option>
           ))}
         </select>
-        <button
-          type="button"
-          className={filterChipClass(waitingOnly)}
-          aria-pressed={waitingOnly}
-          onClick={() => setWaitingOnly((value) => !value)}
-        >
-          Waiting on something
-        </button>
       </div>
 
       {query.trim() && filtered.length === 0 && (

@@ -29,7 +29,7 @@ import { LinkTextarea } from '../LinkTextarea';
 import { SopMarkdown } from '../SopMarkdown';
 import { useSheetSwipe } from '../useSheetSwipe';
 import { CardLinkField } from './CardLinkField';
-import { AssigneePicker, DuePicker, InlineTitle, StatusPicker, WaitingPicker } from './CardMeta';
+import { AssigneePicker, DuePicker, InlineTitle, StatusPicker } from './CardMeta';
 import { ChecklistField } from './ChecklistField';
 import { FilesField } from './FilesField';
 import { useCardAutosave } from './useCardAutosave';
@@ -85,7 +85,6 @@ export function CardDrawer({
   const [assignees, setAssignees] = useState(card.assignee_emails);
   const [dueDate, setDueDate] = useState(card.due_date ?? '');
   const [repeat, setRepeat] = useState<RepeatRule | null>(() => repeatRuleOf(card));
-  const [waitingOn, setWaitingOn] = useState(card.waiting_on ?? '');
   const [properties, setProperties] = useState<Record<string, BoardFieldValue | null>>(
     card.properties
   );
@@ -198,7 +197,6 @@ export function CardDrawer({
     setColumnId(id);
     const destination = columns.find((column) => column.id === id);
     if (destination && isFinishedKind(destination.kind)) {
-      setWaitingOn('');
       autosave.schedule({ columnId: id, waitingOn: null }, 0);
     } else {
       autosave.schedule({ columnId: id }, 0);
@@ -302,14 +300,6 @@ export function CardDrawer({
             onRepeatChange={(next, delay) => {
               setRepeat(next);
               autosave.schedule({ repeat: next }, delay);
-            }}
-          />
-          <WaitingPicker
-            value={waitingOn}
-            disabled={finished}
-            onChange={(next) => {
-              setWaitingOn(next);
-              autosave.schedule({ waitingOn: next || null }, 600);
             }}
           />
         </div>

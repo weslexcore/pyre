@@ -1285,7 +1285,7 @@ export default defineDynamic({
         }),
         propose_card_update: defineTool({
           description:
-            'Propose a change to an existing card: move it to another column (including a done or dropped one), set or clear its due date, make it recurring or change or stop its repeat, put it on different people, rename it, replace its notes, or set or clear what it is waiting on. Only the fields given change. Applied only when the person presses Apply.',
+            'Propose a change to an existing card: move it to another column (including a done or dropped one), set or clear its due date, make it recurring or change or stop its repeat, put it on different people, rename it, or replace its notes. Only the fields given change. Applied only when the person presses Apply.',
           inputSchema: z.object({
             cardId: z.string().uuid().describe('The card id from find_cards or read_board.'),
             column: z.string().max(60).optional().describe('Column key or label on the same board.'),
@@ -1301,7 +1301,6 @@ export default defineDynamic({
               .describe('The full new list; [] unassigns everyone.'),
             title: z.string().min(1).max(200).optional(),
             notes: z.string().max(4000).optional().describe('Replaces the notes entirely.'),
-            waitingOn: z.string().max(200).nullable().optional().describe('null clears it.'),
             rationale: z.string().max(600),
           }),
           execute(input, ctx) {
