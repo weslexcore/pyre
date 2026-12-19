@@ -33,7 +33,7 @@ export const SUBJECT_DEFINITIONS = [
     key: 'shift_note',
     label: 'shift note',
     context:
-      'A note a Pyre Sauna staff member wrote during or after their shift, for the admins and the next crew: how the shift went, what broke or ran low, guest moments, questions, and anything worth passing along.',
+      'A note a Pyre Sauna staff member wrote during or after their shift, for the admins and the next crew: how the shift went, what broke or ran low, guest moments, questions, and anything worth passing along. The note may be followed by the replies written under it, oldest first: read them together, since a reply can settle what the note raised (the part was ordered, the question answered) or raise something new, and judge what is still owed as things stand after the last reply.',
     signals: SIGNAL_TYPES,
   },
 ] as const satisfies readonly SubjectDefinition[];

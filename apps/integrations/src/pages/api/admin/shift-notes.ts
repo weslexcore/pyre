@@ -72,6 +72,7 @@ import {
   visibleNotesFilter,
 } from '@/lib/shift-notes/access';
 import { recordEdit, recordStatusChange } from '@/lib/shift-notes/activity';
+import { noteTextAfterReply } from '@/lib/shift-notes/classify-text';
 import { MAX_ATTACHMENTS_PER_NOTE } from '@/lib/shift-notes/media';
 import {
   collectPage,
@@ -171,9 +172,11 @@ function peopleFor(
  */
 function classifyNote(
   note: ShiftNoteRow,
-  gate: AdminGate
+  gate: AdminGate,
+  /** The note with its replies, for a note that has some (lib/shift-notes/classify-text). */
+  text: string = note.body
 ): { classification?: ClassificationView } {
-  scheduleClassification('shift_note', note.id, note.body);
+  scheduleClassification('shift_note', note.id, text);
   return gate.access.isAdmin ? { classification: pendingView() } : {};
 }
 
@@ -724,7 +727,10 @@ export const PATCH: APIRoute = async ({ cookies, request }) => {
   if (patch.status !== undefined) await notifyShiftNoteStatus(db, note, patch.status, email);
   if (patch.body !== undefined) await notifyShiftNoteMentions(db, note, email, existing.body);
   // New text gets read again; a date or status change leaves it alone.
-  const classified = patch.body !== undefined ? classifyNote(note, gate) : {};
+  const classified =
+    patch.body !== undefined
+      ? classifyNote(note, gate, (await noteTextAfterReply(db, note.id)) ?? note.body)
+      : {};
   return json({ note, activity, people: await peopleFor([note], activity), ...classified });
 };
 

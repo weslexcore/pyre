@@ -30,12 +30,14 @@ import { waitUntil } from '@vercel/functions';
 import type { APIRoute } from 'astro';
 import { SHIFT_NOTES_HREF } from '@/components/admin/adminTools';
 import { type AdminGate, assertSameOrigin, requirePage } from '@/lib/auth/admin';
+import { scheduleClassification } from '@/lib/classify/dispatch';
 import { getDb, type ShiftNoteReplyRow, type ShiftNoteRow } from '@/lib/db';
 import { normalizeEmail } from '@/lib/email/address';
 import { beginMutation, dbError, isUuid, json } from '@/lib/http/route';
 import { mentionedAddresses } from '@/lib/mentions';
 import { notifyShiftNoteReply, notifyShiftNoteReplyEdited } from '@/lib/notifications/shift-notes';
 import { canReply, canSeeNote, canSeeReply, canTouchReply } from '@/lib/shift-notes/access';
+import { noteTextAfterReply } from '@/lib/shift-notes/classify-text';
 import { normalizeReplyBody } from '@/lib/shift-notes/validate';
 import { getPeopleNames } from '@/lib/sops/people';
 import { maybeSuggestAfterReply } from '@/lib/suggestions/trigger';
@@ -104,6 +106,20 @@ async function loadOwnReply(
   return reply;
 }
 
+/**
+ * The thread changed, so the classifier reads the note and its replies again
+ * after the response: its signals, and the status they lead to while no admin
+ * has set one, follow the whole conversation. Skipped when nothing it reads
+ * changed.
+ */
+function reclassifyNote(db: Db, noteId: string): void {
+  waitUntil(
+    noteTextAfterReply(db, noteId).then((text) => {
+      if (text !== null) scheduleClassification('shift_note', noteId, text);
+    })
+  );
+}
+
 export const GET: APIRoute = async ({ cookies, url }) => {
   const gate = await requirePage(cookies, SHIFT_NOTES_HREF);
   if (gate instanceof Response) return gate;
@@ -164,6 +180,7 @@ export const POST: APIRoute = async ({ cookies, request }) => {
   const reply = data as ShiftNoteReplyRow;
   await notifyShiftNoteReply(db, note, reply);
   waitUntil(maybeSuggestAfterReply(db, 'shift_note', noteId));
+  reclassifyNote(db, noteId);
   return json({ reply, people: await peopleFor(reply) }, 201);
 };
 
@@ -211,6 +228,7 @@ export const PATCH: APIRoute = async ({ cookies, request }) => {
       await notifyShiftNoteReplyEdited(db, note, reply, existing.body, email);
     }
     waitUntil(maybeSuggestAfterReply(db, 'shift_note', reply.note_id));
+    reclassifyNote(db, reply.note_id);
   }
   return json({ reply, people: await peopleFor(reply) });
 };
@@ -232,6 +250,7 @@ export const DELETE: APIRoute = async ({ cookies, request, url }) => {
 
   const { error } = await db.from('shift_note_replies').delete().eq('id', id);
   if (error) return dbError(error);
+  reclassifyNote(db, existing.note_id);
 
   return json({ ok: true });
 };
