@@ -355,6 +355,17 @@ export function SearchIcon({ className = 'h-4 w-4' }: IconProps) {
   );
 }
 
+/** A clock with an arrow turning back: what has happened so far. */
+export function HistoryIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <path d="M2.7 8a5.3 5.3 0 1 0 1.7-3.9" />
+      <path d="M2.7 3v2.7h2.7" />
+      <path d="M8 5.3V8l2 1.3" />
+    </svg>
+  );
+}
+
 /** A window with a side panel: the conversation history. */
 export function SidebarIcon({ className = 'h-4 w-4' }: IconProps) {
   return (

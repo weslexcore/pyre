@@ -13,7 +13,7 @@ import { navigate } from 'astro:transitions/client';
 import { todayEastern } from '@pyre/schedule-core';
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { EditIcon, EyeIcon, TrashIcon } from '@/components/admin/ChatIcons';
+import { CloseIcon, EditIcon, EyeIcon, TrashIcon } from '@/components/admin/ChatIcons';
 import { formButtonClass, iconButtonClass } from '@/components/admin/ui';
 import { type AttachmentSummary, adminAttachmentHref, fileIdsOf } from '@/lib/boards/files';
 import { type LinkSummary, linkIdsOf } from '@/lib/boards/links';
@@ -271,10 +271,12 @@ export function CardDrawer({
           <button
             ref={closeRef}
             type="button"
-            className={`${formButtonClass} shrink-0`}
+            aria-label="Close"
+            title="Close"
+            className={`${iconButtonClass} shrink-0`}
             onClick={() => void close()}
           >
-            Close
+            <CloseIcon />
           </button>
         </div>
 

@@ -12,7 +12,6 @@
 // way.
 
 import { type FormEvent, useEffect, useMemo, useState } from 'react';
-import { formButtonClass } from '@/components/admin/ui';
 import { type AttachmentSummary, adminAttachmentHref } from '@/lib/boards/files';
 import { BOARD_LIVE_EVENT } from '@/lib/boards/realtime';
 import { BOARD_LIMITS } from '@/lib/boards/types';
@@ -25,8 +24,9 @@ import { type MentionPerson, namesOf } from '@/lib/mentions';
 import { PYRE_AGENT_ACTOR, PYRE_AGENT_NAME } from '@/lib/pyre-agent/mention';
 import { type PeopleNames, personName } from '@/lib/sops/names';
 import { FilesField } from '../boards/FilesField';
-import { SectionTitle, textareaClass } from '../goalsUi';
-import { MentionTextarea } from '../MentionTextarea';
+import { HistoryIcon, PaperclipIcon } from '../ChatIcons';
+import { ComposerField, composerToolClass } from '../ComposerField';
+import { SectionTitle } from '../goalsUi';
 import { SopMarkdown } from '../SopMarkdown';
 import { StaffAvatar } from '../StaffAvatar';
 
@@ -201,9 +201,9 @@ export function ActivityFeed({
         <label className="sr-only" htmlFor={`comment-${cardId ?? goalId}`}>
           Add a comment
         </label>
-        <MentionTextarea
+        <ComposerField
           id={`comment-${cardId ?? goalId}`}
-          className={`${textareaClass} min-h-[70px]`}
+          size="comment"
           maxLength={BOARD_LIMITS.comment}
           placeholder={
             agentHandle
@@ -213,6 +213,23 @@ export function ActivityFeed({
           value={note}
           onChange={setNote}
           people={mentionPeople}
+          // The file button opens the picker below, which shows what was picked.
+          start={
+            takesFiles && (
+              <label
+                htmlFor={`comment-files-${cardId}`}
+                title="Add files"
+                className={`${composerToolClass()} block cursor-pointer`}
+              >
+                <PaperclipIcon />
+              </label>
+            )
+          }
+          send={{
+            label: 'Comment',
+            disabled: uploading || (!note.trim() && files.length === 0),
+            busy: uploading,
+          }}
         />
         {takesFiles && boardId && (
           <div className="mt-2">
@@ -225,20 +242,12 @@ export function ActivityFeed({
               params={{ boardId, for: 'comment' }}
               href={adminAttachmentHref}
               unpick={unpickCommentFile}
+              hidePicker
               onBusyChange={setUploading}
               onChange={(ids) => setFiles(ids ?? [])}
             />
           </div>
         )}
-        <div className="mt-2 flex justify-end">
-          <button
-            type="submit"
-            className={formButtonClass}
-            disabled={uploading || (!note.trim() && files.length === 0)}
-          >
-            {uploading ? 'Uploading…' : 'Comment'}
-          </button>
-        </div>
       </form>
 
       {error && <p className="mb-2 text-sm text-[var(--pyre-red)]">{error}</p>}
@@ -259,8 +268,12 @@ export function ActivityFeed({
       />
       {cardId && (
         <details className="mt-5 border-t border-white/10 pt-4">
-          <summary className="cursor-pointer font-mono text-xs uppercase tracking-wide text-white/50">
-            Activity · {activity.length}
+          <summary
+            aria-label={`Activity, ${activity.length}`}
+            title="Activity"
+            className="cursor-pointer font-mono text-xs text-white/50 hover:text-white"
+          >
+            <HistoryIcon className="ml-1 inline h-4 w-4 align-text-bottom" /> {activity.length}
           </summary>
           <div className="mt-3">
             <EventEntries
@@ -310,15 +323,15 @@ export function EventEntries({
   }
   const nowIso = new Date().toISOString();
   if (visible.length === 0) {
+    // A card with no comments yet says nothing: the field above is the invitation.
+    if (mode === 'comments' && !loading) return null;
     return (
       <p className="font-mono text-xs text-white/35">
         {loading
           ? 'Loading…'
-          : mode === 'comments'
-            ? 'No comments yet.'
-            : mode === 'activity'
-              ? 'No changes yet.'
-              : 'Nothing has happened here yet.'}
+          : mode === 'activity'
+            ? 'No changes yet.'
+            : 'Nothing has happened here yet.'}
       </p>
     );
   }

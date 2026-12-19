@@ -124,10 +124,10 @@ import {
   EditIcon,
   ImageIcon,
   LockIcon,
-  SendIcon,
   TrashIcon,
   UnlockIcon,
 } from './ChatIcons';
+import { ComposerField, composerToolClass } from './ComposerField';
 import { FilterMultiSelect } from './FilterMultiSelect';
 import { MentionTextarea } from './MentionTextarea';
 import {
@@ -159,7 +159,6 @@ const replyTextareaClass = `${compactInputClass} min-h-[60px] w-full`;
 // The reply composer, drawn like Pyre Agent's: it grows with the text (where
 // the browser can size a field to its content) and leaves room at the right
 // for the send button that sits inside it.
-const replyComposerClass = `${compactInputClass} block field-sizing-content max-h-40 min-h-[38px] w-full resize-none !rounded-xl leading-6`;
 
 // Notes and replies are written as markdown (links, lists, checklists) but
 // sit in a card, so the renderer's paragraph margins are trimmed at the edges
@@ -1787,29 +1786,26 @@ export function ShiftNotes() {
                   )}
                   {canReply(note, viewer) && (
                     <div className="space-y-2">
-                      <div className="relative">
-                        <MentionTextarea
-                          id={`note-${note.id}-reply`}
-                          rows={1}
-                          className={`${replyComposerClass} ${viewer.isAdmin ? 'pr-20' : 'pr-12'}`}
-                          placeholder={
-                            viewer.isAdmin && replyPrivate[note.id]
-                              ? 'Reply to the admins only… (@ to mention someone)'
-                              : 'Reply to this note… (@ to mention someone)'
-                          }
-                          maxLength={REPLY_BODY_MAX}
-                          value={replyDrafts[note.id] ?? ''}
-                          onChange={(next) =>
-                            setReplyDrafts((prev) => ({ ...prev, [note.id]: next }))
-                          }
-                          people={noteMentionPeople(mentionCandidates, note, {
-                            privateReply: viewer.isAdmin && !!replyPrivate[note.id],
-                          })}
-                          aria-label={`Reply to ${personName(note.author_email, names)}'s note`}
-                        />
-                        <div className="absolute right-1 bottom-1 flex items-center gap-1">
-                          {/* The lock keeps the reply to the admins. */}
-                          {viewer.isAdmin && (
+                      <ComposerField
+                        id={`note-${note.id}-reply`}
+                        size="line"
+                        placeholder={
+                          viewer.isAdmin && replyPrivate[note.id]
+                            ? 'Reply to the admins only… (@ to mention someone)'
+                            : 'Reply to this note… (@ to mention someone)'
+                        }
+                        maxLength={REPLY_BODY_MAX}
+                        value={replyDrafts[note.id] ?? ''}
+                        onChange={(next) =>
+                          setReplyDrafts((prev) => ({ ...prev, [note.id]: next }))
+                        }
+                        people={noteMentionPeople(mentionCandidates, note, {
+                          privateReply: viewer.isAdmin && !!replyPrivate[note.id],
+                        })}
+                        aria-label={`Reply to ${personName(note.author_email, names)}'s note`}
+                        // The lock keeps the reply to the admins.
+                        end={
+                          viewer.isAdmin && (
                             <button
                               type="button"
                               aria-pressed={!!replyPrivate[note.id]}
@@ -1819,30 +1815,21 @@ export function ShiftNotes() {
                                   ? 'Only admins will see this reply. Click to share it with the author too'
                                   : 'Make this reply admins only'
                               }
-                              className={`rounded-lg border p-1.5 transition-colors ${
-                                replyPrivate[note.id]
-                                  ? 'border-[var(--pyre-gold)]/60 text-[var(--pyre-gold)]'
-                                  : 'border-transparent text-white/40 hover:text-white'
-                              }`}
+                              className={composerToolClass(!!replyPrivate[note.id])}
                               onClick={() =>
                                 setReplyPrivate((prev) => ({ ...prev, [note.id]: !prev[note.id] }))
                               }
                             >
                               {replyPrivate[note.id] ? <LockIcon /> : <UnlockIcon />}
                             </button>
-                          )}
-                          <button
-                            type="button"
-                            aria-label="Reply"
-                            title="Reply"
-                            className="rounded-lg border border-[var(--pyre-gold)]/50 bg-[var(--pyre-gold)]/10 p-1.5 text-[var(--pyre-gold)] transition-colors hover:border-[var(--pyre-gold)] disabled:opacity-40"
-                            disabled={!(replyDrafts[note.id] ?? '').trim()}
-                            onClick={() => void addReply(note)}
-                          >
-                            <SendIcon />
-                          </button>
-                        </div>
-                      </div>
+                          )
+                        }
+                        send={{
+                          label: 'Reply',
+                          disabled: !(replyDrafts[note.id] ?? '').trim(),
+                          onClick: () => void addReply(note),
+                        }}
+                      />
                     </div>
                   )}
                 </div>

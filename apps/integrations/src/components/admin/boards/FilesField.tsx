@@ -59,6 +59,8 @@ export interface FilesFieldProps {
   disabled?: boolean;
   /** Only the files, to look at and download: no picker, nothing to remove (a posted comment's). */
   readOnly?: boolean;
+  /** Keep the picker out of sight: the host has its own button, a label for `id`. */
+  hidePicker?: boolean;
   /** Told when uploads start and all finish, so a send can wait for them. */
   onBusyChange?: (busy: boolean) => void;
   onChange: (ids: string[] | null) => void;
@@ -120,6 +122,7 @@ export function FilesField({
   preview = false,
   disabled = false,
   readOnly = false,
+  hidePicker = false,
   onBusyChange,
   onChange,
 }: FilesFieldProps) {
@@ -410,7 +413,7 @@ export function FilesField({
         </ul>
       )}
       {!readOnly && (
-        <div className="flex flex-wrap items-center gap-2">
+        <div className={`${hidePicker ? 'hidden ' : ''}flex flex-wrap items-center gap-2`}>
           <label
             className={`${formButtonClass} cursor-pointer ${full || disabled ? 'opacity-50' : ''}`}
           >

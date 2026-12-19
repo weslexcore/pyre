@@ -25,12 +25,11 @@ import {
   ImageIcon,
   LockIcon,
   PaperclipIcon,
-  SendIcon,
   UnlockIcon,
 } from '@/components/admin/ChatIcons';
+import { ComposerField, composerToolClass } from '@/components/admin/ComposerField';
 import { confirmAction } from '@/components/admin/ConfirmDialog';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
-import { MentionTextarea } from '@/components/admin/MentionTextarea';
 import { compactInputClass, microLabelClass } from '@/components/admin/ui';
 import type { ClassificationView } from '@/lib/classify/view';
 import { readError } from '@/lib/client/api';
@@ -430,111 +429,100 @@ export function ShiftNoteComposer({
         </div>
       )}
 
-      {/* The lock and the send button sit inside the field, as they do on a
-          reply; the field grows with the text where the browser can size it. */}
-      <div className="relative">
-        <MentionTextarea
-          id={`${fieldId}-body`}
-          ref={textareaRef}
-          aria-label="Shift note"
-          rows={6}
-          className={`${compactInputClass} block field-sizing-content min-h-40 w-full resize-none !rounded-xl px-3.5 py-3 pb-12 text-base leading-relaxed sm:text-sm`}
-          placeholder="We used 20 towels today // cold plunge is warming up // @ to mention someone"
-          maxLength={NOTE_BODY_MAX}
-          value={draftBody}
-          onChange={setDraftBody}
-          people={mentionPeople}
-          onFocus={() => setWantsPeople(true)}
-        />
-        <div ref={filesRef} className="absolute bottom-1.5 left-1.5">
-          {/* Always in the page, hidden while closed, so a pick still lands
-              after the menu shuts. */}
-          {
-            <div
-              className={`${filesOpen ? '' : 'hidden '}absolute bottom-full left-0 z-10 mb-1 w-max overflow-hidden rounded-lg border border-white/15 bg-[var(--pyre-black)] shadow-lg`}
-            >
-              <label className="flex cursor-pointer items-center gap-2 px-3 py-2 font-mono text-xs uppercase tracking-wide text-white/70 hover:bg-white/10 hover:text-white">
-                <CameraIcon />
-                Take a photo
-                <input
-                  type="file"
-                  accept="image/*"
-                  capture="environment"
-                  className="hidden"
-                  onChange={(e) => {
-                    stageFiles(e.target.files);
-                    e.target.value = '';
-                    setFilesOpen(false);
-                  }}
-                />
-              </label>
-              <label className="flex cursor-pointer items-center gap-2 px-3 py-2 font-mono text-xs uppercase tracking-wide text-white/70 hover:bg-white/10 hover:text-white">
-                <ImageIcon />
-                Add photos / video
-                <input
-                  type="file"
-                  accept={ACCEPT_ATTRIBUTE}
-                  multiple
-                  className="hidden"
-                  onChange={(e) => {
-                    stageFiles(e.target.files);
-                    e.target.value = '';
-                    setFilesOpen(false);
-                  }}
-                />
-              </label>
-            </div>
-          }
-          <button
-            type="button"
-            aria-label="Add photos / video"
-            aria-expanded={filesOpen}
-            title={`Add photos or video (up to ${MAX_ATTACHMENTS_PER_NOTE})`}
-            className="rounded-lg border border-transparent p-1.5 text-white/40 transition-colors hover:text-white disabled:opacity-40"
-            disabled={staged.length >= MAX_ATTACHMENTS_PER_NOTE}
-            onClick={() => setFilesOpen(!filesOpen)}
-          >
-            <PaperclipIcon />
-          </button>
-        </div>
-        <div className="absolute right-1.5 bottom-1.5 flex items-center gap-1">
-          {(waitingUploads || adminOnly) && (
-            <span className="mr-1 font-mono text-[10px] uppercase tracking-wide text-[var(--pyre-gold)]">
-              {waitingUploads ? 'Waiting for uploads…' : 'Only admins can see this'}
-            </span>
-          )}
-          <button
-            type="button"
-            aria-pressed={adminOnly}
-            aria-label="Only admins can see this"
-            title={
-              adminOnly
-                ? 'Only admins will see this note. Click to share it with everyone'
-                : 'Make this note admins only'
+      {/* The file button, the lock and the send button sit inside the field. */}
+      <ComposerField
+        id={`${fieldId}-body`}
+        ref={textareaRef}
+        aria-label="Shift note"
+        placeholder="We used 20 towels today // cold plunge is warming up // @ to mention someone"
+        maxLength={NOTE_BODY_MAX}
+        value={draftBody}
+        onChange={setDraftBody}
+        people={mentionPeople}
+        onFocus={() => setWantsPeople(true)}
+        start={
+          <div ref={filesRef} className="relative">
+            {/* Always in the page, hidden while closed, so a pick still lands
+                after the menu shuts. */}
+            {
+              <div
+                className={`${filesOpen ? '' : 'hidden '}absolute bottom-full left-0 z-10 mb-1 w-max overflow-hidden rounded-lg border border-white/15 bg-[var(--pyre-black)] shadow-lg`}
+              >
+                <label className="flex cursor-pointer items-center gap-2 px-3 py-2 font-mono text-xs uppercase tracking-wide text-white/70 hover:bg-white/10 hover:text-white">
+                  <CameraIcon />
+                  Take a photo
+                  <input
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    className="hidden"
+                    onChange={(e) => {
+                      stageFiles(e.target.files);
+                      e.target.value = '';
+                      setFilesOpen(false);
+                    }}
+                  />
+                </label>
+                <label className="flex cursor-pointer items-center gap-2 px-3 py-2 font-mono text-xs uppercase tracking-wide text-white/70 hover:bg-white/10 hover:text-white">
+                  <ImageIcon />
+                  Add photos / video
+                  <input
+                    type="file"
+                    accept={ACCEPT_ATTRIBUTE}
+                    multiple
+                    className="hidden"
+                    onChange={(e) => {
+                      stageFiles(e.target.files);
+                      e.target.value = '';
+                      setFilesOpen(false);
+                    }}
+                  />
+                </label>
+              </div>
             }
-            className={`rounded-lg border p-1.5 transition-colors ${
-              adminOnly
-                ? 'border-[var(--pyre-gold)]/60 text-[var(--pyre-gold)]'
-                : 'border-transparent text-white/40 hover:text-white'
-            }`}
-            onClick={() => setAdminOnly(!adminOnly)}
-          >
-            {adminOnly ? <LockIcon /> : <UnlockIcon />}
-          </button>
-          <button
-            type="button"
-            aria-label="Add note"
-            title="Add note"
-            className="rounded-lg border border-[var(--pyre-gold)]/50 bg-[var(--pyre-gold)]/10 p-1.5 text-[var(--pyre-gold)] transition-colors hover:border-[var(--pyre-gold)] disabled:opacity-40"
-            disabled={busy || !draftBody.trim()}
-            onClick={() => void addNote()}
-          >
-            <SendIcon
-              className={waitingUploads ? 'h-4 w-4 motion-safe:animate-pulse' : 'h-4 w-4'}
-            />
-          </button>
-        </div>
-      </div>
+            <button
+              type="button"
+              aria-label="Add photos / video"
+              aria-expanded={filesOpen}
+              title={`Add photos or video (up to ${MAX_ATTACHMENTS_PER_NOTE})`}
+              className={composerToolClass()}
+              disabled={staged.length >= MAX_ATTACHMENTS_PER_NOTE}
+              onClick={() => setFilesOpen(!filesOpen)}
+            >
+              <PaperclipIcon />
+            </button>
+          </div>
+        }
+        end={
+          <>
+            {(waitingUploads || adminOnly) && (
+              <span className="mr-1 font-mono text-[10px] uppercase tracking-wide text-[var(--pyre-gold)]">
+                {waitingUploads ? 'Waiting for uploads…' : 'Only admins can see this'}
+              </span>
+            )}
+            <button
+              type="button"
+              aria-pressed={adminOnly}
+              aria-label="Only admins can see this"
+              title={
+                adminOnly
+                  ? 'Only admins will see this note. Click to share it with everyone'
+                  : 'Make this note admins only'
+              }
+              className={composerToolClass(adminOnly)}
+              onClick={() => setAdminOnly(!adminOnly)}
+            >
+              {adminOnly ? <LockIcon /> : <UnlockIcon />}
+            </button>
+          </>
+        }
+        send={{
+          label: 'Add note',
+          disabled: busy || !draftBody.trim(),
+          busy: waitingUploads,
+          onClick: () => void addNote(),
+        }}
+      />
 
       <div className="space-y-2">
         {staged.length > 0 && (
