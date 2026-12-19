@@ -61,8 +61,8 @@ describe('SuggestionCard', () => {
     expect(html).toContain('value="Replace left tub filter"');
     expect(html).toContain('value="2026-09-27"');
     expect(html).toContain('The note asks for it before Saturday.');
-    expect(html).toContain('>Approve<');
-    expect(html).toContain('>Dismiss<');
+    expect(html).toContain('aria-label="Approve"');
+    expect(html).toContain('aria-label="Dismiss"');
     expect(html).toContain('90% sure');
   });
 

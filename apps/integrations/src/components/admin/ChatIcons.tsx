@@ -163,6 +163,33 @@ export function CheckIcon({ className = 'h-4 w-4' }: IconProps) {
   );
 }
 
+/** A chevron pointing down: open it up. */
+export function ChevronDownIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <path d="M4 6l4 4 4-4" />
+    </svg>
+  );
+}
+
+/** A chevron pointing up: fold it away. */
+export function ChevronUpIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <path d="M4 10l4-4 4 4" />
+    </svg>
+  );
+}
+
+/** A speech bubble: talk it over. */
+export function SpeechIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <path d="M2.5 4a1.5 1.5 0 0 1 1.5-1.5h8A1.5 1.5 0 0 1 13.5 4v5a1.5 1.5 0 0 1-1.5 1.5H7l-3 2.5v-2.5a1.5 1.5 0 0 1-1.5-1.5V4Z" />
+    </svg>
+  );
+}
+
 /** An empty circle: open, nothing decided. */
 export function CircleIcon({ className = 'h-4 w-4' }: IconProps) {
   return (

@@ -13,7 +13,7 @@
 // with a link to what it made.
 
 import { useEffect, useMemo, useState } from 'react';
-import { compactInputClass, goldButtonClass } from '@/components/admin/ui';
+import { compactInputClass, iconButtonClass } from '@/components/admin/ui';
 import { openAgentChat, useAgentChatAvailable } from '@/lib/pyre-agent/open-chat';
 import type { PeopleNames } from '@/lib/sops/names';
 import { personName } from '@/lib/sops/names';
@@ -27,6 +27,7 @@ import {
   type SuggestionResultLink,
   type SuggestionView,
 } from '@/lib/suggestions/types';
+import { CheckIcon, ChevronDownIcon, ChevronUpIcon, CloseIcon, SpeechIcon } from '../ChatIcons';
 import { buttonClass } from '../ShiftNoteComposer';
 import { CHIP_CLASS, SparkleIcon } from '../Signals';
 import * as api from './client';
@@ -231,8 +232,9 @@ export function SuggestionCard({
               edited
             </span>
           )}
-          <span className="shrink-0 font-mono text-[10px] uppercase tracking-wide text-[var(--pyre-gold)]">
-            Review
+          <span className="shrink-0 text-[var(--pyre-gold)]" title="Review">
+            <ChevronDownIcon />
+            <span className="sr-only">Review</span>
           </span>
         </button>
       </SwipeToDecide>
@@ -269,10 +271,12 @@ export function SuggestionCard({
           <button
             type="button"
             aria-expanded={true}
-            className="ml-auto font-mono text-[10px] uppercase tracking-wide text-white/40 hover:text-white"
+            className="ml-auto text-white/40 hover:text-white"
+            aria-label="Hide"
+            title="Hide"
             onClick={() => setOpen(false)}
           >
-            Hide
+            <ChevronUpIcon />
           </button>
         )}
       </div>
@@ -334,21 +338,36 @@ export function SuggestionCard({
           disabled={busy}
           onChange={(e) => setNote(e.target.value)}
         />
-        <button type="button" className={goldButtonClass} disabled={!canApprove} onClick={approve}>
-          {editedFromOriginal ? 'Approve with edits' : 'Approve'}
+        <button
+          type="button"
+          className={`${iconButtonClass} !border-[var(--pyre-gold)]/40 !bg-[var(--pyre-gold)]/10 !text-[var(--pyre-gold)] hover:!border-[var(--pyre-gold)]`}
+          aria-label={editedFromOriginal ? 'Approve with edits' : 'Approve'}
+          title={editedFromOriginal ? 'Approve with edits' : 'Approve'}
+          disabled={!canApprove}
+          onClick={approve}
+        >
+          <CheckIcon />
         </button>
-        <button type="button" className={buttonClass} disabled={busy} onClick={dismiss}>
-          Dismiss
+        <button
+          type="button"
+          className={iconButtonClass}
+          aria-label="Dismiss"
+          title="Dismiss"
+          disabled={busy}
+          onClick={dismiss}
+        >
+          <CloseIcon />
         </button>
         {canChat && (
           <button
             type="button"
-            className={buttonClass}
+            className={iconButtonClass}
             disabled={busy || suggestion.status === 'applying'}
-            title="Tell Pyre Agent what should change; it revises this suggestion"
+            aria-label="Chat about this"
+            title="Chat about this: tell Pyre Agent what should change; it revises this suggestion"
             onClick={() => void chat()}
           >
-            Chat about this
+            <SpeechIcon />
           </button>
         )}
         {dirty && parsed.ok && (
