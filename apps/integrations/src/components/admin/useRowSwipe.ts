@@ -111,6 +111,16 @@ export function useRowSwipe<A extends string>({
   const onPointerMove = useCallback((e: PointerEvent) => {
     const g = gesture.current;
     if (g.pointerId !== e.pointerId) return;
+    // Switched off mid-gesture (a board row picked up to be dragged to
+    // another column): the row goes home and the gesture is the drag's.
+    if (!latest.current.enabled) {
+      g.pointerId = null;
+      g.claimed = false;
+      g.raw = 0;
+      setDragging(false);
+      setDx(0);
+      return;
+    }
     const acrossRaw = e.clientX - g.startX;
     const downRaw = e.clientY - g.startY;
     if (!g.claimed) {

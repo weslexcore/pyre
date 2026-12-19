@@ -59,6 +59,7 @@ import type {
 import type { PeopleNames } from '@/lib/sops/names';
 import { BackLink } from '../BackLink';
 import { Confetti } from '../Confetti';
+import { confirmAction } from '../ConfirmDialog';
 import { ActivityFeed } from '../goals/ActivityFeed';
 import { cardClass, QuietChip, selectBaseClass } from '../goalsUi';
 import { pillClass } from '../scheduleUi';
@@ -66,7 +67,7 @@ import { BoardCalendar, boardHasCalendar } from './BoardCalendar';
 import { BoardGoal } from './BoardGoal';
 import { BoardSettings, type BoardSettingsHandle } from './BoardSettings';
 import { CardDrawer } from './CardDrawer';
-import { CardRow } from './CardRow';
+import { CardRow, type CardRowSwipe } from './CardRow';
 import { AddColumn, ColumnHeader } from './ColumnHeader';
 import {
   boardCollisions,
@@ -377,6 +378,47 @@ export function BoardView({ slug }: { slug: string }) {
       setActionError(error instanceof Error ? error.message : 'Could not move this card');
       await reload();
     }
+  };
+
+  // The card leaves the board at once; a refused delete puts it back with
+  // the API's message.
+  const deleteCard = async (id: string) => {
+    setActionError(null);
+    const result = await optimistic(
+      setBundle,
+      (current) =>
+        current ? { ...current, cards: current.cards.filter((row) => row.id !== id) } : current,
+      () => sendJson(`/api/admin/board-cards?id=${id}`, 'DELETE'),
+      { onError: setActionError }
+    );
+    if (result) invalidateCardReaders();
+  };
+
+  // Swiping a row: finished or dropped through the same save as the drawer's
+  // column picker, or deleted after the same question the drawer asks.
+  const swipe: CardRowSwipe = {
+    paused: draggingId !== null,
+    onMove: (card, column) => {
+      setActionError(null);
+      void saveCard(card.id, { columnId: column.id })
+        .then(() => {
+          if (column.kind === 'done') setBurst((n) => n + 1);
+          invalidateCardReaders();
+        })
+        .catch((e: unknown) =>
+          setActionError(e instanceof Error ? e.message : 'Could not move that card')
+        );
+    },
+    onDelete: (card) => {
+      void confirmAction({
+        title: `Delete “${card.title}”?`,
+        body: 'The card and its history go with it.',
+        confirmLabel: 'Delete',
+        danger: true,
+      }).then((yes) => {
+        if (yes) void deleteCard(card.id);
+      });
+    },
   };
 
   const onDragStart = (event: DragStartEvent) => setDraggingId(String(event.active.id));
@@ -697,6 +739,7 @@ export function BoardView({ slug }: { slug: string }) {
           viewerEmail={bundle.viewerEmail}
           noun={noun}
           onOpenCard={setOpenCardId}
+          swipe={swipe}
         />
       ) : mode === 'calendar' ? (
         <BoardCalendar
@@ -750,6 +793,7 @@ export function BoardView({ slug }: { slug: string }) {
                             fields={fields}
                             links={links}
                             dragProps={{ ...listeners, ...attributes }}
+                            swipe={swipe}
                             onOpen={(next) => setOpenCardId(next.id)}
                           />
                         )}
@@ -808,21 +852,10 @@ export function BoardView({ slug }: { slug: string }) {
           onClose={() => setOpenCardId(null)}
           onSave={(patch) => saveCard(openCard.id, patch)}
           onDelete={async () => {
-            // The card leaves the board and the drawer shuts at once; a
-            // refused delete puts it back with the API's message.
+            // The drawer shuts at once.
             const id = openCard.id;
             setOpenCardId(null);
-            setActionError(null);
-            const result = await optimistic(
-              setBundle,
-              (current) =>
-                current
-                  ? { ...current, cards: current.cards.filter((row) => row.id !== id) }
-                  : current,
-              () => sendJson(`/api/admin/board-cards?id=${id}`, 'DELETE'),
-              { onError: setActionError }
-            );
-            if (result) invalidateCardReaders();
+            await deleteCard(id);
           }}
         />
       )}

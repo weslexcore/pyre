@@ -26,10 +26,11 @@ import type { AllTasksData } from '@/lib/goals/store';
 import type { GroupBy } from '@/lib/goals/types';
 import { GROUP_BY } from '@/lib/goals/types';
 import { CardDrawer } from '../boards/CardDrawer';
-import { CardRow } from '../boards/CardRow';
+import { CardRow, type CardRowSwipe } from '../boards/CardRow';
 import { SearchField } from '../boards/SearchField';
 import { useCardDeepLink } from '../boards/useCardDeepLink';
 import { useOptimisticCardSave } from '../boards/useOptimisticCardSave';
+import { confirmAction } from '../ConfirmDialog';
 import { cardClass, inputBaseClass, selectBaseClass } from '../goalsUi';
 
 type TasksData = AllTasksData & { owners?: Assignable[] };
@@ -222,6 +223,32 @@ export function AllTasks({ viewerEmail = '' }: { viewerEmail?: string }) {
   const openCard = data.cards.find((card) => card.id === openCardId) ?? null;
   const boardNames = new Map(boards.map((board) => [board.id, board.name]));
 
+  // Swiping a row finishes or drops its card on its own board, or deletes
+  // it where the board has no dropped column.
+  const swipe: CardRowSwipe = {
+    onMove: (card, column) => {
+      setActionError(null);
+      void saveCard(card.id, { columnId: column.id })
+        .then(() => {
+          invalidateJson('/api/admin/boards');
+          invalidateJson('/api/admin/goals');
+        })
+        .catch((e: unknown) =>
+          setActionError(e instanceof Error ? e.message : 'Could not move that task')
+        );
+    },
+    onDelete: (card) => {
+      void confirmAction({
+        title: `Delete “${card.title}”?`,
+        body: 'The task and its history go with it.',
+        confirmLabel: 'Delete',
+        danger: true,
+      }).then((yes) => {
+        if (yes) void deleteCard(card.id);
+      });
+    },
+  };
+
   const terms = searchTerms(query);
   const rowsFor = (cards: BoardCardRow[], showBoard = true) =>
     cards.map((card) => (
@@ -234,6 +261,7 @@ export function AllTasks({ viewerEmail = '' }: { viewerEmail?: string }) {
         boardName={showBoard && boards.length > 1 ? boardNames.get(card.board_id) : undefined}
         onOpen={(next) => setOpenCardId(next.id)}
         highlight={terms}
+        swipe={swipe}
       />
     ));
 
