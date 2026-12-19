@@ -1,0 +1,16 @@
+---
+// One social design (lib/social): preview at every size, AI changes, code,
+// history, download. Data loads through /api/admin/social/designs/[slug].
+import { SocialEditor } from '@/components/admin/social/SocialEditor';
+import AdminLayout from '@/layouts/AdminLayout.astro';
+import { designAssistAvailable } from '@/lib/social/assist';
+import { SLUG_PATTERN } from '@/lib/social/schema';
+
+const slug = Astro.params.slug ?? '';
+if (!SLUG_PATTERN.test(slug)) return Astro.redirect('/admin/social');
+const assistAvailable = designAssistAvailable();
+---
+
+<AdminLayout title="Social & Print" subtitle="Change this design, then save or download it." wide>
+  <SocialEditor client:load slug={slug} assistAvailable={assistAvailable} />
+</AdminLayout>

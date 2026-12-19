@@ -42,6 +42,8 @@
     "@vercel/functions": "^3.4.3",
     "ai": "7.0.105",
     "astro": "^7.4.7",
+    "htmlparser2": "^8.0.2",
+    "modern-screenshot": "^4.7.0",
     "posthog-node": "^5.46.0",
     "qr-code-styling": "^1.9.2",
     "react": "^19.3.0",
