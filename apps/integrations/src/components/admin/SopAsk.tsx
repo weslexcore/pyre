@@ -36,6 +36,12 @@
 // queued message steers it into the answer being written instead (eve's
 // turnPolicy "steer"), and it shows inside that turn.
 //
+// The agent can also take the person to a page of the dashboard (its
+// open_page tool, "show me next week's schedule"). The result names the page
+// and the chat asks the layout to go there (lib/pyre-agent/open-page): the
+// dock rides along beside the new page; from the full page, the dock opens
+// there on this conversation and picks the answer up.
+//
 // History comes from the assistant's own audit log, read back for the
 // caller by /api/admin/knowledge-history. Reopening a conversation loads its
 // questions, answers and trails and a token to continue it; the next
@@ -78,6 +84,7 @@ import {
   takeNewChatRequest,
   takeSeed,
 } from '@/lib/pyre-agent/open-chat';
+import { OPEN_PAGE_TOOL, openedPageOf, requestPage } from '@/lib/pyre-agent/open-page';
 import {
   isLocalId,
   pausesQueue,
@@ -909,9 +916,15 @@ export function SopAsk({
     async (
       turnId: string,
       current: AskSession,
-      options: { resume?: boolean } = {}
+      // openPages: the person sent this turn from here, so a page the agent
+      // opens for them (open_page) is opened in this window. Not on a turn
+      // being replayed or followed: that would take them somewhere twice, or
+      // take someone who only shares the conversation.
+      options: { resume?: boolean; openPages?: boolean } = {}
     ): Promise<TurnOutcome> => {
       running.current = { localId: turnId, session: current, turnId: null };
+      /** Which tool each call was, to know an open_page result when it lands. */
+      const callTools = new Map<string, string>();
       setStoppable(true);
       // The answer as written so far, for saving it if the turn is stopped.
       let answerText = '';
@@ -978,6 +991,7 @@ export function SopAsk({
                   break;
                 case 'activity':
                   liveText = '';
+                  for (const call of event.calls) callTools.set(call.callId, call.tool);
                   patchTurn(turnId, (t) => ({
                     live: '',
                     trail: trailWithCalls(t.trail, event.calls),
@@ -985,6 +999,15 @@ export function SopAsk({
                   break;
                 case 'result':
                   patchTurn(turnId, (t) => ({ trail: trailWithResult(t.trail, event) }));
+                  // The agent is showing them a page: go there, the chat beside it.
+                  if (
+                    options.openPages &&
+                    event.status === 'completed' &&
+                    callTools.get(event.callId) === OPEN_PAGE_TOOL
+                  ) {
+                    const opened = openedPageOf(event.output);
+                    if (opened) requestPage(opened.url);
+                  }
                   // A proposal or suggestion just landed: draw its card now, not after the answer.
                   if (proposalIdOf(event.output) || suggestionIdOf(event.output)) {
                     void refreshActions(conversationRef.current ?? current.id);
@@ -1269,7 +1292,7 @@ export function SopAsk({
         // Anything queued before the conversation existed is stored with it now.
         for (const message of queueRef.current) void storeQueued(message, conversationId);
 
-        const outcome = await streamAnswer(id, current);
+        const outcome = await streamAnswer(id, current, { openPages: true });
         writeStored({ sessionId: current.id, conversationId, token: current.token });
         void refreshActions(conversationId);
         // The cards on the page under the chat read their suggestions again.

@@ -33,6 +33,8 @@ export type PyreOp =
   | 'goals'
   | 'board'
   | 'cards'
+  | 'pages'
+  | 'open_page'
   | 'inventory'
   | 'inventory_orders'
   | 'propose'
@@ -72,6 +74,9 @@ export function areaOf(
   kind?: ProposalKind
 ): 'boards' | 'inventory' | 'schedule' | 'schedule_read' | 'schedule_changes' | 'any' {
   if (op === 'messages' || op === 'message' || op === 'suggest' || op === 'email') return 'any';
+  // The directory of pages, and opening one: the integrations app answers
+  // from the pages the person holds, whichever those are.
+  if (op === 'pages' || op === 'open_page') return 'any';
   if (op === 'schedule_changes') return 'schedule_changes';
   if (SCHEDULE_READ_OPS.includes(op)) return 'schedule_read';
   // Deciding requests and entering time off or preferences need only the

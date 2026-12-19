@@ -377,11 +377,14 @@ const BOARD_VIEWS: readonly BoardView[] = [
  * — so the calendar's shift blocks land on the board with the right view and
  * range, scrolled to the shift. The board also writes its own state back
  * (view, date = the week's Monday, month = YYYY-MM, past=1) so a refresh
- * returns to the same place. Module scope: read once per page load (SSR
- * sees no window and falls back to the defaults; the loading placeholder is
- * identical either way, so hydration stays clean).
+ * returns to the same place. Read each time the board mounts, not once per
+ * script load: the router keeps this module across page changes, and a link
+ * followed later in the same tab (from the calendar, or Pyre Agent opening
+ * the board on a week) must land where it says. SSR sees no window and falls
+ * back to the defaults; the loading placeholder is identical either way, so
+ * hydration stays clean.
  */
-const initialLink = (() => {
+function readLink() {
   const none = {
     view: null as BoardView | null,
     date: null as string | null,
@@ -401,7 +404,7 @@ const initialLink = (() => {
     past: params.get('past') === '1',
     shift: params.get('shift'),
   };
-})();
+}
 
 async function api(
   method: string,
@@ -488,6 +491,7 @@ interface PendingDraftRun {
 }
 
 export function ScheduleBoard() {
+  const [initialLink] = useState(readLink);
   // Opens on the Set view (the locked schedule); a link that names a date
   // without a view lands on that date's week.
   const [view, setView] = useState<BoardView>(
@@ -648,7 +652,7 @@ export function ScheduleBoard() {
       scrolledToLinkRef.current = true;
       el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
-  }, [data]);
+  }, [data, initialLink.shift]);
 
   const canManage = data?.canManage ?? false;
   const canViewSops = data?.canViewSops ?? false;

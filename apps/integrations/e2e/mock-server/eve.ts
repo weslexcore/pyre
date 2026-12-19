@@ -248,6 +248,13 @@ async function runTool(session: Session, call: ScriptCall): Promise<unknown> {
       if ('error' in result) return result;
       return { ...result, note: 'Proposed, not applied.' };
     }
+    case 'list_pages':
+      return pyre('pages', {});
+    case 'open_page': {
+      const result = await pyre('open_page', call.input);
+      if ('error' in result) return result;
+      return { ...result, note: 'Opening on their screen now.' };
+    }
     case 'revise_suggestion': {
       const result = await pyre('revise_suggestion', call.input);
       if ('error' in result) return result;

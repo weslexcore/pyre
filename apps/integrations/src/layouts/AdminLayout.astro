@@ -241,11 +241,13 @@ const widthClass = full ? 'max-w-none' : wide ? 'max-w-7xl' : 'max-w-6xl';
       )
     }
     <script>
-      import type { TransitionBeforePreparationEvent } from 'astro:transitions/client';
+      import { navigate, type TransitionBeforePreparationEvent } from 'astro:transitions/client';
 
       import { warmJson } from '@/lib/client/cachedJson';
       import { holdLoadingBar } from '@/lib/client/loadingBar';
       import { isWarmableHref, jsonUrlsFor } from '@/lib/client/pageData';
+      import { showAgentChat } from '@/lib/pyre-agent/open-chat';
+      import { onPageRequest } from '@/lib/pyre-agent/open-page';
 
       // Data warming. The ClientRouter prefetches the next *document* on
       // hover/tap; this fetches the next page's *JSON* on the same signals
@@ -293,6 +295,24 @@ const widthClass = full ? 'max-w-none' : wide ? 'max-w-7xl' : 'max-w-6xl';
             release();
           }
         };
+      });
+
+      // Pyre Agent taking the person to a page (lib/pyre-agent/open-page):
+      // the chat asks, the router goes. On desktop the chat window is then
+      // opened beside the page they land on. It already is when they asked
+      // from the dock; from the full chat page this is what brings the
+      // conversation along. On a phone the window would cover the page they
+      // asked to see, so it stays away and the launcher shows the answer's
+      // progress. Registered once: the router keeps this module loaded.
+      onPageRequest((url) => {
+        document.addEventListener(
+          'astro:page-load',
+          () => {
+            if (window.matchMedia('(min-width: 48rem)').matches) showAgentChat();
+          },
+          { once: true }
+        );
+        void navigate(url);
       });
     </script>
     <PullToRefresh />

@@ -14,6 +14,11 @@
 // leaves a request for one, which the chat takes as it would a seed. A plain
 // tap leaves nothing, and the chat opens on whatever conversation was open.
 //
+// When the agent takes the person to a page from the full chat page
+// (lib/pyre-agent/open-page), the layout asks the same way for the window to
+// open beside the page they land on, leaving nothing: the conversation that
+// was open carries on in it.
+//
 // The other direction is the same idea: when the agent has finished a turn in
 // a conversation about a suggestion it may have revised it, and the lists
 // that draw that suggestion re-read it.
@@ -80,6 +85,11 @@ export function openAgentChat(seed: ChatSeed): void {
 /** Open the chat window on a new conversation, leaving the one that was open in the history. */
 export function openNewAgentChat(): void {
   shared().fresh = true;
+  window.dispatchEvent(new Event(OPEN_EVENT));
+}
+
+/** Open the chat window on the conversation that was open, as a tap on the launcher does. */
+export function showAgentChat(): void {
   window.dispatchEvent(new Event(OPEN_EVENT));
 }
 

@@ -57,6 +57,8 @@ export const TOOL_LABELS: Record<string, string> = {
   propose_availability: 'Proposed time off or preferences',
   search_web: 'Searched the web',
   read_web_page: 'Read a web page',
+  list_pages: 'Looked up the pages',
+  open_page: 'Opened',
 };
 
 /** The same tools, present tense, for the line shown while one runs. */
@@ -88,6 +90,8 @@ export const TOOL_ACTIVITY_LABELS: Record<string, string> = {
   propose_availability: 'Preparing time off or preferences',
   search_web: 'Searching the web',
   read_web_page: 'Reading a web page',
+  list_pages: 'Finding the page',
+  open_page: 'Opening a page',
 };
 
 /** A tool's output as one string for the trail, cut to the cap with a marker. */

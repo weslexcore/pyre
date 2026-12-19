@@ -15,6 +15,9 @@
 //     op 'inventory' → { query?, filter?, category?, limit? } the inventory list
 //     op 'inventory_orders' → { status?: open | delivered | cancelled | all, query?,
 //                        orderId?, itemId?, limit? } orders, their lines and deliveries
+//     op 'pages'     → every dashboard page this person may be shown, and the views some take
+//     op 'open_page' → { url } an address under /admin → { open: { url, title } } | 4xx { error }
+//                      (checked here, opened by the chat the person is in; lib/pyre-agent/pages)
 //     op 'propose'   → { kind, ...the change, rationale } → { proposal } | 422 { error }
 //     op 'messages'  → { query?, limit?, includeArchived? } the admin messages they can open
 //     op 'message'   → { id } one message in full
@@ -92,6 +95,7 @@ import { inventoryForAgent } from '@/lib/pyre-agent/inventory';
 import { messageForAgent, messagesForAgent } from '@/lib/pyre-agent/messages';
 import { openingHoursForAgent } from '@/lib/pyre-agent/opening-hours';
 import { ordersForAgent } from '@/lib/pyre-agent/orders';
+import { pagesForAgent, resolvePage } from '@/lib/pyre-agent/pages';
 import { isAgentReadOp, runAgentRead } from '@/lib/pyre-agent/reads';
 import { loadScheduleDraft } from '@/lib/pyre-agent/schedule';
 import {
@@ -246,6 +250,13 @@ export const POST: APIRoute = async ({ request }) => {
         const slug = typeof input.slug === 'string' ? input.slug.trim() : '';
         const result = await boardForAgent(db, access, slug);
         return json(result, 'error' in result ? 404 : 200);
+      }
+      case 'pages':
+        return json(pagesForAgent(access));
+      case 'open_page': {
+        const page = resolvePage(access, input.url);
+        if (!page.ok) return json({ error: page.error }, page.status);
+        return json({ open: { url: page.url, title: page.title } });
       }
       case 'inventory': {
         const filter = input.filter;
@@ -519,7 +530,7 @@ export const POST: APIRoute = async ({ request }) => {
         return json(
           {
             error:
-              'op must be goals, board, cards, inventory, inventory_orders, propose, messages, message, suggest, suggest_inventory, revise_suggestion, email, schedule_draft, schedule_start, schedule_revise, schedule_opening_hours, schedule_requests, schedule_availability, schedule_duties, schedule_timesheet, or schedule_changes',
+              'op must be goals, board, cards, pages, open_page, inventory, inventory_orders, propose, messages, message, suggest, suggest_inventory, revise_suggestion, email, schedule_draft, schedule_start, schedule_revise, schedule_opening_hours, schedule_requests, schedule_availability, schedule_duties, schedule_timesheet, or schedule_changes',
           },
           400
         );

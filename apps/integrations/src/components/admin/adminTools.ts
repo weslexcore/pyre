@@ -828,3 +828,17 @@ export function searchablePages(tools: AdminTool[], access: PageAccess): SearchP
   }
   return pages;
 }
+
+/**
+ * Whether this user would land on the page at `pathname`, not on a redirect:
+ * canViewPath, minus the sub-pages that ask for more than their tool's view
+ * grant (a capability, or admin). For anything that sends a person somewhere
+ * on their behalf, such as Pyre Agent opening a page.
+ */
+export function canOpenPath(access: PageAccess, pathname: string): boolean {
+  if (!canViewPath(access, pathname)) return false;
+  const sub = ADMIN_SUBPAGES.find(
+    (page) => pathname === page.href || pathname.startsWith(`${page.href}/`)
+  );
+  return !sub?.canView || sub.canView(access);
+}

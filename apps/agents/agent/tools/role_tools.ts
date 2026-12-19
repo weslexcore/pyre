@@ -14,7 +14,9 @@
 // suggestion pipeline for an admin to approve (lib/knowledge/suggest.ts), and,
 // while the admins have web access on, a web search and a page reader
 // (lib/knowledge/web.ts; eve's own web tools stay off, since a static tool
-// file would reach every role) — suggester
+// file would reach every role), and list_pages and open_page, which show the
+// person a page of the dashboard they hold: the tool only asks, and the chat
+// they are in does the opening (lib/knowledge/pages.ts) — suggester
 // sessions get their record's context plus save_suggestions, and none sees
 // another's. Keeping every set
 // dynamic (rather than authoring the scheduler's statically) is what keeps
@@ -56,6 +58,7 @@ import { findCards, getGoalsAndBoards, propose, readBoard } from '../lib/knowled
 import { sendEmail } from '../lib/knowledge/email';
 import { getInventory, getInventoryOrders } from '../lib/knowledge/inventory';
 import { getShiftNotes, getWaterLog, readIncident } from '../lib/knowledge/logs';
+import { listPages, openPage } from '../lib/knowledge/pages';
 import { getShifts } from '../lib/knowledge/schedule';
 import {
   getAvailability,
@@ -95,7 +98,13 @@ import {
 } from '../lib/knowledge/web';
 import { readPublicPdf } from '../lib/knowledge/web-pdf';
 import { askedUrls, sessionKnownUrls } from '../lib/knowledge/web-state';
-import { type KnowledgeScope, resolveRole, routineRunOf, suggestTargetOf } from '../lib/role';
+import {
+  cardMentionOf,
+  type KnowledgeScope,
+  resolveRole,
+  routineRunOf,
+  suggestTargetOf,
+} from '../lib/role';
 import { getWeekContextTool } from '../lib/scheduler/get-week-context';
 import { saveProposalTool } from '../lib/scheduler/save-proposal';
 import { searchOpenCards } from '../lib/suggester/cards';
@@ -330,6 +339,30 @@ export default defineDynamic({
           }),
           execute(input, ctx) {
             return getShifts(scopeOf(ctx), input);
+          },
+        }),
+        list_pages: defineTool({
+          description:
+            'The pages of the dashboard this person holds: each with its url, title, where it lives, what it is for, and, for pages whose address takes a view (the schedule on a given week, the shifts still short of people), how to write it. Use it to find the page for open_page when no other tool returned a url for what they asked to see, and to answer "where do I ...".',
+          inputSchema: z.object({}),
+          execute(_input, ctx) {
+            return listPages(scopeOf(ctx), ctx.abortSignal);
+          },
+        }),
+        open_page: defineTool({
+          description:
+            'Open a page of the dashboard on the person\'s screen, with the chat beside it: for "show me ...", "take me to ...", "open ...", "pull up ...". Pass a url another tool returned for the thing itself (a shift\'s week, a board, a document, an item) or one from list_pages, with a view when the page takes one (the schedule on next week: /admin/schedule?view=week&date=<that Monday>). Only pages they hold open; anything else comes back as an error to pass on. It opens the page and nothing more: you cannot see it, so read what they asked about with the other tools and say it in the chat too. One page per answer, and only when the person asked to see something.',
+          inputSchema: z.object({
+            url: z
+              .string()
+              .min(1)
+              .max(600)
+              .describe('A dashboard address: a url from another tool or from list_pages, e.g. /admin/schedule?view=week&date=2026-12-21.'),
+          }),
+          execute(input, ctx) {
+            const auth = ctx.session?.auth;
+            const watched = !routineRunOf(auth) && !cardMentionOf(auth);
+            return openPage(scopeOf(ctx), input, watched, ctx.abortSignal);
           },
         }),
         get_schedule_requests: defineTool({

@@ -137,6 +137,21 @@ would hand the web to the scheduler and the suggester too.
   refuses the rest before the network; the integrations app checks the live
   grant again on every call. `tests/area-reads.test.ts` here and the
   `*.test.ts` beside each read there pin the rules.
+- **Showing a page.** `open_page` puts a page of the dashboard on the
+  person's screen, with the chat beside it ("show me next week's schedule",
+  "take me to the inventory"), and `list_pages` is the directory of pages
+  they hold, with the views some addresses take (the schedule on a week, the
+  shifts still short of people). The agent only asks: the integrations app's
+  `POST /api/agent/pyre` (ops `pages`, `open_page`;
+  `lib/pyre-agent/pages.ts` there) checks the person's grant for the
+  address, and the chat they are in opens it when the tool's result arrives
+  (`lib/pyre-agent/open-page.ts` there). Only paths under `/admin` are
+  ever opened; `agent/lib/knowledge/pages.ts` cuts a dashboard link down to
+  its path and refuses any other site before the network, and a routine's
+  run or a task-comment reply, which nobody is watching, opens nothing. The
+  agent cannot see the page, so the prompt has it read what was asked about
+  with the other tools and say it in the chat as well. `tests/pages.test.ts`
+  here and `pages.test.ts` there pin the rules.
 - **Who may ask** is the "Ask" checkbox on `/admin/users` (the
   `/admin/ask` page grant); the dashboard's ask route checks it on every
   request.
