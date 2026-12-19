@@ -5,11 +5,16 @@
 // The reason field sits beside Approve and Dismiss and is optional for both:
 // either is one press with or without one, and the agent sees it the next
 // time it reads the same record. On touch the card also swipes — right
-// approves, left dismisses (SwipeToDecide) — open or folded. A decided one
-// collapses to a line with a link to what it made.
+// approves, left dismisses (SwipeToDecide) — open or folded. "Chat about
+// this" is the third way out, for a suggestion that is nearly right: it opens
+// Pyre Agent beside the page with this suggestion attached, and the agent
+// revises it here on the person's feedback (it comes back as their edit, the
+// AI's original still one click away). A decided one collapses to a line
+// with a link to what it made.
 
 import { useEffect, useMemo, useState } from 'react';
 import { compactInputClass, goldButtonClass } from '@/components/admin/ui';
+import { openAgentChat, useAgentChatAvailable } from '@/lib/pyre-agent/open-chat';
 import type { PeopleNames } from '@/lib/sops/names';
 import { personName } from '@/lib/sops/names';
 import {
@@ -110,6 +115,7 @@ export function SuggestionCard({
   const [conflict, setConflict] = useState(false);
   const [note, setNote] = useState('');
   const [open, setOpen] = useState(!collapsible);
+  const canChat = useAgentChatAvailable();
 
   // A saved edit or a rebase from elsewhere replaces the draft.
   // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the saved copy's identity
@@ -150,6 +156,14 @@ export function SuggestionCard({
   const canApprove = !busy && parsed.ok && suggestion.status !== 'applying';
   const approve = () => void run(() => api.approve(suggestion.id, draft, note.trim()), true);
   const dismiss = () => void run(() => api.dismiss(suggestion.id, note.trim()), true);
+  // The agent reads the saved copy, so what is in the editor is saved first.
+  const chat = async () => {
+    if (dirty && parsed.ok) await run(() => api.saveEdit(suggestion.id, draft), false);
+    openAgentChat({
+      suggestionIds: [suggestion.id],
+      label: describeSuggestion(kind, draft ?? saved),
+    });
+  };
 
   if (!pending) {
     const who = suggestion.decided_by ? personName(suggestion.decided_by, names) : null;
@@ -321,6 +335,17 @@ export function SuggestionCard({
         <button type="button" className={buttonClass} disabled={busy} onClick={dismiss}>
           Dismiss
         </button>
+        {canChat && (
+          <button
+            type="button"
+            className={buttonClass}
+            disabled={busy || suggestion.status === 'applying'}
+            title="Tell Pyre Agent what should change; it revises this suggestion"
+            onClick={() => void chat()}
+          >
+            Chat about this
+          </button>
+        )}
         {dirty && parsed.ok && (
           <button
             type="button"

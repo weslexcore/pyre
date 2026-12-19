@@ -243,6 +243,11 @@ async function runTool(session: Session, call: ScriptCall): Promise<unknown> {
       if ('error' in result) return result;
       return { ...result, note: 'Proposed, not applied.' };
     }
+    case 'revise_suggestion': {
+      const result = await pyre('revise_suggestion', call.input);
+      if ('error' in result) return result;
+      return { ...result, note: 'Revised, not applied.' };
+    }
     default:
       throw new Error(`mock Eve has no tool ${call.tool}`);
   }

@@ -26,6 +26,10 @@
 //                                ...payload, shiftNoteId?, rationale }] }
 //                      → { suggestions, reviewer } | 4xx { error, index? }
 //                      (one batch, read out of shift notes, approved together)
+//     op 'revise_suggestion' → { id, changes: { field: new value, … } }
+//                      → { suggestion } | 4xx { error }
+//                      (a pending suggestion's top-level fields replaced, saved as the
+//                      person's working copy; only for someone who decides it)
 //     op 'schedule_draft'  → { weekStart } the week's open draft, item by item, and
 //                            whether a draft or revision is still being worked on
 //     op 'schedule_start'  → { weekStart, note? } start a fresh draft (the board's
@@ -102,6 +106,7 @@ import {
   isPyreAgentSuggestionKind,
   PYRE_AGENT_SUGGESTION_KINDS,
   parseInventoryChanges,
+  reviseFromConversation,
   suggestFromConversation,
   suggestInventoryFromConversation,
 } from '@/lib/pyre-agent/suggestions';
@@ -365,6 +370,19 @@ export const POST: APIRoute = async ({ request }) => {
         if (!result.ok) return json({ error: result.error }, result.status);
         return json({ suggestion: result.suggestion, reviewer: result.reviewer });
       }
+      case 'revise_suggestion': {
+        if (!sessionId) return json({ error: 'sessionId is required to revise' }, 400);
+        if (!isUuid(input.id)) {
+          return json({ error: 'id must be a suggestion id from get_suggestions' }, 400);
+        }
+        const result = await reviseFromConversation(db, access, {
+          id: input.id,
+          changes: isRecord(input.changes) ? input.changes : {},
+          by: email,
+        });
+        if (!result.ok) return json({ error: result.error }, result.status);
+        return json({ suggestion: result.suggestion });
+      }
       case 'suggest_inventory': {
         if (!sessionId) return json({ error: 'sessionId is required to suggest' }, 400);
         const parsed = parseInventoryChanges(input.changes);
@@ -500,7 +518,7 @@ export const POST: APIRoute = async ({ request }) => {
         return json(
           {
             error:
-              'op must be goals, board, cards, inventory, inventory_orders, propose, messages, message, suggest, suggest_inventory, email, schedule_draft, schedule_start, schedule_revise, schedule_opening_hours, schedule_requests, schedule_availability, schedule_duties, schedule_timesheet, or schedule_changes',
+              'op must be goals, board, cards, inventory, inventory_orders, propose, messages, message, suggest, suggest_inventory, revise_suggestion, email, schedule_draft, schedule_start, schedule_revise, schedule_opening_hours, schedule_requests, schedule_availability, schedule_duties, schedule_timesheet, or schedule_changes',
           },
           400
         );

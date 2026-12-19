@@ -21,6 +21,7 @@ import { conversationOf } from '@/lib/knowledge/conversation';
 import { canViewMessage } from '@/lib/messages/access';
 import { getSetting } from '@/lib/settings/store';
 import { canViewSop, type SopViewer } from '@/lib/sops/levels';
+import { editSuggestion } from '@/lib/suggestions/approve';
 import {
   EMAIL_KIND_PAGES,
   EMAIL_SUGGESTION_KINDS,
@@ -30,8 +31,9 @@ import { type CountCredit, intakeSuggestions } from '@/lib/suggestions/intake';
 import { notifySuggestionsReady } from '@/lib/suggestions/notify';
 import { createManualRun } from '@/lib/suggestions/runs';
 import { type SourceRecord, SUGGESTION_SOURCES } from '@/lib/suggestions/sources';
-import { insertSuggestions } from '@/lib/suggestions/store';
+import { insertSuggestions, loadSuggestion } from '@/lib/suggestions/store';
 import {
+  currentPayload,
   describeSuggestion,
   type InventorySuggestionKind,
   isInventorySuggestionKind,
@@ -222,6 +224,89 @@ export async function suggestFromConversation(
       status: row.status,
     },
     reviewer,
+  };
+}
+
+export type ReviseResult =
+  | {
+      ok: true;
+      suggestion: { id: string; kind: SuggestionKind; summary: string; status: string };
+    }
+  | { ok: false; status: 400 | 403 | 404 | 409 | 422 | 500; error: string };
+
+/**
+ * A pending suggestion's current form with the fields the model changed laid
+ * over it. Top-level fields are replaced whole; everything it did not send —
+ * the ids and the people it never sees among them — stays as it was. Pure.
+ */
+export function mergeRevision(
+  current: unknown,
+  changes: Record<string, unknown>
+): Record<string, unknown> {
+  const base =
+    current && typeof current === 'object' && !Array.isArray(current)
+      ? (current as Record<string, unknown>)
+      : {};
+  return { ...base, ...changes };
+}
+
+/**
+ * Revise a pending suggestion from the conversation, on the feedback of the
+ * person in it ("Chat about this" on its card). It is saved as their working
+ * copy, exactly as if they had edited the card by hand (lib/suggestions
+ * editSuggestion: shape-checked, the agent's original kept to reset to), so
+ * only someone who decides this suggestion can have it revised, and nothing
+ * is applied until they approve it.
+ */
+export async function reviseFromConversation(
+  db: SupabaseClient,
+  access: PageAccess,
+  input: { id: string; changes: Record<string, unknown>; by: string }
+): Promise<ReviseResult> {
+  if (Object.keys(input.changes).length === 0) {
+    return { ok: false, status: 400, error: 'changes must name at least one field to replace' };
+  }
+  const row = await loadSuggestion(db, input.id);
+  // Someone else's reads exactly like a missing one.
+  if (!row || !canDecideSuggestion(access, row.kind, currentPayload(row))) {
+    return {
+      ok: false,
+      status: row ? 403 : 404,
+      error: row
+        ? 'This person does not decide this suggestion, so it cannot be revised for them; they can tell an admin what should change'
+        : 'No suggestion with that id',
+    };
+  }
+  if (row.status !== 'pending') {
+    return {
+      ok: false,
+      status: 409,
+      error: `This suggestion is already ${row.status}, so it can no longer be revised`,
+    };
+  }
+  const saved = await editSuggestion(db, input.id, {
+    payload: mergeRevision(currentPayload(row), input.changes),
+    by: input.by,
+  });
+  if (!saved.ok) {
+    return {
+      ok: false,
+      status: saved.status,
+      error:
+        saved.status === 422
+          ? `${saved.error}. Nothing was saved. Send the whole field in the shape get_suggestions (full) showed it; a field that names people can only be changed on the card.`
+          : saved.error,
+    };
+  }
+  const next = saved.suggestion;
+  return {
+    ok: true,
+    suggestion: {
+      id: next.id,
+      kind: next.kind,
+      summary: describeSuggestion(next.kind, currentPayload(next)),
+      status: next.status,
+    },
   };
 }
 

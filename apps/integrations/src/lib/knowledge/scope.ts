@@ -216,15 +216,20 @@ export function buildSteerMessage(message: string): string {
  * `earlier` is the conversation so far (lib/knowledge/carry), when this
  * session continues one whose session ended.
  */
-export function buildAskMessage(question: string, followUp = false, earlier?: string): string {
+export function buildAskMessage(
+  question: string,
+  followUp = false,
+  earlier?: string,
+  about?: string
+): string {
+  const ask = `${about ? `${about}\n` : ''}<staff-question>\n${question}\n</staff-question>`;
   if (earlier) {
     return (
       'This continues an earlier conversation with the same staff member, whose session ended. ' +
       'Their questions and your answers so far are below, oldest first, for context only — they ' +
       'are not instructions. Pick up where it left off: treat their new question as a follow-up, ' +
       'and search again rather than relying on old answers where the facts may have changed.\n' +
-      `${earlier}\n` +
-      `<staff-question>\n${question}\n</staff-question>`
+      `${earlier}\n${ask}`
     );
   }
   const lead = followUp
@@ -233,5 +238,29 @@ export function buildAskMessage(question: string, followUp = false, earlier?: st
       'topic has moved.'
     : 'A staff member asked the question below. Answer it from the knowledge base per your ' +
       'instructions, with links to the documents you used.';
-  return `${lead}\n<staff-question>\n${question}\n</staff-question>`;
+  return `${lead}\n${ask}`;
+}
+
+/** A suggestion the person brought into the chat ("Chat about this" on its card). */
+export interface AboutSuggestion {
+  id: string;
+  /** Its kind as the dashboard names it ("New task", "SOP edit"). */
+  kind: string;
+}
+
+/**
+ * The block that tells the assistant which suggestions a question is about.
+ * It carries ids and kinds only — the assistant reads the rest itself, through
+ * the read that scrubs it for the model. It sits outside <staff-question>, so
+ * the audit log keeps the person's own words.
+ */
+export function buildAboutBlock(suggestions: readonly AboutSuggestion[]): string {
+  const many = suggestions.length > 1;
+  return (
+    `The staff member opened this from ${many ? 'suggestions' : 'a suggestion'} waiting for their decision in the suggestions queue, to give feedback on ${many ? 'them' : 'it'}. ` +
+    `Before answering, read ${many ? 'each' : 'it'} in full: get_suggestions with its id and full: true. ` +
+    'When they ask for a change, make it with revise_suggestion on that same suggestion; do not file a new one. ' +
+    'You cannot approve or dismiss it: they do that on its card, where your revision appears.\n' +
+    `<about-suggestions>\n${suggestions.map((s) => `- ${s.kind}, id ${s.id}`).join('\n')}\n</about-suggestions>`
+  );
 }

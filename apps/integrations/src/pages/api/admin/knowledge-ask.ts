@@ -39,22 +39,31 @@
 //                                  then live — so a question sent before the
 //                                  person left the page picks up where it is
 //
+// A question may say which suggestions it is about — { about: { suggestionIds } },
+// from "Chat about this" on a suggestion card. The pending ones the asker
+// decides are named to the assistant ahead of the question (scope.ts
+// buildAboutBlock); the rest are dropped.
+//
 // The session runs as the asker: their SOP role, email, and page grants ride
 // in as the knowledge scope (lib/knowledge/scope.ts) and the agent's tools
 // filter by them. A signed token binds each session to the session email so
 // only its opener can continue or read it. Gated on the Ask page grant — the
 // checkbox on /admin/users — so the assistant is opt-in per person.
 
+import type { SupabaseClient } from '@supabase/supabase-js';
 import type { APIRoute } from 'astro';
+import type { PageAccess } from '@/components/admin/adminTools';
 import { agentsEveConfig } from '@/lib/agent/eve-config';
 import { assertSameOrigin, requirePage } from '@/lib/auth/admin';
-import { getDb } from '@/lib/db';
+import { type AgentSuggestionRow, getDb } from '@/lib/db';
 import { normalizeEmail } from '@/lib/email/address';
 import { json } from '@/lib/http/route';
 import { createAskSessionToken, verifyAskSessionToken } from '@/lib/knowledge/ask-token';
 import { buildCarryOver } from '@/lib/knowledge/carry';
 import { conversationOf, conversationTurns, linkSession } from '@/lib/knowledge/conversation';
 import {
+  type AboutSuggestion,
+  buildAboutBlock,
   buildAskMessage,
   buildSteerMessage,
   knowledgeHeaders,
@@ -70,6 +79,7 @@ import {
   reduceStreamEvent,
   type UpstreamEvent,
 } from '@/lib/knowledge/stream';
+import { canDecideSuggestion } from '@/lib/pyre-agent/suggestions';
 import type { EveConfig } from '@/lib/schedule/eve-session';
 import {
   cancelEveTurn,
@@ -79,8 +89,43 @@ import {
   sendEveFollowUp,
   startEveSession,
 } from '@/lib/schedule/eve-session';
+import { currentPayload, isUuid, kindLabel, MAX_INVENTORY_PER_RUN } from '@/lib/suggestions/types';
 
 export const prerender = false;
+
+/** The most suggestions one question can be about: a whole inventory batch. */
+const MAX_ABOUT = MAX_INVENTORY_PER_RUN;
+
+/**
+ * The suggestions a question says it is about ("Chat about this" on a card),
+ * kept to the pending ones this person decides; anything else is dropped
+ * without a word, so an id that isn't theirs tells the assistant nothing.
+ */
+async function aboutBlock(
+  db: SupabaseClient,
+  access: PageAccess,
+  raw: unknown
+): Promise<string | undefined> {
+  const ids = (raw as { suggestionIds?: unknown } | null | undefined)?.suggestionIds;
+  if (!Array.isArray(ids)) return undefined;
+  const wanted = [...new Set(ids.filter(isUuid))].slice(0, MAX_ABOUT);
+  if (wanted.length === 0) return undefined;
+  const { data } = await db
+    .from('agent_suggestions')
+    .select('id, kind, status, payload, edited_payload')
+    .in('id', wanted)
+    .eq('status', 'pending');
+  const rows = (data ?? []) as Pick<
+    AgentSuggestionRow,
+    'id' | 'kind' | 'status' | 'payload' | 'edited_payload'
+  >[];
+  const about: AboutSuggestion[] = wanted.flatMap((id) => {
+    const row = rows.find((r) => r.id === id);
+    if (!row || !canDecideSuggestion(access, row.kind, currentPayload(row))) return [];
+    return [{ id, kind: kindLabel(row.kind, currentPayload(row)) }];
+  });
+  return about.length > 0 ? buildAboutBlock(about) : undefined;
+}
 
 const PAGE = '/admin/ask';
 
@@ -173,6 +218,8 @@ export const POST: APIRoute = async ({ cookies, request }) => {
   const db = getDb();
   if (!db) return json({ error: 'Storage unavailable' }, 503);
   const scope = await knowledgeScopeFor(gate);
+  // Not on a steer: that joins an answer already about something.
+  const about = steer ? undefined : await aboutBlock(db, gate.access, body.about);
   const sessionConfig: EveConfig = { ...config, headers: knowledgeHeaders(scope) };
 
   // A follow-up into the caller's own conversation, when it is still there.
@@ -220,7 +267,11 @@ export const POST: APIRoute = async ({ cookies, request }) => {
       // A resume whose log could not be measured is treated as gone: a
       // fresh session beats streaming the new answer from a guessed index.
       if (nextIndex !== null) {
-        const sent = await sendEveFollowUp(sessionConfig, own.id, buildAskMessage(question, true));
+        const sent = await sendEveFollowUp(
+          sessionConfig,
+          own.id,
+          buildAskMessage(question, true, undefined, about)
+        );
         if (sent.ok) {
           return json(
             {
@@ -264,7 +315,7 @@ export const POST: APIRoute = async ({ cookies, request }) => {
   try {
     sessionId = await startEveSession(
       sessionConfig,
-      buildAskMessage(question, false, carry?.block)
+      buildAskMessage(question, false, carry?.block, about)
     );
   } catch (error) {
     return json(

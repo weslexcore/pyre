@@ -15,6 +15,7 @@ import { compactInputClass, goldButtonClass } from '@/components/admin/ui';
 import { etStamp } from '@/lib/client/format';
 import { formatQuantity } from '@/lib/inventory/rules';
 import { inventoryItemHref } from '@/lib/inventory/types';
+import { openAgentChat, useAgentChatAvailable } from '@/lib/pyre-agent/open-chat';
 import type { PeopleNames } from '@/lib/sops/names';
 import { personName } from '@/lib/sops/names';
 import { inventoryPhase, orderInventoryChanges } from '@/lib/suggestions/inventory-order';
@@ -94,6 +95,7 @@ export function InventoryBatch({
   const [badText, setBadText] = useState<Set<string>>(new Set());
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  const canChat = useAgentChatAvailable();
   /** The optional reason, recorded on whatever is decided next. */
   const [note, setNote] = useState('');
 
@@ -318,6 +320,16 @@ export function InventoryBatch({
     }
   };
 
+  // The agent reads the saved copies, so edits made here are saved first.
+  const chat = async () => {
+    if (dirty.length > 0) await saveEdits();
+    const open = suggestions.filter((s) => s.status === 'pending');
+    openAgentChat({
+      suggestionIds: open.map((s) => s.id),
+      label: `Inventory update: ${parts.join(', ')}`,
+    });
+  };
+
   // Every row of one run reads from the same note, so one credit line covers them.
   const credit = suggestions
     .map((s) => drafts[s.id])
@@ -473,6 +485,17 @@ export function InventoryBatch({
             onClick={() => void saveEdits()}
           >
             Save edits for later
+          </button>
+        )}
+        {canChat && (
+          <button
+            type="button"
+            className={buttonClass}
+            disabled={busy}
+            title="Tell Pyre Agent what should change; it revises these rows"
+            onClick={() => void chat()}
+          >
+            Chat about this
           </button>
         )}
         {invalid.length > 0 && (

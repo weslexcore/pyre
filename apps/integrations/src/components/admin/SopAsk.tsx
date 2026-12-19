@@ -66,6 +66,13 @@ import {
   writeStored,
 } from '@/lib/pyre-agent/conversation';
 import {
+  announceSuggestionsChanged,
+  type ChatSeed,
+  onChatOpen,
+  peekSeed,
+  takeSeed,
+} from '@/lib/pyre-agent/open-chat';
+import {
   isLocalId,
   pausesQueue,
   type QueuedMessage,
@@ -75,6 +82,7 @@ import {
   type ActionView,
   isProposeTool,
   isSuggestTool,
+  PYRE_AGENT_HREF,
   proposalIdOf,
   suggestionIdOf,
   suggestionIdsIn,
@@ -114,6 +122,8 @@ interface Turn {
    * earlier session ended: it was handed everything above and carried on.
    */
   continued?: boolean;
+  /** The suggestion this question was sent about ("Chat about this"), as one line. */
+  about?: string;
 }
 
 interface AskSession {
@@ -387,6 +397,12 @@ export function SopAsk({
   /** The routine that opened the conversation on screen, if one did. */
   const [routine, setRoutine] = useState<RoutineRunOrigin | null>(null);
   const [routineRequestOpen, setRoutineRequestOpen] = useState(false);
+  /** The suggestion the next message is about ("Chat about this" on its card). */
+  const [about, setAbout] = useState<ChatSeed | null>(null);
+  const aboutRef = useRef<ChatSeed | null>(null);
+  aboutRef.current = about;
+  /** This conversation was sent a suggestion, so a turn in it may have revised one. */
+  const mayRevise = useRef(false);
   const session = useRef<AskSession | null>(null);
   /** The turn being streamed: its chat id, its session, and eve's turnId once known. */
   const running = useRef<{ localId: string; session: AskSession; turnId: string | null } | null>(
@@ -803,12 +819,20 @@ export function SopAsk({
       requestAnimationFrame(resizeComposer);
       stickToBottom.current = true;
 
+      // The suggestion goes with this message only; the conversation keeps it from there.
+      const sentAbout = aboutRef.current;
+      if (sentAbout) {
+        setAbout(null);
+        mayRevise.current = true;
+      }
+
       const id = `local-${nextId.current++}`;
       setTurns((prev) => [
         ...prev,
         {
           id,
           question: text,
+          ...(sentAbout ? { about: sentAbout.label } : {}),
           answer: '',
           live: '',
           trail: [],
@@ -824,6 +848,7 @@ export function SopAsk({
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             question: text,
+            ...(sentAbout ? { about: { suggestionIds: sentAbout.suggestionIds } } : {}),
             ...(prior
               ? {
                   session: {
@@ -876,6 +901,8 @@ export function SopAsk({
         const outcome = await streamAnswer(id, current);
         writeStored({ sessionId: current.id, conversationId, token: current.token });
         void refreshActions(conversationId);
+        // The cards on the page under the chat read their suggestions again.
+        if (mayRevise.current) announceSuggestionsChanged();
         if (pausesQueue(outcome)) setQueuePaused(outcome === 'stopped' ? 'stopped' : 'failed');
         return outcome;
       } catch (error) {
@@ -1078,8 +1105,10 @@ export function SopAsk({
     void ask(q);
   }, [ask, docked]);
 
-  const startNew = () => {
-    if (busy || !confirmLeavingQueue()) return;
+  const startNew = (): boolean => {
+    if (busy || !confirmLeavingQueue()) return false;
+    setAbout(null);
+    mayRevise.current = false;
     // The queue stays stored with the conversation it was typed in.
     setQueue([]);
     setQueuePaused(null);
@@ -1101,7 +1130,38 @@ export function SopAsk({
       resizeComposer();
       composerRef.current?.focus();
     });
+    return true;
   };
+
+  // "Chat about this" on a suggestion card (lib/pyre-agent/open-chat). In the
+  // dock it is its own new conversation, so the feedback doesn't land in the
+  // middle of whatever was open; on the full page the card is one this very
+  // conversation filed, so it is attached where the person already is.
+  // Nothing is sent: the suggestion waits over the composer for their words.
+  const startNewRef = useRef(startNew);
+  startNewRef.current = startNew;
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
+  const acceptSeed = useCallback((): boolean => {
+    // On the full page the dock's chat (kept only while it finishes an
+    // answer) leaves the seed for the page's.
+    if (docked && window.location.pathname === PYRE_AGENT_HREF) return false;
+    const seed = takeSeed();
+    if (!seed) return false;
+    if (docked) {
+      if (busyRef.current) {
+        setNotice(
+          'Pyre Agent is still writing an answer. Press “Chat about this” again once it has finished.'
+        );
+        return true;
+      }
+      if (!startNewRef.current()) return true;
+    }
+    setAbout(seed);
+    requestAnimationFrame(() => composerRef.current?.focus());
+    return true;
+  }, [docked]);
+  useEffect(() => onChatOpen(() => void acceptSeed()), [acceptSeed]);
 
   /**
    * Show a conversation from the history and, when its last question is
@@ -1295,13 +1355,15 @@ export function SopAsk({
   useEffect(() => {
     if (restored.current) return;
     restored.current = true;
+    // Opened about a suggestion: that is the conversation, not the last one.
+    if (peekSeed() && acceptSeed()) return;
     const params = new URLSearchParams(docked ? '' : initialSearch.current);
     if (params.get('q')?.trim()) return;
     const stored = readStored();
     const sessionId =
       params.get(CONVERSATION_PARAM)?.trim() || stored?.conversationId || stored?.sessionId;
     if (sessionId) void loadConversation(sessionId, { stored, quiet: true });
-  }, [loadConversation, docked]);
+  }, [loadConversation, docked, acceptSeed]);
 
   const historyPanel = (
     <AskHistory
@@ -1467,9 +1529,19 @@ export function SopAsk({
                           </button>
                         </div>
                       ) : (
-                        <p className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-sm border border-[var(--pyre-gold)]/40 bg-[var(--pyre-gold)]/10 px-4 py-2 text-sm text-[var(--pyre-creme)]">
-                          {turn.question}
-                        </p>
+                        <>
+                          {turn.about && (
+                            <p className="mb-1 max-w-[85%] truncate font-mono text-[10px] text-white/50">
+                              <span className="uppercase tracking-wide text-[var(--pyre-gold)]/80">
+                                About
+                              </span>{' '}
+                              {turn.about}
+                            </p>
+                          )}
+                          <p className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-sm border border-[var(--pyre-gold)]/40 bg-[var(--pyre-gold)]/10 px-4 py-2 text-sm text-[var(--pyre-creme)]">
+                            {turn.question}
+                          </p>
+                        </>
                       )}
                       {(turn.steers ?? []).map((steer, i) => (
                         <div
@@ -1679,6 +1751,22 @@ export function SopAsk({
                 </ol>
               </section>
             )}
+            {about && (
+              <div className="mb-2 flex items-center gap-2 rounded border border-[var(--pyre-gold)]/30 bg-[var(--pyre-gold)]/10 px-2.5 py-1.5">
+                <span className="shrink-0 font-mono text-[10px] uppercase tracking-wide text-[var(--pyre-gold)]">
+                  About
+                </span>
+                <span className="min-w-0 flex-1 truncate text-xs text-white/80">{about.label}</span>
+                <button
+                  type="button"
+                  className="shrink-0 font-mono text-[10px] uppercase tracking-wide text-white/40 hover:text-white"
+                  aria-label="Remove the suggestion from this message"
+                  onClick={() => setAbout(null)}
+                >
+                  Remove
+                </button>
+              </div>
+            )}
             <label htmlFor={docked ? 'ask-question-dock' : 'ask-question'} className="sr-only">
               Your question
             </label>
@@ -1689,13 +1777,15 @@ export function SopAsk({
                 className="max-h-40 min-h-[1.5rem] flex-1 resize-none bg-transparent text-sm leading-6 text-[var(--pyre-creme)] placeholder-white/30 focus:outline-none"
                 rows={1}
                 placeholder={
-                  busy
-                    ? 'Queue a follow-up…'
-                    : turns.length > 0
-                      ? 'Ask a follow-up…'
-                      : hasBoards
-                        ? 'Ask about the sauna, your shifts, or our goals…'
-                        : 'Ask anything about how we run the sauna…'
+                  about
+                    ? 'What should change, or what do you want to know?'
+                    : busy
+                      ? 'Queue a follow-up…'
+                      : turns.length > 0
+                        ? 'Ask a follow-up…'
+                        : hasBoards
+                          ? 'Ask about the sauna, your shifts, or our goals…'
+                          : 'Ask anything about how we run the sauna…'
                 }
                 value={question}
                 maxLength={MAX_QUESTION_LENGTH}

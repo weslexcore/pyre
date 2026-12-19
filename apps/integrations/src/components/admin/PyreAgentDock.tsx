@@ -15,8 +15,15 @@
 // /admin/ask the page is the chat, so the dock steps aside there: it hides,
 // and once idle it lets its copy go, so coming back out mounts a fresh one
 // that opens whatever conversation the full page left open.
+//
+// A page can also open the window itself, about something on it ("Chat about
+// this" on a suggestion card, lib/pyre-agent/open-chat): the window opens
+// beside the page and the chat inside starts a new conversation with that
+// attached. The dock being mounted is what tells those buttons there is a
+// chat to open.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { onChatOpen, registerChatHost } from '@/lib/pyre-agent/open-chat';
 import { SopAsk } from './SopAsk';
 
 /** Whether the window was open, so a reload of the same tab keeps it open. */
@@ -76,6 +83,17 @@ export function PyreAgentDock({ isAdmin = false, hasBoards = false }: Props) {
       setMounted(true);
     }
   }, []);
+
+  // Tell the pages there is a chat here, and open when one asks. On the full
+  // page the chat there takes it instead.
+  useEffect(() => registerChatHost(), []);
+  useEffect(
+    () =>
+      onChatOpen(() => {
+        if (window.location.pathname !== ASK_PATH) setOpen(true);
+      }),
+    [setOpen]
+  );
 
   // Each ClientRouter navigation. `document` outlives the swap, so this
   // listener is registered once for the life of the island. On a phone the

@@ -1,0 +1,100 @@
+// Bringing something from a page into a chat with Pyre Agent: "Chat about
+// this" on a suggestion card opens the chat window on a new conversation with
+// that suggestion attached, so the person can say what should change without
+// leaving the page the card is on.
+//
+// The page and the chat are separate islands, so they meet here. The card
+// leaves a seed and announces it; the dock (PyreAgentDock) opens its window,
+// and the chat inside (SopAsk) takes the seed — at once when it is already
+// mounted, or as it mounts, which is why the seed waits rather than riding on
+// the event. Whether there is a chat to open at all is the dock's to say: it
+// is only rendered for people who hold the Pyre Agent page.
+//
+// The other direction is the same idea: when the agent has finished a turn in
+// a conversation about a suggestion it may have revised it, and the lists
+// that draw that suggestion re-read it.
+//
+// State sits on window, not in the module: islands are bundled apart, and a
+// copy of this module each would never see the other's seed. Client-only.
+
+import { useSyncExternalStore } from 'react';
+
+/** What a chat is opened about. */
+export interface ChatSeed {
+  suggestionIds: string[];
+  /** One line naming it, shown over the composer ("New task: Replace the filter"). */
+  label: string;
+}
+
+const OPEN_EVENT = 'pyre-agent:open';
+const HOST_EVENT = 'pyre-agent:host';
+const CHANGED_EVENT = 'pyre:suggestions-changed';
+
+interface Shared {
+  seed: ChatSeed | null;
+  hosts: number;
+}
+
+function shared(): Shared {
+  const holder = window as unknown as { __pyreAgentChat?: Shared };
+  holder.__pyreAgentChat ??= { seed: null, hosts: 0 };
+  return holder.__pyreAgentChat;
+}
+
+/** The dock says it is here (and, on unmount, that it has gone). */
+export function registerChatHost(): () => void {
+  shared().hosts += 1;
+  window.dispatchEvent(new Event(HOST_EVENT));
+  return () => {
+    shared().hosts -= 1;
+    window.dispatchEvent(new Event(HOST_EVENT));
+  };
+}
+
+function subscribeHosts(onChange: () => void): () => void {
+  window.addEventListener(HOST_EVENT, onChange);
+  return () => window.removeEventListener(HOST_EVENT, onChange);
+}
+
+/** Whether this person has a Pyre Agent chat to open. False on the server and until the dock mounts. */
+export function useAgentChatAvailable(): boolean {
+  return useSyncExternalStore(
+    subscribeHosts,
+    () => shared().hosts > 0,
+    () => false
+  );
+}
+
+/** Open the chat window on a new conversation about this. */
+export function openAgentChat(seed: ChatSeed): void {
+  shared().seed = seed;
+  window.dispatchEvent(new Event(OPEN_EVENT));
+}
+
+/** A seed nobody has taken yet, left in place. */
+export function peekSeed(): ChatSeed | null {
+  return shared().seed;
+}
+
+/** The waiting seed, taken: the chat that calls this owns it. */
+export function takeSeed(): ChatSeed | null {
+  const state = shared();
+  const seed = state.seed;
+  state.seed = null;
+  return seed;
+}
+
+export function onChatOpen(listener: () => void): () => void {
+  window.addEventListener(OPEN_EVENT, listener);
+  return () => window.removeEventListener(OPEN_EVENT, listener);
+}
+
+/** The agent may have revised suggestions: whoever draws them should read them again. */
+export function announceSuggestionsChanged(): void {
+  window.dispatchEvent(new Event(CHANGED_EVENT));
+}
+
+export function onSuggestionsChanged(listener: () => void): () => void {
+  window.addEventListener(CHANGED_EVENT, listener);
+  return () => window.removeEventListener(CHANGED_EVENT, listener);
+}

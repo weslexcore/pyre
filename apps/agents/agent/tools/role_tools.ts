@@ -80,7 +80,13 @@ import {
 } from '../lib/knowledge/schedule-edits';
 import { KNOWLEDGE_SOURCES, searchKnowledge } from '../lib/knowledge/search';
 import { readSop, sopTableOfContents } from '../lib/knowledge/sops';
-import { getMessages, readMessage, suggest, suggestInventory } from '../lib/knowledge/suggest';
+import {
+  getMessages,
+  readMessage,
+  reviseSuggestion,
+  suggest,
+  suggestInventory,
+} from '../lib/knowledge/suggest';
 import {
   type FetchedPage,
   readWebPage,
@@ -524,10 +530,27 @@ export default defineDynamic({
             mine: z.boolean().optional().describe('Only ones the asker asked for, decided, or edited.'),
             query: z.string().max(100).optional().describe('Words to find in the suggestion.'),
             id: z.string().max(40).optional().describe('One suggestion in full, by id.'),
+            full: z
+              .boolean()
+              .optional()
+              .describe('With id: its details whole — text uncut, lists entire, ids kept. Read it this way before revise_suggestion.'),
             limit: z.number().int().min(1).max(100).optional().describe('Max suggestions (default 25).'),
           }),
           execute(input, ctx) {
             return readArea(scopeOf(ctx), 'suggestions', input, ctx.abortSignal);
+          },
+        }),
+        revise_suggestion: defineTool({
+          description:
+            'Change a suggestion that is waiting for a decision, on the person\'s feedback ("make it due Friday", "shorter title", "leave out the second step"). Read it first with get_suggestions (id, full: true); then pass, in changes, each top-level field of its details that should change, with that field\'s whole new value in the same shape — a field you leave out stays exactly as it is, and a field you send replaces the stored one entirely (send the whole list or object, not just the part that differs). It is saved as the person\'s own edit of the card: the card shows the new version, the original can be restored there, and nothing is applied until they approve it. Only for a pending suggestion this person decides. Names stand in for email addresses in what you read, so a field that holds people cannot be revised here: tell them to change it on the card. Never use it to change something they did not ask for.',
+          inputSchema: z.object({
+            id: z.string().uuid().describe('The suggestion id.'),
+            changes: z
+              .record(z.string(), z.unknown())
+              .describe('Top-level fields of the suggestion\'s details to replace, each with its whole new value.'),
+          }),
+          execute(input, ctx) {
+            return reviseSuggestion(scopeOf(ctx), ctx.session?.id ?? null, input);
           },
         }),
         get_schedule_lint: defineTool({
