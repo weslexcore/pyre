@@ -52,6 +52,7 @@ import { appOrigin } from '@/lib/origins';
 import { loadDutyCatalog } from '@/lib/schedule/duties';
 import { getConfirmedHorizonDays } from '@/lib/schedule/settings';
 import { formatWindowLabel } from '@/lib/schedule/sub';
+import { greetingName } from '@/lib/staff/name';
 
 /** ET hour from which Monday's roundup may go out. */
 const SEND_HOUR = 7;
@@ -330,7 +331,7 @@ export async function runWeeklyShiftEmails(ctx: CronJobContext): Promise<WeeklyS
         to: email,
         template: 'weekly-shifts',
         props: {
-          firstName: person.display_name,
+          firstName: greetingName(person),
           weekLabel,
           shifts: shiftItems,
           ...(dutyItems.length > 0 && { offShiftDuties: dutyItems }),

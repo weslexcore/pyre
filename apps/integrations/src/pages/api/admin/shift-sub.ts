@@ -35,6 +35,7 @@ import {
   listAdminRecipients,
 } from '@/lib/schedule/sub';
 import { createSubClaimToken } from '@/lib/schedule/sub-token';
+import { greetingName } from '@/lib/staff/name';
 
 export const prerender = false;
 
@@ -207,7 +208,7 @@ export const POST: APIRoute = async ({ cookies, request }) => {
         template: 'sub-open-notice',
         props: {
           ...shared,
-          firstName: person.display_name,
+          firstName: greetingName(person),
           requesterName: self.display_name,
           emergency,
           claimUrl: `${origin}/api/schedule/sub-claim?token=${encodeURIComponent(token)}`,

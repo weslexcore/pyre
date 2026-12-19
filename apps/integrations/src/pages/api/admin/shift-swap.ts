@@ -29,6 +29,7 @@ import { selfStaff } from '@/lib/schedule/self-staff';
 import { getScheduleSettings } from '@/lib/schedule/settings';
 import { formatDateLabel, formatWindowLabel } from '@/lib/schedule/sub';
 import { acceptSwapOffer, loadSwapCandidates } from '@/lib/schedule/swap';
+import { greetingName } from '@/lib/staff/name';
 
 export const prerender = false;
 
@@ -133,10 +134,10 @@ export const POST: APIRoute = async ({ cookies, request }) => {
   const actor = actorFromGate(gate);
   const { data: requesterRow } = await db
     .from('staff')
-    .select('id, display_name, email')
+    .select('*')
     .eq('id', sub.requester_staff_id)
     .maybeSingle();
-  const requester = requesterRow as Pick<StaffRow, 'id' | 'display_name' | 'email'> | null;
+  const requester = requesterRow as StaffRow | null;
   const requesterName = requester?.display_name ?? 'Unknown staff';
 
   await logScheduleChange(db, {
@@ -168,7 +169,7 @@ export const POST: APIRoute = async ({ cookies, request }) => {
         to: requester.email,
         template: 'sub-swap-offer-notice',
         props: {
-          firstName: requesterName,
+          firstName: greetingName(requester),
           offererName: self.display_name,
           shiftLabel: shift.label,
           dateLabel: formatDateLabel(shift.shift_date),

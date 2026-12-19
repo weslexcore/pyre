@@ -1,19 +1,36 @@
 ---
-// Your account: your profile photo (or initials badge colour), and your
+// Your account: your name and login email, your profile photo (or initials
+// badge colour), and your
 // sign-in methods: a password and passkeys, so someone who cannot reach
 // their inbox can still sign in. Open to anyone with dashboard access (see
 // ACCOUNT_HREF in adminTools); /api/auth/account/* acts only on the session's
 // own user.
+import { AccountProfile } from '@/components/admin/AccountProfile';
 import { AccountSecurity } from '@/components/admin/AccountSecurity';
 import { ProfilePhoto } from '@/components/admin/ProfilePhoto';
 import AdminLayout from '@/layouts/AdminLayout.astro';
 import { listStaff } from '@/lib/auth/access';
+import { namePartsOf } from '@/lib/staff/name';
 
 const email = (Astro.locals.adminUser?.email ?? '').toLowerCase();
-const name = (await listStaff())?.find((row) => row.email === email)?.display_name ?? email;
+const self = (await listStaff())?.find((row) => row.email === email);
+const name = self?.display_name ?? email;
+const parts = self ? namePartsOf(self) : null;
 ---
 
-<AdminLayout title="Your account" subtitle="Your photo, and ways to sign in besides the emailed link">
+<AdminLayout title="Your account" subtitle="Your name, email and photo, and ways to sign in besides the emailed link">
+  {
+    parts && (
+      <div class="mb-6 max-w-xl">
+        <AccountProfile
+          client:load
+          email={email}
+          firstName={parts.first}
+          lastName={parts.last}
+        />
+      </div>
+    )
+  }
   {/* client:only: it reads the page's staff directory, which the server never sees. */}
   <div class="mb-6 max-w-xl">
     <ProfilePhoto client:only="react" email={email} name={name} />

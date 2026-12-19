@@ -1,6 +1,9 @@
 // People management for /admin/users: list, add, edit, and remove `staff`
 // rows — one row per person, covering both dashboard access (is_admin, pages)
-// and the scheduling roster (display_name, is_founder, active), plus pay rate.
+// and the scheduling roster (name, is_founder, active), plus pay rate. Names
+// are written as first_name and last_name; the database composes display_name.
+// Changing an email moves the person's records to it (the
+// staff_email_carry_records trigger).
 // Gated on the People page grant on every method (whoever holds it sets
 // everyone's access, admin included), CSRF-guarded on mutations. Scheduling
 // preferences (target hours, shifts per week) are set from the Availability
@@ -29,6 +32,7 @@ import { boardGrantKey, boardSlugFromGrant, isBoardGrantKey } from '@/lib/boards
 import { getDb, redactCalendarToken, type StaffRow, type StaffStipendRow } from '@/lib/db';
 import { dbError, gateMutation, json, sessionEmail } from '@/lib/http/route';
 import { findMemberByEmail } from '@/lib/momence/host-api';
+import { joinName, parseName } from '@/lib/staff/name';
 
 export const prerender = false;
 
@@ -120,20 +124,21 @@ function isLastPeopleHolder(rows: StaffRow[], row: StaffRow): boolean {
  */
 async function lookupMember(
   email: string
-): Promise<{ matched: boolean; displayName: string | null; memberId: number | null }> {
+): Promise<{ matched: boolean; firstName: string; lastName: string; memberId: number | null }> {
   try {
     const member = await findMemberByEmail(email);
     if (member) {
       return {
         matched: true,
-        displayName: `${member.firstName ?? ''} ${member.lastName ?? ''}`.trim() || null,
+        firstName: member.firstName ?? '',
+        lastName: member.lastName ?? '',
         memberId: member.id,
       };
     }
   } catch (e) {
     console.warn('[users] Momence lookup failed:', e instanceof Error ? e.message : e);
   }
-  return { matched: false, displayName: null, memberId: null };
+  return { matched: false, firstName: '', lastName: '', memberId: null };
 }
 
 export const GET: APIRoute = async ({ cookies }) => {
@@ -213,17 +218,19 @@ export const POST: APIRoute = async ({ cookies, request }) => {
     return json({ error: 'Dashboard access needs a login email' }, 400);
   }
 
-  let displayName = String(body.displayName ?? '').trim();
-  if (displayName.length > 60) return json({ error: 'Name must be 60 characters or fewer' }, 400);
-
   const member = email
     ? await lookupMember(email)
-    : { matched: false, displayName: null, memberId: null };
+    : { matched: false, firstName: '', lastName: '', memberId: null };
 
   // Fall back to the Momence member name, then the email's local part, so
   // every row has something to show on the schedule board.
-  if (!displayName) displayName = member.displayName ?? (email ? email.split('@')[0] : '');
-  if (!displayName) return json({ error: 'Name or email is required' }, 400);
+  const typed = joinName(String(body.firstName ?? ''), String(body.lastName ?? ''));
+  if (!typed && !email) return json({ error: 'Name or email is required' }, 400);
+  let name = typed
+    ? parseName(body.firstName, body.lastName)
+    : parseName(member.firstName, member.lastName);
+  if (!name.ok && !typed && email) name = parseName(email.split('@')[0].slice(0, 60), '');
+  if (!name.ok) return json({ error: name.error }, 400);
 
   // Founders draw no wage, so they default to 0 (the DB default of 20 only
   // fits everyone else) — an explicit payRate from the form wins either way.
@@ -238,7 +245,9 @@ export const POST: APIRoute = async ({ cookies, request }) => {
     .from('staff')
     .insert({
       pay_rate: payRate,
-      display_name: displayName,
+      first_name: name.first,
+      last_name: name.last,
+      display_name: joinName(name.first, name.last),
       email,
       is_admin: isAdmin,
       pages,
@@ -287,7 +296,8 @@ export const PATCH: APIRoute = async ({ cookies, request }) => {
       StaffRow,
       | 'is_admin'
       | 'pages'
-      | 'display_name'
+      | 'first_name'
+      | 'last_name'
       | 'email'
       | 'is_founder'
       | 'is_shift_lead'
@@ -323,12 +333,13 @@ export const PATCH: APIRoute = async ({ cookies, request }) => {
     fields.pages = pages;
   }
 
-  if (body.displayName !== undefined) {
-    const displayName = String(body.displayName ?? '').trim();
-    if (!displayName || displayName.length > 60) {
-      return json({ error: 'Name must be 1-60 characters' }, 400);
-    }
-    fields.display_name = displayName;
+  let displayName: string | undefined;
+  if (body.firstName !== undefined || body.lastName !== undefined) {
+    const name = parseName(body.firstName ?? row.first_name, body.lastName ?? row.last_name);
+    if (!name.ok) return json({ error: name.error }, 400);
+    fields.first_name = name.first;
+    fields.last_name = name.last;
+    displayName = joinName(name.first, name.last);
   }
 
   if (body.email !== undefined) {
@@ -380,10 +391,10 @@ export const PATCH: APIRoute = async ({ cookies, request }) => {
   if (row.user_id && fields.email === null) {
     const removed = await removeAuthUser(db, row.user_id);
     if (removed.ok) fields.user_id = null;
-  } else if (row.user_id && (fields.email !== undefined || fields.display_name !== undefined)) {
+  } else if (row.user_id && (fields.email !== undefined || displayName !== undefined)) {
     await syncAuthUser(db, row.user_id, {
       email: fields.email ?? undefined,
-      displayName: fields.display_name,
+      displayName,
     });
   }
 

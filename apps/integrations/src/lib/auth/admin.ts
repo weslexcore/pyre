@@ -6,7 +6,7 @@
 import type { AstroCookies } from 'astro';
 import { canViewPage, hasScheduleManage } from '@/components/admin/adminTools';
 import { json } from '@/lib/http/json';
-import { type DashboardAccess, getAccess } from './access';
+import { type DashboardAccess, getSessionAccess } from './access';
 import { validateSession } from './session';
 import type { SessionUser } from './types';
 
@@ -33,7 +33,7 @@ export async function requireAccess(
     return json({ error: 'Not authenticated' }, 401);
   }
 
-  const access = session.user.email ? await getAccess(session.user.email) : null;
+  const { access, email } = await getSessionAccess(session.user);
   if (!access || !isAllowed(access)) {
     return json(
       {
@@ -44,7 +44,7 @@ export async function requireAccess(
     );
   }
 
-  return { user: session.user, access, accessToken, expiresAt: session.expiresAt };
+  return { user: { ...session.user, email }, access, accessToken, expiresAt: session.expiresAt };
 }
 
 /**
