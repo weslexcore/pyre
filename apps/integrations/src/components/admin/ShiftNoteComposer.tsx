@@ -30,6 +30,7 @@ import {
 import { ComposerField, composerToolClass } from '@/components/admin/ComposerField';
 import { confirmAction } from '@/components/admin/ConfirmDialog';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
+import { IconTip } from '@/components/admin/IconTip';
 import { compactInputClass, microLabelClass } from '@/components/admin/ui';
 import type { ClassificationView } from '@/lib/classify/view';
 import { readError } from '@/lib/client/api';
@@ -480,17 +481,18 @@ export function ShiftNoteComposer({
                 </label>
               </div>
             }
-            <button
-              type="button"
-              aria-label="Add photos / video"
-              aria-expanded={filesOpen}
-              title={`Add photos or video (up to ${MAX_ATTACHMENTS_PER_NOTE})`}
-              className={composerToolClass()}
-              disabled={staged.length >= MAX_ATTACHMENTS_PER_NOTE}
-              onClick={() => setFilesOpen(!filesOpen)}
-            >
-              <PaperclipIcon />
-            </button>
+            <IconTip label={`Add photos or video (up to ${MAX_ATTACHMENTS_PER_NOTE})`}>
+              <button
+                type="button"
+                aria-label="Add photos / video"
+                aria-expanded={filesOpen}
+                className={composerToolClass()}
+                disabled={staged.length >= MAX_ATTACHMENTS_PER_NOTE}
+                onClick={() => setFilesOpen(!filesOpen)}
+              >
+                <PaperclipIcon />
+              </button>
+            </IconTip>
           </div>
         }
         end={
@@ -500,20 +502,23 @@ export function ShiftNoteComposer({
                 {waitingUploads ? 'Waiting for uploads…' : 'Only admins can see this'}
               </span>
             )}
-            <button
-              type="button"
-              aria-pressed={adminOnly}
-              aria-label="Only admins can see this"
-              title={
+            <IconTip
+              label={
                 adminOnly
                   ? 'Only admins will see this note. Click to share it with everyone'
                   : 'Make this note admins only'
               }
-              className={composerToolClass(adminOnly)}
-              onClick={() => setAdminOnly(!adminOnly)}
             >
-              {adminOnly ? <LockIcon /> : <UnlockIcon />}
-            </button>
+              <button
+                type="button"
+                aria-pressed={adminOnly}
+                aria-label="Only admins can see this"
+                className={composerToolClass(adminOnly)}
+                onClick={() => setAdminOnly(!adminOnly)}
+              >
+                {adminOnly ? <LockIcon /> : <UnlockIcon />}
+              </button>
+            </IconTip>
           </>
         }
         send={{
@@ -559,14 +564,16 @@ export function ShiftNoteComposer({
                     </button>
                   </>
                 )}
-                <button
-                  type="button"
-                  className="text-white/40 hover:text-[var(--pyre-red)]"
-                  aria-label={`Remove ${entry.file.name}`}
-                  onClick={() => removeStaged(entry)}
-                >
-                  ✕
-                </button>
+                <IconTip label="Remove">
+                  <button
+                    type="button"
+                    className="text-white/40 hover:text-[var(--pyre-red)]"
+                    aria-label={`Remove ${entry.file.name}`}
+                    onClick={() => removeStaged(entry)}
+                  >
+                    ✕
+                  </button>
+                </IconTip>
               </li>
             ))}
           </ul>

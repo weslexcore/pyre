@@ -3,7 +3,10 @@
 // pages). Callers decide which tabs a viewer sees; this only draws them.
 // `pill` rounds them fully (the boards views); `class` replaces the bottom
 // margin for a caller that lays the row out itself. A tab with an `icon`
-// shows only the icon; its label becomes the link's name and tooltip.
+// shows only the icon; its label becomes the link's name and the tip shown on
+// hover or keyboard focus (IconTip's look, in plain CSS: this row has no React).
+import { tipClass } from './ui';
+
 type TabIcon = 'gear' | 'chart' | 'history' | 'find';
 interface Props {
   tabs: { href: string; label: string; icon?: TabIcon }[];
@@ -30,26 +33,33 @@ const iconPaths: Record<TabIcon, string> = {
         href={tab.href}
         data-astro-prefetch
         aria-label={tab.icon ? tab.label : undefined}
-        title={tab.icon ? tab.label : undefined}
-        class={`${tab.icon ? 'inline-flex items-center px-2' : 'px-3'} py-1.5 ${pill ? 'rounded-full' : 'rounded'} border text-xs font-mono uppercase tracking-wide transition-colors ${
+        class={`${tab.icon ? 'group/tip relative inline-flex items-center px-2' : 'px-3'} py-1.5 ${pill ? 'rounded-full' : 'rounded'} border text-xs font-mono uppercase tracking-wide transition-colors ${
           current === tab.href
             ? 'border-[var(--pyre-red)] bg-[var(--pyre-red)]/15 text-[var(--pyre-creme)]'
             : 'border-white/10 bg-white/5 text-white/50 hover:border-white/30 hover:text-white'
         }`}
       >
         {tab.icon ? (
-          <svg
-            class="h-4 w-4"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.8"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <path d={iconPaths[tab.icon]} />
-          </svg>
+          <>
+            <svg
+              class="h-4 w-4"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d={iconPaths[tab.icon]} />
+            </svg>
+            <span
+              aria-hidden="true"
+              class={`pointer-events-none absolute top-full left-1/2 z-30 mt-1.5 hidden -translate-x-1/2 whitespace-nowrap font-sans normal-case tracking-normal group-hover/tip:block group-focus-visible/tip:block ${tipClass}`}
+            >
+              {tab.label}
+            </span>
+          </>
         ) : (
           tab.label
         )}

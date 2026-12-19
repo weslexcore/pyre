@@ -32,6 +32,7 @@ import {
   normalizeDutyDays,
 } from '@pyre/schedule-core';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
+import { IconTip } from '@/components/admin/IconTip';
 import { formButtonClass } from '@/components/admin/ui';
 import { sendJson } from '@/lib/client/api';
 import { invalidateJson, useCachedJson } from '@/lib/client/cachedJson';
@@ -676,18 +677,19 @@ function SortableDuty({
     isDragging,
   } = useSortable({ id: `duty:${duty.key}`, disabled: !draggable || locked });
   const handle = draggable ? (
-    <button
-      ref={setActivatorNodeRef}
-      type="button"
-      className={handleClass}
-      disabled={locked}
-      aria-label={`Move ${duty.label}`}
-      title="Drag to reorder, or into another section"
-      {...attributes}
-      {...listeners}
-    >
-      <Grip />
-    </button>
+    <IconTip label="Drag to reorder, or into another section">
+      <button
+        ref={setActivatorNodeRef}
+        type="button"
+        className={handleClass}
+        disabled={locked}
+        aria-label={`Move ${duty.label}`}
+        {...attributes}
+        {...listeners}
+      >
+        <Grip />
+      </button>
+    </IconTip>
   ) : null;
   return (
     <li

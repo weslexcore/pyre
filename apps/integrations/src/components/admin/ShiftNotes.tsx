@@ -61,6 +61,7 @@ import { readStoredSignals, type SignalType } from '@pyre/signals-core';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { confirmAction } from '@/components/admin/ConfirmDialog';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
+import { IconTip } from '@/components/admin/IconTip';
 import {
   compactInputClass,
   compactSelectClass,
@@ -1385,103 +1386,115 @@ export function ShiftNotes() {
                         comments, or SOP edits from it for review. It sits
                         with the note's other actions rather than the chips. */}
                       {viewer.isAdmin && (
-                        <button
-                          type="button"
-                          className={`${buttonClass} flex items-center px-2`}
-                          disabled={
-                            signals.rerunning === note.id ||
-                            suggestions.runs[note.id]?.status === 'queued' ||
-                            suggestions.runs[note.id]?.status === 'running'
-                          }
-                          aria-label={
-                            canSuggest
-                              ? 'Read this note and suggest tasks'
-                              : signals.classifications[note.id]
-                                ? 'Reclassify note'
-                                : 'Classify note'
-                          }
-                          title={
+                        <IconTip
+                          label={
                             canSuggest
                               ? 'Read this note for anything actionable, mark it To do or Resolved unless an admin has set its status, and have the agent suggest tasks or SOP edits for you to review'
                               : 'Read this note for anything actionable and, unless an admin has set its status, mark it To do or Resolved'
                           }
-                          onClick={() =>
-                            void signals.rerun(note.id, canSuggest ? { suggest: true } : undefined)
-                          }
                         >
-                          {/* Pulses while a read is under way. */}
-                          <SparkleIcon
-                            className={
+                          <button
+                            type="button"
+                            className={`${buttonClass} flex items-center px-2`}
+                            disabled={
                               signals.rerunning === note.id ||
-                              signals.classifications[note.id]?.state === 'pending'
-                                ? 'animate-pulse'
-                                : undefined
+                              suggestions.runs[note.id]?.status === 'queued' ||
+                              suggestions.runs[note.id]?.status === 'running'
                             }
-                          />
-                        </button>
+                            aria-label={
+                              canSuggest
+                                ? 'Read this note and suggest tasks'
+                                : signals.classifications[note.id]
+                                  ? 'Reclassify note'
+                                  : 'Classify note'
+                            }
+                            onClick={() =>
+                              void signals.rerun(
+                                note.id,
+                                canSuggest ? { suggest: true } : undefined
+                              )
+                            }
+                          >
+                            {/* Pulses while a read is under way. */}
+                            <SparkleIcon
+                              className={
+                                signals.rerunning === note.id ||
+                                signals.classifications[note.id]?.state === 'pending'
+                                  ? 'animate-pulse'
+                                  : undefined
+                              }
+                            />
+                          </button>
+                        </IconTip>
                       )}
                       {canSetStatus(viewer) && (
                         // An icon button whose click opens the browser's own
                         // picker: the select lies invisibly over the icon.
-                        <span
-                          className={`${iconButtonClass} relative focus-within:border-white/30 focus-within:text-white`}
-                          title={`Status: ${statusLabel(note.status)}. Click to change it`}
-                        >
-                          <StatusIcon status={note.status} />
-                          <select
-                            className="absolute inset-0 h-full w-full cursor-pointer opacity-0 [&>option]:bg-[var(--pyre-black)]"
-                            aria-label="Status"
-                            value={note.status}
-                            onChange={(e) =>
-                              void setStatus(note, e.target.value as ShiftNoteStatus)
-                            }
+                        <IconTip label={`Status: ${statusLabel(note.status)}. Click to change it`}>
+                          <span
+                            className={`${iconButtonClass} relative focus-within:border-white/30 focus-within:text-white`}
                           >
-                            {SHIFT_NOTE_STATUSES.map((status) => (
-                              <option key={status} value={status}>
-                                {statusLabel(status)}
-                              </option>
-                            ))}
-                          </select>
-                        </span>
+                            <StatusIcon status={note.status} />
+                            <select
+                              className="absolute inset-0 h-full w-full cursor-pointer opacity-0 [&>option]:bg-[var(--pyre-black)]"
+                              aria-label="Status"
+                              value={note.status}
+                              onChange={(e) =>
+                                void setStatus(note, e.target.value as ShiftNoteStatus)
+                              }
+                            >
+                              {SHIFT_NOTE_STATUSES.map((status) => (
+                                <option key={status} value={status}>
+                                  {statusLabel(status)}
+                                </option>
+                              ))}
+                            </select>
+                          </span>
+                        </IconTip>
                       )}
-                      <button
-                        type="button"
-                        className={`${iconButtonClass} ${
-                          note.admin_only
-                            ? '!border-[var(--pyre-gold)]/60 !text-[var(--pyre-gold)]'
-                            : ''
-                        }`}
-                        aria-label={note.admin_only ? 'Share with everyone' : 'Make admins only'}
-                        title={
+                      <IconTip
+                        label={
                           note.admin_only
                             ? 'Admins only. Share with everyone: let everyone with Shift Notes see this note'
                             : "Shared. Make admins only: keep this note to the admins and the note's author"
                         }
-                        onClick={() => void setAdminOnly(note, !note.admin_only)}
                       >
-                        {note.admin_only ? <LockIcon /> : <UnlockIcon />}
-                      </button>
-                      <button
-                        type="button"
-                        className={iconButtonClass}
-                        title="Edit"
-                        aria-label="Edit note"
-                        onClick={() => {
-                          setEditId(note.id);
-                          setEditBody(note.body);
-                        }}
-                      >
-                        <EditIcon />
-                      </button>
-                      <button
-                        type="button"
-                        className={`${iconButtonClass} hover:!border-[var(--pyre-red)]/60 hover:!text-[var(--pyre-red)]`}
-                        title="Delete"
-                        aria-label="Delete note"
-                        onClick={() => void deleteNote(note)}
-                      >
-                        <TrashIcon />
-                      </button>
+                        <button
+                          type="button"
+                          className={`${iconButtonClass} ${
+                            note.admin_only
+                              ? '!border-[var(--pyre-gold)]/60 !text-[var(--pyre-gold)]'
+                              : ''
+                          }`}
+                          aria-label={note.admin_only ? 'Share with everyone' : 'Make admins only'}
+                          onClick={() => void setAdminOnly(note, !note.admin_only)}
+                        >
+                          {note.admin_only ? <LockIcon /> : <UnlockIcon />}
+                        </button>
+                      </IconTip>
+                      <IconTip label="Edit">
+                        <button
+                          type="button"
+                          className={iconButtonClass}
+                          aria-label="Edit note"
+                          onClick={() => {
+                            setEditId(note.id);
+                            setEditBody(note.body);
+                          }}
+                        >
+                          <EditIcon />
+                        </button>
+                      </IconTip>
+                      <IconTip label="Delete">
+                        <button
+                          type="button"
+                          className={`${iconButtonClass} hover:!border-[var(--pyre-red)]/60 hover:!text-[var(--pyre-red)]`}
+                          aria-label="Delete note"
+                          onClick={() => void deleteNote(note)}
+                        >
+                          <TrashIcon />
+                        </button>
+                      </IconTip>
                     </span>
                   )}
                 </div>
@@ -1588,14 +1601,16 @@ export function ShiftNotes() {
                               download
                             </a>
                             {canTouch(note) && (
-                              <button
-                                type="button"
-                                className="hover:text-[var(--pyre-red)]"
-                                aria-label={`Remove ${attachment.file_name}`}
-                                onClick={() => void removeAttachment(attachment)}
-                              >
-                                ✕
-                              </button>
+                              <IconTip label="Remove">
+                                <button
+                                  type="button"
+                                  className="hover:text-[var(--pyre-red)]"
+                                  aria-label={`Remove ${attachment.file_name}`}
+                                  onClick={() => void removeAttachment(attachment)}
+                                >
+                                  ✕
+                                </button>
+                              </IconTip>
                             )}
                           </div>
                         </li>
@@ -1612,23 +1627,22 @@ export function ShiftNotes() {
                     <div className="mt-2 flex flex-wrap items-center gap-3">
                       {editId === note.id &&
                         (attachments[note.id]?.length ?? 0) < MAX_ATTACHMENTS_PER_NOTE && (
-                          <label
-                            className={`${iconButtonClass} cursor-pointer`}
-                            title="Add photos / video"
-                          >
-                            <ImageIcon />
-                            <span className="sr-only">Add photos / video</span>
-                            <input
-                              type="file"
-                              accept={ACCEPT_ATTRIBUTE}
-                              multiple
-                              className="hidden"
-                              onChange={(e) => {
-                                void attachTo(note.id, e.target.files);
-                                e.target.value = '';
-                              }}
-                            />
-                          </label>
+                          <IconTip label="Add photos / video">
+                            <label className={`${iconButtonClass} cursor-pointer`}>
+                              <ImageIcon />
+                              <span className="sr-only">Add photos / video</span>
+                              <input
+                                type="file"
+                                accept={ACCEPT_ATTRIBUTE}
+                                multiple
+                                className="hidden"
+                                onChange={(e) => {
+                                  void attachTo(note.id, e.target.files);
+                                  e.target.value = '';
+                                }}
+                              />
+                            </label>
+                          </IconTip>
                         )}
                       {noteUpload[note.id] && (
                         <span aria-busy className="font-mono text-[10px] text-white/40">
@@ -1725,52 +1739,57 @@ export function ShiftNotes() {
                             )}
                             {canTouchReply(reply, viewer) && replyEditId !== reply.id && (
                               <span className="ml-auto flex gap-2 font-mono text-[10px] uppercase tracking-wide text-white/40">
-                                <button
-                                  type="button"
-                                  className="hover:text-white"
-                                  title="Edit"
-                                  aria-label="Edit reply"
-                                  onClick={() => {
-                                    setReplyEditId(reply.id);
-                                    setReplyEditBody(reply.body);
-                                  }}
-                                >
-                                  <EditIcon className="h-3.5 w-3.5" />
-                                </button>
-                                {viewer.isAdmin && (
+                                <IconTip label="Edit">
                                   <button
                                     type="button"
-                                    className={
-                                      reply.is_private
-                                        ? 'text-[var(--pyre-gold)] hover:text-white'
-                                        : 'hover:text-white'
-                                    }
-                                    aria-label={
-                                      reply.is_private ? 'Share with author' : 'Make private'
-                                    }
-                                    title={
+                                    className="hover:text-white"
+                                    aria-label="Edit reply"
+                                    onClick={() => {
+                                      setReplyEditId(reply.id);
+                                      setReplyEditBody(reply.body);
+                                    }}
+                                  >
+                                    <EditIcon className="h-3.5 w-3.5" />
+                                  </button>
+                                </IconTip>
+                                {viewer.isAdmin && (
+                                  <IconTip
+                                    label={
                                       reply.is_private
                                         ? 'Admins only. Share with author'
                                         : 'Shared. Make private to the admins'
                                     }
-                                    onClick={() => void toggleReplyPrivate(reply)}
                                   >
-                                    {reply.is_private ? (
-                                      <LockIcon className="h-3.5 w-3.5" />
-                                    ) : (
-                                      <UnlockIcon className="h-3.5 w-3.5" />
-                                    )}
-                                  </button>
+                                    <button
+                                      type="button"
+                                      className={
+                                        reply.is_private
+                                          ? 'text-[var(--pyre-gold)] hover:text-white'
+                                          : 'hover:text-white'
+                                      }
+                                      aria-label={
+                                        reply.is_private ? 'Share with author' : 'Make private'
+                                      }
+                                      onClick={() => void toggleReplyPrivate(reply)}
+                                    >
+                                      {reply.is_private ? (
+                                        <LockIcon className="h-3.5 w-3.5" />
+                                      ) : (
+                                        <UnlockIcon className="h-3.5 w-3.5" />
+                                      )}
+                                    </button>
+                                  </IconTip>
                                 )}
-                                <button
-                                  type="button"
-                                  className="hover:text-[var(--pyre-red)]"
-                                  title="Delete"
-                                  aria-label="Delete reply"
-                                  onClick={() => void deleteReply(reply)}
-                                >
-                                  <TrashIcon className="h-3.5 w-3.5" />
-                                </button>
+                                <IconTip label="Delete">
+                                  <button
+                                    type="button"
+                                    className="hover:text-[var(--pyre-red)]"
+                                    aria-label="Delete reply"
+                                    onClick={() => void deleteReply(reply)}
+                                  >
+                                    <TrashIcon className="h-3.5 w-3.5" />
+                                  </button>
+                                </IconTip>
                               </span>
                             )}
                           </div>
@@ -1849,25 +1868,28 @@ export function ShiftNotes() {
                           // The lock keeps the reply to the admins.
                           end={
                             viewer.isAdmin && (
-                              <button
-                                type="button"
-                                aria-pressed={!!replyPrivate[note.id]}
-                                aria-label="Only admins can see this reply"
-                                title={
+                              <IconTip
+                                label={
                                   replyPrivate[note.id]
                                     ? 'Only admins will see this reply. Click to share it with the author too'
                                     : 'Make this reply admins only'
                                 }
-                                className={composerToolClass(!!replyPrivate[note.id])}
-                                onClick={() =>
-                                  setReplyPrivate((prev) => ({
-                                    ...prev,
-                                    [note.id]: !prev[note.id],
-                                  }))
-                                }
                               >
-                                {replyPrivate[note.id] ? <LockIcon /> : <UnlockIcon />}
-                              </button>
+                                <button
+                                  type="button"
+                                  aria-pressed={!!replyPrivate[note.id]}
+                                  aria-label="Only admins can see this reply"
+                                  className={composerToolClass(!!replyPrivate[note.id])}
+                                  onClick={() =>
+                                    setReplyPrivate((prev) => ({
+                                      ...prev,
+                                      [note.id]: !prev[note.id],
+                                    }))
+                                  }
+                                >
+                                  {replyPrivate[note.id] ? <LockIcon /> : <UnlockIcon />}
+                                </button>
+                              </IconTip>
                             )
                           }
                           send={{
@@ -2028,37 +2050,38 @@ function ReactionBar({
       {groups.map((group) => {
         const who = group.authors.map((email) => personName(email, names)).join(', ');
         return (
-          <button
-            key={group.emoji}
-            type="button"
-            disabled={!canReact}
-            aria-pressed={group.mine}
-            aria-label={`${group.emoji} ${group.authors.length}: ${who}`}
-            title={who}
-            onClick={() => onToggle(group.emoji)}
-            className={`flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs ${
-              group.mine
-                ? 'border-[var(--pyre-gold)]/60 bg-[var(--pyre-gold)]/10 text-white'
-                : 'border-white/15 bg-white/5 text-white/70 hover:border-white/30'
-            }`}
-          >
-            <span aria-hidden="true">{group.emoji}</span>
-            <span className="font-mono text-[10px]">{group.authors.length}</span>
-          </button>
+          <IconTip key={group.emoji} label={who}>
+            <button
+              type="button"
+              disabled={!canReact}
+              aria-pressed={group.mine}
+              aria-label={`${group.emoji} ${group.authors.length}: ${who}`}
+              onClick={() => onToggle(group.emoji)}
+              className={`flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs ${
+                group.mine
+                  ? 'border-[var(--pyre-gold)]/60 bg-[var(--pyre-gold)]/10 text-white'
+                  : 'border-white/15 bg-white/5 text-white/70 hover:border-white/30'
+              }`}
+            >
+              <span aria-hidden="true">{group.emoji}</span>
+              <span className="font-mono text-[10px]">{group.authors.length}</span>
+            </button>
+          </IconTip>
         );
       })}
       {canReact && (
         <span className="relative">
-          <button
-            type="button"
-            aria-label={label}
-            aria-expanded={picking}
-            title={label}
-            onClick={() => setPicking((p) => !p)}
-            className="flex h-6 items-center rounded-full border border-white/10 px-2 text-xs text-white/40 hover:border-white/30 hover:text-white"
-          >
-            <span aria-hidden="true">☺+</span>
-          </button>
+          <IconTip label={label}>
+            <button
+              type="button"
+              aria-label={label}
+              aria-expanded={picking}
+              onClick={() => setPicking((p) => !p)}
+              className="flex h-6 items-center rounded-full border border-white/10 px-2 text-xs text-white/40 hover:border-white/30 hover:text-white"
+            >
+              <span aria-hidden="true">☺+</span>
+            </button>
+          </IconTip>
           {picking && (
             <fieldset
               aria-label="Pick a reaction"

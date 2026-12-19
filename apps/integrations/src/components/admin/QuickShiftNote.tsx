@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { usePresence } from '@/lib/client/usePresence';
 import { SHIFT_NOTES_HREF } from './adminTools';
+import { IconTip } from './IconTip';
 import { type CreatedShiftNote, ShiftNoteComposer } from './ShiftNoteComposer';
 
 const TOAST_MS = 6000;
@@ -58,20 +59,21 @@ export function QuickShiftNote() {
 
   return (
     <>
-      <button
-        type="button"
-        aria-label="Add a shift note"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        title="Add a shift note"
-        onClick={() => {
-          setDone(null);
-          setOpen(true);
-        }}
-        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-white/20 text-[var(--pyre-creme)] transition-colors hover:border-white/40 hover:bg-white/10"
-      >
-        <PlusIcon />
-      </button>
+      <IconTip label="Add a shift note">
+        <button
+          type="button"
+          aria-label="Add a shift note"
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          onClick={() => {
+            setDone(null);
+            setOpen(true);
+          }}
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-white/20 text-[var(--pyre-creme)] transition-colors hover:border-white/40 hover:bg-white/10"
+        >
+          <PlusIcon />
+        </button>
+      </IconTip>
 
       <div
         inert={closing}

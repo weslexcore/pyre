@@ -13,6 +13,7 @@
 // with a link to what it made.
 
 import { useEffect, useMemo, useState } from 'react';
+import { IconTip } from '@/components/admin/IconTip';
 import { compactInputClass, iconButtonClass } from '@/components/admin/ui';
 import { openAgentChat, useAgentChatAvailable } from '@/lib/pyre-agent/open-chat';
 import type { PeopleNames } from '@/lib/sops/names';
@@ -233,10 +234,10 @@ export function SuggestionCard({
               edited
             </span>
           )}
-          <span className="shrink-0 text-[var(--pyre-gold)]" title="Review">
+          <IconTip label="Review" className="shrink-0 text-[var(--pyre-gold)]">
             <ChevronDownIcon />
             <span className="sr-only">Review</span>
-          </span>
+          </IconTip>
         </button>
       </SwipeToDecide>
     );
@@ -269,16 +270,17 @@ export function SuggestionCard({
           </span>
         )}
         {collapsible && (
-          <button
-            type="button"
-            aria-expanded={true}
-            className="ml-auto text-white/40 hover:text-white"
-            aria-label="Hide"
-            title="Hide"
-            onClick={() => setOpen(false)}
-          >
-            <ChevronUpIcon />
-          </button>
+          <IconTip label="Hide" className="ml-auto">
+            <button
+              type="button"
+              aria-expanded={true}
+              className="text-white/40 hover:text-white"
+              aria-label="Hide"
+              onClick={() => setOpen(false)}
+            >
+              <ChevronUpIcon />
+            </button>
+          </IconTip>
         )}
       </div>
       {suggestion.rationale && (
@@ -339,37 +341,40 @@ export function SuggestionCard({
           disabled={busy}
           onChange={(e) => setNote(e.target.value)}
         />
-        <button
-          type="button"
-          className={`${iconButtonClass} !border-[var(--pyre-gold)]/40 !bg-[var(--pyre-gold)]/10 !text-[var(--pyre-gold)] hover:!border-[var(--pyre-gold)]`}
-          aria-label={editedFromOriginal ? 'Approve with edits' : 'Approve'}
-          title={editedFromOriginal ? 'Approve with edits' : 'Approve'}
-          disabled={!canApprove}
-          onClick={approve}
-        >
-          <CheckIcon />
-        </button>
-        <button
-          type="button"
-          className={iconButtonClass}
-          aria-label="Dismiss"
-          title="Dismiss"
-          disabled={busy}
-          onClick={dismiss}
-        >
-          <CloseIcon />
-        </button>
-        {canChat && (
+        <IconTip label={editedFromOriginal ? 'Approve with edits' : 'Approve'}>
+          <button
+            type="button"
+            className={`${iconButtonClass} !border-[var(--pyre-gold)]/40 !bg-[var(--pyre-gold)]/10 !text-[var(--pyre-gold)] hover:!border-[var(--pyre-gold)]`}
+            aria-label={editedFromOriginal ? 'Approve with edits' : 'Approve'}
+            disabled={!canApprove}
+            onClick={approve}
+          >
+            <CheckIcon />
+          </button>
+        </IconTip>
+        <IconTip label="Dismiss">
           <button
             type="button"
             className={iconButtonClass}
-            disabled={busy || suggestion.status === 'applying'}
-            aria-label="Chat about this"
-            title="Chat about this: tell Pyre Agent what should change; it revises this suggestion"
-            onClick={() => void chat()}
+            aria-label="Dismiss"
+            disabled={busy}
+            onClick={dismiss}
           >
-            <SpeechIcon />
+            <CloseIcon />
           </button>
+        </IconTip>
+        {canChat && (
+          <IconTip label="Chat about this: tell Pyre Agent what should change; it revises this suggestion">
+            <button
+              type="button"
+              className={iconButtonClass}
+              disabled={busy || suggestion.status === 'applying'}
+              aria-label="Chat about this"
+              onClick={() => void chat()}
+            >
+              <SpeechIcon />
+            </button>
+          </IconTip>
         )}
         {dirty && parsed.ok && (
           <button

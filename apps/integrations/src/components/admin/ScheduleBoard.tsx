@@ -66,6 +66,7 @@ import {
 } from '@/components/admin/ChatIcons';
 import { confirmAction } from '@/components/admin/ConfirmDialog';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
+import { IconTip } from '@/components/admin/IconTip';
 import { buttonClass, iconButtonClass } from '@/components/admin/ui';
 import { clearBackup, readBackup, writeBackup } from '@/lib/client/autosave';
 import { invalidateJson, useCachedJson } from '@/lib/client/cachedJson';
@@ -1826,15 +1827,16 @@ export function ScheduleBoard() {
                           </button>
                         )}
                       {canManage && calendarView && (
-                        <button
-                          type="button"
-                          className={iconButtonClass}
-                          title="Add a shift"
-                          aria-label={`Add a shift on ${date}`}
-                          onClick={() => openNewShift(date)}
-                        >
-                          <PlusIcon />
-                        </button>
+                        <IconTip label="Add a shift">
+                          <button
+                            type="button"
+                            className={iconButtonClass}
+                            aria-label={`Add a shift on ${date}`}
+                            onClick={() => openNewShift(date)}
+                          >
+                            <PlusIcon />
+                          </button>
+                        </IconTip>
                       )}
                     </span>
                   </div>
@@ -2013,36 +2015,40 @@ export function ScheduleBoard() {
                             )}
                             {shift.is_draft && (
                               <span className="flex gap-1">
-                                <button
-                                  type="button"
-                                  className={buttonClass}
-                                  title="Accept this shift"
-                                  disabled={busy}
-                                  onClick={() =>
-                                    void proposalAction({
-                                      action: 'accept-item',
-                                      kind: 'shift',
-                                      id: shift.id,
-                                    })
-                                  }
-                                >
-                                  ✓
-                                </button>
-                                <button
-                                  type="button"
-                                  className={`${buttonClass} text-[var(--pyre-red)]`}
-                                  title="Reject this shift"
-                                  disabled={busy}
-                                  onClick={() =>
-                                    void proposalAction({
-                                      action: 'reject-item',
-                                      kind: 'shift',
-                                      id: shift.id,
-                                    })
-                                  }
-                                >
-                                  ✗
-                                </button>
+                                <IconTip label="Accept this shift">
+                                  <button
+                                    type="button"
+                                    className={buttonClass}
+                                    aria-label="Accept this shift"
+                                    disabled={busy}
+                                    onClick={() =>
+                                      void proposalAction({
+                                        action: 'accept-item',
+                                        kind: 'shift',
+                                        id: shift.id,
+                                      })
+                                    }
+                                  >
+                                    ✓
+                                  </button>
+                                </IconTip>
+                                <IconTip label="Reject this shift">
+                                  <button
+                                    type="button"
+                                    className={`${buttonClass} text-[var(--pyre-red)]`}
+                                    aria-label="Reject this shift"
+                                    disabled={busy}
+                                    onClick={() =>
+                                      void proposalAction({
+                                        action: 'reject-item',
+                                        kind: 'shift',
+                                        id: shift.id,
+                                      })
+                                    }
+                                  >
+                                    ✗
+                                  </button>
+                                </IconTip>
                               </span>
                             )}
                           </div>
@@ -3639,62 +3645,66 @@ function ShiftDetail({
         <div className="flex flex-wrap items-center justify-end gap-2">
           {editMode ? (
             <>
-              <button
-                type="button"
-                className={iconButtonClass}
-                title="Edit shift"
-                aria-label="Edit shift"
-                onClick={onEdit}
-              >
-                <SlidersIcon />
-              </button>
-              <button
-                type="button"
-                className={iconButtonClass}
-                title="Done"
-                aria-label="Done"
-                onClick={onToggleEditMode}
-              >
-                <CheckIcon />
-              </button>
+              <IconTip label="Edit shift">
+                <button
+                  type="button"
+                  className={iconButtonClass}
+                  aria-label="Edit shift"
+                  onClick={onEdit}
+                >
+                  <SlidersIcon />
+                </button>
+              </IconTip>
+              <IconTip label="Done">
+                <button
+                  type="button"
+                  className={iconButtonClass}
+                  aria-label="Done"
+                  onClick={onToggleEditMode}
+                >
+                  <CheckIcon />
+                </button>
+              </IconTip>
             </>
           ) : (
-            <button
-              type="button"
-              className={iconButtonClass}
-              title="Edit: change anyone's hours or duties or add people to this shift"
-              aria-label="Edit"
-              onClick={onToggleEditMode}
-            >
-              <EditIcon />
-            </button>
+            <IconTip label="Edit: change anyone's hours or duties or add people to this shift">
+              <button
+                type="button"
+                className={iconButtonClass}
+                aria-label="Edit"
+                onClick={onToggleEditMode}
+              >
+                <EditIcon />
+              </button>
+            </IconTip>
           )}
           {shift.assignments.some((a) => !a.is_draft) && (
-            <button
-              type="button"
-              className={`${iconButtonClass} !text-[var(--pyre-red)]`}
-              title="Clear: remove everyone from this shift so it can be set up from scratch"
-              aria-label="Clear"
-              disabled={busy}
-              onClick={async () => {
-                if (
-                  !(await confirmAction({
-                    title: 'Remove everyone from this shift?',
-                    body: 'All assignments are deleted (the shift itself stays), so it can be set up from scratch.',
-                    confirmLabel: 'Clear',
-                    danger: true,
-                  }))
-                ) {
-                  return;
-                }
-                void run(
-                  () => api('DELETE', `/api/admin/shift-assignments?shiftId=${shift.id}`),
-                  withShift(shift.id, (s) => ({ ...s, assignments: [] }))
-                );
-              }}
-            >
-              <PersonXIcon />
-            </button>
+            <IconTip label="Clear: remove everyone from this shift so it can be set up from scratch">
+              <button
+                type="button"
+                className={`${iconButtonClass} !text-[var(--pyre-red)]`}
+                aria-label="Clear"
+                disabled={busy}
+                onClick={async () => {
+                  if (
+                    !(await confirmAction({
+                      title: 'Remove everyone from this shift?',
+                      body: 'All assignments are deleted (the shift itself stays), so it can be set up from scratch.',
+                      confirmLabel: 'Clear',
+                      danger: true,
+                    }))
+                  ) {
+                    return;
+                  }
+                  void run(
+                    () => api('DELETE', `/api/admin/shift-assignments?shiftId=${shift.id}`),
+                    withShift(shift.id, (s) => ({ ...s, assignments: [] }))
+                  );
+                }}
+              >
+                <PersonXIcon />
+              </button>
+            </IconTip>
           )}
         </div>
       )}
@@ -3899,26 +3909,32 @@ function DayOnCall({
               draft-only shifts is settled when the draft is approved. */}
           {canManage && day && (
             <>
-              <button
-                type="button"
-                className="rounded border border-[var(--pyre-sage)]/50 px-1.5 text-[10px] text-[var(--pyre-sage)] hover:bg-[var(--pyre-sage)]/20 disabled:opacity-40"
-                title={`Accept: ${draft.staffId ? nameOf(draft.staffId) : 'nobody'} on call for the whole day`}
-                aria-label={`Accept the draft's on-call for ${date}`}
-                disabled={busy}
-                onClick={() => decideDraft(draft.staffId)}
+              <IconTip
+                label={`Accept: ${draft.staffId ? nameOf(draft.staffId) : 'nobody'} on call for the whole day`}
               >
-                ✓
-              </button>
-              <button
-                type="button"
-                className="rounded border border-[var(--pyre-red)]/50 px-1.5 text-[10px] text-[var(--pyre-red)] hover:bg-[var(--pyre-red)]/20 disabled:opacity-40"
-                title={`Reject: keep ${onCall ? nameOf(onCall) : 'nobody'} on call, even when the draft is approved`}
-                aria-label={`Reject the draft's on-call for ${date}`}
-                disabled={busy}
-                onClick={() => decideDraft(onCall)}
+                <button
+                  type="button"
+                  className="rounded border border-[var(--pyre-sage)]/50 px-1.5 text-[10px] text-[var(--pyre-sage)] hover:bg-[var(--pyre-sage)]/20 disabled:opacity-40"
+                  aria-label={`Accept the draft's on-call for ${date}`}
+                  disabled={busy}
+                  onClick={() => decideDraft(draft.staffId)}
+                >
+                  ✓
+                </button>
+              </IconTip>
+              <IconTip
+                label={`Reject: keep ${onCall ? nameOf(onCall) : 'nobody'} on call, even when the draft is approved`}
               >
-                ✗
-              </button>
+                <button
+                  type="button"
+                  className="rounded border border-[var(--pyre-red)]/50 px-1.5 text-[10px] text-[var(--pyre-red)] hover:bg-[var(--pyre-red)]/20 disabled:opacity-40"
+                  aria-label={`Reject the draft's on-call for ${date}`}
+                  disabled={busy}
+                  onClick={() => decideDraft(onCall)}
+                >
+                  ✗
+                </button>
+              </IconTip>
             </>
           )}
         </span>

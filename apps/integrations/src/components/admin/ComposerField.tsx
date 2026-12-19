@@ -14,6 +14,7 @@
 
 import type { ComponentProps, ReactNode } from 'react';
 import { SendIcon } from './ChatIcons';
+import { IconTip } from './IconTip';
 import { MentionTextarea } from './MentionTextarea';
 import { compactInputClass } from './ui';
 
@@ -83,16 +84,17 @@ export function ComposerField({
         className={`absolute flex items-center gap-1 ${line ? 'right-1 bottom-1' : 'right-1.5 bottom-1.5'}`}
       >
         {end}
-        <button
-          type={send.onClick ? 'button' : 'submit'}
-          aria-label={send.label}
-          title={send.label}
-          className={sendClass}
-          disabled={send.disabled}
-          onClick={send.onClick}
-        >
-          <SendIcon className={send.busy ? 'h-4 w-4 motion-safe:animate-pulse' : 'h-4 w-4'} />
-        </button>
+        <IconTip label={send.label}>
+          <button
+            type={send.onClick ? 'button' : 'submit'}
+            aria-label={send.label}
+            className={sendClass}
+            disabled={send.disabled}
+            onClick={send.onClick}
+          >
+            <SendIcon className={send.busy ? 'h-4 w-4 motion-safe:animate-pulse' : 'h-4 w-4'} />
+          </button>
+        </IconTip>
       </div>
     </div>
   );

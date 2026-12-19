@@ -661,7 +661,7 @@ export function BoardView({ slug }: { slug: string }) {
             ))}
           </select>
           {canManage && (
-            <IconTip label={settingsOpen ? 'Close board settings' : 'Board settings'} align="right">
+            <IconTip label={settingsOpen ? 'Close board settings' : 'Board settings'}>
               <button
                 type="button"
                 aria-label={settingsOpen ? 'Close board settings' : 'Board settings'}
