@@ -20,7 +20,7 @@
 // field is focused, since the header's composer sits on every admin page.
 
 import { type Ref, useCallback, useEffect, useId, useRef, useState } from 'react';
-import { CameraIcon, ImageIcon } from '@/components/admin/ChatIcons';
+import { CameraIcon, ImageIcon, LockIcon, UnlockIcon } from '@/components/admin/ChatIcons';
 import { confirmAction } from '@/components/admin/ConfirmDialog';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
 import { MentionTextarea } from '@/components/admin/MentionTextarea';
@@ -512,14 +512,29 @@ export function ShiftNoteComposer({
       {error && <ErrorBanner>{error}</ErrorBanner>}
 
       <div className="flex flex-col gap-3 border-t border-white/10 pt-4 sm:flex-row sm:items-center sm:justify-between">
-        <label className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-wide text-white/50">
-          <input
-            type="checkbox"
-            checked={adminOnly}
-            onChange={(e) => setAdminOnly(e.target.checked)}
-          />
-          Only admins can see this
-        </label>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            aria-pressed={adminOnly}
+            aria-label="Only admins can see this"
+            title={
+              adminOnly
+                ? 'Only admins will see this note. Click to share it with everyone'
+                : 'Make this note admins only'
+            }
+            className={`${iconButtonClass} ${
+              adminOnly ? '!border-[var(--pyre-gold)]/60 !text-[var(--pyre-gold)]' : ''
+            }`}
+            onClick={() => setAdminOnly(!adminOnly)}
+          >
+            {adminOnly ? <LockIcon /> : <UnlockIcon />}
+          </button>
+          {adminOnly && (
+            <span className="font-mono text-[10px] uppercase tracking-wide text-[var(--pyre-gold)]">
+              Only admins can see this
+            </span>
+          )}
+        </div>
         <button
           type="button"
           className={`${goldButtonClass} w-full py-2.5 sm:w-auto sm:px-5`}
