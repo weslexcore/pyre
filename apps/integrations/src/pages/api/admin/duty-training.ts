@@ -10,7 +10,7 @@
 
 import type { APIRoute } from 'astro';
 import { requireScheduleManage } from '@/lib/auth/admin';
-import { getDb } from '@/lib/db';
+import { getDb, type StaffRow } from '@/lib/db';
 import { normalizeEmail } from '@/lib/email/address';
 import { dbError, gateMutation, isUuid, json, readJsonBody } from '@/lib/http/route';
 import { actorFromGate, logScheduleChange } from '@/lib/schedule/change-log';
@@ -20,6 +20,7 @@ import {
   loadDutyTrainingRows,
 } from '@/lib/schedule/duties';
 import { DUTY_KEY_RE } from '@/lib/schedule/duty-validate';
+import { firstNameOf } from '@/lib/staff/name';
 
 export const prerender = false;
 
@@ -43,14 +44,9 @@ export const PUT: APIRoute = async ({ cookies, request }) => {
   const duty = (await loadDutyCatalog(db)).find((d) => d.key === key);
   if (!duty) return json({ error: 'Duty not found' }, 404);
 
-  const { data: staffRows, error: staffError } = await db.from('staff').select('id, display_name');
+  const { data: staffRows, error: staffError } = await db.from('staff').select('*');
   if (staffError) return dbError(staffError);
-  const nameById = new Map(
-    ((staffRows ?? []) as Array<{ id: string; display_name: string }>).map((s) => [
-      s.id,
-      s.display_name,
-    ])
-  );
+  const nameById = new Map(((staffRows ?? []) as StaffRow[]).map((s) => [s.id, firstNameOf(s)]));
   const unknown = [...wanted].find((id) => !nameById.has(id));
   if (unknown) return json({ error: 'Unknown staff id' }, 400);
 

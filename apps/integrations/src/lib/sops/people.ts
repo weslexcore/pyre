@@ -4,7 +4,9 @@
 // lib/auth/access); the rendering half lives in names.ts.
 
 import { listStaff } from '@/lib/auth/access';
+import type { StaffRow } from '@/lib/db';
 import { normalizeEmail } from '@/lib/email/address';
+import { firstNameOf } from '@/lib/staff/name';
 import { canUseDashboard, roleForStaffRow, type SopRole } from './levels';
 import type { PeopleNames } from './names';
 
@@ -13,7 +15,19 @@ import type { PeopleNames } from './names';
  * so a response can't turn into a staff address book for anyone who can read
  * one SOP. Emails with no roster row are simply absent (the UI falls back).
  */
-export async function getPeopleNames(emails: Iterable<string>): Promise<PeopleNames> {
+export function getPeopleNames(emails: Iterable<string>): Promise<PeopleNames> {
+  return namesFor(emails, (row) => row.display_name ?? '');
+}
+
+/** The same directory by first name alone, for the shift notes log. */
+export function getPeopleFirstNames(emails: Iterable<string>): Promise<PeopleNames> {
+  return namesFor(emails, firstNameOf);
+}
+
+async function namesFor(
+  emails: Iterable<string>,
+  nameOf: (row: StaffRow) => string
+): Promise<PeopleNames> {
   const wanted = new Set<string>();
   for (const email of emails) {
     const normalized = email.trim().toLowerCase();
@@ -25,7 +39,7 @@ export async function getPeopleNames(emails: Iterable<string>): Promise<PeopleNa
   const names: PeopleNames = {};
   for (const row of rows ?? []) {
     const email = normalizeEmail(row.email);
-    const name = (row.display_name ?? '').trim();
+    const name = nameOf(row).trim();
     if (email && name && wanted.has(email)) names[email] = name;
   }
   return names;

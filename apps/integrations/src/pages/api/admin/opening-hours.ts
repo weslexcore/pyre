@@ -42,7 +42,7 @@ import {
 } from '@pyre/schedule-core';
 import type { APIRoute } from 'astro';
 import { requireScheduleManage } from '@/lib/auth/admin';
-import { getDb } from '@/lib/db';
+import { getDb, type StaffRow } from '@/lib/db';
 import { gateMutation, isUuid, json, readJsonBody } from '@/lib/http/route';
 import { actorFromGate, logScheduleChange } from '@/lib/schedule/change-log';
 import {
@@ -62,6 +62,7 @@ import {
 } from '@/lib/schedule/core-hours';
 import { getScheduleSettings } from '@/lib/schedule/settings';
 import { type SyncShiftsSummary, syncShifts } from '@/lib/schedule/sync';
+import { firstNameOf } from '@/lib/staff/name';
 
 export const prerender = false;
 
@@ -74,13 +75,13 @@ async function loadRoster(): Promise<Array<{ id: string; name: string }>> {
   if (!db) return [];
   const { data, error } = await db
     .from('staff')
-    .select('id, display_name')
+    .select('*')
     .eq('active', true)
     .order('display_name');
   if (error) throw new Error(`roster: ${error.message}`);
-  return ((data ?? []) as Array<{ id: string; display_name: string }>).map((s) => ({
+  return ((data ?? []) as StaffRow[]).map((s) => ({
     id: s.id,
-    name: s.display_name,
+    name: firstNameOf(s),
   }));
 }
 

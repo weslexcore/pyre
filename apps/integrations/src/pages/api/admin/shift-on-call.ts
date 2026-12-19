@@ -17,7 +17,7 @@ import type { APIRoute } from 'astro';
 import { requireScheduleManage } from '@/lib/auth/admin';
 import { getDb, type ShiftRow } from '@/lib/db';
 import { dbError, gateMutation, json, readJsonBody } from '@/lib/http/route';
-import { actorFromGate, logScheduleChange } from '@/lib/schedule/change-log';
+import { actorFromGate, logScheduleChange, staffNameOf } from '@/lib/schedule/change-log';
 import { applyOnCallChanges, fillOnCall, loadOnCallInputs } from '@/lib/schedule/on-call';
 
 export const prerender = false;
@@ -111,13 +111,7 @@ export const PATCH: APIRoute = async ({ cookies, request }) => {
 
   const date = shift.shift_date;
   const nameOf = async (staffId: string | null) => {
-    if (!staffId) return 'nobody';
-    const { data: row } = await db
-      .from('staff')
-      .select('display_name')
-      .eq('id', staffId)
-      .maybeSingle();
-    return (row?.display_name as string | undefined) ?? 'Unknown staff';
+    return staffId ? staffNameOf(db, staffId) : 'nobody';
   };
   const from = await nameOf(shift.on_call_staff_id);
 

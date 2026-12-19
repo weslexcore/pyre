@@ -17,6 +17,7 @@ import {
   summarizeDiff,
 } from '@/lib/schedule/change-log';
 import { parseShiftPrefs } from '@/lib/schedule/shift-prefs';
+import { firstNameOf } from '@/lib/staff/name';
 
 export const prerender = false;
 
@@ -69,7 +70,7 @@ export const PATCH: APIRoute = async ({ cookies, request }) => {
       entityType: 'staff_prefs',
       entityId: id,
       action: 'update',
-      summary: `${row.display_name}'s preferences: ${summarizeDiff(diff)}`,
+      summary: `${firstNameOf(row)}'s preferences: ${summarizeDiff(diff)}`,
       details: diff,
     });
   }

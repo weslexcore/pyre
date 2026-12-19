@@ -8,8 +8,10 @@ import type { APIRoute } from 'astro';
 import { hasScheduleChanges } from '@/components/admin/adminTools';
 import { requireAccess } from '@/lib/auth/admin';
 import { getDb } from '@/lib/db';
+import { normalizeEmail } from '@/lib/email/address';
 import { dbError, json } from '@/lib/http/route';
 import type { ChangeEntityType, ScheduleChangeRow } from '@/lib/schedule/change-log';
+import { getPeopleFirstNames } from '@/lib/sops/people';
 
 export const prerender = false;
 
@@ -70,6 +72,12 @@ export const GET: APIRoute = async ({ cookies, url }) => {
   const { data, error } = await query;
   if (error) return dbError(error);
 
-  const entries = (data ?? []) as ScheduleChangeRow[];
+  // The stored label is the full name; the schedule shows people by first name.
+  const rows = (data ?? []) as ScheduleChangeRow[];
+  const names = await getPeopleFirstNames(rows.map((row) => row.actor_email ?? ''));
+  const entries = rows.map((row) => ({
+    ...row,
+    actor_label: names[normalizeEmail(row.actor_email)] ?? row.actor_label,
+  }));
   return json({ entries, hasMore: entries.length === limit });
 };

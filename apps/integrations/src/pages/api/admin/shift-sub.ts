@@ -35,7 +35,7 @@ import {
   listAdminRecipients,
 } from '@/lib/schedule/sub';
 import { createSubClaimToken } from '@/lib/schedule/sub-token';
-import { greetingName } from '@/lib/staff/name';
+import { firstNameOf } from '@/lib/staff/name';
 
 export const prerender = false;
 
@@ -150,7 +150,7 @@ export const POST: APIRoute = async ({ cookies, request }) => {
     entityType: 'sub_request',
     entityId: sub.id,
     action: 'create',
-    summary: `${self.display_name} requested a sub for ${shiftDesc} (${formatWindowLabel(sub)})${emergency ? ' — emergency' : ''}${reason ? `: ${reason}` : ''}`,
+    summary: `${firstNameOf(self)} requested a sub for ${shiftDesc} (${formatWindowLabel(sub)})${emergency ? ' — emergency' : ''}${reason ? `: ${reason}` : ''}`,
     details: { after: sub },
   });
   await logScheduleChange(db, {
@@ -158,7 +158,7 @@ export const POST: APIRoute = async ({ cookies, request }) => {
     entityType: 'time_off',
     entityId: timeOff.id,
     action: 'create',
-    summary: `Added time off for ${self.display_name} — sub requested for ${shiftDesc}`,
+    summary: `Added time off for ${firstNameOf(self)} — sub requested for ${shiftDesc}`,
     details: { after: timeOff },
   });
 
@@ -208,7 +208,7 @@ export const POST: APIRoute = async ({ cookies, request }) => {
         template: 'sub-open-notice',
         props: {
           ...shared,
-          firstName: greetingName(person),
+          firstName: firstNameOf(person),
           requesterName: self.display_name,
           emergency,
           claimUrl: `${origin}/api/schedule/sub-claim?token=${encodeURIComponent(token)}`,

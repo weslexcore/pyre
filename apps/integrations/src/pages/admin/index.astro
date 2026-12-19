@@ -38,6 +38,7 @@ import { getPeopleNames } from '@/lib/sops/people';
 import { getSopRole } from '@/lib/sops/role';
 import { type ActiveRun, loadActiveRuns } from '@/lib/sops/runs';
 import { loadShiftSops, type ShiftSops } from '@/lib/sops/shift-sops';
+import { firstNameOf } from '@/lib/staff/name';
 
 const access = Astro.locals.adminAccess ?? null;
 const email = (Astro.locals.adminUser?.email ?? '').toLowerCase();
@@ -92,7 +93,7 @@ if (db && access) {
   selfStaffId = email
     ? (roster.find((s) => (s.email ?? '').toLowerCase() === email)?.id ?? null)
     : null;
-  const nameById = new Map(roster.map((s) => [s.id, s.display_name]));
+  const nameById = new Map(roster.map((s) => [s.id, firstNameOf(s)]));
   onCallNow = (onCallRaw ?? []).map((entry) => ({
     ...entry,
     name: entry.onCallStaffId ? (nameById.get(entry.onCallStaffId) ?? null) : null,

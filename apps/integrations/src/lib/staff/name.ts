@@ -23,9 +23,14 @@ export function namePartsOf(row: NamedRow): { first: string; last: string } {
   return { first, last: rest.join(' ') };
 }
 
-/** What to call someone in a greeting. */
-export function greetingName(row: NamedRow): string {
-  return namePartsOf(row).first || row.display_name;
+/**
+ * The first name alone: how the schedule, shift notes and greetings name
+ * someone. Undefined without a row, so a caller can say what to show instead.
+ */
+export function firstNameOf(row: NamedRow): string;
+export function firstNameOf(row: NamedRow | null | undefined): string | undefined;
+export function firstNameOf(row: NamedRow | null | undefined): string | undefined {
+  return row ? namePartsOf(row).first || row.display_name : undefined;
 }
 
 export type ParsedName = { ok: true; first: string; last: string } | { ok: false; error: string };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { greetingName, joinName, namePartsOf, parseName } from './name';
+import { firstNameOf, joinName, namePartsOf, parseName } from './name';
 
 describe('staff names', () => {
   it('joins the parts, with or without a last name', () => {
@@ -15,7 +15,11 @@ describe('staff names', () => {
       first: 'Mary',
       last: 'Ann Lee',
     });
-    expect(greetingName({ display_name: 'Maya Lin' })).toBe('Maya');
+    expect(firstNameOf({ display_name: 'Maya Lin' })).toBe('Maya');
+    expect(
+      firstNameOf({ display_name: 'Mary Ann Lee', first_name: 'Mary Ann', last_name: 'Lee' })
+    ).toBe('Mary Ann');
+    expect(firstNameOf(undefined)).toBeUndefined();
   });
 
   it('needs a first name and keeps the whole within the limit', () => {

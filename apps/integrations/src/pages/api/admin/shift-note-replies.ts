@@ -39,7 +39,7 @@ import { notifyShiftNoteReply, notifyShiftNoteReplyEdited } from '@/lib/notifica
 import { canReply, canSeeNote, canSeeReply, canTouchReply } from '@/lib/shift-notes/access';
 import { noteTextAfterReply } from '@/lib/shift-notes/classify-text';
 import { normalizeReplyBody } from '@/lib/shift-notes/validate';
-import { getPeopleNames } from '@/lib/sops/people';
+import { getPeopleFirstNames } from '@/lib/sops/people';
 import { maybeSuggestAfterReply } from '@/lib/suggestions/trigger';
 
 type Db = NonNullable<ReturnType<typeof getDb>>;
@@ -50,7 +50,7 @@ function viewerOf(gate: AdminGate) {
 
 /** Names for who wrote and edited each reply, and for whoever it @-mentions. */
 function peopleFor(...replies: ShiftNoteReplyRow[]) {
-  return getPeopleNames(
+  return getPeopleFirstNames(
     replies.flatMap((r) => [
       r.author_email ?? '',
       r.updated_by ?? '',

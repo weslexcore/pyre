@@ -22,6 +22,7 @@ import {
 import type { PostgrestError, SupabaseClient } from '@supabase/supabase-js';
 import type { TimeOffRow } from '@/lib/db';
 import { type ChangeActor, describeShift, logScheduleChange } from '@/lib/schedule/change-log';
+import { firstNameOf } from '@/lib/staff/name';
 
 export const todayEastern = (): string => utcToEastern(new Date().toISOString()).date;
 
@@ -51,7 +52,7 @@ export async function loadOnCallInputs(
       .lte('shift_date', end)
       .eq('is_draft', false)
       .eq('status', 'active'),
-    db.from('staff').select('id, display_name, active, on_call_eligible'),
+    db.from('staff').select('*'),
     db.from('time_off').select('*'),
   ]);
   const firstError = shiftsRes.error ?? staffRes.error ?? timeOffRes.error;
@@ -117,7 +118,7 @@ export async function applyOnCallChanges(
 
 /** Change-log detail for a batch of on-call changes, with names. */
 function describeChanges(changes: OnCallChange[], inputs: OnCallInputs) {
-  const names = new Map(inputs.people.map((p) => [p.id, p.display_name]));
+  const names = new Map(inputs.people.map((p) => [p.id, firstNameOf(p)]));
   const shifts = new Map(inputs.shifts.map((s) => [s.id, s]));
   return changes.map((c) => {
     const shift = shifts.get(c.shiftId);
@@ -227,7 +228,7 @@ export async function recommendOnCall(
     byId.get(a.shiftId)?.assignments.push({ staff_id: a.staffId, is_draft: false });
   }
 
-  const names = new Map(inputs.people.map((p) => [p.id, p.display_name]));
+  const names = new Map(inputs.people.map((p) => [p.id, firstNameOf(p)]));
   return planOnCall({ shifts, people: inputs.people, timeOff: inputs.timeOff, fromDate }).map(
     (c) => ({
       shiftId: c.shiftId,

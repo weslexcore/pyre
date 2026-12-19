@@ -37,6 +37,7 @@ import {
   formatWindowLabel,
   listAdminRecipients,
 } from '@/lib/schedule/sub';
+import { firstNameOf } from '@/lib/staff/name';
 
 /** A shift the viewer could put up in exchange for a requested one. */
 export interface SwapCandidate {
@@ -423,13 +424,14 @@ export async function acceptSwapOffer(
 
   const { data: peopleRows } = await db
     .from('staff')
-    .select('id, display_name, email')
+    .select('*')
     .in('id', [sub.requester_staff_id, offer.offerer_staff_id]);
-  const people = (peopleRows ?? []) as Array<Pick<StaffRow, 'id' | 'display_name' | 'email'>>;
+  const people = (peopleRows ?? []) as StaffRow[];
   const requester = people.find((p) => p.id === sub.requester_staff_id);
   const offerer = people.find((p) => p.id === offer.offerer_staff_id);
-  const requesterName = requester?.display_name ?? 'Unknown staff';
-  const offererName = offerer?.display_name ?? 'Unknown staff';
+  // First names in the schedule's history, full names in the emails.
+  const requesterName = firstNameOf(requester) ?? 'Unknown staff';
+  const offererName = firstNameOf(offerer) ?? 'Unknown staff';
   const shiftDesc = describeShift(shift);
   const offeredDesc = describeShift(offeredShift);
   const droppedOffererLabel =
@@ -486,8 +488,8 @@ export async function acceptSwapOffer(
   const recipients = new Set(await listAdminRecipients());
   if (offerer?.email) recipients.add(offerer.email.toLowerCase());
   const props = {
-    offererName,
-    requesterName,
+    offererName: offerer?.display_name ?? 'Unknown staff',
+    requesterName: requester?.display_name ?? 'Unknown staff',
     shiftLabel: shift.label,
     dateLabel: formatDateLabel(shift.shift_date),
     timeLabel: formatWindowLabel(sub),

@@ -57,6 +57,7 @@ interface SopOption {
 
 interface StaffOption {
   id: string;
+  /** First name only, as the rest of the schedule shows people. */
   display_name: string;
   active: boolean;
 }

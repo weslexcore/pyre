@@ -22,7 +22,7 @@ import type { ShiftDutyRow } from '@pyre/schedule-core';
 import type { APIRoute } from 'astro';
 import { hasScheduleManage } from '@/components/admin/adminTools';
 import { type AdminGate, requirePage, requireScheduleManage } from '@/lib/auth/admin';
-import { getDb } from '@/lib/db';
+import { getDb, type StaffRow } from '@/lib/db';
 import { normalizeEmail } from '@/lib/email/address';
 import { dbError, gateMutation, json, readJsonBody } from '@/lib/http/route';
 import {
@@ -36,6 +36,7 @@ import {
   normalizeDutyOrder,
   normalizeDutyPatch,
 } from '@/lib/schedule/duty-validate';
+import { firstNameOf } from '@/lib/staff/name';
 
 type Db = NonNullable<ReturnType<typeof getDb>>;
 
@@ -117,13 +118,17 @@ export const GET: APIRoute = async ({ cookies }) => {
         .select('id, slug, title, category')
         .eq('archived', false)
         .order('title', { ascending: true }),
-      db.from('staff').select('id, display_name, active').order('display_name'),
+      db.from('staff').select('*').order('display_name'),
     ]);
     catalog.forEach((d, i) => {
       uses[d.key] = counts[i];
     });
     sops = (sopRes.data ?? []) as typeof sops;
-    staff = (staffRes.data ?? []) as typeof staff;
+    staff = ((staffRes.data ?? []) as StaffRow[]).map((s) => ({
+      id: s.id,
+      display_name: firstNameOf(s),
+      active: s.active,
+    }));
   }
 
   return json({

@@ -86,6 +86,7 @@ import type {
 import { MAX_DRAFT_PROMPT_LENGTH, MAX_DRAFT_WEEKS } from '@/lib/schedule/draft-prompt';
 import { formatSignups, type ShiftSignups } from '@/lib/schedule/signups-format';
 import type { SwapCandidate } from '@/lib/schedule/swap';
+import { firstNameOf } from '@/lib/staff/name';
 import { EmergencyChip, EmergencyToggle } from './EmergencyChip';
 import { readMyShiftsPref, writeMyShiftsPref } from './myShiftsPref';
 import { OffShiftDuties } from './OffShiftDuties';
@@ -1869,7 +1870,7 @@ export function ScheduleBoard() {
                         .filter((a) => restNotes.has(a.id))
                         .map(
                           (a) =>
-                            `${staffById.get(a.staff_id)?.display_name ?? '?'} ${restNotes.get(a.id)}`
+                            `${firstNameOf(staffById.get(a.staff_id)) ?? '?'} ${restNotes.get(a.id)}`
                         );
                       const selfWorks = selfShiftIds.has(shift.id);
                       const expanded = !collapsedIds.has(shift.id);
@@ -1996,7 +1997,7 @@ export function ScheduleBoard() {
                                     <span
                                       className={a.staff_id === selfId ? selfNameClass : undefined}
                                     >
-                                      {staffById.get(a.staff_id)?.display_name ?? '?'}
+                                      {firstNameOf(staffById.get(a.staff_id)) ?? '?'}
                                     </span>
                                   </Fragment>
                                 ))}
@@ -2545,7 +2546,7 @@ function ShiftDetail({
       !(await confirmAction({
         title: `Take this shift (${formatCompactTime(sub.starts_at)}–${formatCompactTime(sub.ends_at)})?`,
         body: `You replace ${
-          staffById.get(sub.requester_staff_id)?.display_name ?? 'the requester'
+          firstNameOf(staffById.get(sub.requester_staff_id)) ?? 'the requester'
         } right away.`,
         confirmLabel: 'Take shift',
       }))
@@ -2601,7 +2602,7 @@ function ShiftDetail({
     );
 
   const decideSwap = async (offer: SubSwapOfferRow, action: 'accept' | 'decline') => {
-    const offererName = staffById.get(offer.offerer_staff_id)?.display_name ?? 'They';
+    const offererName = firstNameOf(staffById.get(offer.offerer_staff_id)) ?? 'They';
     if (action === 'accept') {
       const sub = subs.find((s) => s.id === offer.sub_request_id);
       if (
@@ -2655,10 +2656,10 @@ function ShiftDetail({
                     <StaffAvatar
                       email={person?.email}
                       staff={person}
-                      name={person?.display_name}
+                      name={firstNameOf(person)}
                       size="md"
                     />
-                    {person?.display_name ?? '?'}
+                    {firstNameOf(person) ?? '?'}
                   </span>
                   <span className="font-mono text-xs text-white/60">
                     {formatCompactTime(a.starts_at)}–{formatCompactTime(a.ends_at)} ·{' '}
@@ -2877,11 +2878,11 @@ function ShiftDetail({
                         className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded bg-[var(--pyre-sage)]/10 px-2 py-1.5"
                       >
                         <span className="font-medium">
-                          {staffById.get(offer.offerer_staff_id)?.display_name ?? '?'}
+                          {firstNameOf(staffById.get(offer.offerer_staff_id)) ?? '?'}
                         </span>
                         <span className="font-mono text-xs text-[var(--pyre-sage)]">
                           offers to swap: they take this shift,{' '}
-                          {isSelf ? 'you' : (person?.display_name ?? 'the requester')} take
+                          {isSelf ? 'you' : (firstNameOf(person) ?? 'the requester')} take
                           {isSelf ? '' : 's'} {describeOffered(offer)}
                         </span>
                         {offer.note && (
@@ -3197,7 +3198,7 @@ function ShiftDetail({
                 <li key={r.id} className="rounded bg-[var(--pyre-blue)]/10 px-2 py-1.5">
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                     <span className="font-medium">
-                      {staffById.get(r.staff_id)?.display_name ?? '?'}
+                      {firstNameOf(staffById.get(r.staff_id)) ?? '?'}
                     </span>
                     <span
                       className="font-mono text-xs text-[var(--pyre-creme)]"
@@ -3304,7 +3305,7 @@ function ShiftDetail({
                 className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded bg-[var(--pyre-gold)]/10 px-2 py-1.5"
               >
                 <span className="font-medium">
-                  {staffById.get(sub.requester_staff_id)?.display_name ?? '?'}
+                  {firstNameOf(staffById.get(sub.requester_staff_id)) ?? '?'}
                 </span>
                 <span className="font-mono text-xs text-[var(--pyre-gold)]">
                   needs a sub for {formatCompactTime(sub.starts_at)}–
@@ -3339,7 +3340,7 @@ function ShiftDetail({
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-2 rounded bg-[var(--pyre-gold)]/10 px-2 py-1.5">
             <span className="font-mono text-xs text-[var(--pyre-gold)]">
-              {staffById.get(takeableSub.requester_staff_id)?.display_name ?? 'Someone'} needs a sub
+              {firstNameOf(staffById.get(takeableSub.requester_staff_id)) ?? 'Someone'} needs a sub
               for {formatCompactTime(takeableSub.starts_at)}–
               {formatCompactTime(takeableSub.ends_at)} — first come, first served.
             </span>
@@ -3356,7 +3357,7 @@ function ShiftDetail({
               <>
                 <span className="font-mono text-xs text-[var(--pyre-sage)]">
                   You offered {describeOffered(myOfferOnTakeable)} — waiting on{' '}
-                  {staffById.get(takeableSub.requester_staff_id)?.display_name ?? 'them'}.
+                  {firstNameOf(staffById.get(takeableSub.requester_staff_id)) ?? 'them'}.
                 </span>
                 <button
                   type="button"
@@ -3390,7 +3391,7 @@ function ShiftDetail({
             <div className="space-y-2 rounded bg-white/5 px-2 py-2">
               <p className="font-mono text-xs text-white/50">
                 You take this shift, and{' '}
-                {staffById.get(takeableSub.requester_staff_id)?.display_name ?? 'they'} take the one
+                {firstNameOf(staffById.get(takeableSub.requester_staff_id)) ?? 'they'} take the one
                 you pick. Nothing changes until they accept.
               </p>
               <ul className="space-y-1">
@@ -3609,11 +3610,11 @@ function ShiftDetail({
                   <StaffAvatar
                     email={s.email}
                     staff={s}
-                    name={s.display_name}
+                    name={firstNameOf(s)}
                     size="xs"
                     className="mr-1.5 align-middle"
                   />
-                  <span className="font-medium">{s.display_name}</span>{' '}
+                  <span className="font-medium">{firstNameOf(s)}</span>{' '}
                   <span className={`font-mono text-xs ${badge.className}`}>{badge.label}</span>{' '}
                   <span className="font-mono text-xs text-white/40">
                     {(weekHours[s.id] ?? 0).toFixed(1)}h wk
@@ -3766,7 +3767,7 @@ function DayOnCall({
   if (!day && !draft) return null;
 
   const onCall = day?.on_call_staff_id ?? null;
-  const nameOf = (id: string) => staffById.get(id)?.display_name ?? '?';
+  const nameOf = (id: string) => firstNameOf(staffById.get(id)) ?? '?';
   const people = onCallPeople(staff);
   const value = day?.on_call_manual ? (onCall ?? 'none') : 'auto';
   const autoName = !day?.on_call_manual && onCall ? nameOf(onCall) : null;
@@ -3866,7 +3867,7 @@ function DayOnCall({
             <option value="auto">Auto{autoName ? ` (${autoName})` : ''}</option>
             {people.map((p) => (
               <option key={p.id} value={p.id}>
-                {p.display_name}
+                {firstNameOf(p)}
               </option>
             ))}
             {/* A hand-picked person who has since lost the flag stays selectable

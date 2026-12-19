@@ -15,6 +15,7 @@ import { assignmentHours, weekStartOf } from '@pyre/schedule-core';
 import { useEffect, useMemo, useState } from 'react';
 import { fmtHours } from '@/lib/client/format';
 import type { ShiftAssignmentRow, ShiftRow, StaffRow } from '@/lib/db';
+import { firstNameOf } from '@/lib/staff/name';
 
 export interface WeekHoursRow {
   staff: StaffRow;
@@ -74,7 +75,7 @@ export function weekHoursRows(
     .sort(
       (a, b) =>
         b.live + b.draft - (a.live + a.draft) ||
-        a.staff.display_name.localeCompare(b.staff.display_name)
+        firstNameOf(a.staff).localeCompare(firstNameOf(b.staff))
     );
   const totals: WeekHoursTotals = {
     live: rows.reduce((sum, r) => sum + r.live, 0),
@@ -190,7 +191,7 @@ export function WeekHoursList({
                   <span
                     className={`truncate text-sm ${total === 0 ? 'text-white/50' : 'text-white/80'}`}
                   >
-                    {staff.display_name}
+                    {firstNameOf(staff)}
                     {!staff.active && (
                       <span className="ml-1 font-mono text-[10px] text-white/40">off roster</span>
                     )}

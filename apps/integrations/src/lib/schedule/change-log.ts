@@ -9,6 +9,8 @@
 import { DOW_LABELS } from '@pyre/schedule-core';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { AdminGate } from '@/lib/auth/admin';
+import type { StaffRow } from '@/lib/db';
+import { firstNameOf } from '@/lib/staff/name';
 
 export type ChangeEntityType =
   | 'shift'
@@ -163,10 +165,10 @@ export function timeWindow(row: { starts_at: string; ends_at: string }): string 
   return `${row.starts_at.slice(0, 5)}–${row.ends_at.slice(0, 5)}`;
 }
 
-/** Roster display name for summaries; falls back rather than failing the log. */
+/** First name for summaries, as the schedule shows people; falls back rather than failing the log. */
 export async function staffNameOf(db: SupabaseClient, staffId: string): Promise<string> {
-  const { data } = await db.from('staff').select('display_name').eq('id', staffId).maybeSingle();
-  return (data?.display_name as string | undefined) ?? 'Unknown staff';
+  const { data } = await db.from('staff').select('*').eq('id', staffId).maybeSingle();
+  return firstNameOf(data as StaffRow | null) ?? 'Unknown staff';
 }
 
 /** "Sunny: 2026-08-14–2026-08-18" / "Sunny: weekly on Mon, Wed (09:00–12:00)" */
