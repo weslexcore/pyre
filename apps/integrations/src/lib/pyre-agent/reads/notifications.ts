@@ -231,9 +231,9 @@ export function shapeInbox(
   const kept = filterNotifications(live, q, opts.nowIso);
   const shown = kept.slice(0, q.limit);
   const pageFilter =
-    q.kinds.length === 1 || q.state === 'unread'
+    q.kinds.length > 0 || q.state === 'unread'
       ? inboxFilterSearch({
-          kind: q.kinds.length === 1 ? q.kinds[0] : null,
+          kinds: NOTIFICATION_KINDS.filter((kind) => q.kinds.includes(kind)),
           unreadOnly: q.state === 'unread',
         })
       : '';

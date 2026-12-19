@@ -182,10 +182,15 @@ describe('inbox filters', () => {
   it('narrows by kind and read state', () => {
     const ids = (f: Parameters<typeof filterInbox>[1]) =>
       filterInbox(rows, f, NOW).map((r) => r.id);
-    expect(ids({ unreadOnly: false, kind: null })).toEqual(['a', 'b', 'c']);
-    expect(ids({ unreadOnly: true, kind: null })).toEqual(['a', 'c']);
-    expect(ids({ unreadOnly: false, kind: 'schedule_change' })).toEqual(['a', 'b']);
-    expect(ids({ unreadOnly: true, kind: 'schedule_change' })).toEqual(['a']);
+    expect(ids({ unreadOnly: false, kinds: [] })).toEqual(['a', 'b', 'c']);
+    expect(ids({ unreadOnly: true, kinds: [] })).toEqual(['a', 'c']);
+    expect(ids({ unreadOnly: false, kinds: ['schedule_change'] })).toEqual(['a', 'b']);
+    expect(ids({ unreadOnly: true, kinds: ['schedule_change'] })).toEqual(['a']);
+    expect(ids({ unreadOnly: true, kinds: ['schedule_change', 'sop_updated'] })).toEqual([
+      'a',
+      'c',
+    ]);
+    expect(ids({ unreadOnly: false, kinds: ['goal_activity'] })).toEqual([]);
   });
 
   it('counts each kind present, in inbox order', () => {
@@ -196,10 +201,16 @@ describe('inbox filters', () => {
   });
 
   it('round-trips through the URL and ignores unknown kinds', () => {
-    const f = { unreadOnly: true, kind: 'goal_activity' as const };
+    const f = { unreadOnly: true, kinds: ['goal_activity' as const] };
     expect(inboxFilterSearch(f)).toBe('?type=goal_activity&unread=1');
     expect(parseInboxFilter(inboxFilterSearch(f))).toEqual(f);
-    expect(inboxFilterSearch({ unreadOnly: false, kind: null })).toBe('');
-    expect(parseInboxFilter('?type=bogus')).toEqual({ unreadOnly: false, kind: null });
+    const several = { unreadOnly: false, kinds: ['mention' as const, 'sop_updated' as const] };
+    expect(inboxFilterSearch(several)).toBe('?type=mention,sop_updated');
+    expect(parseInboxFilter(inboxFilterSearch(several))).toEqual(several);
+    expect(inboxFilterSearch({ unreadOnly: false, kinds: [] })).toBe('');
+    expect(parseInboxFilter('?type=bogus,mention')).toEqual({
+      unreadOnly: false,
+      kinds: ['mention'],
+    });
   });
 });

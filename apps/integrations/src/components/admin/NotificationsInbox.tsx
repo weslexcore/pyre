@@ -4,15 +4,17 @@
 // written through, and the header bell hears about the new count via the
 // NOTIFICATIONS_EVENT so it updates without a navigation.
 //
-// The list narrows by read state and by kind (one chip per kind present,
-// with its unread count); the filter lives in the URL so a reload or a
-// shared link lands on the same view. "Mark read" follows the filter. The
-// Preferences panel sets which kinds reach the inbox at all.
-import { useEffect, useMemo, useState } from 'react';
+// The list narrows by read state and by kind from the filter menu (unread
+// only, and any number of the kinds present, each with its count); the filter
+// lives in the URL so a reload or a shared link lands on the same view, and
+// the line beside the menu says what is showing. "Mark read" follows the
+// filter. The Preferences panel sets which kinds reach the inbox at all.
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
 import { readError } from '@/lib/client/api';
 import { invalidateJson, useCachedJson } from '@/lib/client/cachedJson';
-import type { StaffNotificationRow } from '@/lib/db';
+import { useDismiss } from '@/lib/client/useDismiss';
+import type { NotificationKind, StaffNotificationRow } from '@/lib/db';
 import {
   emitUnreadCount,
   filterInbox,
@@ -21,13 +23,17 @@ import {
   isUnread,
   KIND_DETAILS,
   kindCounts,
+  NOTIFICATION_KINDS,
   parseInboxFilter,
   sortInbox,
 } from '@/lib/notifications/types';
 import { NOTIFICATION_PREFS_HASH } from './adminTools';
-import { buttonClass, chipClass } from './messagesUi';
+import { CheckAllIcon, FilterIcon, GearIcon } from './ChatIcons';
+import { IconTip } from './IconTip';
+import { chipClass } from './messagesUi';
 import { KIND_STYLE, NotificationList } from './NotificationList';
 import { NotificationPreferences } from './NotificationPreferences';
+import { iconButtonClass } from './ui';
 
 // The full inbox is the one reader that also asks for the dead-row sweep.
 const FEED_URL = '/api/admin/notifications?limit=200&sweep=1';
@@ -37,7 +43,7 @@ interface FeedResponse {
   unreadCount: number;
 }
 
-const DEFAULT_FILTER: InboxFilter = { unreadOnly: false, kind: null };
+const DEFAULT_FILTER: InboxFilter = { unreadOnly: false, kinds: [] };
 
 async function patch(body: Record<string, unknown>): Promise<{ unreadCount: number }> {
   const res = await fetch('/api/admin/notifications', {
@@ -51,15 +57,33 @@ async function patch(body: Record<string, unknown>): Promise<{ unreadCount: numb
 
 function emptyText(filter: InboxFilter, total: number): string {
   if (total === 0) return 'No notifications yet.';
-  const kind = filter.kind ? KIND_DETAILS[filter.kind].label.toLowerCase() : null;
+  if (filter.kinds.length > 1) {
+    return filter.unreadOnly ? 'Nothing unread of these types.' : 'Nothing of these types.';
+  }
+  const kind = filter.kinds.length === 1 ? KIND_DETAILS[filter.kinds[0]].label.toLowerCase() : null;
   if (filter.unreadOnly) return kind ? `No unread ${kind}.` : 'No unread notifications.';
   return kind ? `No ${kind} in your inbox.` : 'No notifications yet.';
 }
+
+/** What the list is showing, in words, beside the filter button. */
+function filterSummary(filter: InboxFilter): string {
+  const kinds = filter.kinds.map((kind) => KIND_DETAILS[kind].label).join(', ');
+  if (!kinds) return filter.unreadOnly ? 'Unread' : 'All notifications';
+  return filter.unreadOnly ? `Unread: ${kinds}` : kinds;
+}
+
+const menuRowClass =
+  'flex cursor-pointer items-center gap-2.5 rounded px-2 py-1.5 hover:bg-white/5 has-[:focus-visible]:bg-white/10';
+const menuCheckClass = 'h-3.5 w-3.5 shrink-0 accent-[var(--pyre-gold)]';
 
 export function NotificationsInbox() {
   const feed = useCachedJson<FeedResponse>(FEED_URL);
   const [filter, setFilterState] = useState<InboxFilter>(DEFAULT_FILTER);
   const [showPrefs, setShowPrefs] = useState(false);
+  const [showFilter, setShowFilter] = useState(false);
+  const filterRef = useRef<HTMLDivElement>(null);
+  const closeFilter = useCallback(() => setShowFilter(false), []);
+  useDismiss(filterRef, showFilter, closeFilter);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -94,10 +118,9 @@ export function NotificationsInbox() {
   const unreadCount = rows.filter((n) => isUnread(n)).length;
   const counts = useMemo(() => kindCounts(rows), [rows]);
   const shown = filterInbox(rows, filter);
-  // What "Mark read" covers: the whole inbox, or the chosen kind's unread rows.
-  const unreadInView = filter.kind
-    ? filterInbox(rows, { unreadOnly: true, kind: filter.kind })
-    : null;
+  // What "Mark read" covers: the whole inbox, or the chosen kinds' unread rows.
+  const unreadInView =
+    filter.kinds.length > 0 ? filterInbox(rows, { unreadOnly: true, kinds: filter.kinds }) : null;
   const markableCount = unreadInView ? unreadInView.length : unreadCount;
 
   const settle = (unread: number) => {
@@ -192,51 +215,135 @@ export function NotificationsInbox() {
     }
   };
 
-  const statusButton = (unreadOnly: boolean, label: string) => (
-    <button
-      type="button"
-      onClick={() => setFilter({ ...filter, unreadOnly })}
-      aria-pressed={filter.unreadOnly === unreadOnly}
-      className={`${buttonClass} ${filter.unreadOnly === unreadOnly ? 'border-white/40 text-white' : ''}`}
-    >
-      {label}
-    </button>
-  );
-
-  const kindLabel = filter.kind ? KIND_DETAILS[filter.kind].label : null;
-  // A chosen kind stays on the bar after its last row goes, so the view
+  const markLabel =
+    filter.kinds.length === 0
+      ? 'Mark all read'
+      : filter.kinds.length === 1
+        ? `Mark ${KIND_DETAILS[filter.kinds[0]].label} read`
+        : 'Mark these types read';
+  // A chosen kind stays in the menu after its last row goes, so the view
   // doesn't silently jump back to everything.
-  const chips =
-    filter.kind && !counts.some((c) => c.kind === filter.kind)
-      ? [...counts, { kind: filter.kind, total: 0, unread: 0 }]
-      : counts;
+  const options = NOTIFICATION_KINDS.filter(
+    (kind) => filter.kinds.includes(kind) || counts.some((c) => c.kind === kind)
+  ).map((kind) => counts.find((c) => c.kind === kind) ?? { kind, total: 0, unread: 0 });
+  const activeFilters = filter.kinds.length + (filter.unreadOnly ? 1 : 0);
+  const filterLabel =
+    activeFilters > 0 ? `Filter notifications, ${activeFilters} on` : 'Filter notifications';
+  const toggleKind = (kind: NotificationKind) =>
+    setFilter({
+      ...filter,
+      kinds: NOTIFICATION_KINDS.filter((k) => (k === kind) !== filter.kinds.includes(k)),
+    });
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        {statusButton(false, 'All')}
-        {statusButton(true, `Unread${unreadCount > 0 ? ` (${unreadCount})` : ''}`)}
+        <div ref={filterRef} className="relative">
+          <IconTip label="Filter">
+            <button
+              type="button"
+              aria-label={filterLabel}
+              aria-expanded={showFilter}
+              aria-controls="notification-filter"
+              onClick={() => setShowFilter((open) => !open)}
+              className={`relative ${iconButtonClass} ${
+                showFilter || activeFilters > 0 ? 'border-white/40 text-white' : ''
+              }`}
+            >
+              <FilterIcon />
+              {activeFilters > 0 && (
+                <span className="absolute -top-1.5 -right-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--pyre-gold)] px-1 font-mono text-[10px] font-bold text-[var(--pyre-black)]">
+                  {activeFilters}
+                </span>
+              )}
+            </button>
+          </IconTip>
+          {showFilter && (
+            <div
+              id="notification-filter"
+              className="absolute top-full left-0 z-30 mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-md border border-white/10 bg-[var(--pyre-black)] p-1.5 shadow-lg"
+            >
+              <label className={menuRowClass}>
+                <input
+                  type="checkbox"
+                  className={menuCheckClass}
+                  checked={filter.unreadOnly}
+                  onChange={(e) => setFilter({ ...filter, unreadOnly: e.target.checked })}
+                />
+                <span className="flex-1 text-sm text-[var(--pyre-creme)]">Unread only</span>
+                <span className="font-mono text-[10px] text-white/40">{unreadCount}</span>
+              </label>
+              {options.length > 0 && (
+                <fieldset className="mt-1.5 border-t border-white/10 pt-1.5">
+                  <legend className="sr-only">Show notifications of type</legend>
+                  <div className="max-h-[50dvh] overflow-y-auto overscroll-contain">
+                    {options.map(({ kind, total, unread }) => (
+                      <label
+                        key={kind}
+                        className={menuRowClass}
+                        title={`${KIND_DETAILS[kind].label}: ${total} in your inbox, ${unread} unread`}
+                      >
+                        <input
+                          type="checkbox"
+                          className={menuCheckClass}
+                          checked={filter.kinds.includes(kind)}
+                          onChange={() => toggleKind(kind)}
+                        />
+                        <span className="min-w-0 flex-1">
+                          <span className={`${chipClass} ${KIND_STYLE[kind]}`}>
+                            {KIND_DETAILS[kind].label}
+                          </span>
+                        </span>
+                        <span className="font-mono text-[10px] text-white/40">
+                          {unread > 0 ? `${unread}/${total}` : total}
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+              )}
+              {activeFilters > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setFilter(DEFAULT_FILTER)}
+                  className="mt-1.5 w-full border-t border-white/10 px-2 pt-2 pb-1 text-left font-mono text-[10px] uppercase tracking-wide text-white/50 hover:text-white"
+                >
+                  Clear filters
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+        <span className="min-w-0 truncate font-mono text-xs text-white/50">
+          {filterSummary(filter)}
+        </span>
         <div className="ml-auto flex items-center gap-2">
           {feed.refreshing && (
             <span className="font-mono text-[10px] text-white/30">refreshing…</span>
           )}
-          <button
-            type="button"
-            className={buttonClass}
-            disabled={busy || markableCount === 0}
-            onClick={() => void markAllRead()}
-          >
-            {kindLabel ? `Mark ${kindLabel} read` : 'Mark all read'}
-          </button>
-          <button
-            type="button"
-            className={`${buttonClass} ${showPrefs ? 'border-white/40 text-white' : ''}`}
-            aria-expanded={showPrefs}
-            aria-controls="notification-prefs"
-            onClick={() => setShowPrefs((open) => !open)}
-          >
-            Preferences
-          </button>
+          <IconTip label={markLabel}>
+            <button
+              type="button"
+              aria-label={markLabel}
+              className={iconButtonClass}
+              disabled={busy || markableCount === 0}
+              onClick={() => void markAllRead()}
+            >
+              <CheckAllIcon />
+            </button>
+          </IconTip>
+          <IconTip label="Preferences">
+            <button
+              type="button"
+              aria-label="Preferences"
+              className={`${iconButtonClass} ${showPrefs ? 'border-white/40 text-white' : ''}`}
+              aria-expanded={showPrefs}
+              aria-controls="notification-prefs"
+              onClick={() => setShowPrefs((open) => !open)}
+            >
+              <GearIcon />
+            </button>
+          </IconTip>
         </div>
       </div>
 
@@ -244,44 +351,6 @@ export function NotificationsInbox() {
         <div id="notification-prefs">
           <NotificationPreferences />
         </div>
-      )}
-
-      {chips.length > 0 && (
-        <fieldset className="flex flex-wrap items-center gap-1.5">
-          <legend className="sr-only">Show notifications of type</legend>
-          <button
-            type="button"
-            onClick={() => setFilter({ ...filter, kind: null })}
-            aria-pressed={filter.kind === null}
-            className={`${chipClass} ${
-              filter.kind === null
-                ? 'border-white/50 bg-white/10 text-white'
-                : 'border-white/15 text-white/50 hover:border-white/30 hover:text-white/80'
-            }`}
-          >
-            All types
-          </button>
-          {chips.map(({ kind, total, unread }) => {
-            const active = filter.kind === kind;
-            return (
-              <button
-                key={kind}
-                type="button"
-                onClick={() => setFilter({ ...filter, kind: active ? null : kind })}
-                aria-pressed={active}
-                title={`${KIND_DETAILS[kind].label}: ${total} in your inbox, ${unread} unread`}
-                className={`${chipClass} ${KIND_STYLE[kind]} ${
-                  active ? 'bg-white/10 ring-1 ring-current' : 'opacity-70 hover:opacity-100'
-                }`}
-              >
-                {KIND_DETAILS[kind].label}
-                <span className="ml-1.5 opacity-70">
-                  {unread > 0 ? `${unread}/${total}` : total}
-                </span>
-              </button>
-            );
-          })}
-        </fieldset>
       )}
 
       {error && <ErrorBanner>{error}</ErrorBanner>}

@@ -1,4 +1,4 @@
-// The header bell's popover: it slides out from behind the header, its
+// The header bell's popover and the inbox page behind it. The popover: it slides out from behind the header, its
 // controls are icons (mark all read, and a gear to the preferences), and a
 // row can be thrown away with a sideways drag of the mouse as well as a
 // finger. One role keeps this to itself: marking everything read in a shared
@@ -82,6 +82,70 @@ test.describe('the notification bell', () => {
         await panel.getByRole('link', { name: 'Notification preferences' }).click();
         await expect(page).toHaveURL(/\/admin\/notifications#notification-prefs$/);
         await expect(page.getByRole('heading', { name: 'What reaches your inbox' })).toBeVisible();
+      } finally {
+        await db
+          .from('staff_notifications')
+          .delete()
+          .eq('source_type', 'e2e_bell')
+          .like('source_id', `${tag}-%`);
+      }
+    }
+  );
+
+  test(
+    'the inbox filters by several types at once from the filter menu',
+    { tag: DESKTOP_ONLY_TAG },
+    async ({ page, db }, testInfo) => {
+      const tag = uniqueTag(testInfo, 'inbox');
+      const seeded = [
+        { kind: 'schedule_change', title: `${tag} schedule`, read_at: null },
+        { kind: 'sop_updated', title: `${tag} sop`, read_at: new Date().toISOString() },
+        { kind: 'mention', title: `${tag} mention`, read_at: null },
+      ];
+      const { error: seedError } = await db.from('staff_notifications').insert(
+        seeded.map((row, i) => ({
+          ...row,
+          recipient_email: WATER_STAFF.email,
+          body: 'Seeded for the inbox.',
+          href: null,
+          source_type: 'e2e_bell',
+          source_id: `${tag}-${i}`,
+        }))
+      );
+      expect(seedError).toBeNull();
+
+      try {
+        await open(page, '/admin/notifications');
+        const row = (title: string) => page.getByRole('listitem').filter({ hasText: title });
+        await expect(row(seeded[0].title)).toBeVisible();
+        await expect(page.getByText('All notifications', { exact: true })).toBeVisible();
+
+        // Two types ticked: both show, the third does not, and the URL says so.
+        await page.getByRole('button', { name: 'Filter notifications' }).click();
+        const menu = page.locator('#notification-filter');
+        await menu.getByRole('checkbox', { name: /Schedule/ }).check();
+        await menu.getByRole('checkbox', { name: /SOP/ }).check();
+        await expect(row(seeded[0].title)).toBeVisible();
+        await expect(row(seeded[1].title)).toBeVisible();
+        await expect(row(seeded[2].title)).toHaveCount(0);
+        await expect(page).toHaveURL(/\?type=sop_updated,schedule_change$/);
+
+        // Unread only on top of them leaves the one unread row of those types.
+        await menu.getByRole('checkbox', { name: /Unread only/ }).check();
+        await expect(row(seeded[0].title)).toBeVisible();
+        await expect(row(seeded[1].title)).toHaveCount(0);
+        await expect(
+          page.getByRole('button', { name: 'Filter notifications, 3 on' })
+        ).toBeVisible();
+
+        // A reload lands on the same view; clearing shows everything again.
+        await open(page, page.url());
+        await expect(row(seeded[0].title)).toBeVisible();
+        await expect(row(seeded[2].title)).toHaveCount(0);
+        await page.getByRole('button', { name: 'Filter notifications, 3 on' }).click();
+        await page.getByRole('button', { name: 'Clear filters' }).click();
+        await expect(row(seeded[2].title)).toBeVisible();
+        await expect(row(seeded[1].title)).toBeVisible();
       } finally {
         await db
           .from('staff_notifications')
