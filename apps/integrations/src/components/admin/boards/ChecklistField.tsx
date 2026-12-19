@@ -13,7 +13,8 @@
 // before the tap's effect runs.
 
 import { useMemo, useState } from 'react';
-import { formButtonClass } from '@/components/admin/ui';
+import { CheckIcon, EditIcon } from '@/components/admin/ChatIcons';
+import { formButtonClass, iconButtonClass } from '@/components/admin/ui';
 import {
   checklistDone,
   checklistOf,
@@ -102,12 +103,14 @@ export function ChecklistField({
             )}
             <button
               type="button"
-              className={formButtonClass}
+              className={iconButtonClass}
               aria-controls={`${id}-md`}
               aria-expanded={editing}
+              aria-label={editing ? 'Done editing' : 'Edit list'}
+              title={editing ? 'Done editing' : 'Edit list'}
               onClick={() => setDraft(editing ? null : answer.md)}
             >
-              {editing ? 'Done editing' : 'Edit list'}
+              {editing ? <CheckIcon /> : <EditIcon />}
             </button>
           </span>
         )}

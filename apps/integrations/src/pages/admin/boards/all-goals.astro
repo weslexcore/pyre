@@ -18,7 +18,7 @@ const access = Astro.locals.adminAccess ?? null;
 const allowed = !!access && canManageBoards(access);
 ---
 
-<AdminLayout title="All goals" subtitle="Where every goal stands: its pace, its KPIs, and the work under it">
+<AdminLayout title="All goals">
   <BoardsTabs current={ALL_GOALS_HREF} />
   {
     allowed ? (

@@ -11,7 +11,8 @@
 // The preview on the right is the real form island, told not to post.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { formButtonClass } from '@/components/admin/ui';
+import { CheckIcon, CopyIcon, TrashIcon } from '@/components/admin/ChatIcons';
+import { formButtonClass, iconButtonClass } from '@/components/admin/ui';
 import { BoardForm } from '@/components/forms/BoardForm';
 import { FormHeader } from '@/components/forms/FormHeader';
 import {
@@ -300,8 +301,14 @@ function Builder({ slug, initial }: { slug: string; initial: FormResponse }) {
               aria-label="Link to the form"
               onFocus={(e) => e.target.select()}
             />
-            <button type="button" className={formButtonClass} onClick={copy}>
-              {copied ? 'Copied' : 'Copy link'}
+            <button
+              type="button"
+              className={iconButtonClass}
+              aria-label={copied ? 'Copied' : 'Copy link'}
+              title={copied ? 'Copied' : 'Copy link'}
+              onClick={copy}
+            >
+              {copied ? <CheckIcon /> : <CopyIcon />}
             </button>
             <a className={formButtonClass} href={formHref(slug)} target="_blank" rel="noreferrer">
               Open
@@ -532,11 +539,12 @@ function Builder({ slug, initial }: { slug: string; initial: FormResponse }) {
                     {!isTitle && (
                       <button
                         type="button"
-                        className="shrink-0 px-1 font-mono text-xs text-white/40 underline hover:text-[var(--pyre-red)]"
+                        className="shrink-0 px-1 text-white/40 hover:text-[var(--pyre-red)]"
                         aria-label={`Remove ${item.label}`}
+                        title="Remove"
                         onClick={() => removeQuestion(index)}
                       >
-                        remove
+                        <TrashIcon />
                       </button>
                     )}
                   </div>

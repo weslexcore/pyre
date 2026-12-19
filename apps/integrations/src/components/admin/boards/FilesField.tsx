@@ -13,6 +13,7 @@
 // sizes, kinds — arrive with the card (`known`) or with each upload.
 
 import { useEffect, useRef, useState } from 'react';
+import { DownloadIcon, TrashIcon } from '@/components/admin/ChatIcons';
 import { formButtonClass } from '@/components/admin/ui';
 import {
   ACCEPT_ATTRIBUTE,
@@ -334,20 +335,22 @@ export function FilesField({
                     {href && (
                       <a
                         href={href(fileId, true)}
-                        className="uppercase hover:text-white"
+                        className="hover:text-white"
                         aria-label={`Download ${name}`}
+                        title="Download"
                       >
-                        Download
+                        <DownloadIcon className="h-3.5 w-3.5" />
                       </a>
                     )}
                     {!disabled && !readOnly && (
                       <button
                         type="button"
-                        className="uppercase hover:text-[var(--pyre-red)]"
+                        className="hover:text-[var(--pyre-red)]"
                         aria-label={`Remove ${name}`}
+                        title="Remove"
                         onClick={() => remove(fileId)}
                       >
-                        Remove
+                        <TrashIcon className="h-3.5 w-3.5" />
                       </button>
                     )}
                   </div>
@@ -391,14 +394,15 @@ export function FilesField({
                 )}
                 <button
                   type="button"
-                  className="uppercase hover:text-[var(--pyre-red)]"
+                  className="hover:text-[var(--pyre-red)]"
                   aria-label={`Remove ${entry.file.name}`}
+                  title="Remove"
                   onClick={() => {
                     entry.abort?.();
                     dropPending(entry.key);
                   }}
                 >
-                  Remove
+                  <TrashIcon className="h-3.5 w-3.5" />
                 </button>
               </div>
             </li>

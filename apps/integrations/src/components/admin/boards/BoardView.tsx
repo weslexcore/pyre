@@ -29,6 +29,7 @@
 
 import { todayEastern } from '@pyre/schedule-core';
 import { useMemo, useRef, useState } from 'react';
+import { EditIcon, PlusIcon } from '@/components/admin/ChatIcons';
 import { buttonClass } from '@/components/admin/ui';
 import { cardsByColumn, columnPatch, defaultColumn } from '@/lib/boards/cards';
 import { appendColumn, type renameColumn } from '@/lib/boards/columns';
@@ -551,9 +552,11 @@ export function BoardView({ slug }: { slug: string }) {
                 type="button"
                 className={pillClass(editing === savedView.id)}
                 aria-expanded={editing === savedView.id}
+                aria-label="Edit view"
+                title="Edit view"
                 onClick={() => setEditing(editing === savedView.id ? null : savedView.id)}
               >
-                Edit view
+                <EditIcon className="h-3.5 w-3.5" />
               </button>
             )}
             {views.length < BOARD_LIMITS.viewsPerBoard && (
@@ -561,9 +564,11 @@ export function BoardView({ slug }: { slug: string }) {
                 type="button"
                 className={pillClass(false)}
                 disabled={saving}
+                aria-label="New view"
+                title="New view"
                 onClick={() => void createView()}
               >
-                + View
+                <PlusIcon className="h-3.5 w-3.5" />
               </button>
             )}
           </span>

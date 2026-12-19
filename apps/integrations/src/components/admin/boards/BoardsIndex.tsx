@@ -15,6 +15,7 @@
 
 import { todayEastern } from '@pyre/schedule-core';
 import { type ReactNode, useState } from 'react';
+import { CheckIcon, CopyIcon } from '@/components/admin/ChatIcons';
 import { formHref } from '@/lib/boards/forms';
 import type { Assignable } from '@/lib/boards/people';
 import { BOARDS_ALL_TOPIC } from '@/lib/boards/realtime';
@@ -267,9 +268,17 @@ function FormLinkRow({ slug }: { slug: string }) {
       <button
         type="button"
         className="shrink-0 rounded border border-white/10 bg-white/5 px-2 py-1 font-mono text-[10px] uppercase tracking-wide text-white/70 transition-colors hover:border-white/30 hover:text-white"
+        aria-label={copied ? 'Copied' : failed ? 'Copy failed' : 'Copy link'}
+        title={copied ? 'Copied' : failed ? 'Copy failed' : 'Copy link'}
         onClick={() => void copy()}
       >
-        {copied ? 'Copied' : failed ? 'Copy failed' : 'Copy link'}
+        {copied ? (
+          <CheckIcon className="h-3.5 w-3.5" />
+        ) : failed ? (
+          'Copy failed'
+        ) : (
+          <CopyIcon className="h-3.5 w-3.5" />
+        )}
       </button>
     </div>
   );

@@ -13,7 +13,8 @@ import { navigate } from 'astro:transitions/client';
 import { todayEastern } from '@pyre/schedule-core';
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { formButtonClass } from '@/components/admin/ui';
+import { EditIcon, EyeIcon, TrashIcon } from '@/components/admin/ChatIcons';
+import { formButtonClass, iconButtonClass } from '@/components/admin/ui';
 import { type AttachmentSummary, adminAttachmentHref, fileIdsOf } from '@/lib/boards/files';
 import { type LinkSummary, linkIdsOf } from '@/lib/boards/links';
 import { type RepeatRule, repeatRuleOf } from '@/lib/boards/recurrence';
@@ -22,7 +23,7 @@ import type { BoardCardRow, BoardColumnRow, BoardFieldRow, BoardFieldValue } fro
 import { type PeopleNames, personName } from '@/lib/sops/names';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { ActivityFeed } from '../goals/ActivityFeed';
-import { dangerButtonClass, labelClass, textareaClass } from '../goalsUi';
+import { labelClass, textareaClass } from '../goalsUi';
 import { FieldRow } from '../guestUi';
 import { LinkTextarea } from '../LinkTextarea';
 import { SopMarkdown } from '../SopMarkdown';
@@ -447,10 +448,12 @@ export function CardDrawer({
               <span className={`${labelClass} mb-0`}>Notes</span>
               <button
                 type="button"
-                className={formButtonClass}
+                className={iconButtonClass}
+                aria-label={preview ? 'Edit' : 'Preview'}
+                title={preview ? 'Edit' : 'Preview'}
                 onClick={() => setPreview((on) => !on)}
               >
-                {preview ? 'Edit' : 'Preview'}
+                {preview ? <EditIcon /> : <EyeIcon />}
               </button>
             </div>
             {preview ? (
@@ -480,11 +483,13 @@ export function CardDrawer({
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-4">
             <button
               type="button"
-              className={dangerButtonClass}
+              className={`${iconButtonClass} hover:!border-[var(--pyre-red)]/60 hover:!text-[var(--pyre-red)]`}
               disabled={busy || saving}
+              aria-label="Delete"
+              title="Delete"
               onClick={() => setConfirming(true)}
             >
-              Delete
+              <TrashIcon />
             </button>
             <div className="flex items-center gap-2">
               <span role="status" className="text-xs text-white/50">

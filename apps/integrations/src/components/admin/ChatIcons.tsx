@@ -163,6 +163,61 @@ export function CheckIcon({ className = 'h-4 w-4' }: IconProps) {
   );
 }
 
+/** A chevron pointing left: back one. */
+export function ChevronLeftIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <path d="M10 4L6 8l4 4" />
+    </svg>
+  );
+}
+
+/** A chevron pointing right: on one. */
+export function ChevronRightIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <path d="M6 4l4 4-4 4" />
+    </svg>
+  );
+}
+
+/** Two chain links: attach. */
+export function LinkIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <path d="M6.75 9.25a2.75 2.75 0 0 0 3.9 0l2.1-2.1a2.75 2.75 0 0 0-3.9-3.9l-.85.85M9.25 6.75a2.75 2.75 0 0 0-3.9 0l-2.1 2.1a2.75 2.75 0 0 0 3.9 3.9l.85-.85" />
+    </svg>
+  );
+}
+
+/** Two chain links struck through: detach. */
+export function UnlinkIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <path d="M6.75 9.25a2.75 2.75 0 0 0 3.9 0l2.1-2.1a2.75 2.75 0 0 0-3.9-3.9l-.85.85M9.25 6.75a2.75 2.75 0 0 0-3.9 0l-2.1 2.1a2.75 2.75 0 0 0 3.9 3.9l.85-.85M2.5 2.5l11 11" />
+    </svg>
+  );
+}
+
+/** An arrow into a tray: download. */
+export function DownloadIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <path d="M8 2.5v7.5M5 7.5l3 3 3-3M3 13h10" />
+    </svg>
+  );
+}
+
+/** An eye: see it as it will read. */
+export function EyeIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <path d="M1.75 8S4 3.75 8 3.75 14.25 8 14.25 8 12 12.25 8 12.25 1.75 8 1.75 8Z" />
+      <circle cx="8" cy="8" r="1.75" />
+    </svg>
+  );
+}
+
 /** A chevron pointing down: open it up. */
 export function ChevronDownIcon({ className = 'h-4 w-4' }: IconProps) {
   return (

@@ -659,9 +659,6 @@ export function WaitingPicker({
               if (e.key === 'Enter') close();
             }}
           />
-          <p className="text-xs text-white/35">
-            The card stays where it is; the badge says why it is stuck.
-          </p>
           {value && (
             <button
               type="button"

@@ -205,9 +205,6 @@ export function NewBoardForm({
               value={goalTitle}
               onChange={(e) => setGoalTitle(e.target.value)}
             />
-            <p className="mt-1 text-xs text-white/35">
-              The KPIs that say whether it worked come next, on the board.
-            </p>
           </div>
           <div>
             <label className={labelClass} htmlFor="new-board-goal-target">
@@ -263,9 +260,6 @@ export function NewBoardForm({
           {busy ? 'Creating…' : 'Create board'}
         </button>
       </div>
-      <p className="mt-2 text-xs text-white/35">
-        It starts with New / In progress / Done — rename them, add your own, on the board.
-      </p>
     </form>
   );
 }
