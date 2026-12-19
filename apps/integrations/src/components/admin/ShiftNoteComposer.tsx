@@ -24,13 +24,14 @@ import {
   CameraIcon,
   ImageIcon,
   LockIcon,
+  PaperclipIcon,
   SendIcon,
   UnlockIcon,
 } from '@/components/admin/ChatIcons';
 import { confirmAction } from '@/components/admin/ConfirmDialog';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
 import { MentionTextarea } from '@/components/admin/MentionTextarea';
-import { compactInputClass, iconButtonClass, microLabelClass } from '@/components/admin/ui';
+import { compactInputClass, microLabelClass } from '@/components/admin/ui';
 import type { ClassificationView } from '@/lib/classify/view';
 import { readError } from '@/lib/client/api';
 import { useCachedJson } from '@/lib/client/cachedJson';
@@ -172,6 +173,25 @@ export function ShiftNoteComposer({
   const [error, setError] = useState<string | null>(null);
   const [draftBody, setDraftBody] = useState('');
   const [adminOnly, setAdminOnly] = useState(false);
+  // The file button's menu (take a photo, add photos or video): closed by a
+  // pick, a click elsewhere or Escape.
+  const [filesOpen, setFilesOpen] = useState(false);
+  const filesRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!filesOpen) return;
+    const onPointer = (e: PointerEvent) => {
+      if (!filesRef.current?.contains(e.target as Node)) setFilesOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setFilesOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointer);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onPointer);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [filesOpen]);
   const [staged, setStaged] = useState<StagedFile[]>([]);
   const [waitingUploads, setWaitingUploads] = useState(false);
 
@@ -426,6 +446,57 @@ export function ShiftNoteComposer({
           people={mentionPeople}
           onFocus={() => setWantsPeople(true)}
         />
+        <div ref={filesRef} className="absolute bottom-1.5 left-1.5">
+          {/* Always in the page, hidden while closed, so a pick still lands
+              after the menu shuts. */}
+          {
+            <div
+              className={`${filesOpen ? '' : 'hidden '}absolute bottom-full left-0 z-10 mb-1 w-max overflow-hidden rounded-lg border border-white/15 bg-[var(--pyre-black)] shadow-lg`}
+            >
+              <label className="flex cursor-pointer items-center gap-2 px-3 py-2 font-mono text-xs uppercase tracking-wide text-white/70 hover:bg-white/10 hover:text-white">
+                <CameraIcon />
+                Take a photo
+                <input
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  className="hidden"
+                  onChange={(e) => {
+                    stageFiles(e.target.files);
+                    e.target.value = '';
+                    setFilesOpen(false);
+                  }}
+                />
+              </label>
+              <label className="flex cursor-pointer items-center gap-2 px-3 py-2 font-mono text-xs uppercase tracking-wide text-white/70 hover:bg-white/10 hover:text-white">
+                <ImageIcon />
+                Add photos / video
+                <input
+                  type="file"
+                  accept={ACCEPT_ATTRIBUTE}
+                  multiple
+                  className="hidden"
+                  onChange={(e) => {
+                    stageFiles(e.target.files);
+                    e.target.value = '';
+                    setFilesOpen(false);
+                  }}
+                />
+              </label>
+            </div>
+          }
+          <button
+            type="button"
+            aria-label="Add photos / video"
+            aria-expanded={filesOpen}
+            title={`Add photos or video (up to ${MAX_ATTACHMENTS_PER_NOTE})`}
+            className="rounded-lg border border-transparent p-1.5 text-white/40 transition-colors hover:text-white disabled:opacity-40"
+            disabled={staged.length >= MAX_ATTACHMENTS_PER_NOTE}
+            onClick={() => setFilesOpen(!filesOpen)}
+          >
+            <PaperclipIcon />
+          </button>
+        </div>
         <div className="absolute right-1.5 bottom-1.5 flex items-center gap-1">
           {(waitingUploads || adminOnly) && (
             <span className="mr-1 font-mono text-[10px] uppercase tracking-wide text-[var(--pyre-gold)]">
@@ -466,41 +537,6 @@ export function ShiftNoteComposer({
       </div>
 
       <div className="space-y-2">
-        <div className="flex flex-wrap gap-2">
-          <label className={`${iconButtonClass} cursor-pointer`} title="Take a photo">
-            <CameraIcon />
-            <span className="sr-only">Take a photo</span>
-            <input
-              type="file"
-              accept="image/*"
-              capture="environment"
-              className="hidden"
-              disabled={staged.length >= MAX_ATTACHMENTS_PER_NOTE}
-              onChange={(e) => {
-                stageFiles(e.target.files);
-                e.target.value = '';
-              }}
-            />
-          </label>
-          <label
-            className={`${iconButtonClass} cursor-pointer`}
-            title={`Add photos / video (up to ${MAX_ATTACHMENTS_PER_NOTE})`}
-          >
-            <ImageIcon />
-            <span className="sr-only">Add photos / video</span>
-            <input
-              type="file"
-              accept={ACCEPT_ATTRIBUTE}
-              multiple
-              className="hidden"
-              disabled={staged.length >= MAX_ATTACHMENTS_PER_NOTE}
-              onChange={(e) => {
-                stageFiles(e.target.files);
-                e.target.value = '';
-              }}
-            />
-          </label>
-        </div>
         {staged.length > 0 && (
           <ul className="flex flex-wrap gap-2 pt-1">
             {staged.map((entry) => (
