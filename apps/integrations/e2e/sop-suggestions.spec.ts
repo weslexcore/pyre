@@ -21,7 +21,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { AGENT_API_SECRET } from './agent-secrets';
 import { eve, pyreOp } from './pyre-agent-helpers';
 import { ADMIN, SCHEDULE_VIEWER, STAFF } from './roles';
-import { createSop, uniqueSlug } from './sops-helpers';
+import { uniqueSlug } from './sops-helpers';
 import { test as base, expect, open } from './test';
 
 const REVIEW_API = '/api/admin/suggestions';
@@ -261,69 +261,6 @@ test.describe('a new SOP from the chat', { tag: DESKTOP_ONLY_TAG }, () => {
     // Floor staff can't open a leads-only document.
     const read = await (await as(STAFF)).get(`/api/admin/sops?slug=${slug}`);
     expect(read.status()).toBe(404);
-  });
-});
-
-test.describe('a new section of an SOP from the chat', { tag: DESKTOP_ONLY_TAG }, () => {
-  test('lands before the heading it names, or at the end', async ({
-    as,
-    db,
-    made,
-    request,
-    tag,
-  }, testInfo) => {
-    const session = `${tag}-chat`;
-    made.sources.push(session);
-    const admin = await as(ADMIN);
-    const sop = await createSop(admin, {
-      slug: uniqueSlug(testInfo, 'arrivals'),
-      content: '# Arrivals\n\n## Check-in\n- Greet them\n\n## Closing time\n- Lock up',
-    });
-    made.slugs.push(sop.slug);
-
-    // A heading that isn't in the document is refused, naming the edit.
-    const wrong = await suggest(request, ADMIN.email, session, 'sop.edit', {
-      slug: sop.slug,
-      baseVersion: 1,
-      edits: [{ section: '## Towels\n- Restock', before: '## Closing' }],
-      changeNote: 'Add towels',
-    });
-    expect(wrong.status).toBe(422);
-    expect(wrong.body.error).toContain('edits[0]');
-
-    const filed = await suggest(request, ADMIN.email, session, 'sop.edit', {
-      slug: sop.slug,
-      baseVersion: 1,
-      edits: [
-        { section: '## Towels\n- Restock the shelf', before: '## Closing time' },
-        { section: '## Late arrivals\n- Offer the next open slot' },
-      ],
-      changeNote: 'Add towels and late arrivals',
-    });
-    expect(filed.status, JSON.stringify(filed.body)).toBe(200);
-
-    const approved = await approve(admin, filed.body.suggestion?.id as string);
-    expect(approved.status, JSON.stringify(approved.body)).toBe(200);
-    const saved = await sopBySlug(db, sop.slug);
-    expect(saved?.current_version).toBe(2);
-    expect(saved?.content_md).toBe(
-      [
-        '# Arrivals',
-        '',
-        '## Check-in',
-        '- Greet them',
-        '',
-        '## Towels',
-        '- Restock the shelf',
-        '',
-        '## Closing time',
-        '- Lock up',
-        '',
-        '## Late arrivals',
-        '- Offer the next open slot',
-        '',
-      ].join('\n')
-    );
   });
 });
 

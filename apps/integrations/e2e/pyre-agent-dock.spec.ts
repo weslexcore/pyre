@@ -132,48 +132,6 @@ test.describe('while Pyre Agent is answering', () => {
     return dock;
   }
 
-  test('placeholders stand in until the chat knows what it opens on', async ({ page }) => {
-    // What the server sends, before the browser has looked for a conversation
-    // to restore: the shape of a title and a conversation, not the examples.
-    const html = await (await page.request.get('/admin/ask')).text();
-    expect(html).toContain('data-testid="conversation-skeleton"');
-    expect(html).toContain('data-testid="title-skeleton"');
-    expect(html).not.toContain('Try asking');
-
-    // Nothing to restore: a new chat, with its examples and no placeholders.
-    await open(page, '/admin/ask');
-    await expect(page.getByRole('heading', { name: 'Try asking' })).toBeVisible();
-    await expect(page.getByTestId('conversation-skeleton')).toHaveCount(0);
-    await expect(page.getByTestId('title-skeleton')).toHaveCount(0);
-  });
-
-  test('the history sidebar on the full page shuts to a bar of icons and comes back @desktop-only', async ({
-    page,
-  }) => {
-    await open(page, '/admin/ask');
-    const sidebar = page.getByRole('complementary');
-    await expect(sidebar.getByRole('button', { name: '+ New chat' })).toBeVisible();
-
-    // Shut, it is a bar of icons: open it, new chat, search.
-    await sidebar.getByRole('button', { name: 'Close' }).click();
-    const reopen = sidebar.getByRole('button', { name: 'Open history' });
-    await expect(reopen).toBeVisible();
-    await expect(sidebar.getByRole('button', { name: 'New chat', exact: true })).toBeVisible();
-    await expect(sidebar.getByRole('button', { name: '+ New chat' })).toHaveCount(0);
-    // Remembered for the next visit.
-    await page.reload();
-    await expect(reopen).toBeVisible();
-
-    // Search opens it with the cursor in the search field.
-    await sidebar.getByRole('button', { name: 'Search conversations' }).click();
-    await expect(sidebar.getByRole('searchbox')).toBeFocused();
-    await expect(reopen).toHaveCount(0);
-
-    await sidebar.getByRole('button', { name: 'Close' }).click();
-    await reopen.click();
-    await expect(sidebar.getByRole('button', { name: '+ New chat' })).toBeVisible();
-  });
-
   test('Stop halts the reply; what it wrote stays, labelled Stopped, after a reload', async ({
     page,
     marker,

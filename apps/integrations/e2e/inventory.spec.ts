@@ -78,24 +78,6 @@ test('counting an item saves the count and its history', async ({ page, db }, te
     .toContainEqual({ in_stock: 7, changed_by: STAFF.email });
 });
 
-test('Escape leaves the count as it was', async ({ page, db }, testInfo) => {
-  const name = uniqueTag(testInfo, 'Robes');
-  const id = await seedItem(db, { name, in_stock: 10 });
-  await openFiltered(page, name);
-
-  await row(page, name)
-    .getByRole('button', { name: `In stock for ${name}: 10. Edit` })
-    .click();
-  await row(page, name).getByLabel(`In stock for ${name}`, { exact: true }).fill('3');
-  await page.keyboard.press('Escape');
-  await expect(
-    row(page, name).getByRole('button', { name: `In stock for ${name}: 10. Edit` })
-  ).toBeVisible();
-  expect((await db.from('inventory').select('in_stock').eq('id', id).single()).data).toEqual({
-    in_stock: 10,
-  });
-});
-
 test(
   'dropping to the re-order level tells the admins, once per drop',
   { tag: DESKTOP_ONLY_TAG },

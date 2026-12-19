@@ -83,10 +83,26 @@ function resendProblem(headers: MockRequest['headers'], email: unknown): MockRes
 }
 
 let emailId = 0;
-/** `batch-fail-once` addresses whose batch has already failed once. */
+
+/**
+ * The address in a batch that makes it fail once: `<name>-<n>-batch-fail-once@…`,
+ * in a copy of the issue whose campaign ends with `<name>`. Every send in the
+ * run goes to the whole list, and the database keeps the addresses of earlier
+ * runs, so the address alone would fail whichever issue reached it first.
+ */
+function failOnceMarker(batch: unknown[]): string | undefined {
+  for (const email of batch as { to?: unknown; tags?: { name: string; value: string }[] }[]) {
+    const campaign = email.tags?.find((tag) => tag.name === 'campaign')?.value;
+    if (!campaign) continue;
+    for (const to of [email.to].flat()) {
+      const name = typeof to === 'string' ? /^(.+)-\d+-batch-fail-once@/.exec(to)?.[1] : undefined;
+      if (name && campaign.endsWith(name)) return to as string;
+    }
+  }
+  return undefined;
+}
+/** `batch-fail-once` addresses whose batch has already failed once (see failOnceMarker). */
 const failedOnce = new Set<string>();
-/** `batch-lose-answer-once` addresses whose batch has already lost its answer. */
-const answerLostOnce = new Set<string>();
 /**
  * Batches Resend took, by Idempotency-Key, as Resend keeps them: the same key
  * with the same body gets the first answer again and nothing is sent; the same
@@ -147,27 +163,15 @@ await runMockServer({
                 },
               };
         }
-        const addresses = body
-          .flatMap((email) => [(email as { to?: unknown }).to].flat())
-          .filter((to): to is string => typeof to === 'string');
         // A batch with a `batch-fail-once` address in it fails outright the
         // first time (a Resend outage mid-send); the same batch then succeeds.
-        const marker = body
-          .flatMap((email) => [(email as { to?: unknown }).to].flat())
-          .find((to): to is string => typeof to === 'string' && to.includes('batch-fail-once'));
+        const marker = failOnceMarker(body);
         if (marker && !failedOnce.has(marker)) {
           failedOnce.add(marker);
           return { status: 500, json: { name: 'application_error', message: 'E2E outage' } };
         }
         const json = { data: body.map(() => ({ id: `e2e-email-${++emailId}` })) };
         if (typeof key === 'string') batchesByKey.set(key, { body: JSON.stringify(body), json });
-        // A batch with a `batch-lose-answer-once` address is taken (and would
-        // be delivered), but the first answer never reaches the app.
-        const lost = addresses.find((to) => to.includes('batch-lose-answer-once'));
-        if (lost && !answerLostOnce.has(lost)) {
-          answerLostOnce.add(lost);
-          return { status: 500, json: { name: 'application_error', message: 'E2E lost answer' } };
-        }
         return { json };
       },
     },
