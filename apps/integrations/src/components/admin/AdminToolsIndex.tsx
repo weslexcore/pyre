@@ -124,7 +124,6 @@ export function AdminToolsIndex({
           >
             {tool.title}
           </div>
-          <p className="mt-1 text-xs text-white/50">{tool.description}</p>
         </a>
         <span className="absolute top-3 right-3 flex gap-1">
           <button
