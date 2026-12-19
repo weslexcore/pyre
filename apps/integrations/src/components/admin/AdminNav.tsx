@@ -3,6 +3,7 @@ import { normalizePins, TOOL_PINS_EVENT } from '@/lib/admin/pinOrder';
 import { useDismiss } from '@/lib/client/useDismiss';
 import { HEADER_PANEL_EXIT_MS, usePresence } from '@/lib/client/usePresence';
 import { ACCOUNT_HREF, ADMIN_TOOL_SECTIONS, type AdminTool, STAFF_PAGES } from './adminTools';
+import { ChevronRightIcon } from './ChatIcons';
 import { StaffAvatar } from './StaffAvatar';
 import { ToolIcon } from './ToolIcon';
 
@@ -218,10 +219,24 @@ export function AdminNav({
             <a
               href={ACCOUNT_HREF}
               title="Your account: photo and sign-in methods"
-              className="flex min-w-0 items-center gap-2 font-mono text-xs text-white/40 hover:text-white"
+              data-astro-prefetch="tap"
+              aria-current={isActive(currentPath, ACCOUNT_HREF) ? 'page' : undefined}
+              className="group -my-1 -ml-2 flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 font-mono transition-colors hover:bg-white/10"
             >
               <StaffAvatar email={userEmail} size="md" />
-              <span className="truncate">{userEmail}</span>
+              <span className="min-w-0 flex-1">
+                <span
+                  className={`block text-xs font-bold uppercase tracking-wide ${
+                    isActive(currentPath, ACCOUNT_HREF)
+                      ? 'text-[var(--pyre-red)]'
+                      : 'text-[var(--pyre-creme)]'
+                  }`}
+                >
+                  Account
+                </span>
+                <span className="block truncate text-[10px] text-white/50">{userEmail}</span>
+              </span>
+              <ChevronRightIcon className="h-4 w-4 shrink-0 text-white/50 transition-colors group-hover:text-white" />
             </a>
             {/* A POST, so nothing can sign someone out by fetching a URL.
                 data-astro-reload forces a full navigation rather than a
