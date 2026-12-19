@@ -235,6 +235,24 @@ body:has([data-dock-lift="always"]) .pyre-agent-launcher {
   }
 }
 
+/* The launcher is tapped to open the chat and held for a new one
+ * (PyreAgentDock): holding must not select it or call up the phone's own
+ * long-press menu. */
+.pyre-agent-launcher {
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* Voice chat's level meter (VoiceBar): useVoiceChat writes --voice-level
+ * (0..1) on the meter as the microphone hears, and the fill rises with it. */
+.voice-meter-fill {
+  transform-origin: bottom;
+  transform: scaleY(var(--voice-level, 0));
+  transition: transform 80ms linear;
+}
+
 /* Opening and closing the window. PyreAgentDock sets data-anim only while
  * the window is on its way in or out and clears it when the animation ends,
  * so nothing replays when the router carries the dock to the next page. On a

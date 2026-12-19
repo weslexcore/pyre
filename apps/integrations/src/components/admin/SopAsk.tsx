@@ -75,6 +75,7 @@ import {
   type ChatSeed,
   onChatOpen,
   peekSeed,
+  takeNewChatRequest,
   takeSeed,
 } from '@/lib/pyre-agent/open-chat';
 import {
@@ -129,6 +130,8 @@ import { personLabel, ShareConversation, useChatPeople } from './ShareConversati
 import { SopMarkdown } from './SopMarkdown';
 import { SopPeekModal } from './SopPeekModal';
 import { useDrawerSwipe } from './useDrawerSwipe';
+import { useVoiceChat } from './useVoiceChat';
+import { readSpokenReplies, VoiceBar, VoiceButton, writeSpokenReplies } from './VoiceChat';
 
 interface Turn {
   id: string;
@@ -494,6 +497,12 @@ interface Props {
    * the dock lets a phone pull the window down from.
    */
   toolbarEnd?: ReactNode;
+  /**
+   * Whether the chat is in front of the person. The dock keeps it mounted
+   * while its window is closed, and a closed window must not go on listening:
+   * voice chat ends when this goes false.
+   */
+  active?: boolean;
 }
 
 export function SopAsk({
@@ -502,6 +511,7 @@ export function SopAsk({
   variant = 'page',
   onBusyChange,
   toolbarEnd,
+  active = true,
 }: Props) {
   const docked = variant === 'dock';
   const [question, setQuestion] = useState('');
@@ -1423,6 +1433,55 @@ export function SopAsk({
   }, [ask, busy, claimQueued, openingSessionId, queue, queuePaused]);
 
   /** Whether leaving this conversation would drop queued messages not stored yet. */
+  // -- Voice chat -------------------------------------------------------------
+  // The microphone beside Send (useVoiceChat). What it hears is asked as a
+  // typed question would be — queued when an answer is being written — and,
+  // unless the person chose text only, each answer asked for this visit is
+  // said aloud once it is finished. A draft in the composer is left alone.
+  const [spokenReplies, setSpokenReplies] = useState(true);
+  useEffect(() => setSpokenReplies(readSpokenReplies()), []);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+  const questionRef = useRef(question);
+  questionRef.current = question;
+  const voice = useVoiceChat({
+    hold: busy || openingSessionId !== null,
+    onError: setVoiceError,
+    onHeard: (heard) => {
+      const text = heard.slice(0, MAX_QUESTION_LENGTH);
+      const draft = questionRef.current;
+      setVoiceError(null);
+      if (busyRef.current) enqueue(text);
+      else void ask(text);
+      // Asking clears the composer, and the draft in it is not what was said.
+      if (draft) setQuestion(draft);
+    },
+  });
+  const voiceOn = voice.status !== 'off';
+  const { stop: stopVoice, speak: speakAnswer, stopSpeaking } = voice;
+  const toggleVoice = () => {
+    setVoiceError(null);
+    if (voiceOn) stopVoice();
+    else void voice.start();
+  };
+  useEffect(() => {
+    if (!active) stopVoice();
+  }, [active, stopVoice]);
+  const turnsRef = useRef(turns);
+  turnsRef.current = turns;
+  const speaksReplies = voiceOn && spokenReplies;
+  const speaksRepliesRef = useRef(speaksReplies);
+  speaksRepliesRef.current = speaksReplies;
+  const answering = useRef(false);
+  useEffect(() => {
+    const finished = answering.current && !busy;
+    answering.current = busy;
+    if (!finished || !speaksRepliesRef.current) return;
+    const last = turnsRef.current[turnsRef.current.length - 1];
+    if (last && isLocalId(last.id) && last.status === 'done' && !last.stopped && last.answer) {
+      void speakAnswer(last.answer);
+    }
+  }, [busy, speakAnswer]);
+
   const confirmLeavingQueue = useCallback((): boolean => {
     if (!queueRef.current.some((m) => isLocalId(m.id))) return true;
     return window.confirm(
@@ -1514,7 +1573,26 @@ export function SopAsk({
     requestAnimationFrame(() => composerRef.current?.focus());
     return true;
   }, [docked, refreshActions]);
-  useEffect(() => onChatOpen(() => void acceptSeed()), [acceptSeed]);
+  // The launcher held down (PyreAgentDock): a new conversation, the one that
+  // was open left in the history. An answer still being written is not
+  // walked away from; the window opens on it and says so.
+  const acceptNewChat = useCallback((): boolean => {
+    if (docked && window.location.pathname === PYRE_AGENT_HREF) return false;
+    if (!takeNewChatRequest()) return false;
+    if (busyRef.current) {
+      setNotice('Pyre Agent is still writing an answer. Start a new chat once it has finished.');
+    } else {
+      startNewRef.current();
+    }
+    return true;
+  }, [docked]);
+  useEffect(
+    () =>
+      onChatOpen(() => {
+        if (!acceptNewChat()) void acceptSeed();
+      }),
+    [acceptNewChat, acceptSeed]
+  );
 
   /**
    * Show a conversation from the history and, when its last question is
@@ -1840,6 +1918,12 @@ export function SopAsk({
     restored.current = true;
     // Opened about a suggestion: that is the conversation, not the last one.
     if (peekSeed() && acceptSeed()) return setSettling(false);
+    // Opened for a new conversation (the launcher held down): nothing is
+    // restored, and the one that was open is no longer the open one.
+    if (!(docked && window.location.pathname === PYRE_AGENT_HREF) && takeNewChatRequest()) {
+      writeStored(null);
+      return setSettling(false);
+    }
     const params = new URLSearchParams(docked ? '' : initialSearch.current);
     if (params.get('q')?.trim()) return setSettling(false);
     const stored = readStored();
@@ -2625,6 +2709,22 @@ export function SopAsk({
                 </button>
               </div>
             )}
+            <VoiceBar
+              status={voice.status}
+              spoken={spokenReplies}
+              meterRef={voice.meterRef}
+              onSpokenChange={(spoken) => {
+                setSpokenReplies(spoken);
+                writeSpokenReplies(spoken);
+                if (!spoken) stopSpeaking();
+              }}
+              onStopSpeaking={stopSpeaking}
+            />
+            {voiceError && (
+              <p role="alert" className="mb-2 text-xs text-[var(--pyre-red)]">
+                {voiceError}
+              </p>
+            )}
             <label htmlFor={docked ? 'ask-question-dock' : 'ask-question'} className="sr-only">
               Your question
             </label>
@@ -2700,6 +2800,11 @@ export function SopAsk({
                     submit();
                   }
                 }}
+              />
+              <VoiceButton
+                status={voice.status}
+                disabled={openingSessionId !== null}
+                onToggle={toggleVoice}
               />
               {busy ? (
                 <>

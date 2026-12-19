@@ -255,6 +255,33 @@ export function ChevronUpIcon({ className = 'h-4 w-4' }: IconProps) {
   );
 }
 
+/** A microphone: talk to Pyre Agent instead of typing. */
+export function MicIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <path d="M8 1.75a2 2 0 0 0-2 2V8a2 2 0 0 0 4 0V3.75a2 2 0 0 0-2-2ZM3.75 7.5V8a4.25 4.25 0 0 0 8.5 0v-.5M8 12.25v2M5.75 14.25h4.5" />
+    </svg>
+  );
+}
+
+/** A loudspeaker with sound coming out: answers are said aloud. */
+export function SpeakerIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <path d="M2.5 6.25h2L8 3.5v9L4.5 9.75h-2v-3.5ZM10.5 6a2.75 2.75 0 0 1 0 4M12.25 4.25a5.25 5.25 0 0 1 0 7.5" />
+    </svg>
+  );
+}
+
+/** A loudspeaker crossed out: answers are text only. */
+export function SpeakerOffIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <path d="M2.5 6.25h2L8 3.5v9L4.5 9.75h-2v-3.5ZM10.75 6.25l3 3.5M13.75 6.25l-3 3.5" />
+    </svg>
+  );
+}
+
 /** A speech bubble: talk it over. */
 export function SpeechIcon({ className = 'h-4 w-4' }: IconProps) {
   return (

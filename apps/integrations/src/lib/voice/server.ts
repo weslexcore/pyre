@@ -1,0 +1,52 @@
+// Voice chat's two model calls: a spoken turn to text, and an answer to
+// speech. Both go through the AI Gateway with the credentials every model
+// call in this app uses (lib/jev.ts): Vercel OIDC when deployed, a key
+// locally. Server-only.
+
+import { createGateway, generateSpeech, transcribe } from 'ai';
+import { jevOptions } from '@/lib/jev';
+
+export const TRANSCRIBE_MODEL = 'openai/gpt-4o-mini-transcribe';
+export const SPEECH_MODEL = 'openai/tts-1';
+export const SPEECH_VOICE = 'alloy';
+
+const TIMEOUT_MS = 30_000;
+
+function voiceGateway(): ReturnType<typeof createGateway> | null {
+  const options = jevOptions();
+  if (!options) return null;
+  return createGateway(options.apiKey ? { apiKey: options.apiKey } : {});
+}
+
+/** Whether voice chat can reach its models here. */
+export function voiceAvailable(): boolean {
+  return jevOptions() !== null;
+}
+
+/** What was said in this recording, or null when no model can be reached. */
+export async function transcribeTurn(audio: Uint8Array): Promise<string | null> {
+  const gateway = voiceGateway();
+  if (!gateway) return null;
+  const { text } = await transcribe({
+    model: gateway.transcription(TRANSCRIBE_MODEL),
+    audio,
+    abortSignal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+  return text.trim();
+}
+
+/** This text said aloud, as an audio file, or null when no model can be reached. */
+export async function speakText(
+  text: string
+): Promise<{ bytes: Uint8Array; mediaType: string } | null> {
+  const gateway = voiceGateway();
+  if (!gateway) return null;
+  const { audio } = await generateSpeech({
+    model: gateway.speech(SPEECH_MODEL),
+    text,
+    voice: SPEECH_VOICE,
+    outputFormat: 'mp3',
+    abortSignal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+  return { bytes: audio.uint8Array, mediaType: audio.mediaType || 'audio/mpeg' };
+}

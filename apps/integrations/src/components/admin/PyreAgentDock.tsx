@@ -21,9 +21,15 @@
 // beside the page and the chat inside starts a new conversation with that
 // attached. The dock being mounted is what tells those buttons there is a
 // chat to open.
+//
+// The launcher itself has two gestures. A tap opens the window on the
+// conversation that was open (the chat restores it, and a new one only when
+// there was none). Pressing and holding opens it on a new conversation
+// instead, asked for the same way a page asks (openNewAgentChat); the one
+// that was open stays in the history.
 
 import { type RefObject, useCallback, useEffect, useRef, useState } from 'react';
-import { onChatOpen, registerChatHost } from '@/lib/pyre-agent/open-chat';
+import { onChatOpen, openNewAgentChat, registerChatHost } from '@/lib/pyre-agent/open-chat';
 import { CloseIcon, ExpandIcon, FlameIcon } from './ChatIcons';
 import { SopAsk } from './SopAsk';
 import { useSheetSwipe } from './useSheetSwipe';
@@ -82,6 +88,9 @@ function motionAllowed(): boolean {
 /** Longer than either animation: lets go of one whose end event never came. */
 const ANIMATION_FALLBACK_MS = 500;
 
+/** Holding the launcher this long opens a new chat instead of the open one. */
+export const HOLD_FOR_NEW_CHAT_MS = 500;
+
 const headerButtonClass =
   'rounded border border-white/10 bg-white/5 p-1.5 text-white/70 transition-colors hover:border-white/30 hover:text-white';
 
@@ -133,6 +142,15 @@ export function PyreAgentDock({ isAdmin = false, hasBoards = false }: Props) {
   openRef.current = open;
   const panelRef = useRef<HTMLDivElement>(null);
   const launcherRef = useRef<HTMLButtonElement>(null);
+  // The press on the launcher, while it is down: the timer that makes it a
+  // hold, and whether it already was one — the click that follows letting go
+  // (and the phone's long-press menu) is then not a tap.
+  const hold = useRef<{ timer: number | null; held: boolean }>({ timer: null, held: false });
+  const endHold = useCallback(() => {
+    if (hold.current.timer !== null) window.clearTimeout(hold.current.timer);
+    hold.current.timer = null;
+  }, []);
+  useEffect(() => endHold, [endHold]);
 
   const setOpen = useCallback((next: boolean) => {
     if (next !== openRef.current && motionAllowed()) setAnim(next ? 'in' : 'out');
@@ -193,6 +211,14 @@ export function PyreAgentDock({ isAdmin = false, hasBoards = false }: Props) {
   }, [anim]);
 
   const visible = open && !onAskPage;
+
+  // The launcher comes and goes with the window, so a press does not outlive
+  // either: a hold that opened the window must not swallow the next tap.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the window opens or closes
+  useEffect(() => {
+    endHold();
+    hold.current.held = false;
+  }, [visible, endHold]);
 
   // The phone modal covers the page, so the page under it must not scroll.
   // <html> rather than <body>: the router swaps <body> on every navigation.
@@ -256,7 +282,30 @@ export function PyreAgentDock({ isAdmin = false, hasBoards = false }: Props) {
         <button
           ref={launcherRef}
           type="button"
-          onClick={() => setOpen(true)}
+          onPointerDown={(event) => {
+            if (event.button !== 0) return;
+            endHold();
+            hold.current.held = false;
+            hold.current.timer = window.setTimeout(() => {
+              hold.current = { timer: null, held: true };
+              // The listener above opens the window; the chat starts the new conversation.
+              openNewAgentChat();
+            }, HOLD_FOR_NEW_CHAT_MS);
+          }}
+          onPointerUp={endHold}
+          onPointerLeave={endHold}
+          onPointerCancel={endHold}
+          onContextMenu={(event) => {
+            // A long press on a phone asks for the context menu as well.
+            if (hold.current.timer !== null || hold.current.held) event.preventDefault();
+          }}
+          onClick={() => {
+            if (hold.current.held) {
+              hold.current.held = false;
+              return;
+            }
+            setOpen(true);
+          }}
           aria-haspopup="dialog"
           aria-expanded={false}
           aria-controls="pyre-agent-dock"
@@ -268,7 +317,7 @@ export function PyreAgentDock({ isAdmin = false, hasBoards = false }: Props) {
                 ? 'Pyre Agent (new answer)'
                 : 'Pyre Agent'
           }
-          title="Pyre Agent"
+          title="Pyre Agent (hold for a new chat)"
           className={`pyre-agent-launcher fixed right-4 z-30 flex h-12 w-12 items-center justify-center rounded-full border bg-[var(--pyre-black)] shadow-lg shadow-black/40 transition-colors ${
             busy
               ? 'border-sky-400/50 text-sky-400 hover:border-sky-400'
@@ -311,6 +360,7 @@ export function PyreAgentDock({ isAdmin = false, hasBoards = false }: Props) {
           <div className="flex min-h-0 flex-1 flex-col">
             <SopAsk
               variant="dock"
+              active={visible}
               isAdmin={isAdmin}
               hasBoards={hasBoards}
               onBusyChange={setBusy}

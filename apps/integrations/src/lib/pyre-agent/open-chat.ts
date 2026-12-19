@@ -10,6 +10,10 @@
 // the event. Whether there is a chat to open at all is the dock's to say: it
 // is only rendered for people who hold the Pyre Agent page.
 //
+// The launcher asks the same way for a new conversation (press and hold): it
+// leaves a request for one, which the chat takes as it would a seed. A plain
+// tap leaves nothing, and the chat opens on whatever conversation was open.
+//
 // The other direction is the same idea: when the agent has finished a turn in
 // a conversation about a suggestion it may have revised it, and the lists
 // that draw that suggestion re-read it.
@@ -32,6 +36,8 @@ const CHANGED_EVENT = 'pyre:suggestions-changed';
 
 interface Shared {
   seed: ChatSeed | null;
+  /** The window was opened for a new conversation, and no chat has started it yet. */
+  fresh?: boolean;
   hosts: number;
 }
 
@@ -69,6 +75,20 @@ export function useAgentChatAvailable(): boolean {
 export function openAgentChat(seed: ChatSeed): void {
   shared().seed = seed;
   window.dispatchEvent(new Event(OPEN_EVENT));
+}
+
+/** Open the chat window on a new conversation, leaving the one that was open in the history. */
+export function openNewAgentChat(): void {
+  shared().fresh = true;
+  window.dispatchEvent(new Event(OPEN_EVENT));
+}
+
+/** Whether a new conversation was asked for and not started yet; asking takes the request. */
+export function takeNewChatRequest(): boolean {
+  const state = shared();
+  const fresh = state.fresh === true;
+  state.fresh = false;
+  return fresh;
 }
 
 /** A seed nobody has taken yet, left in place. */
