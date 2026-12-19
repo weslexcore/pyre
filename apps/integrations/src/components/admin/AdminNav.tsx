@@ -166,7 +166,7 @@ export function AdminNav({
           // the space below the header and scroll the list inside it instead,
           // keeping the account row pinned to the bottom. overscroll-contain
           // stops that scroll from chaining to the page behind the menu.
-          className="header-panel absolute inset-x-0 top-full flex max-h-[calc(100dvh-4.25rem)] flex-col border-t border-white/10 bg-[var(--pyre-black)] shadow-lg md:inset-x-auto md:right-4 md:mt-2 md:max-h-[calc(100dvh-5rem)] md:w-64 md:rounded-md md:border md:border-white/10"
+          className="header-panel absolute inset-x-0 top-full flex max-h-[calc(100dvh-4.25rem)] flex-col border-t border-white/10 bg-[var(--pyre-black)] shadow-lg md:inset-x-auto md:right-4 md:mt-2 md:max-h-[calc(100dvh-5rem)] md:w-80 md:rounded-md md:border md:border-white/10"
         >
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-2 md:px-2">
             {groups.map((group) => (
@@ -220,7 +220,7 @@ export function AdminNav({
           <div className="flex shrink-0 items-center justify-between gap-3 border-t border-white/10 px-4 py-3 md:px-3">
             <a
               href={ACCOUNT_HREF}
-              title="Your account: photo and sign-in methods"
+              title="Your account: name, email, photo and sign-in methods"
               data-astro-prefetch="tap"
               aria-current={isActive(currentPath, ACCOUNT_HREF) ? 'page' : undefined}
               className="group -my-1 -ml-2 flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 font-mono transition-colors hover:bg-white/10"

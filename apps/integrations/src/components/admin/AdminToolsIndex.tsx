@@ -127,7 +127,7 @@ export function AdminToolsIndex({
             <span className="min-w-0">{tool.title}</span>
           </div>
         </a>
-        <span className="absolute top-3 right-3 flex gap-1">
+        <span className="absolute top-1/2 right-3 flex -translate-y-1/2 gap-1">
           <button
             type="button"
             className={`rounded border px-1.5 py-0.5 font-mono text-[10px] transition-colors disabled:opacity-30 ${
