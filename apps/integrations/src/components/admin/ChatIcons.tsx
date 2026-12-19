@@ -1,4 +1,4 @@
-// Icons for Pyre Agent's chat chrome and the schedule board. All decorative: each sits alone in a
+// Icons for Pyre Agent's chat chrome, the schedule board and shift notes. All decorative: each sits alone in a
 // button or link that carries the name itself (aria-label), since there is
 // no text beside it.
 
@@ -159,6 +159,27 @@ export function CheckIcon({ className = 'h-4 w-4' }: IconProps) {
   return (
     <svg {...base} aria-hidden="true" className={className}>
       <path d="M3 8.5l3.25 3.25L13 4.75" />
+    </svg>
+  );
+}
+
+/** A camera: take a photo. */
+export function CameraIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <path d="M2.5 5.5h2.25l1-1.5h4.5l1 1.5h2.25v7h-11v-7Z" />
+      <circle cx="8" cy="8.75" r="2" />
+    </svg>
+  );
+}
+
+/** A picture in a frame: add photos or video from the library. */
+export function ImageIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <rect x="2.5" y="3" width="11" height="10" rx="1.5" />
+      <circle cx="6" cy="6.5" r="1" />
+      <path d="M2.5 11l3-3 2.5 2.5 2-2 3.5 3.5" />
     </svg>
   );
 }

@@ -55,7 +55,12 @@ import { readStoredSignals, type SignalType } from '@pyre/signals-core';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { confirmAction } from '@/components/admin/ConfirmDialog';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
-import { compactInputClass, compactSelectClass, goldButtonClass } from '@/components/admin/ui';
+import {
+  compactInputClass,
+  compactSelectClass,
+  goldButtonClass,
+  iconButtonClass,
+} from '@/components/admin/ui';
 import type { ClassificationView } from '@/lib/classify/view';
 import { readError } from '@/lib/client/api';
 import { primeJson, useCachedJson } from '@/lib/client/cachedJson';
@@ -97,6 +102,7 @@ import { threadMatches } from '@/lib/shift-notes/search';
 import { NOTE_BODY_MAX, REPLY_BODY_MAX } from '@/lib/shift-notes/validate';
 import { type PeopleNames, personName } from '@/lib/sops/names';
 import { BulkClassify } from './BulkClassify';
+import { EditIcon, ImageIcon, SendIcon, TrashIcon } from './ChatIcons';
 import { FilterMultiSelect } from './FilterMultiSelect';
 import { MentionTextarea } from './MentionTextarea';
 import {
@@ -125,6 +131,10 @@ import { SuggestionPanel } from './suggestions/SuggestionPanel';
 import { useSuggestions } from './suggestions/useSuggestions';
 
 const replyTextareaClass = `${compactInputClass} min-h-[60px] w-full`;
+// The reply composer, drawn like Pyre Agent's: it grows with the text (where
+// the browser can size a field to its content) and leaves room at the right
+// for the send button that sits inside it.
+const replyComposerClass = `${compactInputClass} block field-sizing-content max-h-40 min-h-[38px] w-full resize-none !rounded-xl pr-12 leading-6`;
 
 // Notes and replies are written as markdown (links, lists, checklists) but
 // sit in a card, so the renderer's paragraph margins are trimmed at the edges
@@ -1128,20 +1138,24 @@ export function ShiftNotes() {
                     </button>
                     <button
                       type="button"
-                      className={buttonClass}
+                      className={iconButtonClass}
+                      title="Edit"
+                      aria-label="Edit note"
                       onClick={() => {
                         setEditId(note.id);
                         setEditBody(note.body);
                       }}
                     >
-                      Edit
+                      <EditIcon />
                     </button>
                     <button
                       type="button"
-                      className={buttonClass}
+                      className={`${iconButtonClass} hover:!border-[var(--pyre-red)]/60 hover:!text-[var(--pyre-red)]`}
+                      title="Delete"
+                      aria-label="Delete note"
                       onClick={() => void deleteNote(note)}
                     >
-                      Delete
+                      <TrashIcon />
                     </button>
                   </span>
                 )}
@@ -1268,8 +1282,12 @@ export function ShiftNotes() {
                 editId !== note.id &&
                 (attachments[note.id]?.length ?? 0) < MAX_ATTACHMENTS_PER_NOTE && (
                   <div className="mt-2 flex flex-wrap items-center gap-3">
-                    <label className="cursor-pointer font-mono text-[10px] uppercase tracking-wide text-white/40 hover:text-white">
-                      add photos / video
+                    <label
+                      className={`${iconButtonClass} cursor-pointer`}
+                      title="Add photos / video"
+                    >
+                      <ImageIcon />
+                      <span className="sr-only">Add photos / video</span>
                       <input
                         type="file"
                         accept={ACCEPT_ATTRIBUTE}
@@ -1359,12 +1377,14 @@ export function ShiftNotes() {
                               <button
                                 type="button"
                                 className="hover:text-white"
+                                title="Edit"
+                                aria-label="Edit reply"
                                 onClick={() => {
                                   setReplyEditId(reply.id);
                                   setReplyEditBody(reply.body);
                                 }}
                               >
-                                Edit
+                                <EditIcon className="h-3.5 w-3.5" />
                               </button>
                               {viewer.isAdmin && (
                                 <button
@@ -1378,9 +1398,11 @@ export function ShiftNotes() {
                               <button
                                 type="button"
                                 className="hover:text-[var(--pyre-red)]"
+                                title="Delete"
+                                aria-label="Delete reply"
                                 onClick={() => void deleteReply(reply)}
                               >
-                                Delete
+                                <TrashIcon className="h-3.5 w-3.5" />
                               </button>
                             </span>
                           )}
@@ -1436,45 +1458,48 @@ export function ShiftNotes() {
                   )}
                   {canReply(note, viewer) && (
                     <div className="space-y-2">
-                      <MentionTextarea
-                        id={`note-${note.id}-reply`}
-                        className={replyTextareaClass}
-                        placeholder="Reply to this note… (@ to mention someone)"
-                        maxLength={REPLY_BODY_MAX}
-                        value={replyDrafts[note.id] ?? ''}
-                        onChange={(next) =>
-                          setReplyDrafts((prev) => ({ ...prev, [note.id]: next }))
-                        }
-                        people={noteMentionPeople(mentionCandidates, note, {
-                          privateReply: viewer.isAdmin && !!replyPrivate[note.id],
-                        })}
-                        aria-label={`Reply to ${personName(note.author_email, names)}'s note`}
-                      />
-                      <div className="flex flex-wrap items-center gap-3">
+                      <div className="relative">
+                        <MentionTextarea
+                          id={`note-${note.id}-reply`}
+                          rows={1}
+                          className={replyComposerClass}
+                          placeholder="Reply to this note… (@ to mention someone)"
+                          maxLength={REPLY_BODY_MAX}
+                          value={replyDrafts[note.id] ?? ''}
+                          onChange={(next) =>
+                            setReplyDrafts((prev) => ({ ...prev, [note.id]: next }))
+                          }
+                          people={noteMentionPeople(mentionCandidates, note, {
+                            privateReply: viewer.isAdmin && !!replyPrivate[note.id],
+                          })}
+                          aria-label={`Reply to ${personName(note.author_email, names)}'s note`}
+                        />
                         <button
                           type="button"
-                          className={buttonClass}
+                          aria-label="Reply"
+                          title="Reply"
+                          className="absolute right-1 bottom-1 rounded-lg border border-[var(--pyre-gold)]/50 bg-[var(--pyre-gold)]/10 p-1.5 text-[var(--pyre-gold)] transition-colors hover:border-[var(--pyre-gold)] disabled:opacity-40"
                           disabled={!(replyDrafts[note.id] ?? '').trim()}
                           onClick={() => void addReply(note)}
                         >
-                          Reply
+                          <SendIcon />
                         </button>
-                        {viewer.isAdmin && (
-                          <label className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-wide text-white/40">
-                            <input
-                              type="checkbox"
-                              checked={!!replyPrivate[note.id]}
-                              onChange={(e) =>
-                                setReplyPrivate((prev) => ({
-                                  ...prev,
-                                  [note.id]: e.target.checked,
-                                }))
-                              }
-                            />
-                            only admins can see this
-                          </label>
-                        )}
                       </div>
+                      {viewer.isAdmin && (
+                        <label className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-wide text-white/40">
+                          <input
+                            type="checkbox"
+                            checked={!!replyPrivate[note.id]}
+                            onChange={(e) =>
+                              setReplyPrivate((prev) => ({
+                                ...prev,
+                                [note.id]: e.target.checked,
+                              }))
+                            }
+                          />
+                          only admins can see this
+                        </label>
+                      )}
                     </div>
                   )}
                 </div>

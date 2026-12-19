@@ -20,13 +20,14 @@
 // field is focused, since the header's composer sits on every admin page.
 
 import { type Ref, useCallback, useEffect, useId, useRef, useState } from 'react';
+import { CameraIcon, ImageIcon } from '@/components/admin/ChatIcons';
 import { confirmAction } from '@/components/admin/ConfirmDialog';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
 import { MentionTextarea } from '@/components/admin/MentionTextarea';
 import {
-  buttonClass,
   compactInputClass,
   goldButtonClass,
+  iconButtonClass,
   microLabelClass,
 } from '@/components/admin/ui';
 import type { ClassificationView } from '@/lib/classify/view';
@@ -425,15 +426,10 @@ export function ShiftNoteComposer({
       </div>
 
       <div className="space-y-2">
-        <p className={microLabelClass}>
-          Photos &amp; video{' '}
-          <span className="normal-case tracking-normal text-white/30">
-            (optional, up to {MAX_ATTACHMENTS_PER_NOTE})
-          </span>
-        </p>
         <div className="flex flex-wrap gap-2">
-          <label className={`${buttonClass} cursor-pointer py-2`}>
-            Take a photo
+          <label className={`${iconButtonClass} cursor-pointer`} title="Take a photo">
+            <CameraIcon />
+            <span className="sr-only">Take a photo</span>
             <input
               type="file"
               accept="image/*"
@@ -446,8 +442,12 @@ export function ShiftNoteComposer({
               }}
             />
           </label>
-          <label className={`${buttonClass} cursor-pointer py-2`}>
-            Add photos / video
+          <label
+            className={`${iconButtonClass} cursor-pointer`}
+            title={`Add photos / video (up to ${MAX_ATTACHMENTS_PER_NOTE})`}
+          >
+            <ImageIcon />
+            <span className="sr-only">Add photos / video</span>
             <input
               type="file"
               accept={ACCEPT_ATTRIBUTE}
