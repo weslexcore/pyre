@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { canViewBoard } from '@/lib/boards/access';
 import {
+  ADMIN_TOOL_SECTIONS,
   ADMIN_TOOLS,
   ALL_TASKS_HREF,
   BOARDS_HREF,
@@ -201,5 +202,33 @@ describe('global tool visibility', () => {
   it('restores the original listing when nothing is hidden', () => {
     const tools = toolsForAccess(everyPage);
     expect(visibleTools(tools, [])).toEqual(tools);
+  });
+});
+
+describe('menu sections', () => {
+  const titlesIn = (key: string) =>
+    ADMIN_TOOLS.filter((tool) => tool.section === key).map((tool) => tool.navLabel);
+
+  it('files every tool under a section the menu shows, and shows no empty section', () => {
+    const keys = ADMIN_TOOL_SECTIONS.map((section) => section.key);
+    for (const tool of ADMIN_TOOLS) expect(keys).toContain(tool.section);
+    for (const key of keys) expect(titlesIn(key).length).toBeGreaterThan(0);
+  });
+
+  it('opens on the pages used during a shift, most used first', () => {
+    expect(ADMIN_TOOL_SECTIONS[0].key).toBe('shift');
+    expect(titlesIn('shift')).toEqual([
+      'Guests',
+      'Water',
+      'Shift Notes',
+      'SOPs',
+      'Inventory',
+      'Incidents',
+      'Lost & Found',
+    ]);
+  });
+
+  it('keeps the schedule, the work, and the agent together', () => {
+    expect(titlesIn('team')).toEqual(['Schedule', 'Goals & Boards', 'Pyre Agent', 'Suggestions']);
   });
 });
