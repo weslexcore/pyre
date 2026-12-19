@@ -38,7 +38,7 @@
     "@tailwindcss/vite": "^4.3.5",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
-    "@upstash/qstash": "^2.11.3",
+    "@upstash/qstash": "^2.13.0",
     "@vercel/functions": "^3.4.3",
     "ai": "7.0.105",
     "astro": "^7.4.7",
