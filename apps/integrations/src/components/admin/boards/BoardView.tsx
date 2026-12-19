@@ -36,6 +36,7 @@ import {
   FormIcon,
   PlusIcon,
 } from '@/components/admin/ChatIcons';
+import { IconTip } from '@/components/admin/IconTip';
 import { buttonClass } from '@/components/admin/ui';
 import { cardsByColumn, columnPatch, defaultColumn } from '@/lib/boards/cards';
 import { appendColumn, type renameColumn } from '@/lib/boards/columns';
@@ -566,27 +567,29 @@ export function BoardView({ slug }: { slug: string }) {
         <div className="flex flex-wrap items-center gap-2">
           <BackLink href={BOARDS_HREF}>All boards</BackLink>
           <span className="flex flex-wrap gap-1.5">
-            <button
-              type="button"
-              className={pillClass(mode === 'board')}
-              aria-pressed={mode === 'board'}
-              aria-label="Board"
-              title="Board"
-              onClick={() => showView('board')}
-            >
-              <BoardIcon />
-            </button>
-            {hasCalendar && (
+            <IconTip label="Board">
               <button
                 type="button"
-                className={pillClass(mode === 'calendar')}
-                aria-pressed={mode === 'calendar'}
-                aria-label="Calendar"
-                title="Calendar"
-                onClick={() => showView('calendar')}
+                className={pillClass(mode === 'board')}
+                aria-pressed={mode === 'board'}
+                aria-label="Board"
+                onClick={() => showView('board')}
               >
-                <CalendarIcon />
+                <BoardIcon />
               </button>
+            </IconTip>
+            {hasCalendar && (
+              <IconTip label="Calendar">
+                <button
+                  type="button"
+                  className={pillClass(mode === 'calendar')}
+                  aria-pressed={mode === 'calendar'}
+                  aria-label="Calendar"
+                  onClick={() => showView('calendar')}
+                >
+                  <CalendarIcon />
+                </button>
+              </IconTip>
             )}
             {views.map((saved) => (
               <button
@@ -600,34 +603,38 @@ export function BoardView({ slug }: { slug: string }) {
               </button>
             ))}
             {savedView && (
-              <button
-                type="button"
-                className={pillClass(editing === savedView.id)}
-                aria-expanded={editing === savedView.id}
-                aria-label="Edit view"
-                title="Edit view"
-                onClick={() => setEditing(editing === savedView.id ? null : savedView.id)}
-              >
-                <EditIcon className="h-3.5 w-3.5" />
-              </button>
+              <IconTip label="Edit view">
+                <button
+                  type="button"
+                  className={pillClass(editing === savedView.id)}
+                  aria-expanded={editing === savedView.id}
+                  aria-label="Edit view"
+                  onClick={() => setEditing(editing === savedView.id ? null : savedView.id)}
+                >
+                  <EditIcon className="h-3.5 w-3.5" />
+                </button>
+              </IconTip>
             )}
           </span>
           {canManage && (
-            <a className={buttonClass} href={formBuilderHref(slug)} aria-label="Form" title="Form">
-              <FormIcon />
-            </a>
+            <IconTip label="Form">
+              <a className={buttonClass} href={formBuilderHref(slug)} aria-label="Form">
+                <FormIcon />
+              </a>
+            </IconTip>
           )}
           {views.length < BOARD_LIMITS.viewsPerBoard && (
-            <button
-              type="button"
-              className={pillClass(false)}
-              disabled={saving}
-              aria-label="New view"
-              title="New view"
-              onClick={() => void createView()}
-            >
-              <PlusIcon className="h-3.5 w-3.5" />
-            </button>
+            <IconTip label="New view">
+              <button
+                type="button"
+                className={pillClass(false)}
+                disabled={saving}
+                aria-label="New view"
+                onClick={() => void createView()}
+              >
+                <PlusIcon className="h-3.5 w-3.5" />
+              </button>
+            </IconTip>
           )}
           {board.archived && <QuietChip>archived</QuietChip>}
         </div>
@@ -654,24 +661,25 @@ export function BoardView({ slug }: { slug: string }) {
             ))}
           </select>
           {canManage && (
-            <button
-              type="button"
-              aria-label={settingsOpen ? 'Close board settings' : 'Board settings'}
-              aria-expanded={settingsOpen}
-              aria-controls="board-settings"
-              title="Board settings"
-              className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-md border transition-colors ${
-                settingsOpen
-                  ? 'border-[var(--pyre-gold)]/60 bg-[var(--pyre-gold)]/10 text-[var(--pyre-gold)]'
-                  : 'border-white/20 text-[var(--pyre-creme)] hover:border-white/40 hover:bg-white/10'
-              }`}
-              onClick={async () => {
-                if (settingsOpen && !(await settingsRef.current?.flush())) return;
-                setSettingsOpen((open) => !open);
-              }}
-            >
-              <GearIcon />
-            </button>
+            <IconTip label={settingsOpen ? 'Close board settings' : 'Board settings'} align="right">
+              <button
+                type="button"
+                aria-label={settingsOpen ? 'Close board settings' : 'Board settings'}
+                aria-expanded={settingsOpen}
+                aria-controls="board-settings"
+                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-md border transition-colors ${
+                  settingsOpen
+                    ? 'border-[var(--pyre-gold)]/60 bg-[var(--pyre-gold)]/10 text-[var(--pyre-gold)]'
+                    : 'border-white/20 text-[var(--pyre-creme)] hover:border-white/40 hover:bg-white/10'
+                }`}
+                onClick={async () => {
+                  if (settingsOpen && !(await settingsRef.current?.flush())) return;
+                  setSettingsOpen((open) => !open);
+                }}
+              >
+                <GearIcon />
+              </button>
+            </IconTip>
           )}
         </div>
       </div>
