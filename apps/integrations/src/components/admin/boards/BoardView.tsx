@@ -182,7 +182,7 @@ export function BoardView({ slug }: { slug: string }) {
   // component's contract.
   const [burst, setBurst] = useState(0);
   const [draggingId, setDraggingId] = useState<string | null>(null);
-  const sensors = useBoardSensors();
+  const sensors = useBoardSensors({ swipeRows: true });
 
   // The first load holds the header's loading bar, so moving between
   // views reads as one load from click to content.

@@ -133,6 +133,8 @@ export function useRowSwipe<A extends string>({
       if (Math.abs(acrossRaw) <= SWIPE_SLOP) return;
       g.claimed = true;
       e.currentTarget.setPointerCapture(e.pointerId);
+      // A mouse drag has begun selecting the text under it by now.
+      if (e.pointerType === 'mouse') window.getSelection()?.removeAllRanges();
       setDragging(true);
     }
     // Claiming the gesture consumes the slop, so the row starts moving from

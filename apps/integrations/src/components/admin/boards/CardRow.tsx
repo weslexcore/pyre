@@ -120,8 +120,9 @@ export function CardRow({
 
   return (
     <div id={ghost ? undefined : cardAnchorId(card)}>
-      {/* A row on a board is picked up with the mouse, so only a finger swipes it there. */}
-      <SwipeRow right={right} left={left} mouse={!dragProps}>
+      {/* A mouse swipes it too. On a board, where the mouse also picks a row
+          up, a drag that starts sideways is the swipe (dnd.tsx). */}
+      <SwipeRow right={right} left={left} mouse>
         <button
           type="button"
           className={`${rowClass} ${dragProps ? 'cursor-grab touch-manipulation active:cursor-grabbing' : ''} ${

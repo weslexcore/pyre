@@ -1303,6 +1303,9 @@ export function ShiftNotes() {
             <SwipeRow
               key={note.id}
               labelAt="top"
+              // A mouse too: dragging sideways across a note swipes it rather
+              // than selecting its text (double-click or shift-click selects).
+              mouse
               right={
                 !canSetStatus(viewer) || editId === note.id
                   ? undefined
