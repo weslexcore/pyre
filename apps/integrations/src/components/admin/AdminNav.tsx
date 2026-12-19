@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { normalizePins, TOOL_PINS_EVENT } from '@/lib/admin/pinOrder';
+import { useStaffEntry } from '@/lib/client/staffDirectory';
 import { useDismiss } from '@/lib/client/useDismiss';
 import { HEADER_PANEL_EXIT_MS, usePresence } from '@/lib/client/usePresence';
 import { ACCOUNT_HREF, ADMIN_TOOL_SECTIONS, type AdminTool, STAFF_PAGES } from './adminTools';
@@ -64,6 +65,7 @@ export function AdminNav({
   // pinning a card updates the open page's menu without a navigation.
   const [pins, setPins] = useState(pinnedHrefs);
   const navRef = useRef<HTMLElement>(null);
+  const userName = useStaffEntry(userEmail)?.name || userEmail.split('@')[0] || 'Account';
 
   useEffect(() => {
     const handlePins = (event: Event) => {
@@ -226,13 +228,13 @@ export function AdminNav({
               <StaffAvatar email={userEmail} size="md" />
               <span className="min-w-0 flex-1">
                 <span
-                  className={`block text-xs font-bold uppercase tracking-wide ${
+                  className={`block truncate text-xs font-bold ${
                     isActive(currentPath, ACCOUNT_HREF)
                       ? 'text-[var(--pyre-red)]'
                       : 'text-[var(--pyre-creme)]'
                   }`}
                 >
-                  Account
+                  {userName}
                 </span>
                 <span className="block truncate text-[10px] text-white/50">{userEmail}</span>
               </span>
