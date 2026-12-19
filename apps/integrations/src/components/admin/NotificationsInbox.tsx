@@ -332,17 +332,20 @@ export function NotificationsInbox() {
           {feed.refreshing && (
             <span className="font-mono text-[10px] text-white/30">refreshing…</span>
           )}
-          <IconTip label={markLabel}>
-            <button
-              type="button"
-              aria-label={markLabel}
-              className={toolButtonClass}
-              disabled={busy || markableCount === 0}
-              onClick={() => void markAllRead()}
-            >
-              <CheckAllIcon />
-            </button>
-          </IconTip>
+          {/* Nothing unread in view, nothing to mark: the button goes. */}
+          {markableCount > 0 && (
+            <IconTip label={markLabel}>
+              <button
+                type="button"
+                aria-label={markLabel}
+                className={toolButtonClass}
+                disabled={busy}
+                onClick={() => void markAllRead()}
+              >
+                <CheckAllIcon />
+              </button>
+            </IconTip>
+          )}
           <IconTip label="Preferences">
             <button
               type="button"
