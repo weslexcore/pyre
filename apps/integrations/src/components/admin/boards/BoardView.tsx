@@ -611,23 +611,23 @@ export function BoardView({ slug }: { slug: string }) {
                 <EditIcon className="h-3.5 w-3.5" />
               </button>
             )}
-            {views.length < BOARD_LIMITS.viewsPerBoard && (
-              <button
-                type="button"
-                className={pillClass(false)}
-                disabled={saving}
-                aria-label="New view"
-                title="New view"
-                onClick={() => void createView()}
-              >
-                <PlusIcon className="h-3.5 w-3.5" />
-              </button>
-            )}
           </span>
           {canManage && (
             <a className={buttonClass} href={formBuilderHref(slug)} aria-label="Form" title="Form">
               <FormIcon />
             </a>
+          )}
+          {views.length < BOARD_LIMITS.viewsPerBoard && (
+            <button
+              type="button"
+              className={pillClass(false)}
+              disabled={saving}
+              aria-label="New view"
+              title="New view"
+              onClick={() => void createView()}
+            >
+              <PlusIcon className="h-3.5 w-3.5" />
+            </button>
           )}
           {board.archived && <QuietChip>archived</QuietChip>}
         </div>
