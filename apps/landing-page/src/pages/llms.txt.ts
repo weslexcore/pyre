@@ -2,7 +2,7 @@ import { getCollection } from 'astro:content';
 import type { APIRoute } from 'astro';
 import experiences from '@/lib/experiences';
 import faqs from '@/lib/faqs';
-import membership from '@/lib/membership';
+import { membershipAt } from '@/lib/membership';
 import { textAt } from '@/lib/membershipPhase';
 import shop from '@/lib/shop';
 
@@ -21,6 +21,7 @@ export const GET: APIRoute = async ({ site }) => {
     .map((item) => `- [${item.title}](${baseUrl}/events): ${item.description}`)
     .join('\n');
 
+  const membership = membershipAt();
   const membershipList = membership.tiers
     .map(
       (tier) =>

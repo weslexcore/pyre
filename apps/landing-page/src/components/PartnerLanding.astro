@@ -1,10 +1,11 @@
 ---
 import { Image } from 'astro:assets';
 import Layout from '../layouts/main.astro';
-import membership, { founding, unlimitedMembership } from '../lib/membership';
-import { phased } from '../lib/membershipPhase';
+import membership, { founding, regularMembership, unlimitedMembership } from '../lib/membership';
+import { type MembershipPhase, phased } from '../lib/membershipPhase';
 import { type PartnerContent, partnerPrice } from '../lib/partner';
 import sessions, { introOffer, introPriceNote } from '../lib/sessions';
+import type { MembershipContent } from '../lib/types';
 import Button from './Button.astro';
 import CtaTracking from './CtaTracking.astro';
 import PartnerVerifyForm from './PartnerVerifyForm.astro';
@@ -32,6 +33,13 @@ const introSubtitle = `${introOffer.sentence}, and your ${content.name} discount
 
 const packHref = (id: string, href?: string): string =>
   id === 'single' ? content.eventsUrl : (href ?? content.eventsUrl);
+
+// Both versions of the membership card ship; CSS shows the one for the visitor's
+// phase (see lib/membershipPhase.ts).
+const membershipByPhase: { phase: MembershipPhase; membership: MembershipContent }[] = [
+  { phase: 'founding', membership },
+  { phase: 'regular', membership: regularMembership },
+];
 ---
 
 <Layout
@@ -309,76 +317,80 @@ const packHref = (id: string, href?: string): string =>
           </p>
         </div>
 
-        <div class={`grid grid-cols-1 gap-6 md:gap-8 items-stretch ${membership.tiers.length > 1 ? 'md:grid-cols-2' : 'max-w-xl mx-auto'}`}>
-          {membership.tiers.map((tier) => (
-            <div
-              class={`relative flex flex-col rounded-lg p-6 md:p-8 ${
-                tier.popular
-                  ? 'border-2 border-[var(--pyre-muted-gold)] bg-[var(--pyre-muted-gold)]/5 shadow-lg'
-                  : 'border border-current/20 bg-[var(--pyre-creme)]/5'
-              }`}
-            >
-              {tier.popular && (
+        {membershipByPhase.map(({ phase, membership: phaseMembership }) => (
+          <div data-phase={phase}>
+            <div class={`grid grid-cols-1 gap-6 md:gap-8 items-stretch ${phaseMembership.tiers.length > 1 ? 'md:grid-cols-2' : 'max-w-xl mx-auto'}`}>
+              {phaseMembership.tiers.map((tier) => (
                 <div
-                  class="absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-1 bg-[var(--pyre-muted-gold)] text-[var(--pyre-black)] text-[10px] md:text-xs font-mono-bold uppercase tracking-wide rounded-full whitespace-nowrap"
+                  class={`relative flex flex-col rounded-lg p-6 md:p-8 ${
+                    tier.popular
+                      ? 'border-2 border-[var(--pyre-muted-gold)] bg-[var(--pyre-muted-gold)]/5 shadow-lg'
+                      : 'border border-current/20 bg-[var(--pyre-creme)]/5'
+                  }`}
                 >
-                  {content.membershipSection.popularPillLabel}
-                </div>
-              )}
-
-              <p class="font-mono-bold text-xs uppercase tracking-wide opacity-60 mb-3">
-                {tier.name}
-              </p>
-              <div class="flex items-baseline gap-1 mb-1">
-                <span class="font-primary-semibold text-5xl text-[var(--pyre-muted-gold)] leading-none">
-                  ${tier.price}
-                </span>
-                <span class="text-sm opacity-70">{tier.period}</span>
-              </div>
-              {tier.originalPrice ? (
-                <p class="text-xs md:text-sm opacity-60 mb-4">
-                  <s>${tier.originalPrice}/mo</s>
-                  <span> · Save ${tier.originalPrice - tier.price}/mo forever</span>
-                </p>
-              ) : (
-                <p class="text-xs md:text-sm opacity-60 mb-4">{tier.description}</p>
-              )}
-
-              <ul class="space-y-2.5 mb-6 flex-1">
-                {tier.features.map((feature) => (
-                  <li
-                    class={`flex items-start gap-2 ${feature.highlighted ? 'text-[var(--pyre-muted-gold)]' : ''}`}
-                  >
-                    <svg
-                      class="w-5 h-5 flex-shrink-0 mt-0.5"
-                      fill="none"
-                      stroke="currentColor"
-                      viewBox="0 0 24 24"
+                  {tier.popular && (
+                    <div
+                      class="absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-1 bg-[var(--pyre-muted-gold)] text-[var(--pyre-black)] text-[10px] md:text-xs font-mono-bold uppercase tracking-wide rounded-full whitespace-nowrap"
                     >
-                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
-                    </svg>
-                    <span class="text-sm md:text-base">{feature.text}</span>
-                  </li>
-                ))}
-              </ul>
+                      {content.membershipSection.popularPillLabel}
+                    </div>
+                  )}
 
-              <Button
-                href={tier.cta.href}
-                variant={tier.popular ? 'primary' : 'outline'}
-                size="lg"
-                ariaLabel={tier.cta.ariaLabel}
-                class="w-full"
-                data-track-placement={`${content.trackingPrefix}_membership`}
-              >
-                {tier.cta.label}
-              </Button>
+                  <p class="font-mono-bold text-xs uppercase tracking-wide opacity-60 mb-3">
+                    {tier.name}
+                  </p>
+                  <div class="flex items-baseline gap-1 mb-1">
+                    <span class="font-primary-semibold text-5xl text-[var(--pyre-muted-gold)] leading-none">
+                      ${tier.price}
+                    </span>
+                    <span class="text-sm opacity-70">{tier.period}</span>
+                  </div>
+                  {tier.originalPrice ? (
+                    <p class="text-xs md:text-sm opacity-60 mb-4">
+                      <s>${tier.originalPrice}/mo</s>
+                      <span> · Save ${tier.originalPrice - tier.price}/mo forever</span>
+                    </p>
+                  ) : (
+                    <p class="text-xs md:text-sm opacity-60 mb-4">{tier.description}</p>
+                  )}
+
+                  <ul class="space-y-2.5 mb-6 flex-1">
+                    {tier.features.map((feature) => (
+                      <li
+                        class={`flex items-start gap-2 ${feature.highlighted ? 'text-[var(--pyre-muted-gold)]' : ''}`}
+                      >
+                        <svg
+                          class="w-5 h-5 flex-shrink-0 mt-0.5"
+                          fill="none"
+                          stroke="currentColor"
+                          viewBox="0 0 24 24"
+                        >
+                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
+                        </svg>
+                        <span class="text-sm md:text-base">{feature.text}</span>
+                      </li>
+                    ))}
+                  </ul>
+
+                  <Button
+                    href={tier.cta.href}
+                    variant={tier.popular ? 'primary' : 'outline'}
+                    size="lg"
+                    ariaLabel={tier.cta.ariaLabel}
+                    class="w-full"
+                    data-track-placement={`${content.trackingPrefix}_membership`}
+                  >
+                    {tier.cta.label}
+                  </Button>
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
 
-        {membership.note && (
-          <p class="mt-6 text-xs md:text-sm opacity-60 text-center italic">{membership.note}</p>
-        )}
+            {phaseMembership.note && (
+              <p class="mt-6 text-xs md:text-sm opacity-60 text-center italic">{phaseMembership.note}</p>
+            )}
+          </div>
+        ))}
       </div>
     </section>
 

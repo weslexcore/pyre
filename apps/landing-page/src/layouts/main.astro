@@ -14,7 +14,7 @@ import PostHog from '../components/posthog.astro';
 import StickyOfferBar from '../components/StickyOfferBar.astro';
 import faqs from '../lib/faqs';
 import location from '../lib/location';
-import membership from '../lib/membership';
+import { membershipAt } from '../lib/membership';
 import { membershipPhase, membershipPhaseScript, textAt } from '../lib/membershipPhase';
 import {
   ORGANIZATION,
@@ -275,7 +275,7 @@ const llmsTxtUrl = Astro.site ? new URL('/llms.txt', Astro.site).toString() : '/
 									]
 								: []),
 						]),
-						...membership.tiers.map((tier) => ({
+						...membershipAt().tiers.map((tier) => ({
 							'@type': 'Offer',
 							itemOffered: {
 								'@type': 'Service',

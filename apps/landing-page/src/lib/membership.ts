@@ -1,4 +1,4 @@
-import { FOUNDING_ENDS_AT } from './membershipPhase';
+import { FOUNDING_ENDS_AT, type MembershipPhase, membershipPhase } from './membershipPhase';
 import { withBase } from './paths';
 import type { MembershipContent } from './types';
 
@@ -133,5 +133,13 @@ export const unlimitedMembership = {
   /** One-line pitch, used on partner pages. */
   pitch: `Unlimited sauna + cold plunge for $${REGULAR_UNLIMITED.price}/mo, with 4 guest passes every month.`,
 };
+
+/**
+ * The membership tiers for a phase: founding until FOUNDING_ENDS_AT, regular after.
+ * Use it where the page can't switch in the browser (JSON-LD, llms.txt).
+ */
+export function membershipAt(phase: MembershipPhase = membershipPhase()): MembershipContent {
+  return phase === 'regular' ? regularMembership : membership;
+}
 
 export default membership;

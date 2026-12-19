@@ -4,7 +4,7 @@ import about from '@/lib/about';
 import benefits from '@/lib/experiences';
 import faqs from '@/lib/faqs';
 import groupBooking from '@/lib/group-booking';
-import membership from '@/lib/membership';
+import { membershipAt } from '@/lib/membership';
 import { textAt } from '@/lib/membershipPhase';
 import privateRentals from '@/lib/private-rentals';
 import sessions, { introMembershipPerk, introOffer } from '@/lib/sessions';
@@ -32,6 +32,7 @@ export const GET: APIRoute = async ({ site }) => {
     .map((faq) => `**Q: ${textAt(faq.question)}**\nA: ${textAt(faq.answer)}`)
     .join('\n\n');
 
+  const membership = membershipAt();
   const membershipSection = membership.tiers
     .map(
       (tier) =>
