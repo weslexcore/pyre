@@ -327,12 +327,7 @@ export function NotificationsInbox() {
             </div>
           )}
         </div>
-        <SearchField
-          id="notifications-search"
-          value={query}
-          onChange={setQuery}
-          placeholder="Search notifications"
-        />
+        <SearchField id="notifications-search" value={query} onChange={setQuery} />
         <div className="ml-auto flex items-center gap-2">
           {feed.refreshing && (
             <span className="font-mono text-[10px] text-white/30">refreshing…</span>
