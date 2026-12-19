@@ -24,6 +24,7 @@ import {
   parseInboxFilter,
   sortInbox,
 } from '@/lib/notifications/types';
+import { NOTIFICATION_PREFS_HASH } from './adminTools';
 import { buttonClass, chipClass } from './messagesUi';
 import { KIND_STYLE, NotificationList } from './NotificationList';
 import { NotificationPreferences } from './NotificationPreferences';
@@ -66,6 +67,21 @@ export function NotificationsInbox() {
   // first paint is the default view and the filter follows a beat later.
   useEffect(() => {
     setFilterState(parseInboxFilter(window.location.search));
+  }, []);
+
+  // The bell's gear links here with the Preferences hash: open the panel and
+  // bring it into view, on arrival and when the gear is pressed on this page.
+  useEffect(() => {
+    const openFromHash = () => {
+      if (window.location.hash !== NOTIFICATION_PREFS_HASH) return;
+      setShowPrefs(true);
+      requestAnimationFrame(() =>
+        document.getElementById('notification-prefs')?.scrollIntoView({ block: 'nearest' })
+      );
+    };
+    openFromHash();
+    window.addEventListener('hashchange', openFromHash);
+    return () => window.removeEventListener('hashchange', openFromHash);
   }, []);
 
   const setFilter = (next: InboxFilter) => {

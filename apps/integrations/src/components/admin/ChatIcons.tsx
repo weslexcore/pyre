@@ -163,6 +163,25 @@ export function CheckIcon({ className = 'h-4 w-4' }: IconProps) {
   );
 }
 
+/** Two ticks: mark everything read. */
+export function CheckAllIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <path d="M1.5 8.5l3 3L10.5 5M8 10.5l1 1L14.5 5" />
+    </svg>
+  );
+}
+
+/** A gear: settings. Drawn on the 24 grid the other gears in admin use. */
+export function GearIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} viewBox="0 0 24 24" strokeWidth={1.8} aria-hidden="true" className={className}>
+      <path d="M10.3 3.5h3.4l.5 2.3a6.9 6.9 0 0 1 1.7 1l2.2-.8 1.7 3-1.8 1.5a7 7 0 0 1 0 2l1.8 1.5-1.7 3-2.2-.8a6.9 6.9 0 0 1-1.7 1l-.5 2.3h-3.4l-.5-2.3a6.9 6.9 0 0 1-1.7-1l-2.2.8-1.7-3 1.8-1.5a7 7 0 0 1 0-2L4.2 9l1.7-3 2.2.8a6.9 6.9 0 0 1 1.7-1l.5-2.3Z" />
+      <circle cx="12" cy="12" r="2.75" />
+    </svg>
+  );
+}
+
 /** A chevron pointing left: back one. */
 export function ChevronLeftIcon({ className = 'h-4 w-4' }: IconProps) {
   return (

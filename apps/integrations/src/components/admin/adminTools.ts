@@ -75,6 +75,9 @@ export interface StaffPage {
 
 export const MESSAGES_HREF = '/admin/messages';
 export const NOTIFICATIONS_HREF = '/admin/notifications';
+/** The inbox with its Preferences panel open (NotificationsInbox reads the hash). */
+export const NOTIFICATION_PREFS_HASH = '#notification-prefs';
+export const NOTIFICATION_PREFS_HREF = `${NOTIFICATIONS_HREF}${NOTIFICATION_PREFS_HASH}`;
 /** Your own sign-in methods (password, passkeys). Linked from your email in the nav. */
 export const ACCOUNT_HREF = '/admin/account';
 

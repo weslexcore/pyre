@@ -266,79 +266,49 @@ body:has([data-dock-lift="always"]) .pyre-agent-launcher {
   }
 }
 
-/* The header's menu and notifications panels open and close the way the
- * Pyre Agent window does, the other way up, since they come from the header:
- * on a phone a sheet dropping out from under the header (clipped at the
- * header's edge so it never slides over it), on desktop a popover growing
- * out of its button's corner. AdminNav and NotificationBell keep the panel
+/* The header's menu and notifications panels slide down from behind the
+ * header and back up under it, on a phone (a full-width sheet) and on desktop
+ * (a popover under its button) alike. They really are behind it: the panel
+ * sits below the header row in the header's stacking order (z-index -1, with
+ * the row painting its own background in AdminLayout), so nothing needs
+ * clipping and the panel keeps its shadow. The extra half rem covers the gap
+ * the desktop popover hangs by. AdminNav and NotificationBell keep the panel
  * mounted, marked data-closing, for the length of the exit
- * (HEADER_PANEL_EXIT_MS in lib/client/usePresence). Under a reduced-motion preference it simply appears
- * and goes. */
+ * (HEADER_PANEL_EXIT_MS in lib/client/usePresence). Under a reduced-motion
+ * preference it simply appears and goes. */
+.header-panel {
+  z-index: -1;
+}
+
 .header-panel[data-closing] {
   opacity: 0;
 }
 
 @media (prefers-reduced-motion: no-preference) {
   .header-panel {
-    animation: header-panel-sheet-in 280ms cubic-bezier(0.32, 0.72, 0, 1) both;
+    animation: header-panel-in 280ms cubic-bezier(0.32, 0.72, 0, 1) both;
   }
   .header-panel[data-closing] {
     opacity: 1;
-    animation: header-panel-sheet-out 200ms cubic-bezier(0.4, 0, 1, 1) both;
+    animation: header-panel-out 200ms cubic-bezier(0.4, 0, 1, 1) both;
   }
 }
 
-@media (min-width: 48rem) and (prefers-reduced-motion: no-preference) {
-  .header-panel {
-    transform-origin: top right;
-    animation: header-panel-popover-in 200ms cubic-bezier(0.32, 0.72, 0, 1) both;
-  }
-  .header-panel[data-closing] {
-    animation: header-panel-popover-out 150ms cubic-bezier(0.4, 0, 1, 1) both;
-  }
-}
-
-@keyframes header-panel-sheet-in {
+@keyframes header-panel-in {
   from {
-    transform: translateY(-100%);
-    clip-path: inset(100% 0 0 0);
+    transform: translateY(calc(-100% - 0.5rem));
   }
   to {
     transform: translateY(0);
-    clip-path: inset(0 0 0 0);
   }
 }
 
-@keyframes header-panel-sheet-out {
+@keyframes header-panel-out {
   from {
     transform: translateY(0);
-    clip-path: inset(0 0 0 0);
   }
   to {
-    transform: translateY(-100%);
-    clip-path: inset(100% 0 0 0);
-  }
-}
-
-@keyframes header-panel-popover-in {
-  from {
-    opacity: 0;
-    transform: translateY(-12px) scale(0.92);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-@keyframes header-panel-popover-out {
-  from {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-  to {
-    opacity: 0;
-    transform: translateY(-12px) scale(0.92);
+    transform: translateY(calc(-100% - 0.5rem));
   }
 }
 

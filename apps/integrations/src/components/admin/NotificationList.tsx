@@ -1,9 +1,11 @@
 // The rows of someone's inbox, drawn the same way in the bell's popover and
 // on /admin/notifications: a kind chip, the title (a link when the event has
 // a page to open), the detail line, when it happened, an unread dot, and a
-// dismiss button. On touch, a row also swipes: left dismisses it, right marks
-// it read or unread. Reading and dismissing are the parent's to persist —
-// this component only says which row was touched.
+// dismiss button. A row also swipes: left dismisses it, right marks it read
+// or unread — with a finger anywhere, and with the mouse too in the popover,
+// whose one-line rows hold no text worth selecting. Reading and dismissing
+// are the parent's to persist — this component only says which row was
+// touched.
 
 import { etStamp } from '@/lib/client/format';
 import { timeAgo } from '@/lib/client/relativeTime';
@@ -87,6 +89,7 @@ function NotificationRow({
   const offered = { dismiss: !!onDismiss, toggleRead: !!onToggleRead };
   const swipe = useRowSwipe<InboxSwipe>({
     enabled: offered.dismiss || offered.toggleRead,
+    mouse: compact,
     actionAt: (dx) => inboxSwipeAction(unread, dx, offered),
     onAction: (action) => {
       if (action === 'dismiss') onDismiss?.(n);
@@ -98,6 +101,8 @@ function NotificationRow({
     <a
       href={n.href}
       data-astro-prefetch="tap"
+      // A mouse drag that starts on the title swipes the row, not the link.
+      draggable={false}
       onClick={() => onOpen?.(n)}
       className="text-sm font-semibold text-[var(--pyre-creme)] hover:text-white hover:underline"
     >
