@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   describeToolCall,
+  plainToolCall,
   serializeToolOutput,
   summarizeToolResult,
   summarizeTrail,
@@ -65,6 +66,19 @@ describe('describing steps', () => {
     expect(describeToolCall({ tool: 'list_sops', input: {} })).toBe('Browsed the library');
   });
 
+  it('puts a call in plain words, with no tool name or JSON', () => {
+    expect(plainToolCall({ tool: 'get_shifts', input: { from: '2026-12-01' } })).toBe(
+      'Read the schedule'
+    );
+    expect(plainToolCall({ tool: 'open_page', input: { url: '/admin/schedule?view=week' } })).toBe(
+      'Opened a page'
+    );
+    expect(plainToolCall({ tool: 'suggest_sop_edit', input: {} })).toBe('Suggest sop edit');
+    expect(plainToolCall({ tool: 'search_knowledge_base', input: { query: 'shock' } })).toBe(
+      'Searched "shock"'
+    );
+  });
+
   it('names a web search by its query and a web page by its site', () => {
     expect(describeToolCall({ tool: 'search_web', input: { query: 'cilindro E2' } })).toBe(
       'Searched the web "cilindro E2"'
@@ -94,6 +108,9 @@ describe('describing steps', () => {
     );
     expect(summarizeToolResult(done('search_knowledge_base', { count: 1 }) as never)).toBe('1 hit');
     expect(summarizeToolResult(done('search_web', { count: 6 }) as never)).toBe('6 results');
+    expect(
+      summarizeToolResult(done('open_page', { open: { title: 'Staff Schedule' } }) as never)
+    ).toBe('Staff Schedule');
     expect(
       summarizeToolResult(done('read_web_page', { kind: 'page', title: 'Cilindro' }) as never)
     ).toBe('Cilindro');
@@ -129,7 +146,7 @@ describe('describing steps', () => {
   });
 
   it('summarises a trail by what it did', () => {
-    expect(summarizeTrail([])).toBe('Answered without looking anything up');
+    expect(summarizeTrail([search])).toBe('Worked through 1 step');
     expect(
       summarizeTrail([
         { kind: 'thought', text: 'x' },
@@ -137,6 +154,6 @@ describe('describing steps', () => {
         { ...search, callId: 'b' },
         { kind: 'tool', callId: 'c', tool: 'read_sop', input: {}, status: 'completed' },
       ])
-    ).toBe('Searched · Read — 3 lookups');
+    ).toBe('Worked through 4 steps');
   });
 });

@@ -160,7 +160,7 @@ interface Turn {
   live: string;
   /** Narration and tool calls so far, in order. */
   trail: TrailStep[];
-  /** Whether the trail's steps are shown; live turns open, reopened ones closed. */
+  /** Whether the trail's steps are shown; closed until the person opens them. */
   trailOpen: boolean;
   /** 'empty' is a logged question the assistant never answered (cancelled, or lost). */
   status: 'pending' | 'streaming' | 'done' | 'error' | 'empty';
@@ -1223,7 +1223,7 @@ export function SopAsk({
           answer: '',
           live: '',
           trail: [],
-          trailOpen: true,
+          trailOpen: false,
           status: 'pending',
         },
       ]);
@@ -1752,7 +1752,7 @@ export function SopAsk({
               answer: '',
               live: '',
               trail: [],
-              trailOpen: true,
+              trailOpen: false,
               status: 'pending',
             },
           ]);
@@ -1788,7 +1788,7 @@ export function SopAsk({
               answer: '',
               live: '',
               trail: [],
-              trailOpen: true,
+              trailOpen: false,
               status: 'pending',
             });
             reattach = { turnId, current: { id: body.sessionId, token, nextIndex: null } };
@@ -1798,7 +1798,7 @@ export function SopAsk({
             loaded[loaded.length - 1] = {
               ...loaded[loaded.length - 1],
               trail: [],
-              trailOpen: true,
+              trailOpen: false,
               status: 'pending',
             };
             reattach = {
@@ -1820,7 +1820,7 @@ export function SopAsk({
               answer: '',
               live: '',
               trail: [],
-              trailOpen: true,
+              trailOpen: false,
               status: 'pending',
             });
             reattach = { turnId, current: { id: body.sessionId, token, nextIndex: null } };
@@ -1957,7 +1957,7 @@ export function SopAsk({
       loaded[loaded.length - 1] = {
         ...loaded[loaded.length - 1],
         trail: [],
-        trailOpen: true,
+        trailOpen: false,
         status: 'pending',
       };
       setTurns(loaded);
@@ -2570,6 +2570,7 @@ export function SopAsk({
                         <AskTrail
                           steps={turn.trail}
                           live={turn.status === 'pending' || turn.status === 'streaming'}
+                          writing={turn.live !== '' || turn.answer !== ''}
                           open={turn.trailOpen}
                           onToggle={() => patchTurn(turn.id, (t) => ({ trailOpen: !t.trailOpen }))}
                         />
@@ -2598,13 +2599,8 @@ export function SopAsk({
                               streaming
                             />
                           </div>
-                        ) : // Still working: the trail box above says what it is doing.
+                        ) : // Still working: the trail line above says what it is doing.
                         null}
-                        {turn.status === 'streaming' && turn.answer === '' && turn.live !== '' && (
-                          <p className="mt-2 font-mono text-[10px] uppercase tracking-wide text-white/40">
-                            Writing…
-                          </p>
-                        )}
                         {turn.stopped && turn.status === 'done' && (
                           <p className="mt-2 font-mono text-[10px] uppercase tracking-wide text-white/45">
                             Stopped

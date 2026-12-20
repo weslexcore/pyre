@@ -430,7 +430,7 @@ body:has([data-dock-lift="always"]) .pyre-agent-launcher {
   }
 }
 
-/* The assistant working (AskTrail): the "Thinking…" box, each change of its
+/* The assistant working (AskTrail): the "Thinking…" line, each change of its
  * label and each step it adds fade up into place as they arrive, so the turn
  * builds the way the answer does instead of jumping. AskTrail puts the class
  * on only while the answer is live. */
