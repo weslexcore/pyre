@@ -5,6 +5,7 @@
 
 import { createGateway, generateSpeech, NoTranscriptGeneratedError, transcribe } from 'ai';
 import { jevOptions } from '@/lib/jev';
+import { DEFAULT_SPEECH_VOICE, type SpeechVoice } from '@/lib/voice/voices';
 
 export const TRANSCRIBE_MODEL = 'openai/gpt-4o-mini-transcribe';
 /**
@@ -13,8 +14,8 @@ export const TRANSCRIBE_MODEL = 'openai/gpt-4o-mini-transcribe';
  * for some other language and writes it down in that one's script.
  */
 export const TRANSCRIBE_LANGUAGE = 'en';
+/** Its voices are lib/voice/voices: change the two together. */
 export const SPEECH_MODEL = 'openai/tts-1';
-export const SPEECH_VOICE = 'alloy';
 
 const TIMEOUT_MS = 30_000;
 
@@ -51,17 +52,18 @@ export async function transcribeTurn(audio: Uint8Array): Promise<string | null> 
   }
 }
 
-/** This text said aloud, as an audio file, or null when no model can be reached. */
+/** This text said aloud in this voice, as an audio file, or null when no model can be reached. */
 export async function speakText(
   text: string,
-  speed = 1
+  speed = 1,
+  voice: SpeechVoice = DEFAULT_SPEECH_VOICE
 ): Promise<{ bytes: Uint8Array; mediaType: string } | null> {
   const gateway = voiceGateway();
   if (!gateway) return null;
   const { audio } = await generateSpeech({
     model: gateway.speech(SPEECH_MODEL),
     text,
-    voice: SPEECH_VOICE,
+    voice,
     outputFormat: 'mp3',
     ...(speed !== 1 ? { speed } : {}),
     abortSignal: AbortSignal.timeout(TIMEOUT_MS),

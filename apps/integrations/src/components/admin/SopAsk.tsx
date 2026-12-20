@@ -154,6 +154,7 @@ import { ScheduleDraftWatch } from './ScheduleDraftWatch';
 import { personLabel, ShareConversation, useChatPeople } from './ShareConversation';
 import { SopMarkdown } from './SopMarkdown';
 import { SopPeekModal } from './SopPeekModal';
+import { useSpeechVoice } from './speechVoice';
 import { useDrawerSwipe } from './useDrawerSwipe';
 import { type SpeechStream, useVoiceChat } from './useVoiceChat';
 import {
@@ -1595,6 +1596,7 @@ export function SopAsk({
     setSpeechSpeedState(speed);
     writeSpeechSpeed(speed);
   };
+  const [speechVoice] = useSpeechVoice();
   /** The assistant has begun its answer: the wait, and its cue, are over. */
   const [answerBegun, setAnswerBegun] = useState(false);
   /** The answer being said aloud, by its turn. */
@@ -1620,6 +1622,7 @@ export function SopAsk({
     hold: busy || openingSessionId !== null,
     cue: spokenReplies && !answerBegun,
     speed: speechSpeed,
+    voice: speechVoice,
     onError: setVoiceError,
     onHeard: (heard, clip) => {
       const text = heard.slice(0, MAX_QUESTION_LENGTH);

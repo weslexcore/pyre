@@ -789,6 +789,12 @@ const ADMIN_SUBPAGES: AdminSubpage[] = [
     keywords: ['dashboard', 'document', 'report', 'plan', 'saved', 'shared', 'artifact'],
   },
   {
+    href: '/admin/ask/settings',
+    title: 'Pyre Agent Settings',
+    parent: '/admin/ask',
+    keywords: ['voice', 'speech', 'sound', 'accent', 'read aloud', 'preferences'],
+  },
+  {
     href: '/admin/ask/log',
     title: 'Question Log',
     parent: '/admin/ask',

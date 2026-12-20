@@ -97,6 +97,7 @@ async function answerVoiceRoutes(page: Page, heard: string | string[], speechSec
   const partials: string[] = [];
   const said: string[] = [];
   const speeds: number[] = [];
+  const voices: (string | undefined)[] = [];
   await page.route('**/api/admin/voice-transcribe', async (route) => {
     const { audio, partial } = route.request().postDataJSON() as {
       audio: string;
@@ -113,16 +114,21 @@ async function answerVoiceRoutes(page: Page, heard: string | string[], speechSec
     await route.fulfill({ json: { text } });
   });
   await page.route('**/api/admin/voice-speak', async (route) => {
-    const sent = route.request().postDataJSON() as { text: string; speed: number };
+    const sent = route.request().postDataJSON() as {
+      text: string;
+      speed?: number;
+      voice?: string;
+    };
     said.push(sent.text);
-    speeds.push(sent.speed);
+    if (sent.speed !== undefined) speeds.push(sent.speed);
+    voices.push(sent.voice);
     // Silence, but real audio: long enough to see the chat say it.
     await route.fulfill({
       contentType: 'audio/wav',
       body: wav(new Float32Array(Math.round(16_000 * speechSeconds)), 16_000),
     });
   });
-  return { recordings, partials, said, speeds };
+  return { recordings, partials, said, speeds, voices };
 }
 
 test.describe('voice chat with Pyre Agent', () => {
@@ -491,6 +497,40 @@ test.describe('voice chat with Pyre Agent', () => {
     await expect(actions.getByRole('button', { name: 'Read aloud' })).toBeVisible();
     await actions.getByRole('button', { name: 'Read aloud' }).click();
     await expect.poll(() => speeds).toEqual([1, 1.25]);
+  });
+
+  test('the voice is chosen on the settings page, tried there, and used from then on', async ({
+    page,
+    marker,
+  }) => {
+    await eve.script(marker, [{ answer: `It was shocked on Monday ${marker}.` }]);
+    const { said, voices } = await answerVoiceRoutes(page, 'unused', 20);
+
+    await open(page, '/admin/ask/settings');
+    const settings = page.getByRole('main');
+    await expect(settings.getByRole('radio', { name: /Alloy/ })).toBeChecked();
+
+    // Trying one says the sample in it, and does not choose it.
+    await settings.getByRole('button', { name: 'Preview Onyx' }).click();
+    await expect(settings.getByRole('button', { name: 'Stop Onyx' })).toBeVisible();
+    await expect.poll(() => voices).toEqual(['onyx']);
+    expect(said[0]).toContain('Pyre Agent');
+    await settings.getByRole('button', { name: 'Stop Onyx' }).click();
+    await expect(settings.getByRole('button', { name: 'Preview Onyx' })).toBeVisible();
+    await expect(settings.getByRole('radio', { name: /Alloy/ })).toBeChecked();
+
+    await settings.getByRole('radio', { name: /Sage/ }).check();
+
+    // Kept for next time, and what an answer is read aloud in.
+    await open(page, '/admin/ask/settings');
+    await expect(page.getByRole('main').getByRole('radio', { name: /Sage/ })).toBeChecked();
+    await open(page, '/admin/ask');
+    const main = page.getByRole('main');
+    await main.getByLabel('Your question').fill(`When was it shocked ${marker}?`);
+    await main.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(main.getByText(`shocked on Monday ${marker}`)).toBeVisible({ timeout: 30_000 });
+    await main.getByTestId('reply-actions').getByRole('button', { name: 'Read aloud' }).click();
+    await expect.poll(() => voices).toEqual(['onyx', 'sage']);
   });
 
   // The agent showing the person a page must not hang up on them: from the

@@ -60,6 +60,7 @@ import { MAX_UTTERANCE_MS, VOICE_SAMPLE_RATE } from '@/lib/voice/limits';
 import { speechGroup, speechPieces } from '@/lib/voice/speakable';
 import { createTurnDetector, frameLevel, INTERRUPT_DETECTOR } from '@/lib/voice/turn-detector';
 import { pauseFor } from '@/lib/voice/turn-end';
+import type { SpeechVoice } from '@/lib/voice/voices';
 import { downsample, encodeWav, joinFrames, toBase64 } from '@/lib/voice/wav';
 
 const TRANSCRIBE_URL = '/api/admin/voice-transcribe';
@@ -139,12 +140,13 @@ interface OpenSpeech {
 async function fetchSpeech(
   context: AudioContext,
   text: string,
-  speed: number
+  speed: number,
+  voice: SpeechVoice
 ): Promise<AudioBuffer> {
   const res = await fetch(SPEAK_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text, speed }),
+    body: JSON.stringify({ text, speed, voice }),
   });
   if (!res.ok) throw new Error(await readError(res));
   return context.decodeAudioData(await res.arrayBuffer());
@@ -270,6 +272,8 @@ interface Options {
   cue: boolean;
   /** How fast things are said, as a multiple of the voice's own pace. */
   speed: number;
+  /** Which voice things are said in. */
+  voice: SpeechVoice;
   /** A finished turn, as words, with the recording they were written down from. */
   onHeard: (text: string, clip: HeardClip) => void;
   /** Something went wrong, in words for the person. */
@@ -310,7 +314,7 @@ export interface VoiceChat {
   notice: string;
 }
 
-export function useVoiceChat({ hold, cue, speed, onHeard, onError }: Options): VoiceChat {
+export function useVoiceChat({ hold, cue, speed, voice, onHeard, onError }: Options): VoiceChat {
   const [phase, setPhase] = useState<'off' | 'starting' | 'on'>('off');
   const [hearing, setHearing] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
@@ -339,6 +343,8 @@ export function useVoiceChat({ hold, cue, speed, onHeard, onError }: Options): V
   const player = useRef<AudioContext | null>(null);
   const speedRef = useRef(speed);
   speedRef.current = speed;
+  const voiceRef = useRef(voice);
+  voiceRef.current = voice;
   /** Goes up each time voice is turned on or off, so a start that lost the race lets go. */
   const run = useRef(0);
   /** Goes up each time a spoken answer is started or stopped. */
@@ -721,7 +727,7 @@ export function useVoiceChat({ hold, cue, speed, onHeard, onError }: Options): V
       first = false;
       fetching = true;
       mark(true);
-      return fetchSpeech(context, text, speedRef.current);
+      return fetchSpeech(context, text, speedRef.current, voiceRef.current);
     };
 
     const finished = (async () => {
@@ -814,10 +820,10 @@ export function useVoiceChat({ hold, cue, speed, onHeard, onError }: Options): V
     if (Date.now() - lastSaid.current < SAY_GAP_MS) return;
     lastSaid.current = Date.now();
     // The same few phrases come round again and again: each is fetched once.
-    const key = `${speedRef.current}:${text}`;
+    const key = `${voiceRef.current}:${speedRef.current}:${text}`;
     let audio = phrases.current.get(key);
     if (!audio) {
-      audio = fetchSpeech(context, text, speedRef.current);
+      audio = fetchSpeech(context, text, speedRef.current, voiceRef.current);
       phrases.current.set(key, audio);
       audio.catch(() => phrases.current.delete(key));
     }

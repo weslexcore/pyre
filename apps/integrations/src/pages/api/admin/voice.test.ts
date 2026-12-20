@@ -19,7 +19,7 @@ vi.mock('@/lib/db', () => ({ getDb: () => null }));
 vi.mock('@/lib/voice/server', () => ({
   voiceAvailable: () => available,
   transcribeTurn: (audio: Uint8Array) => transcribeTurn(audio),
-  speakText: (text: string, speed: number) => speakText(text, speed),
+  speakText: (text: string, speed: number, voice: string) => speakText(text, speed, voice),
 }));
 
 const { POST: transcribe } = await import('./voice-transcribe');
@@ -105,7 +105,7 @@ describe('voice-speak', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toBe('audio/mpeg');
     expect(new Uint8Array(await res.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3]));
-    expect(speakText).toHaveBeenCalledWith('Hello there.', 1);
+    expect(speakText).toHaveBeenCalledWith('Hello there.', 1, 'alloy');
   });
 
   it('takes a speed, held to what the voice can do', async () => {
@@ -114,6 +114,14 @@ describe('voice-speak', () => {
     await call(speak, { text: 'Hello', speed: 9 });
     await call(speak, { text: 'Hello', speed: 'fast' });
     expect(speakText.mock.calls.map((c) => c[1])).toEqual([1.5, 2, 1]);
+  });
+
+  it('takes a voice, and uses the default for one it does not know', async () => {
+    speakText.mockResolvedValue({ bytes: new Uint8Array([1]), mediaType: 'audio/mpeg' });
+    await call(speak, { text: 'Hello', voice: 'onyx' });
+    await call(speak, { text: 'Hello', voice: 'someone-else' });
+    await call(speak, { text: 'Hello', voice: 7 });
+    expect(speakText.mock.calls.map((c) => c[2])).toEqual(['onyx', 'alloy', 'alloy']);
   });
 
   it('needs text, of a size', async () => {

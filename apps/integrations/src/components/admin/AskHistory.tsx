@@ -693,6 +693,12 @@ export function AskHistory({
         >
           Artifacts →
         </a>
+        <a
+          href="/admin/ask/settings"
+          className="block font-mono text-[11px] uppercase tracking-wide text-[var(--pyre-gold)] hover:underline"
+        >
+          Settings →
+        </a>
         {isAdmin && (
           <a
             href="/admin/ask/log"
