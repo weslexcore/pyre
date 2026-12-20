@@ -80,6 +80,7 @@ import {
   trailWithResult,
   trailWithThought,
 } from '@/lib/knowledge/trail';
+import { artifactsByTurn } from '@/lib/pyre-agent/artifact-types';
 import {
   CONVERSATION_PARAM,
   readStored,
@@ -120,6 +121,7 @@ import { AgentActions } from './AgentActions';
 import { AgentSuggestions, type ConversationSuggestions, NO_SUGGESTIONS } from './AgentSuggestions';
 import { AskHistory } from './AskHistory';
 import { AskTrail, liveActivityLabel } from './AskTrail';
+import { AgentArtifacts } from './artifacts/ArtifactCard';
 import { AttachButton, PendingFiles, SentFiles, type ShownFile, useChatFiles } from './ChatFiles';
 import {
   CheckIcon,
@@ -2389,6 +2391,7 @@ export function SopAsk({
 
   // Each proposal and suggestion sits under the answer whose trail made it.
   const actionsByTurn = placeByTurn(turns, actions, proposalIdsOf);
+  const artifactIdsByTurn = artifactsByTurn(turns);
   const waitingAbout = about?.suggestionIds ?? [];
   const suggestionsByTurn = suggestionsByTurnOf(turns, suggestions.items, waitingAbout);
   const waitingSuggestions = suggestions.items.filter((s) => waitingAbout.includes(s.id));
@@ -2790,6 +2793,7 @@ export function SopAsk({
                             refreshKey={appliedCount}
                           />
                         ))}
+                        <AgentArtifacts ids={artifactIdsByTurn.get(turn.id) ?? []} />
                         <AgentActions
                           actions={actionsByTurn.get(turn.id) ?? []}
                           workingId={workingActionId}

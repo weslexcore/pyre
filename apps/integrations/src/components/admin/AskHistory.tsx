@@ -687,6 +687,12 @@ export function AskHistory({
         >
           Routines →
         </a>
+        <a
+          href="/admin/ask/artifacts"
+          className="block font-mono text-[11px] uppercase tracking-wide text-[var(--pyre-gold)] hover:underline"
+        >
+          Artifacts →
+        </a>
         {isAdmin && (
           <a
             href="/admin/ask/log"

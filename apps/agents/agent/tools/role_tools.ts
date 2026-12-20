@@ -55,6 +55,14 @@ import { webFetch } from 'eve/tools/web_fetch';
 import { z } from 'zod';
 import { readArea } from '../lib/knowledge/area-reads';
 import { auditModelCall } from '../lib/knowledge/audit';
+import {
+  ARTIFACT_AUTHORING,
+  createArtifact,
+  listArtifacts,
+  readArtifact,
+  readArtifactData,
+  updateArtifact,
+} from '../lib/knowledge/artifacts';
 import { findCards, getGoalsAndBoards, propose, readBoard } from '../lib/knowledge/boards';
 import { sendEmail } from '../lib/knowledge/email';
 import { delegate, delegateInput, webHelperTools } from '../lib/knowledge/helpers';
@@ -372,6 +380,81 @@ export default defineDynamic({
             const auth = ctx.session?.auth;
             const watched = !routineRunOf(auth) && !cardMentionOf(auth);
             return openPage(scopeOf(ctx), input, watched, ctx.abortSignal);
+          },
+        }),
+        create_artifact: defineTool({
+          description:
+            'Build an artifact: a page of HTML, CSS and JavaScript drawn in the chat under your answer, for what markdown cannot carry. A dashboard with live numbers and charts, a formatted document or plan, a tracker, a calculator. The person can keep it, open it beside any page or as a full page, and share it with colleagues. Use it when they ask for a dashboard, a document, a report, a plan or "something I can come back to", not for an ordinary answer. Before writing code against a source, call read_artifact_data to see exactly what it returns.\n' +
+            ARTIFACT_AUTHORING,
+          inputSchema: z.object({
+            title: z.string().min(1).max(120).describe('Its name, plain: "Weekly business overview".'),
+            kind: z
+              .enum(['dashboard', 'document', 'page'])
+              .describe('dashboard: numbers that update; document: something to read (a plan, a report); page: anything else.'),
+            html: z.string().min(1).max(300000).describe('The body of the page.'),
+            save: z
+              .boolean()
+              .optional()
+              .describe('Keep it in their artifacts straight away. Only when they asked to keep or save it, or nobody is watching (a scheduled request).'),
+          }),
+          execute(input, ctx) {
+            return createArtifact(scopeOf(ctx), ctx.session?.id ?? null, input);
+          },
+        }),
+        update_artifact: defineTool({
+          description:
+            'Change an artifact this person owns: exact find-and-replace edits to its page (preferred: each find is text copied from read_artifact that matches one place), or html to replace the whole page, and/or a new title. save: true keeps it when they ask. Every open copy redraws, for the people it is shared with too. Read it with read_artifact first unless you wrote it earlier in this conversation and have not changed it since.',
+          inputSchema: z.object({
+            id: z.string().uuid().describe('The artifact id from create_artifact or list_artifacts.'),
+            edits: z
+              .array(
+                z.object({
+                  find: z.string().min(1).describe('Exact text from the page, matching one place.'),
+                  replace: z.string().describe('What it becomes; empty to delete it.'),
+                })
+              )
+              .min(1)
+              .max(40)
+              .optional(),
+            html: z.string().min(1).max(300000).optional().describe('The whole new page, instead of edits.'),
+            title: z.string().min(1).max(120).optional(),
+            kind: z.enum(['dashboard', 'document', 'page']).optional(),
+            save: z.literal(true).optional().describe('Keep it in their artifacts.'),
+          }),
+          execute(input, ctx) {
+            if (input.edits && input.html) {
+              return { error: 'Give edits or html, not both.' };
+            }
+            return updateArtifact(scopeOf(ctx), ctx.session?.id ?? null, input);
+          },
+        }),
+        read_artifact: defineTool({
+          description:
+            "One artifact's page exactly as stored, with its title, version, url and whether this person may change it (canChange). Read before editing one, or to answer a question about one they opened.",
+          inputSchema: z.object({
+            id: z.string().uuid().describe('The artifact id.'),
+          }),
+          execute(input, ctx) {
+            return readArtifact(scopeOf(ctx), input.id, ctx.abortSignal);
+          },
+        }),
+        list_artifacts: defineTool({
+          description:
+            'The artifacts this person owns (the ones they kept, and any made in this conversation), newest change first, each with its id, title, kind and url, plus the ones other people shared with them. For "open my staffing dashboard", "update the marketing plan", "what have you built for me".',
+          inputSchema: z.object({}),
+          execute(_input, ctx) {
+            return listArtifacts(scopeOf(ctx), ctx.session?.id ?? null, ctx.abortSignal);
+          },
+        }),
+        read_artifact_data: defineTool({
+          description:
+            'Make one read exactly as an artifact page would with pyre.read(source, input), as this person: the real result, in the shape the page will receive. Call it before writing a page against a source, so the script uses field names that exist. Sources are listed under create_artifact; business_overview is only available this way.',
+          inputSchema: z.object({
+            source: z.string().min(1).max(60).describe('The source name, e.g. business_overview or schedule_timesheet.'),
+            input: z.record(z.string(), z.unknown()).optional().describe('The input the page will pass.'),
+          }),
+          execute(input, ctx) {
+            return readArtifactData(scopeOf(ctx), input, ctx.abortSignal);
           },
         }),
         get_schedule_requests: defineTool({

@@ -53,6 +53,16 @@
 //   draft is a proposal (op 'propose', kind schedule.review), applied only
 //   when the person presses Apply — the agent never makes a draft live.
 //
+//   Artifacts (lib/pyre-agent/artifacts): pages the agent builds for the
+//   person out of HTML, drawn in the chat in a sandboxed frame.
+//     op 'artifact_create' → { title, kind?, html, save? } → { artifact }
+//     op 'artifact_update' → { id, html? | edits?: [{ find, replace }], title?, kind?, save? }
+//                            → { artifact } (their own only)
+//     op 'artifact_get'    → { id } → { artifact: { …, html, canChange } }
+//     op 'artifacts'       → the ones they own, and the ones shared with them
+//     op 'artifact_data'   → { source, input? } one of the reads a page may make
+//                            (pyre.read), as this person: what the page will get
+//
 //   op 'email' → { to: string[], subject, bodyMd, plain?, routineRunId? } an internal email
 //                (plain: true sends the body alone as text, no branded template),
 //                written by the agent for this person and sent now: every
@@ -91,23 +101,19 @@ import { normalizeEmail } from '@/lib/email/address';
 import { json } from '@/lib/http/route';
 import { INVENTORY_HREF } from '@/lib/inventory/types';
 import { proposeAction } from '@/lib/pyre-agent/actions';
+import { runArtifactRead } from '@/lib/pyre-agent/artifact-data';
+import {
+  artifactReceipt,
+  artifactsForAgent,
+  createArtifact,
+  loadArtifact,
+  updateArtifact,
+} from '@/lib/pyre-agent/artifacts';
 import { parseEmailInput, resolveRecipients, sendAgentEmail } from '@/lib/pyre-agent/email';
-import { inventoryForAgent } from '@/lib/pyre-agent/inventory';
-import { messageForAgent, messagesForAgent } from '@/lib/pyre-agent/messages';
-import { openingHoursForAgent } from '@/lib/pyre-agent/opening-hours';
-import { ordersForAgent } from '@/lib/pyre-agent/orders';
 import { pagesForAgent, resolvePage } from '@/lib/pyre-agent/pages';
+import { isPyreReadOp, runPyreRead } from '@/lib/pyre-agent/read-ops';
 import { isAgentReadOp, runAgentRead } from '@/lib/pyre-agent/reads';
 import { loadScheduleDraft } from '@/lib/pyre-agent/schedule';
-import {
-  REQUEST_TYPES,
-  type RequestType,
-  scheduleAvailabilityForAgent,
-  scheduleChangesForAgent,
-  scheduleDutiesForAgent,
-  scheduleRequestsForAgent,
-  scheduleTimesheetForAgent,
-} from '@/lib/pyre-agent/schedule-reads';
 import {
   isPyreAgentSuggestionKind,
   PYRE_AGENT_SUGGESTION_KINDS,
@@ -124,7 +130,6 @@ import {
   SCHEDULE_ACTION_KINDS,
   SCHEDULE_SELF_ACTION_KINDS,
 } from '@/lib/pyre-agent/types';
-import { boardForAgent, findCardsForAgent, goalsForAgent } from '@/lib/pyre-agent/workspace';
 import {
   type DraftRequester,
   isWeekStart,
@@ -158,16 +163,6 @@ const SCHEDULE_READ_OPS = [
   'schedule_timesheet',
   'schedule_changes',
 ];
-
-/** A string input, trimmed and capped, or undefined. */
-function text(value: unknown, max = 100): string | undefined {
-  return typeof value === 'string' && value.trim() ? value.trim().slice(0, max) : undefined;
-}
-
-/** The window and person every schedule read takes. */
-function windowInput(input: Record<string, unknown>) {
-  return { person: text(input.person), from: text(input.from, 10), to: text(input.to, 10) };
-}
 
 /** The person as the schedule change log and the draft request name them. */
 async function requesterFor(email: string, sessionId: string): Promise<DraftRequester> {
@@ -243,14 +238,59 @@ export const POST: APIRoute = async ({ request }) => {
     }
   }
 
+  // The reads that answer from the person's own grants and change nothing
+  // (goals, boards, cards, inventory, messages, the schedule reads) are
+  // shared with artifacts; see lib/pyre-agent/read-ops.
+  if (isPyreReadOp(body.op)) {
+    try {
+      const result = await runPyreRead(db, { email, access }, body.op, input);
+      return json(result.body, result.status);
+    } catch (error) {
+      console.error('[pyre-agent] read failed:', error);
+      return json({ error: error instanceof Error ? error.message : 'The read failed' }, 500);
+    }
+  }
+
   try {
     switch (body.op) {
-      case 'goals':
-        return json(await goalsForAgent(db, access));
-      case 'board': {
-        const slug = typeof input.slug === 'string' ? input.slug.trim() : '';
-        const result = await boardForAgent(db, access, slug);
-        return json(result, 'error' in result ? 404 : 200);
+      case 'artifact_create': {
+        if (!sessionId) return json({ error: 'sessionId is required to make an artifact' }, 400);
+        const result = await createArtifact(db, { email, sessionId }, input);
+        if (!result.ok) return json({ error: result.error }, result.status);
+        return json({ artifact: artifactReceipt(result.row, new URL(request.url).origin) });
+      }
+      case 'artifact_update': {
+        if (!isUuid(input.id)) {
+          return json({ error: 'id must be an artifact id from list_artifacts' }, 400);
+        }
+        const result = await updateArtifact(db, email, input.id, input);
+        if (!result.ok) return json({ error: result.error }, result.status);
+        return json({ artifact: artifactReceipt(result.row, new URL(request.url).origin) });
+      }
+      case 'artifact_get': {
+        if (!isUuid(input.id)) {
+          return json({ error: 'id must be an artifact id from list_artifacts' }, 400);
+        }
+        const found = await loadArtifact(db, email, input.id);
+        if (!found) return json({ error: 'No artifact they can open has that id' }, 404);
+        return json({
+          artifact: {
+            ...artifactReceipt(found.row, new URL(request.url).origin),
+            canChange: found.role === 'owner',
+            html: found.row.html,
+          },
+        });
+      }
+      case 'artifacts':
+        return json(await artifactsForAgent(db, email, sessionId, new URL(request.url).origin));
+      case 'artifact_data': {
+        const result = await runArtifactRead(
+          db,
+          { email, access },
+          input.source,
+          isRecord(input.input) ? input.input : {}
+        );
+        return json(result.body, result.status);
       }
       case 'pages':
         return json(pagesForAgent(access));
@@ -258,57 +298,6 @@ export const POST: APIRoute = async ({ request }) => {
         const page = resolvePage(access, input.url, input.highlight);
         if (!page.ok) return json({ error: page.error }, page.status);
         return json({ open: { url: page.url, title: page.title } });
-      }
-      case 'inventory': {
-        const filter = input.filter;
-        return json(
-          await inventoryForAgent(db, access, {
-            query: typeof input.query === 'string' ? input.query : undefined,
-            filter:
-              filter === 'low' || filter === 'reorder'
-                ? 'reorder'
-                : filter === 'due' || filter === 'inactive' || filter === 'all'
-                  ? filter
-                  : undefined,
-            category: typeof input.category === 'string' ? input.category : undefined,
-            limit: typeof input.limit === 'number' ? input.limit : undefined,
-          })
-        );
-      }
-      case 'inventory_orders': {
-        const status = input.status;
-        const result = await ordersForAgent(db, access, {
-          status:
-            status === 'open' ||
-            status === 'delivered' ||
-            status === 'cancelled' ||
-            status === 'all'
-              ? status
-              : undefined,
-          query: typeof input.query === 'string' ? input.query : undefined,
-          orderId: isUuid(input.orderId) ? input.orderId : undefined,
-          itemId: isUuid(input.itemId) ? input.itemId : undefined,
-          limit: typeof input.limit === 'number' ? input.limit : undefined,
-        });
-        return json(result, 'error' in result ? 404 : 200);
-      }
-      case 'cards': {
-        const result = await findCardsForAgent(db, access, email, {
-          query: typeof input.query === 'string' ? input.query : undefined,
-          board: typeof input.board === 'string' ? input.board.trim() : undefined,
-          assignee: typeof input.assignee === 'string' ? input.assignee : undefined,
-          state:
-            input.state === 'finished' || input.state === 'all' || input.state === 'open'
-              ? input.state
-              : undefined,
-          dueBy:
-            typeof input.dueBy === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(input.dueBy)
-              ? input.dueBy
-              : undefined,
-          overdue: input.overdue === true,
-          limit: typeof input.limit === 'number' ? input.limit : undefined,
-        });
-        return json(result, 'error' in result ? 404 : 200);
       }
       case 'propose': {
         if (!sessionId) return json({ error: 'sessionId is required to propose' }, 400);
@@ -343,23 +332,6 @@ export const POST: APIRoute = async ({ request }) => {
         );
         if (!result.ok) return json({ error: result.error }, 422);
         return json({ proposal: result.action });
-      }
-      case 'messages': {
-        const viewer: SopViewer = { role: await getSopRole(email, access), email };
-        return json(
-          await messagesForAgent(db, viewer, {
-            query: typeof input.query === 'string' ? input.query : undefined,
-            limit: typeof input.limit === 'number' ? input.limit : undefined,
-            includeArchived: input.includeArchived === true,
-          })
-        );
-      }
-      case 'message': {
-        if (!isUuid(input.id))
-          return json({ error: 'id must be a message id from get_messages' }, 400);
-        const viewer: SopViewer = { role: await getSopRole(email, access), email };
-        const result = await messageForAgent(db, viewer, input.id);
-        return json(result, 'error' in result ? 404 : 200);
       }
       case 'suggest': {
         if (!sessionId) return json({ error: 'sessionId is required to suggest' }, 400);
@@ -487,51 +459,11 @@ export const POST: APIRoute = async ({ request }) => {
         if (!result.ok) return json({ error: result.error }, result.status);
         return json({ started: true, weekStart: input.weekStart });
       }
-      case 'schedule_opening_hours':
-        return json(
-          await openingHoursForAgent(db, { from: text(input.from, 10), to: text(input.to, 10) })
-        );
-      case 'schedule_requests': {
-        const type = input.type;
-        const status = input.status;
-        const result = await scheduleRequestsForAgent(db, access, email, {
-          ...windowInput(input),
-          type:
-            typeof type === 'string' && (REQUEST_TYPES as readonly string[]).includes(type)
-              ? (type as RequestType)
-              : 'all',
-          status: status === 'decided' || status === 'all' ? status : 'open',
-          limit: typeof input.limit === 'number' ? input.limit : undefined,
-        });
-        return json(result, 'error' in result ? 404 : 200);
-      }
-      case 'schedule_availability': {
-        const result = await scheduleAvailabilityForAgent(db, access, email, windowInput(input));
-        return json(result, 'error' in result ? 403 : 200);
-      }
-      case 'schedule_duties': {
-        const result = await scheduleDutiesForAgent(db, access, email, windowInput(input));
-        return json(result, 'error' in result ? 404 : 200);
-      }
-      case 'schedule_timesheet': {
-        const result = await scheduleTimesheetForAgent(db, access, email, windowInput(input));
-        return json(result, 'error' in result ? 403 : 200);
-      }
-      case 'schedule_changes': {
-        const result = await scheduleChangesForAgent(db, access, {
-          entityType: text(input.entityType, 40),
-          query: text(input.query),
-          from: text(input.from, 10),
-          to: text(input.to, 10),
-          limit: typeof input.limit === 'number' ? input.limit : undefined,
-        });
-        return json(result, 'error' in result ? 403 : 200);
-      }
       default:
         return json(
           {
             error:
-              'op must be goals, board, cards, pages, open_page, inventory, inventory_orders, propose, messages, message, suggest, suggest_inventory, revise_suggestion, email, schedule_draft, schedule_start, schedule_revise, schedule_opening_hours, schedule_requests, schedule_availability, schedule_duties, schedule_timesheet, or schedule_changes',
+              'op must be goals, board, cards, pages, open_page, inventory, inventory_orders, propose, messages, message, suggest, suggest_inventory, revise_suggestion, email, schedule_draft, schedule_start, schedule_revise, schedule_opening_hours, schedule_requests, schedule_availability, schedule_duties, schedule_timesheet, schedule_changes, artifact_create, artifact_update, artifact_get, artifacts, or artifact_data',
           },
           400
         );

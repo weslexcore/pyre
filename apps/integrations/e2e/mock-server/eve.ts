@@ -262,6 +262,25 @@ async function runTool(session: Session, call: ScriptCall): Promise<unknown> {
       if ('error' in result) return result;
       return { ...result, note: 'Opening on their screen now.' };
     }
+    case 'create_artifact': {
+      const result = await pyre('artifact_create', call.input);
+      if ('error' in result) return result;
+      return { ...result, note: 'Drawn in the chat.' };
+    }
+    case 'update_artifact': {
+      // '$last' stands for the artifact this session made last: a script is
+      // written before the id exists.
+      const made = [...session.outputs]
+        .reverse()
+        .map((entry) => (entry.output as { artifact?: { id?: unknown } } | null)?.artifact?.id)
+        .find((id): id is string => typeof id === 'string');
+      const id = call.input.id === '$last' ? made : call.input.id;
+      const result = await pyre('artifact_update', { ...call.input, id });
+      if ('error' in result) return result;
+      return { ...result, note: 'Changed.' };
+    }
+    case 'read_artifact_data':
+      return pyre('artifact_data', call.input);
     case 'revise_suggestion': {
       const result = await pyre('revise_suggestion', call.input);
       if ('error' in result) return result;

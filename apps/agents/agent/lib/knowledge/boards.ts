@@ -51,7 +51,12 @@ export type PyreOp =
   | 'schedule_availability'
   | 'schedule_duties'
   | 'schedule_timesheet'
-  | 'schedule_changes';
+  | 'schedule_changes'
+  | 'artifact_create'
+  | 'artifact_update'
+  | 'artifact_get'
+  | 'artifacts'
+  | 'artifact_data';
 
 /** The schedule reads: anyone with the Schedule page, each showing what the board would show them. */
 export const SCHEDULE_READ_OPS: readonly PyreOp[] = [
@@ -77,6 +82,9 @@ export function areaOf(
   // The directory of pages, and opening one: the integrations app answers
   // from the pages the person holds, whichever those are.
   if (op === 'pages' || op === 'open_page') return 'any';
+  // Artifacts are the person's own pages; each read one makes is checked by
+  // the integrations app against the page that read needs.
+  if (op.startsWith('artifact')) return 'any';
   if (op === 'schedule_changes') return 'schedule_changes';
   if (SCHEDULE_READ_OPS.includes(op)) return 'schedule_read';
   // Deciding requests and entering time off or preferences need only the

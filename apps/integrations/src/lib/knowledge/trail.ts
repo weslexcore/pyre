@@ -61,6 +61,11 @@ export const TOOL_LABELS: Record<string, string> = {
   list_pages: 'Looked up the pages',
   open_page: 'Opened',
   delegate: 'Got help with',
+  create_artifact: 'Built',
+  update_artifact: 'Changed',
+  read_artifact: 'Read an artifact',
+  list_artifacts: 'Looked up the artifacts',
+  read_artifact_data: 'Tried a data read',
 };
 
 /** The same tools, present tense, for the line shown while one runs. */
@@ -96,6 +101,11 @@ export const TOOL_ACTIVITY_LABELS: Record<string, string> = {
   list_pages: 'Finding the page',
   open_page: 'Opening a page',
   delegate: 'Working on several parts at once',
+  create_artifact: 'Building an artifact',
+  update_artifact: 'Changing an artifact',
+  read_artifact: 'Reading an artifact',
+  list_artifacts: 'Looking up the artifacts',
+  read_artifact_data: 'Trying a data read',
 };
 
 /** A tool's output as one string for the trail, cut to the cap with a marker. */
@@ -262,6 +272,11 @@ export function summarizeToolResult(step: TrailToolStep): string {
           : 'PDF';
       }
       return typeof out.title === 'string' && out.title ? out.title : 'done';
+    }
+    case 'create_artifact':
+    case 'update_artifact': {
+      const artifact = out.artifact as { title?: unknown } | undefined;
+      return typeof artifact?.title === 'string' && artifact.title ? artifact.title : 'done';
     }
     case 'open_page': {
       const page = out.open as { title?: unknown } | undefined;

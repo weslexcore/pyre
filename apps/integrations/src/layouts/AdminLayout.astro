@@ -19,6 +19,7 @@ import {
   toolsForAccess,
   visibleTools,
 } from '@/components/admin/adminTools';
+import { ArtifactPeek } from '@/components/admin/artifacts/ArtifactPeek';
 import { CardPeek } from '@/components/admin/boards/CardPeek';
 import { GlobalSearch } from '@/components/admin/GlobalSearch';
 import { NotificationBell } from '@/components/admin/NotificationBell';
@@ -227,6 +228,8 @@ const widthClass = full ? 'max-w-none' : wide ? 'max-w-7xl' : 'max-w-6xl';
           </main>
           {/* A card link opens its drawer over this page, not on its board. */}
           <CardPeek client:load />
+          {/* So does a link to a Pyre Agent artifact: beside this page. */}
+          {canAskAgent && <ArtifactPeek client:idle />}
           {/* Persisted across ClientRouter navigations, so a chat (and an
               answer still streaming into it) survives changing pages. */}
           {canAskAgent && access && (
@@ -248,7 +251,7 @@ const widthClass = full ? 'max-w-none' : wide ? 'max-w-7xl' : 'max-w-6xl';
       import { markIn, marksOf } from '@/lib/client/markText';
       import { isWarmableHref, jsonUrlsFor } from '@/lib/client/pageData';
       import { showAgentChat } from '@/lib/pyre-agent/open-chat';
-      import { onPageRequest } from '@/lib/pyre-agent/open-page';
+      import { onGoToPage, onPageRequest } from '@/lib/pyre-agent/open-page';
 
       // Data warming. The ClientRouter prefetches the next *document* on
       // hover/tap; this fetches the next page's *JSON* on the same signals
@@ -322,6 +325,8 @@ const widthClass = full ? 'max-w-none' : wide ? 'max-w-7xl' : 'max-w-6xl';
       // conversation along. On a phone the window would cover the page they
       // asked to see, so it stays away and the launcher shows the answer's
       // progress. Registered once: the router keeps this module loaded.
+      // A dashboard link followed out of an artifact: just go there.
+      onGoToPage((url) => void navigate(url));
       onPageRequest((url) => {
         document.addEventListener(
           'astro:page-load',

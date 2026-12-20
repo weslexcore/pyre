@@ -174,6 +174,27 @@ would hand the web to the scheduler and the suggester too.
   `mark=<words>`: the page scrolls to those words and highlights them
   (`lib/client/markText.ts` there, run by the admin layout on every page). `tests/pages.test.ts`
   here and `pages.test.ts` there pin the rules.
+- **Artifacts.** `create_artifact` builds a page of the agent's own HTML,
+  CSS and script (a dashboard, a document, a one-off page) and draws it in
+  the chat; `update_artifact` changes one by exact find-and-replace edits or
+  a whole new page, `read_artifact` and `list_artifacts` find them again,
+  and `read_artifact_data` shows the agent the shape of a source before it
+  writes the script that draws it. An artifact lives with its conversation
+  until it is kept (`save`, or the Keep button), after which it is in the
+  person's library at `/admin/ask/artifacts`, opens beside any page or as a
+  full page, and can be shared with people or with everyone on Pyre Agent.
+  The page runs in a sandboxed frame with no network (`lib/pyre-agent/artifact-frame.ts`
+  in the integrations app): its only way to data is `pyre.read(source, input)`,
+  which the dashboard answers **as whoever is looking at the page**, never as
+  its author, so a shared dashboard shows each person what their own pages
+  already do. The sources are the reads in `ARTIFACT_SOURCES`
+  (`agent/lib/knowledge/artifacts.ts`), which must match
+  `artifactSources()` there; `tests/artifacts.test.ts` here and
+  `lib/pyre-agent/artifacts.test.ts` there pin the list. Store and rules:
+  `lib/pyre-agent/artifacts.ts` and `POST /api/agent/pyre` (ops
+  `artifact_create`, `artifact_update`, `artifact_get`, `artifacts`,
+  `artifact_data`). The agents app, the integrations app and migration
+  `20261220172601_pyre_agent_artifacts.sql` go out together.
 - **Who may ask** is the "Ask" checkbox on `/admin/users` (the
   `/admin/ask` page grant); the dashboard's ask route checks it on every
   request.

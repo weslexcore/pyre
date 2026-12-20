@@ -5,6 +5,7 @@
 // with their input. Server-only.
 
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { businessOverviewRead } from './business';
 import { campaignPerformanceRead, campaignsRead } from './campaigns';
 import { checklistRunsRead } from './checklists';
 import { emailStatsRead } from './email-stats';
@@ -39,6 +40,7 @@ export const AGENT_READS: Record<string, AgentRead> = {
   newsletters: newslettersRead,
   newsletter: newsletterRead,
   email_templates: emailTemplatesRead,
+  business_overview: businessOverviewRead,
 };
 
 const READ_OPS = new Set(Object.keys(AGENT_READS));

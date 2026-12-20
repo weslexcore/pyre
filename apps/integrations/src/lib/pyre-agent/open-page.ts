@@ -57,6 +57,28 @@ export function requestPage(url: string): boolean {
   return true;
 }
 
+const GO_EVENT = 'pyre-agent:go';
+
+/**
+ * Go to a dashboard page through the layout's router, and nothing more: a
+ * link followed out of an artifact, which is not the agent showing a page,
+ * so the chat is not brought along.
+ */
+export function goToPage(url: string): void {
+  if (!isDashboardAddress(url)) return;
+  window.dispatchEvent(new CustomEvent<string>(GO_EVENT, { detail: url }));
+}
+
+/** The layout's side of goToPage. */
+export function onGoToPage(listener: (url: string) => void): () => void {
+  const handle = (event: Event) => {
+    const url = (event as CustomEvent<unknown>).detail;
+    if (isDashboardAddress(url)) listener(url);
+  };
+  window.addEventListener(GO_EVENT, handle);
+  return () => window.removeEventListener(GO_EVENT, handle);
+}
+
 /** The layout's side: called with each address the chat asks for. */
 export function onPageRequest(listener: (url: string) => void): () => void {
   const handle = (event: Event) => {
