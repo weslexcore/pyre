@@ -6,6 +6,9 @@
 //
 //   POST { audio }  → { text }   audio: a WAV file, base64
 //
+// A turn still being said is sent too, as far as it has got, to show its words
+// as they come; the chat marks those { partial: true }. They are answered the same.
+//
 // Gated on the Pyre Agent page grant, like the chat. The recording is passed
 // to the transcription model and not kept.
 

@@ -80,8 +80,10 @@ import {
 import {
   announceSuggestionsChanged,
   type ChatSeed,
+  carryVoice,
   onChatOpen,
   peekSeed,
+  takeCarriedVoice,
   takeNewChatRequest,
   takeSeed,
 } from '@/lib/pyre-agent/open-chat';
@@ -146,8 +148,9 @@ import {
   ReplyActions,
   readSpeechSpeed,
   readSpokenReplies,
-  VoiceBar,
+  useLinger,
   VoiceButton,
+  VoicePanel,
   writeSpeechSpeed,
   writeSpokenReplies,
 } from './VoiceChat';
@@ -512,6 +515,8 @@ interface Props {
   variant?: 'page' | 'dock';
   /** Told whenever an answer starts or stops being written. */
   onBusyChange?: (busy: boolean) => void;
+  /** Told when voice chat is turned on or off, or muted. */
+  onVoiceChange?: (voice: { on: boolean; muted: boolean }) => void;
   /**
    * Controls for the right end of the top bar, beside History: the dock's
    * Full page and Close. The bar is marked data-chat-toolbar, which is where
@@ -520,8 +525,8 @@ interface Props {
   toolbarEnd?: ReactNode;
   /**
    * Whether the chat is in front of the person. The dock keeps it mounted
-   * while its window is closed, and a closed window must not go on listening:
-   * voice chat ends when this goes false.
+   * while its window is closed, and a window they closed must not go on
+   * listening: voice chat ends when this goes false.
    */
   active?: boolean;
 }
@@ -531,6 +536,7 @@ export function SopAsk({
   hasBoards = false,
   variant = 'page',
   onBusyChange,
+  onVoiceChange,
   toolbarEnd,
   active = true,
 }: Props) {
@@ -540,6 +546,8 @@ export function SopAsk({
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   busyRef.current = busy;
+  /** Voice chat as it is now, for the answer's stream to carry to the next page. */
+  const voiceNow = useRef({ on: false, muted: false });
   /** The conversation on screen (its first session's id), as the sidebar and ?c= name it. */
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   // The same, for callbacks that must not wait for a render. The live session
@@ -1013,7 +1021,12 @@ export function SopAsk({
                     callTools.get(event.callId) === OPEN_PAGE_TOOL
                   ) {
                     const opened = openedPageOf(event.output);
-                    if (opened) requestPage(opened.url);
+                    if (opened) {
+                      // The full page goes, and the dock takes over: voice chat goes along.
+                      const { on, muted } = voiceNow.current;
+                      if (!docked && on) carryVoice({ muted, answering: true });
+                      if (!requestPage(opened.url)) carryVoice(null);
+                    }
                   }
                   // A proposal or suggestion just landed: draw its card now, not after the answer.
                   if (proposalIdOf(event.output) || suggestionIdOf(event.output)) {
@@ -1082,7 +1095,7 @@ export function SopAsk({
         setStoppable(false);
       }
     },
-    [patchTurn, refreshActions, recordStopped]
+    [patchTurn, refreshActions, recordStopped, docked]
   );
 
   // -- The queue ------------------------------------------------------------
@@ -1549,15 +1562,41 @@ export function SopAsk({
     },
   });
   const voiceOn = voice.status !== 'off';
+  // Clipped only while it folds and unfolds: open, the /command menu rises out of it.
+  const composerFolding = useLinger(voiceOn);
   const { stop: stopVoice, speak: speakAnswer, stopSpeaking, say } = voice;
   const toggleVoice = () => {
     setVoiceError(null);
-    if (voiceOn) stopVoice();
-    else void voice.start();
+    if (voiceOn) {
+      stopVoice();
+      // Back to typing: ready to type, except where that would bring up a keyboard.
+      if (window.matchMedia('(hover: hover)').matches) {
+        window.requestAnimationFrame(() => composerRef.current?.focus({ preventScroll: true }));
+      }
+    } else void voice.start();
   };
+  const voiceMuted = voice.muted;
+  voiceNow.current = { on: voiceOn, muted: voiceMuted };
+  const onVoiceChangeRef = useRef(onVoiceChange);
+  onVoiceChangeRef.current = onVoiceChange;
   useEffect(() => {
-    if (!active) stopVoice();
-  }, [active, stopVoice]);
+    onVoiceChangeRef.current?.({ on: voiceOn, muted: voiceMuted });
+  }, [voiceOn, voiceMuted]);
+  /** Voice chat came here from another chat mid-answer: that answer is said here once it is done. */
+  const answerOwed = useRef(false);
+  const { start: startVoice, setMuted: muteVoice } = voice;
+  useEffect(() => {
+    if (!active) {
+      stopVoice();
+      return;
+    }
+    const carried = takeCarriedVoice();
+    if (!carried) return;
+    answerOwed.current = carried.answering;
+    void startVoice().then(() => {
+      if (carried.muted) muteVoice(true);
+    });
+  }, [active, startVoice, stopVoice, muteVoice]);
   /** Say one answer, marking it as the one being said until it ends or is stopped. */
   const readAloud = useCallback(
     (turnId: string, answer: string) => {
@@ -1575,15 +1614,18 @@ export function SopAsk({
   const speaksRepliesRef = useRef(speaksReplies);
   speaksRepliesRef.current = speaksReplies;
   const answering = useRef(false);
+  const lastStatus = turns[turns.length - 1]?.status;
   useEffect(() => {
     const finished = answering.current && !busy;
     answering.current = busy;
-    if (!finished || !speaksRepliesRef.current) return;
+    // One owed may have finished before this chat had even loaded it.
+    const owed = answerOwed.current && !busy && !openingSessionId && lastStatus === 'done';
+    if ((!finished && !owed) || !speaksReplies) return;
+    answerOwed.current = false;
     const last = turnsRef.current[turnsRef.current.length - 1];
-    if (last && isLocalId(last.id) && last.status === 'done' && !last.stopped && last.answer) {
-      readAloud(last.id, last.answer);
-    }
-  }, [busy, readAloud]);
+    if (last?.status !== 'done' || last.stopped || !last.answer) return;
+    if (owed || isLocalId(last.id)) readAloud(last.id, last.answer);
+  }, [busy, openingSessionId, lastStatus, speaksReplies, readAloud]);
 
   // What the assistant is doing right now, in the trail's words, while it works.
   const lastTurn = turns[turns.length - 1];
@@ -2831,144 +2873,163 @@ export function SopAsk({
                 </button>
               </div>
             )}
-            <VoiceBar
+            <VoicePanel
               status={voice.status}
               activity={activity}
+              heard={voice.heard}
               spoken={spokenReplies}
               muted={voice.muted}
               onMutedChange={voice.setMuted}
-              speed={speechSpeed}
-              onSpeedChange={setSpeechSpeed}
-              waveRef={voice.waveRef}
+              notice={voice.notice}
+              attach={
+                <AttachButton
+                  disabled={openingSessionId !== null || readingFiles}
+                  onPick={(picked) => void addFiles(picked)}
+                />
+              }
               onSpokenChange={(spoken) => {
                 setSpokenReplies(spoken);
                 writeSpokenReplies(spoken);
                 if (!spoken) stopSpeaking();
               }}
               onStopSpeaking={stopSpeaking}
+              onStopAnswer={busy && stoppable && !stopping ? () => void stop() : null}
+              onExit={toggleVoice}
             />
             {voiceError && (
               <p role="alert" className="mb-2 text-xs text-[var(--pyre-red)]">
                 {voiceError}
               </p>
             )}
-            <label htmlFor={docked ? 'ask-question-dock' : 'ask-question'} className="sr-only">
-              Your question
-            </label>
-            <div className="relative flex items-end gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2 transition-colors focus-within:border-white/30">
-              {slash !== null && (
-                <SlashMenu
-                  matches={slashMatches}
-                  hasAny={saved.prompts.length > 0}
-                  activeIndex={Math.min(slashIndex, Math.max(0, slashMatches.length - 1))}
-                  onHover={setSlashIndex}
-                  onRun={runSaved}
-                  onDelete={(prompt) => {
-                    if (window.confirm(`Delete /${prompt.command}?`)) void saved.remove(prompt.id);
-                  }}
-                />
-              )}
-              <AttachButton
-                disabled={openingSessionId !== null || readingFiles}
-                onPick={(picked) => void addFiles(picked)}
-              />
-              <textarea
-                id={docked ? 'ask-question-dock' : 'ask-question'}
-                ref={composerRef}
-                className="max-h-40 min-h-[1.5rem] flex-1 resize-none bg-transparent text-sm leading-6 text-[var(--pyre-creme)] placeholder-white/30 focus:outline-none"
-                rows={1}
-                placeholder={
-                  about
-                    ? 'What should change, or what do you want to know?'
-                    : busy
-                      ? 'Queue a follow-up…'
-                      : turns.length > 0
-                        ? 'Ask a follow-up…'
-                        : 'What can I help you with?'
-                }
-                value={question}
-                maxLength={MAX_QUESTION_LENGTH}
-                disabled={openingSessionId !== null}
-                onChange={(e) => {
-                  setQuestion(e.target.value);
-                  noteTyping(e.target.value);
-                  resizeComposer();
-                }}
-                onPaste={(e) => {
-                  // A pasted screenshot or file is attached; pasted text is typed.
-                  const pasted = Array.from(e.clipboardData.files);
-                  if (pasted.length === 0) return;
-                  e.preventDefault();
-                  void addFiles(pasted);
-                }}
-                onKeyDown={(e) => {
-                  if (slash !== null && slashMatches.length > 0) {
-                    const picked = Math.min(slashIndex, slashMatches.length - 1);
-                    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-                      e.preventDefault();
-                      const step = e.key === 'ArrowDown' ? 1 : slashMatches.length - 1;
-                      setSlashIndex((picked + step) % slashMatches.length);
-                      return;
+            {/* The text box folds away while voice chat is on; VoicePanel opens in its place. */}
+            <div
+              inert={voiceOn}
+              data-testid="text-composer"
+              className={`grid transition-[grid-template-rows,opacity,visibility] duration-300 ease-out motion-reduce:transition-none ${
+                voiceOn ? 'invisible grid-rows-[0fr] opacity-0' : 'grid-rows-[1fr] opacity-100'
+              }`}
+            >
+              <div className={composerFolding ? 'min-h-0 overflow-hidden' : 'min-h-0'}>
+                <label htmlFor={docked ? 'ask-question-dock' : 'ask-question'} className="sr-only">
+                  Your question
+                </label>
+                <div className="relative flex items-end gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2 transition-colors focus-within:border-white/30">
+                  {slash !== null && (
+                    <SlashMenu
+                      matches={slashMatches}
+                      hasAny={saved.prompts.length > 0}
+                      activeIndex={Math.min(slashIndex, Math.max(0, slashMatches.length - 1))}
+                      onHover={setSlashIndex}
+                      onRun={runSaved}
+                      onDelete={(prompt) => {
+                        if (window.confirm(`Delete /${prompt.command}?`))
+                          void saved.remove(prompt.id);
+                      }}
+                    />
+                  )}
+                  <AttachButton
+                    disabled={openingSessionId !== null || readingFiles}
+                    onPick={(picked) => void addFiles(picked)}
+                  />
+                  <textarea
+                    id={docked ? 'ask-question-dock' : 'ask-question'}
+                    ref={composerRef}
+                    className="max-h-40 min-h-[1.5rem] flex-1 resize-none bg-transparent text-sm leading-6 text-[var(--pyre-creme)] placeholder-white/30 focus:outline-none"
+                    rows={1}
+                    placeholder={
+                      about
+                        ? 'What should change, or what do you want to know?'
+                        : busy
+                          ? 'Queue a follow-up…'
+                          : turns.length > 0
+                            ? 'Ask a follow-up…'
+                            : 'What can I help you with?'
                     }
-                    if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') {
+                    value={question}
+                    maxLength={MAX_QUESTION_LENGTH}
+                    disabled={openingSessionId !== null}
+                    onChange={(e) => {
+                      setQuestion(e.target.value);
+                      noteTyping(e.target.value);
+                      resizeComposer();
+                    }}
+                    onPaste={(e) => {
+                      // A pasted screenshot or file is attached; pasted text is typed.
+                      const pasted = Array.from(e.clipboardData.files);
+                      if (pasted.length === 0) return;
                       e.preventDefault();
-                      runSaved(slashMatches[picked]);
-                      return;
-                    }
-                  }
-                  if (slash !== null && e.key === 'Escape') {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    setQuestion('');
-                    return;
-                  }
-                  if (e.key === 'Enter' && !e.shiftKey) {
-                    e.preventDefault();
-                    submit();
-                  }
-                }}
-              />
-              <VoiceButton
-                status={voice.status}
-                disabled={openingSessionId !== null}
-                onToggle={toggleVoice}
-              />
-              {busy ? (
-                <>
-                  {canQueue && (
+                      void addFiles(pasted);
+                    }}
+                    onKeyDown={(e) => {
+                      if (slash !== null && slashMatches.length > 0) {
+                        const picked = Math.min(slashIndex, slashMatches.length - 1);
+                        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                          e.preventDefault();
+                          const step = e.key === 'ArrowDown' ? 1 : slashMatches.length - 1;
+                          setSlashIndex((picked + step) % slashMatches.length);
+                          return;
+                        }
+                        if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') {
+                          e.preventDefault();
+                          runSaved(slashMatches[picked]);
+                          return;
+                        }
+                      }
+                      if (slash !== null && e.key === 'Escape') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setQuestion('');
+                        return;
+                      }
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault();
+                        submit();
+                      }
+                    }}
+                  />
+                  <VoiceButton
+                    status={voice.status}
+                    disabled={openingSessionId !== null}
+                    onToggle={toggleVoice}
+                  />
+                  {busy ? (
+                    <>
+                      {canQueue && (
+                        <button
+                          type="submit"
+                          aria-label="Queue"
+                          title="Queue: sends when this answer finishes"
+                          className="shrink-0 rounded-lg border border-white/15 bg-white/5 p-1.5 text-white/75 transition-colors hover:border-white/40 hover:text-white"
+                        >
+                          <QueueIcon />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        aria-label={stopping ? 'Stopping…' : 'Stop'}
+                        className="shrink-0 rounded-lg border border-[var(--pyre-red)]/50 bg-[var(--pyre-red)]/10 p-1.5 text-[var(--pyre-red)] transition-colors hover:border-[var(--pyre-red)] disabled:opacity-40"
+                        title={stopping ? 'Stopping…' : `Stop: ${STOP_TOOLTIP}`}
+                        disabled={!stoppable || stopping}
+                        onClick={() => void stop()}
+                      >
+                        <StopIcon
+                          className={stopping ? 'h-4 w-4 motion-safe:animate-pulse' : 'h-4 w-4'}
+                        />
+                      </button>
+                    </>
+                  ) : (
                     <button
                       type="submit"
-                      aria-label="Queue"
-                      title="Queue: sends when this answer finishes"
-                      className="shrink-0 rounded-lg border border-white/15 bg-white/5 p-1.5 text-white/75 transition-colors hover:border-white/40 hover:text-white"
+                      aria-label="Send"
+                      title="Send"
+                      className="shrink-0 rounded-lg border border-[var(--pyre-gold)]/50 bg-[var(--pyre-gold)]/10 p-1.5 text-[var(--pyre-gold)] transition-colors hover:border-[var(--pyre-gold)] disabled:opacity-40"
+                      disabled={!canSend}
                     >
-                      <QueueIcon />
+                      <SendIcon />
                     </button>
                   )}
-                  <button
-                    type="button"
-                    aria-label={stopping ? 'Stopping…' : 'Stop'}
-                    className="shrink-0 rounded-lg border border-[var(--pyre-red)]/50 bg-[var(--pyre-red)]/10 p-1.5 text-[var(--pyre-red)] transition-colors hover:border-[var(--pyre-red)] disabled:opacity-40"
-                    title={stopping ? 'Stopping…' : `Stop: ${STOP_TOOLTIP}`}
-                    disabled={!stoppable || stopping}
-                    onClick={() => void stop()}
-                  >
-                    <StopIcon
-                      className={stopping ? 'h-4 w-4 motion-safe:animate-pulse' : 'h-4 w-4'}
-                    />
-                  </button>
-                </>
-              ) : (
-                <button
-                  type="submit"
-                  aria-label="Send"
-                  title="Send"
-                  className="shrink-0 rounded-lg border border-[var(--pyre-gold)]/50 bg-[var(--pyre-gold)]/10 p-1.5 text-[var(--pyre-gold)] transition-colors hover:border-[var(--pyre-gold)] disabled:opacity-40"
-                  disabled={!canSend}
-                >
-                  <SendIcon />
-                </button>
-              )}
+                </div>
+              </div>
             </div>
           </div>
         </form>

@@ -6,12 +6,17 @@
 // back (/api/admin/voice-speak, a few sentences at a time).
 //
 // The person is shown and told what is going on, since they may not be
-// looking. What the microphone hears is drawn as it arrives (`waveRef`), and
+// looking. A turn no words could be made out in says so (`notice`), and
 // each turn comes back with the recording that was sent, so the chat can let
 // them play it. While the assistant works, a soft two-note cue repeats, and
 // the chat can have a few words said over it (`say`: "Searching the web").
 // The cue is only for the silence: it stops when the chat says the answer
 // has begun (`cue` goes false) and when the person starts talking.
+//
+// The words are shown as they are said (`heard`): while a turn is open, what
+// there is of it so far is written down again every second or so, one request
+// at a time, further apart as the turn gets longer. That is for the eye only;
+// what is asked is the whole turn, written down once when it ends.
 //
 // Saying an answer does not need the microphone: `speak` works with voice
 // off too (the button under an answer), through an AudioContext of its own
@@ -26,8 +31,10 @@
 // (people talking nearby while it answers) the microphone can be muted:
 // nothing is heard, or sent, until it is unmuted.
 //
-// The microphone is live only while the chat is in front of the person:
-// leaving the tab, closing the dock or leaving the page turns it off.
+// The microphone is live only while the chat is in front of the person. With
+// the tab out of sight it is closed, and opens again when they are back;
+// away for long, voice chat ends, as it does when the window is closed. A
+// page the agent opens for them does not end it (SopAsk, PyreAgentDock).
 //
 // Audio is read as raw samples through an AudioWorklet rather than recorded
 // with MediaRecorder: the detector needs the levels anyway, and keeping the
@@ -36,7 +43,7 @@
 // tap that turns voice on, which is what lets a phone play sound later
 // without another tap. Client-only.
 
-import { type RefObject, useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { readError } from '@/lib/client/api';
 import { MAX_UTTERANCE_MS, VOICE_SAMPLE_RATE } from '@/lib/voice/limits';
 import { speechPieces } from '@/lib/voice/speakable';
@@ -55,8 +62,15 @@ const CUE_FIRST_MS = 500;
 const CUE_EVERY_MS = 3_000;
 /** A few words said over the wait are at least this far apart. */
 const SAY_GAP_MS = 2_500;
-/** How many frames of the microphone's level the drawing shows: about two seconds. */
-const WAVE_FRAMES = 96;
+/** The words so far are asked for this long after the last time, or this share of the turn's length if that is longer. */
+const DRAFT_EVERY_MS = 900;
+const DRAFT_SHARE = 0.1;
+/** Out of sight this long, voice chat ends rather than waiting for the person to come back. */
+const AWAY_MS = 5 * 60_000;
+/** "Didn't catch that" stays up this long, unless the person talks again first. */
+const NOTICE_MS = 6_000;
+/** A transcript with none of these has no words in it. */
+const WORDS = /[\p{L}\p{N}]/u;
 
 /** The recording a turn was written down from. */
 export interface HeardClip {
@@ -82,6 +96,13 @@ async function fetchSpeech(
   return context.decodeAudioData(await res.arrayBuffer());
 }
 
+/** A recording as the WAV the transcribe route takes. */
+function toWav(frames: Float32Array[], sampleRate: number): { wav: Uint8Array; seconds: number } {
+  const samples = downsample(joinFrames(frames), sampleRate, VOICE_SAMPLE_RATE);
+  const rate = Math.min(sampleRate, VOICE_SAMPLE_RATE);
+  return { wav: encodeWav(samples, rate), seconds: samples.length / rate };
+}
+
 /** The cue that the assistant is working: two short, quiet notes, the second higher. */
 function playCue(context: AudioContext): void {
   const at = context.currentTime;
@@ -98,21 +119,6 @@ function playCue(context: AudioContext): void {
     volume.connect(context.destination);
     note.start(start);
     note.stop(start + 0.13);
-  });
-}
-
-/** The last couple of seconds of the microphone's level, newest on the right. */
-function drawWave(canvas: HTMLCanvasElement, levels: number[], live: boolean): void {
-  const pen = canvas.getContext('2d');
-  if (!pen) return;
-  const { width, height } = canvas;
-  const step = width / WAVE_FRAMES;
-  pen.clearRect(0, 0, width, height);
-  pen.fillStyle = live ? 'rgb(125 211 252)' : 'rgb(255 255 255 / 0.25)';
-  const from = WAVE_FRAMES - levels.length;
-  levels.forEach((level, i) => {
-    const tall = Math.max(2, Math.min(1, level * 8) * height);
-    pen.fillRect((from + i) * step, (height - tall) / 2, Math.max(1, step - 1), tall);
   });
 }
 
@@ -190,6 +196,19 @@ export function microphoneError(error: unknown): string {
   return 'Voice chat could not start the microphone.';
 }
 
+/** Hands-free on a phone: the screen stays on while voice is. The browser lets go of this whenever the tab is hidden. */
+function keepAwake(rig: Rig, current: () => boolean): void {
+  const locks = (navigator as { wakeLock?: { request(type: 'screen'): Promise<Rig['wakeLock']> } })
+    .wakeLock;
+  void locks
+    ?.request('screen')
+    .then((lock) => {
+      if (current()) rig.wakeLock = lock;
+      else void lock?.release().catch(() => undefined);
+    })
+    .catch(() => undefined);
+}
+
 interface Options {
   /** The assistant is answering: nothing is listened for until it has. */
   hold: boolean;
@@ -225,8 +244,10 @@ export interface VoiceChat {
    * when the wait is over by the time the audio is ready.
    */
   say: (text: string) => void;
-  /** A canvas the microphone's level is drawn on as it is heard. */
-  waveRef: RefObject<HTMLCanvasElement | null>;
+  /** The words of the turn being said, as far as they have been made out; empty between turns. */
+  heard: string;
+  /** Why the last turn came to nothing ("Didn't catch that"), for a few seconds; empty otherwise. */
+  notice: string;
 }
 
 export function useVoiceChat({ hold, cue, speed, onHeard, onError }: Options): VoiceChat {
@@ -236,7 +257,18 @@ export function useVoiceChat({ hold, cue, speed, onHeard, onError }: Options): V
   const [speaking, setSpeaking] = useState(false);
   const [muted, setMutedState] = useState(false);
   const mutedRef = useRef(false);
-  const waveRef = useRef<HTMLCanvasElement | null>(null);
+  /** The tab is out of sight: the microphone is closed until it is back. */
+  const hiddenRef = useRef(false);
+  const [heard, setHeard] = useState('');
+  /** The request for the words so far, while one is out, and when the last went. */
+  const draft = useRef<AbortController | null>(null);
+  const draftedAt = useRef(0);
+  const [notice, setNotice] = useState('');
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(''), NOTICE_MS);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
   /** The words being said over the wait, if any; what was said before, by its words; when the last began. */
   const aside = useRef<AudioBufferSourceNode | null>(null);
   const phrases = useRef(new Map<string, Promise<AudioBuffer>>());
@@ -281,9 +313,40 @@ export function useVoiceChat({ hold, cue, speed, onHeard, onError }: Options): V
     setSpeaking(false);
   }, []);
 
+  /** No more words for the open turn: a request still out is dropped. */
+  const endDraft = useCallback(() => {
+    draft.current?.abort();
+    draft.current = null;
+  }, []);
+
+  /** The open turn's words so far, written down to be shown. A failure is no loss: the whole turn is sent at its end. */
+  const draftWords = useCallback(async (frames: Float32Array[], sampleRate: number) => {
+    const mine = new AbortController();
+    draft.current = mine;
+    draftedAt.current = Date.now();
+    try {
+      const res = await fetch(TRANSCRIBE_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ audio: toBase64(toWav(frames, sampleRate).wav), partial: true }),
+        signal: mine.signal,
+      });
+      if (!res.ok) return;
+      const { text } = (await res.json()) as { text?: string };
+      if (draft.current === mine && text?.trim()) setHeard(text.trim());
+    } catch {
+      // Dropped, or the connection was: the next one may do better.
+    } finally {
+      if (draft.current === mine) draft.current = null;
+    }
+  }, []);
+
   const stop = useCallback(() => {
     run.current += 1;
     stopSpeaking();
+    endDraft();
+    setHeard('');
+    setNotice('');
     const current = rig.current;
     rig.current = null;
     if (current) {
@@ -300,20 +363,20 @@ export function useVoiceChat({ hold, cue, speed, onHeard, onError }: Options): V
     setTranscribing(false);
     setHearing(false);
     setPhase('off');
-  }, [stopSpeaking]);
+  }, [stopSpeaking, endDraft]);
 
   /** A finished turn: written down, and handed to the chat. */
   const send = useCallback(
     async (frames: Float32Array[], sampleRate: number, started: number, interrupted: boolean) => {
       transcribingRef.current = true;
       setTranscribing(true);
+      // The words so far stay up until the finished ones take their place in the chat.
+      endDraft();
       try {
-        const samples = downsample(joinFrames(frames), sampleRate, VOICE_SAMPLE_RATE);
-        const rate = Math.min(sampleRate, VOICE_SAMPLE_RATE);
-        const wav = encodeWav(samples, rate);
+        const { wav, seconds } = toWav(frames, sampleRate);
         const clip: HeardClip = {
           audio: new Blob([wav as BlobPart], { type: 'audio/wav' }),
-          seconds: samples.length / rate,
+          seconds,
           interrupted,
         };
         const res = await fetch(TRANSCRIBE_URL, {
@@ -326,11 +389,15 @@ export function useVoiceChat({ hold, cue, speed, onHeard, onError }: Options): V
           const message = await readError(res);
           // Not set up, or not theirs to use: there is no point listening on.
           if (res.status === 503 || res.status === 401 || res.status === 403) stop();
-          onErrorRef.current(message);
+          if (res.status === 502)
+            setNotice('Something went wrong writing that down. Say it again?');
+          else onErrorRef.current(message);
           return;
         }
         const { text } = (await res.json()) as { text?: string };
-        if (run.current === started && text?.trim()) onHeardRef.current(text.trim(), clip);
+        if (run.current !== started) return;
+        if (text && WORDS.test(text)) onHeardRef.current(text.trim(), clip);
+        else setNotice("Didn't catch that. Say it again?");
       } catch {
         if (run.current === started) {
           onErrorRef.current(
@@ -341,10 +408,11 @@ export function useVoiceChat({ hold, cue, speed, onHeard, onError }: Options): V
         if (run.current === started) {
           transcribingRef.current = false;
           setTranscribing(false);
+          setHeard('');
         }
       }
     },
-    [stop]
+    [stop, endDraft]
   );
 
   const start = useCallback(async () => {
@@ -404,22 +472,25 @@ export function useVoiceChat({ hold, cue, speed, onHeard, onError }: Options): V
       const frameMs = (1024 / context.sampleRate) * 1000;
       let preroll: Float32Array[] = [];
       let turn: Float32Array[] = [];
-      const levels: number[] = [];
+      /** The open turn came to nothing: its words go too. */
+      const dropTurn = () => {
+        detector.reset();
+        turn = [];
+        endDraft();
+        setHeard('');
+        setHearing(false);
+      };
       node.port.onmessage = (event: MessageEvent<Float32Array>) => {
         if (run.current !== started) return;
         const frame = event.data;
         const level = frameLevel(frame);
         const ignored =
-          mutedRef.current || transcribingRef.current || Date.now() < quietUntil.current;
-        levels.push(ignored ? 0 : level);
-        if (levels.length > WAVE_FRAMES) levels.shift();
-        if (waveRef.current) drawWave(waveRef.current, levels, !ignored);
+          mutedRef.current ||
+          hiddenRef.current ||
+          transcribingRef.current ||
+          Date.now() < quietUntil.current;
         if (ignored) {
-          if (detector.talking || turn.length > 0) {
-            detector.reset();
-            turn = [];
-            setHearing(false);
-          }
+          if (detector.talking || turn.length > 0) dropTurn();
           interrupt.reset();
           interrupting = false;
           preroll = [];
@@ -431,9 +502,7 @@ export function useVoiceChat({ hold, cue, speed, onHeard, onError }: Options): V
         if (guarded) {
           if (detector.talking) {
             // A turn being said when the assistant started (a typed message went first).
-            detector.reset();
-            turn = [];
-            setHearing(false);
+            dropTurn();
           }
           preroll.push(frame);
           if (preroll.length * frameMs > PREROLL_MS) preroll.shift();
@@ -444,7 +513,9 @@ export function useVoiceChat({ hold, cue, speed, onHeard, onError }: Options): V
           quietUntil.current = 0;
           detector.open(INTERRUPT_DETECTOR.startMs ?? 0);
           turn = preroll;
+          draftedAt.current = Date.now();
           preroll = [];
+          setNotice('');
           setHearing(true);
           return;
         }
@@ -452,15 +523,24 @@ export function useVoiceChat({ hold, cue, speed, onHeard, onError }: Options): V
         const happened = detector.push(level, frameMs);
         if (happened === 'start') {
           turn = [...preroll, frame];
+          draftedAt.current = Date.now();
           preroll = [];
+          setNotice('');
           setHearing(true);
         } else if (wasTalking) {
           turn.push(frame);
           if (happened === 'end') void send(turn, context.sampleRate, started, interrupting);
           if (happened) {
+            if (happened !== 'end') dropTurn();
             turn = [];
             interrupting = false;
             setHearing(false);
+          } else if (
+            !draft.current &&
+            Date.now() - draftedAt.current >=
+              Math.max(DRAFT_EVERY_MS, turn.length * frameMs * DRAFT_SHARE)
+          ) {
+            void draftWords([...turn], context.sampleRate);
           }
         } else {
           preroll.push(frame);
@@ -468,31 +548,22 @@ export function useVoiceChat({ hold, cue, speed, onHeard, onError }: Options): V
         }
       };
 
-      // Hands-free on a phone: the screen stays on while voice is.
-      const locks = (
-        navigator as { wakeLock?: { request(type: 'screen'): Promise<Rig['wakeLock']> } }
-      ).wakeLock;
-      void locks
-        ?.request('screen')
-        .then((lock) => {
-          if (run.current === started) current.wakeLock = lock;
-          else void lock?.release().catch(() => undefined);
-        })
-        .catch(() => undefined);
-
+      keepAwake(current, () => run.current === started);
       setPhase('on');
     } catch (error) {
       if (run.current !== started) return letGo();
       stop();
       onErrorRef.current(microphoneError(error));
     }
-  }, [send, stop, stopSpeaking]);
+  }, [send, stop, stopSpeaking, endDraft, draftWords]);
 
   const setMuted = useCallback((next: boolean) => {
     mutedRef.current = next;
     setMutedState(next);
     // Closed at the source too, so the browser's own indicator agrees.
-    for (const track of rig.current?.stream?.getAudioTracks() ?? []) track.enabled = !next;
+    for (const track of rig.current?.stream?.getAudioTracks() ?? []) {
+      track.enabled = !next && !hiddenRef.current;
+    }
   }, []);
 
   const speak = useCallback(
@@ -595,19 +666,38 @@ export function useVoiceChat({ hold, cue, speed, onHeard, onError }: Options): V
     };
   }, [phase, hold, cue, hearing]);
 
-  // Off when the chat is no longer in front of the person, and with the island.
+  // Closed while the tab is out of sight, and off with the island.
   useEffect(() => {
-    const onHidden = () => {
-      if (document.visibilityState === 'hidden' && rig.current) stop();
+    let away: number | undefined;
+    const onVisibility = () => {
+      const hidden = document.visibilityState === 'hidden';
+      hiddenRef.current = hidden;
+      window.clearTimeout(away);
+      const current = rig.current;
+      if (!current) return;
+      const tracks = current.stream?.getAudioTracks() ?? [];
+      for (const track of tracks) track.enabled = !hidden && !mutedRef.current;
+      if (hidden) {
+        away = window.setTimeout(stop, AWAY_MS);
+      } else if (tracks.some((track) => track.readyState === 'ended')) {
+        // A phone may take the microphone away for good meanwhile: ask for it again.
+        const wasMuted = mutedRef.current;
+        stop();
+        void start().then(() => setMuted(wasMuted));
+      } else {
+        void current.context.resume().catch(() => undefined);
+        keepAwake(current, () => rig.current === current);
+      }
     };
-    document.addEventListener('visibilitychange', onHidden);
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
-      document.removeEventListener('visibilitychange', onHidden);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.clearTimeout(away);
       stop();
       void player.current?.close().catch(() => undefined);
       player.current = null;
     };
-  }, [stop]);
+  }, [start, stop, setMuted]);
 
   const status: VoiceStatus =
     phase !== 'on'
@@ -624,5 +714,17 @@ export function useVoiceChat({ hold, cue, speed, onHeard, onError }: Options): V
                 ? 'muted'
                 : 'listening';
 
-  return { status, start, stop, speak, speaking, stopSpeaking, muted, setMuted, say, waveRef };
+  return {
+    status,
+    start,
+    stop,
+    speak,
+    speaking,
+    stopSpeaking,
+    muted,
+    setMuted,
+    say,
+    heard,
+    notice,
+  };
 }

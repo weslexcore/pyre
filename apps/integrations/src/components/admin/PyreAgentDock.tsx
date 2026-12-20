@@ -22,6 +22,11 @@
 // attached. The dock being mounted is what tells those buttons there is a
 // chat to open.
 //
+// Voice chat ends when the person closes the window, but not when a page
+// opening does it: on a phone, where the window steps aside for the page, it
+// goes on behind it and the launcher turns into a lit microphone to say so.
+// Between the window and the full page it is handed over (carryVoice).
+//
 // The launcher itself has two gestures. A tap opens the window on the
 // conversation that was open (the chat restores it, and a new one only when
 // there was none). Pressing and holding opens it on a new conversation
@@ -29,8 +34,21 @@
 // that was open stays in the history.
 
 import { type RefObject, useCallback, useEffect, useRef, useState } from 'react';
-import { onChatOpen, openNewAgentChat, registerChatHost } from '@/lib/pyre-agent/open-chat';
-import { CloseIcon, ExpandIcon, FlameIcon } from './ChatIcons';
+import {
+  carryVoice,
+  onChatOpen,
+  openNewAgentChat,
+  peekCarriedVoice,
+  registerChatHost,
+} from '@/lib/pyre-agent/open-chat';
+import {
+  CloseIcon,
+  ExpandIcon,
+  FlameIcon,
+  MicIcon,
+  MicOffIcon,
+  WorkingSpinner,
+} from './ChatIcons';
 import { SopAsk } from './SopAsk';
 import { useSheetSwipe } from './useSheetSwipe';
 
@@ -128,9 +146,20 @@ export function PyreAgentDock({ isAdmin = false, hasBoards = false }: Props) {
   const [mounted, setMounted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [onAskPage, setOnAskPage] = useState(false);
-  // The launcher's flame says what the chat is doing behind it: grey when
-  // nothing is, pulsing blue while an answer is being written, and gold once
-  // one has finished that nobody has looked at yet.
+  const [voice, setVoice] = useState({ on: false, muted: false });
+  const voiceRef = useRef(voice);
+  const busyRef = useRef(false);
+  busyRef.current = busy;
+  /** The window went out of the way of a page with voice chat on, which goes on behind it. */
+  const [voiceAside, setVoiceAside] = useState(false);
+  const onVoiceChange = useCallback((next: { on: boolean; muted: boolean }) => {
+    if (voiceRef.current.on && !next.on) setVoiceAside(false);
+    voiceRef.current = next;
+    setVoice(next);
+  }, []);
+  // The launcher says what the chat is doing behind it: a grey flame when
+  // nothing is, the blue working knot while an answer is being written, and a
+  // gold flame once one has finished that nobody has looked at yet.
   const [unread, setUnread] = useState(false);
   // Which way the window is moving, while it is. Set only when someone opens
   // or closes it by hand: a reload that restores it, and a navigation that
@@ -155,6 +184,7 @@ export function PyreAgentDock({ isAdmin = false, hasBoards = false }: Props) {
   const setOpen = useCallback((next: boolean) => {
     if (next !== openRef.current && motionAllowed()) setAnim(next ? 'in' : 'out');
     setOpenState(next);
+    setVoiceAside(false);
     if (next) setMounted(true);
     writeOpen(next);
   }, []);
@@ -192,6 +222,15 @@ export function PyreAgentDock({ isAdmin = false, hasBoards = false }: Props) {
         setAnim(null);
         setOpenState(false);
         writeOpen(false);
+      }
+      if (askPage) {
+        setVoiceAside(false);
+        const { on, muted } = voiceRef.current;
+        if (on) carryVoice({ muted, answering: busyRef.current });
+      } else if (isPhone() && (voiceRef.current.on || peekCarriedVoice())) {
+        // Mounted for a chat coming from the full page, which has none here yet.
+        setMounted(true);
+        setVoiceAside(true);
       }
     };
     document.addEventListener('astro:after-swap', onSwap);
@@ -311,23 +350,35 @@ export function PyreAgentDock({ isAdmin = false, hasBoards = false }: Props) {
           aria-controls="pyre-agent-dock"
           data-anim={anim === 'out' ? 'in' : undefined}
           aria-label={
-            busy
-              ? 'Pyre Agent (writing an answer)'
-              : unread
-                ? 'Pyre Agent (new answer)'
-                : 'Pyre Agent'
+            voice.on
+              ? `Pyre Agent (voice chat ${voice.muted ? 'muted' : 'on'})`
+              : busy
+                ? 'Pyre Agent (writing an answer)'
+                : unread
+                  ? 'Pyre Agent (new answer)'
+                  : 'Pyre Agent'
           }
           title="Pyre Agent (hold for a new chat)"
           className={`pyre-agent-launcher fixed right-4 z-30 flex h-12 w-12 items-center justify-center rounded-full border bg-[var(--pyre-black)] shadow-lg shadow-black/40 transition-colors ${
-            busy
+            voice.on || busy
               ? 'border-sky-400/50 text-sky-400 hover:border-sky-400'
               : unread
                 ? 'border-[var(--pyre-gold)]/60 text-[var(--pyre-gold)] hover:border-[var(--pyre-gold)] hover:bg-[var(--pyre-gold)]/10'
                 : 'border-white/15 text-white/45 hover:border-white/30 hover:text-white/70'
           }`}
         >
-          <span className={busy ? 'pyre-agent-thinking flex' : 'flex'}>
-            <FlameIcon />
+          <span className={busy && voice.on ? 'pyre-agent-thinking flex' : 'flex'}>
+            {voice.on ? (
+              voice.muted ? (
+                <MicOffIcon />
+              ) : (
+                <MicIcon />
+              )
+            ) : busy ? (
+              <WorkingSpinner className="h-7 w-7" />
+            ) : (
+              <FlameIcon />
+            )}
           </span>
         </button>
       )}
@@ -360,10 +411,11 @@ export function PyreAgentDock({ isAdmin = false, hasBoards = false }: Props) {
           <div className="flex min-h-0 flex-1 flex-col">
             <SopAsk
               variant="dock"
-              active={visible}
+              active={visible || (voiceAside && !onAskPage)}
               isAdmin={isAdmin}
               hasBoards={hasBoards}
               onBusyChange={setBusy}
+              onVoiceChange={onVoiceChange}
               toolbarEnd={
                 <>
                   <a

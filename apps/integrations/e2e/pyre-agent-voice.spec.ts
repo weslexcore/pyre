@@ -86,17 +86,28 @@ async function fakeMicrophone(page: Page, talkAt: number[] = [1]): Promise<void>
 test.use({ storageState: ADMIN.storageState as string });
 
 /**
- * Answer the two voice routes; what each was sent is collected. `heard` is
- * what each recording, in order, is written down as (the last one repeats),
+ * Answer the two voice routes; what each was sent is collected. A turn still
+ * being said is written down as the first words of what it will be. `heard`
+ * is what each finished recording, in order, is written down as (the last one repeats),
  * and the audio of anything said lasts `speechSeconds`.
  */
 async function answerVoiceRoutes(page: Page, heard: string | string[], speechSeconds = 0.5) {
   const transcripts = Array.isArray(heard) ? heard : [heard];
   const recordings: Buffer[] = [];
+  const partials: string[] = [];
   const said: string[] = [];
   const speeds: number[] = [];
   await page.route('**/api/admin/voice-transcribe', async (route) => {
-    const { audio } = route.request().postDataJSON() as { audio: string };
+    const { audio, partial } = route.request().postDataJSON() as {
+      audio: string;
+      partial?: boolean;
+    };
+    if (partial) {
+      const whole = transcripts[Math.min(recordings.length, transcripts.length - 1)] as string;
+      partials.push(whole.split(' ').slice(0, 3).join(' '));
+      await route.fulfill({ json: { text: partials.at(-1) } });
+      return;
+    }
     recordings.push(Buffer.from(audio, 'base64'));
     const text = transcripts[Math.min(recordings.length, transcripts.length) - 1] as string;
     await route.fulfill({ json: { text } });
@@ -111,7 +122,7 @@ async function answerVoiceRoutes(page: Page, heard: string | string[], speechSec
       body: wav(new Float32Array(Math.round(16_000 * speechSeconds)), 16_000),
     });
   });
-  return { recordings, said, speeds };
+  return { recordings, partials, said, speeds };
 }
 
 test.describe('voice chat with Pyre Agent', () => {
@@ -130,7 +141,7 @@ test.describe('voice chat with Pyre Agent', () => {
     await page.getByRole('button', { name: 'Pyre Agent' }).click();
     await expect(dock).toBeVisible();
 
-    const mic = dock.getByRole('button', { name: 'Voice chat' });
+    const mic = dock.getByRole('button', { name: 'Voice chat', exact: true });
     const bar = dock.getByTestId('voice-bar');
     await expect(mic).toHaveAttribute('aria-pressed', 'false');
     await expect(bar).toHaveCount(0);
@@ -138,11 +149,24 @@ test.describe('voice chat with Pyre Agent', () => {
 
     // One press. Everything after it happens without another.
     await mic.click();
-    await expect(mic).toHaveAttribute('aria-pressed', 'true');
     await expect(bar).toBeVisible();
+    // The panel takes the text box's place: files, the microphone, spoken replies, the way out.
+    await expect(dock.getByLabel('Your question')).toBeHidden();
+    await expect(dock.getByRole('button', { name: 'Send', exact: true })).toHaveCount(0);
+    for (const name of ['Attach files', 'Mute microphone', 'Spoken replies', 'End voice chat']) {
+      await expect(bar.getByRole('button', { name })).toBeVisible();
+    }
+
+    // The words show over the microphone while they are still being said.
+    await expect(bar.getByTestId('voice-heard')).toHaveText(/^When was the\s*$/, {
+      timeout: 15_000,
+    });
 
     // The turn was heard, ended by the pause, and asked as a question.
-    await expect(dock.getByText(question)).toBeVisible({ timeout: 20_000 });
+    await expect(dock.locator('.ask-bubble', { hasText: question })).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect(bar.getByTestId('voice-heard')).toHaveCount(0);
     // The spoken question carries the recording it was written down from.
     await expect(dock.getByRole('button', { name: 'Play what was heard' })).toHaveText(
       /Heard · \ds/
@@ -170,9 +194,8 @@ test.describe('voice chat with Pyre Agent', () => {
     await expect(bar).toHaveAttribute('data-voice-status', 'listening', { timeout: 15_000 });
     // The draft was not what was said, and is still there.
     await expect(dock.getByLabel('Your question')).toHaveValue('a draft being typed');
-    // The strip shows its state as pictures, not sentences.
+    // The panel shows its state as pictures, not sentences.
     await expect(bar.locator('p')).toHaveCount(0);
-    await expect(bar.getByTestId('voice-wave')).toBeVisible();
 
     // The microphone closes and opens without ending voice chat.
     const mute = bar.getByRole('button', { name: 'Mute microphone' });
@@ -180,6 +203,17 @@ test.describe('voice chat with Pyre Agent', () => {
     await expect(mute).toHaveAttribute('aria-pressed', 'true');
     await expect(bar).toHaveAttribute('data-voice-status', 'muted');
     await mute.click();
+    await expect(bar).toHaveAttribute('data-voice-status', 'listening');
+
+    // Looking at another tab for a moment does not end it either.
+    const look = (state: 'hidden' | 'visible') =>
+      page.evaluate((value) => {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value });
+        document.dispatchEvent(new Event('visibilitychange'));
+      }, state);
+    await look('hidden');
+    await look('visible');
+    await page.waitForTimeout(500);
     await expect(bar).toHaveAttribute('data-voice-status', 'listening');
 
     // Closing the window turns the microphone off.
@@ -201,7 +235,7 @@ test.describe('voice chat with Pyre Agent', () => {
 
     await open(page, '/admin/ask');
     const main = page.getByRole('main');
-    await main.getByRole('button', { name: 'Voice chat' }).click();
+    await main.getByRole('button', { name: 'Voice chat', exact: true }).click();
     const bar = main.getByTestId('voice-bar');
     const spoken = bar.getByRole('button', { name: 'Spoken replies' });
     await expect(spoken).toHaveAttribute('aria-pressed', 'true');
@@ -212,14 +246,40 @@ test.describe('voice chat with Pyre Agent', () => {
     await expect(bar).toHaveAttribute('data-voice-status', 'listening', { timeout: 15_000 });
     expect(said).toEqual([]);
 
-    // The microphone's button turns it off; the choice of text only is remembered.
-    await main.getByRole('button', { name: 'Voice chat' }).click();
+    // Its own button ends it and brings the text box back; the choice of text only is remembered.
+    await bar.getByRole('button', { name: 'End voice chat' }).click();
     await expect(bar).toHaveCount(0);
+    await expect(main.getByLabel('Your question')).toBeVisible();
+    await main.getByLabel('Your question').fill('typing again');
+    await expect(main.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
     await open(page, '/admin/ask');
-    await main.getByRole('button', { name: 'Voice chat' }).click();
+    await main.getByRole('button', { name: 'Voice chat', exact: true }).click();
     await expect(
       main.getByTestId('voice-bar').getByRole('button', { name: 'Spoken replies' })
     ).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  test('words that cannot be made out are said to be, where the words appear', async ({
+    page,
+    marker,
+  }) => {
+    const question = `Say that once more ${marker}`;
+    await eve.script(marker, [{ answer: `Once more ${marker}.` }]);
+    const { recordings } = await answerVoiceRoutes(page, ['', question]);
+    await fakeMicrophone(page, [1, 6]);
+
+    await open(page, '/admin/ask');
+    const main = page.getByRole('main');
+    await main.getByRole('button', { name: 'Voice chat', exact: true }).click();
+    const notice = main.getByTestId('voice-bar').getByTestId('voice-notice');
+    await expect(notice).toHaveText("Didn't catch that. Say it again?", { timeout: 15_000 });
+    // Nothing was asked, and it is still listening: said again, it goes.
+    expect(recordings).toHaveLength(1);
+    await expect(main.locator('.ask-bubble')).toHaveCount(0);
+    await expect(main.locator('.ask-bubble', { hasText: question })).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect(notice).toHaveCount(0);
   });
 
   test('talking over the answer being said stops it and asks what was said', async ({
@@ -239,13 +299,15 @@ test.describe('voice chat with Pyre Agent', () => {
 
     await open(page, '/admin/ask');
     const main = page.getByRole('main');
-    await main.getByRole('button', { name: 'Voice chat' }).click();
+    await main.getByRole('button', { name: 'Voice chat', exact: true }).click();
     const bar = main.getByTestId('voice-bar');
     await expect(main.getByText(`A long answer ${marker}.`)).toBeVisible({ timeout: 30_000 });
     await expect(bar).toHaveAttribute('data-voice-status', 'speaking', { timeout: 10_000 });
 
     // Nothing is pressed: the voice over it is the interruption.
-    await expect(main.getByText(second)).toBeVisible({ timeout: 30_000 });
+    await expect(main.locator('.ask-bubble', { hasText: second })).toBeVisible({
+      timeout: 30_000,
+    });
     await expect(main.getByText(`The follow-up answer ${marker}.`)).toBeVisible({
       timeout: 30_000,
     });
@@ -274,7 +336,7 @@ test.describe('voice chat with Pyre Agent', () => {
 
     await open(page, '/admin/ask');
     const main = page.getByRole('main');
-    await main.getByRole('button', { name: 'Voice chat' }).click();
+    await main.getByRole('button', { name: 'Voice chat', exact: true }).click();
     await expect(main.getByText(`Working on it ${marker}`)).toBeVisible({ timeout: 30_000 });
 
     // The second thing said stops the first answer and is asked in its place.
@@ -338,4 +400,61 @@ test.describe('voice chat with Pyre Agent', () => {
     await actions.getByRole('button', { name: 'Read aloud' }).click();
     await expect.poll(() => speeds).toEqual([1, 1.25]);
   });
+
+  // The agent showing the person a page must not hang up on them: from the
+  // full page the chat moves into the dock, on a phone its window closes.
+  for (const from of ['the full page', 'the dock'] as const) {
+    test(`voice chat carries on when the agent opens a page, from ${from}`, async ({
+      page,
+      isMobile,
+      marker,
+    }) => {
+      test.setTimeout(90_000);
+      const first = `Show me the schedule ${marker}`;
+      const second = `And who is on ${marker}`;
+      await eve.script(marker, [
+        {
+          calls: [{ tool: 'open_page', input: { url: '/admin/schedule?view=week' } }],
+          answer: `The schedule is open ${marker}.`,
+        },
+        { answer: `Sam is on ${marker}.` },
+      ]);
+      const { said } = await answerVoiceRoutes(page, [first, second]);
+      // Heard again after the move, whether or not the microphone was reopened for it.
+      await fakeMicrophone(page, [4, 16]);
+
+      const launcher = page.getByRole('button', { name: 'Pyre Agent' });
+      const dock = page.getByRole('dialog', { name: 'Pyre Agent' });
+      await open(page, from === 'the dock' ? '/admin/water' : '/admin/ask');
+      if (from === 'the dock') await launcher.click();
+      const chat = from === 'the dock' ? dock : page.getByRole('main');
+      await chat.getByRole('button', { name: 'Voice chat', exact: true }).click();
+
+      await expect(page).toHaveURL(/\/admin\/schedule\?view=week/, { timeout: 30_000 });
+      if (isMobile) {
+        // The window steps aside for the page; its button says the microphone is on.
+        await expect(dock).toBeHidden();
+        await expect(page.getByRole('button', { name: 'Pyre Agent (voice chat on)' })).toBeVisible({
+          timeout: 15_000,
+        });
+      } else {
+        await expect(dock.getByTestId('voice-bar')).toBeVisible({ timeout: 15_000 });
+      }
+      // The answer is still said, and the next thing said is still heard.
+      await expect
+        .poll(() => said, { timeout: 45_000 })
+        .toEqual(
+          expect.arrayContaining([`The schedule is open ${marker}.`, `Sam is on ${marker}.`])
+        );
+      if (isMobile) await launcher.click();
+      await expect(dock.locator('.ask-bubble', { hasText: second })).toBeVisible();
+      await expect(dock.getByTestId('voice-bar')).toBeVisible();
+
+      // Closing the window by hand is the person hanging up.
+      await dock.getByRole('button', { name: 'Close', exact: true }).click();
+      await expect(page.getByRole('button', { name: /voice chat on/ })).toHaveCount(0);
+      await launcher.click();
+      await expect(dock.getByTestId('voice-bar')).toHaveCount(0);
+    });
+  }
 });

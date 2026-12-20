@@ -3,7 +3,7 @@
 // call in this app uses (lib/jev.ts): Vercel OIDC when deployed, a key
 // locally. Server-only.
 
-import { createGateway, generateSpeech, transcribe } from 'ai';
+import { createGateway, generateSpeech, NoTranscriptGeneratedError, transcribe } from 'ai';
 import { jevOptions } from '@/lib/jev';
 
 export const TRANSCRIBE_MODEL = 'openai/gpt-4o-mini-transcribe';
@@ -23,16 +23,25 @@ export function voiceAvailable(): boolean {
   return jevOptions() !== null;
 }
 
-/** What was said in this recording, or null when no model can be reached. */
+/**
+ * What was said in this recording: empty when no words could be made out in
+ * it, null when no model can be reached.
+ */
 export async function transcribeTurn(audio: Uint8Array): Promise<string | null> {
   const gateway = voiceGateway();
   if (!gateway) return null;
-  const { text } = await transcribe({
-    model: gateway.transcription(TRANSCRIBE_MODEL),
-    audio,
-    abortSignal: AbortSignal.timeout(TIMEOUT_MS),
-  });
-  return text.trim();
+  try {
+    const { text } = await transcribe({
+      model: gateway.transcription(TRANSCRIBE_MODEL),
+      audio,
+      abortSignal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    return text.trim();
+  } catch (error) {
+    // The SDK throws when the transcript is empty; that is an answer, not a failure.
+    if (NoTranscriptGeneratedError.isInstance(error)) return '';
+    throw error;
+  }
 }
 
 /** This text said aloud, as an audio file, or null when no model can be reached. */

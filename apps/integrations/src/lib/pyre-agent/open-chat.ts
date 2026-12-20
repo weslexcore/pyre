@@ -19,6 +19,9 @@
 // open beside the page they land on, leaving nothing: the conversation that
 // was open carries on in it.
 //
+// Voice chat crosses from one chat to the other the same way: the one being
+// left says it was on (carryVoice), and the one that takes over turns it on.
+//
 // The other direction is the same idea: when the agent has finished a turn in
 // a conversation about a suggestion it may have revised it, and the lists
 // that draw that suggestion re-read it.
@@ -39,8 +42,19 @@ const OPEN_EVENT = 'pyre-agent:open';
 const HOST_EVENT = 'pyre-agent:host';
 const CHANGED_EVENT = 'pyre:suggestions-changed';
 
+/** Voice chat on its way from the chat being left to the one taking over. */
+export interface CarriedVoice {
+  muted: boolean;
+  /** An answer was still being written, so it has yet to be said. */
+  answering: boolean;
+}
+
+/** A hand-over nobody took by then is void: the microphone does not open out of nowhere later. */
+const CARRY_MS = 20_000;
+
 interface Shared {
   seed: ChatSeed | null;
+  voice?: (CarriedVoice & { at: number }) | null;
   /** The window was opened for a new conversation, and no chat has started it yet. */
   fresh?: boolean;
   hosts: number;
@@ -99,6 +113,24 @@ export function takeNewChatRequest(): boolean {
   const fresh = state.fresh === true;
   state.fresh = false;
   return fresh;
+}
+
+/** The chat being left had voice chat on: the next one to open carries it on. Null takes that back. */
+export function carryVoice(voice: CarriedVoice | null): void {
+  shared().voice = voice && { ...voice, at: Date.now() };
+}
+
+/** Voice chat waiting to be carried on, left in place. */
+export function peekCarriedVoice(): CarriedVoice | null {
+  const { voice } = shared();
+  return voice && Date.now() - voice.at < CARRY_MS ? voice : null;
+}
+
+/** Voice chat waiting to be carried on, taken: the chat that calls this turns it on. */
+export function takeCarriedVoice(): CarriedVoice | null {
+  const voice = peekCarriedVoice();
+  shared().voice = null;
+  return voice;
 }
 
 /** A seed nobody has taken yet, left in place. */
