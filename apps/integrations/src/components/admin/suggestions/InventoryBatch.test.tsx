@@ -117,7 +117,7 @@ describe('InventoryBatch', () => {
 
   it('takes one optional reason and lets each row swipe', () => {
     expect(html.match(/aria-label="Reason"/g)?.length).toBe(1);
-    expect(html.match(/touch-pan-y/g)?.length).toBe(2);
+    expect(html.match(/data-swipe-row/g)?.length).toBe(2);
   });
 
   it("credits the counts to the note's author", () => {

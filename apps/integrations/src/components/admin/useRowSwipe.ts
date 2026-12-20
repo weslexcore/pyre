@@ -55,10 +55,11 @@ export function useRowSwipe<A extends string>({
   actionAt: (dx: number) => A | null;
   onAction: (action: A) => void;
   /**
-   * True for a touch the row should leave alone, by where it landed (a text
-   * field inside the row, where a drag belongs to the text).
+   * True for a touch the row should leave alone, by where it landed (the text
+   * field being typed in, where a drag belongs to the text) and what touched
+   * it ('touch', 'pen' or 'mouse').
    */
-  ignore?: (target: EventTarget | null) => boolean;
+  ignore?: (target: EventTarget | null, pointerType: string) => boolean;
 }): RowSwipe<A> {
   const [dx, setDx] = useState(0);
   const [dragging, setDragging] = useState(false);
@@ -98,7 +99,7 @@ export function useRowSwipe<A extends string>({
     // they always have.
     if (!latest.current.enabled || !e.isPrimary) return;
     if (e.pointerType === 'mouse' && (!latest.current.mouse || e.button !== 0)) return;
-    if (latest.current.ignore?.(e.target)) return;
+    if (latest.current.ignore?.(e.target, e.pointerType)) return;
     gesture.current = {
       pointerId: e.pointerId,
       startX: e.clientX,

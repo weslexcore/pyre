@@ -6,9 +6,12 @@
 // a release would do is drawn in the track the content uncovers. A side left
 // out is dead: the row barely moves and a release does nothing.
 //
-// A touch that lands in a text field is left to the field, and one that
-// lands in another swipe row inside this one (a suggestion under a note) is
-// left to that row.
+// A touch that lands in the field being typed in is left to the field (it
+// moves the cursor or selects); on any other field a sideways drag means
+// nothing, so it swipes the row. An open suggestion is mostly fields, and
+// would hardly swipe otherwise. A mouse selects text in either, so it leaves
+// them all alone. A touch that lands in another swipe row inside this one (a
+// suggestion under a note) is left to that row.
 
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useRowSwipe } from './useRowSwipe';
@@ -32,6 +35,15 @@ type Direction = 'right' | 'left';
 const SETTLE_MS = 220;
 
 const FIELDS = 'input, textarea, select, [contenteditable="true"]';
+
+/** Whether a drag that starts here belongs to a field rather than the row. */
+export function fieldKeepsDrag(target: Element, pointerType: string): boolean {
+  const field = target.closest(FIELDS);
+  if (!field) return false;
+  // A slider is dragged sideways whether or not it has focus.
+  if (pointerType === 'mouse' || field.matches('input[type="range"]')) return true;
+  return field.contains(field.ownerDocument.activeElement);
+}
 
 export function SwipeRow({
   right,
@@ -63,9 +75,9 @@ export function SwipeRow({
     enabled: !!right || !!left,
     actionAt: side,
     onAction: (direction) => (direction === 'right' ? right : left)?.run(),
-    ignore: (target) =>
+    ignore: (target, pointerType) =>
       target instanceof Element &&
-      (target.closest(FIELDS) !== null || target.closest('[data-swipe-row]') !== root.current),
+      (fieldKeepsDrag(target, pointerType) || target.closest('[data-swipe-row]') !== root.current),
     mouse,
   });
 
@@ -87,7 +99,9 @@ export function SwipeRow({
 
   return (
     <div
-      className={`relative touch-pan-y rounded ${moving ? 'overflow-hidden' : ''}`}
+      className={`relative touch-pan-y rounded [&_:is(input,textarea,select)]:touch-pan-y ${
+        moving ? 'overflow-hidden' : ''
+      }`}
       ref={root}
       data-swipe-row=""
       {...swipe.handlers}

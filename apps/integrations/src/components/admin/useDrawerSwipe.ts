@@ -7,6 +7,8 @@
 // Touch events, attached directly so the moves we claim can be
 // preventDefault-ed: nothing is claimed until the finger has gone sideways
 // past the slop, so a vertical scroll that starts at the edge stays a scroll.
+// A touch that lands on a row with a swipe of its own (SwipeRow: a suggestion
+// in the chat, a conversation in the drawer) is the row's, at the edge too.
 // The drawer is moved with inline styles and no re-render per move. The
 // caller renders the drawer while this returns true as well as while it is
 // open: an opening pull needs it mounted (off screen) before it is open.
@@ -122,12 +124,11 @@ export function useDrawerSwipe(
       if (gesture.touchId !== null || event.touches.length !== 1 || settling !== null) return;
       const touch = event.touches[0];
       const target = event.target as Node | null;
+      if (target instanceof Element && target.closest('[data-swipe-row]')) return;
       if (latest.current.open) {
         const onDrawer =
           !!target && (panelRef.current?.contains(target) || backdropRef.current?.contains(target));
         if (!onDrawer) return;
-        // A row with a swipe of its own keeps it; the rest of the drawer closes it.
-        if (target instanceof Element && target.closest('[data-swipe-row]')) return;
         gesture.mode = 'close';
       } else {
         const left = Math.max(0, root.getBoundingClientRect().left);
