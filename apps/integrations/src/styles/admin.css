@@ -218,12 +218,21 @@ html {
  * corner, clear of the iPhone home indicator. A page with something of its
  * own along the bottom edge marks it with data-dock-lift, and the launcher
  * (and the desktop window) stand above it instead of covering it:
- * "always" for a bar at every width, "below-lg" for one shown only below lg. */
-.pyre-agent-launcher {
-  bottom: calc(1rem + env(safe-area-inset-bottom));
+ * "always" for a bar at every width, "below-lg" for one shown only below lg.
+ * The height is a registered length so that useDockPlacement can read it. */
+@property --pyre-agent-bottom {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 16px;
 }
-body:has([data-dock-lift="always"]) .pyre-agent-launcher {
-  bottom: calc(5rem + env(safe-area-inset-bottom));
+:root {
+  --pyre-agent-bottom: calc(1rem + env(safe-area-inset-bottom));
+}
+:root:has([data-dock-lift="always"]) {
+  --pyre-agent-bottom: calc(5rem + env(safe-area-inset-bottom));
+}
+.pyre-agent-launcher {
+  bottom: var(--pyre-agent-bottom);
 }
 @media (min-width: 48rem) {
   .pyre-agent-window {
@@ -243,6 +252,63 @@ body:has([data-dock-lift="always"]) .pyre-agent-launcher {
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
+}
+
+/* Stepping aside for a drawer or a dialog (useDockPlacement), and for a bar
+ * on the bottom edge: the launcher and the window glide to their new place,
+ * and a move overtaken by another turns from where it is. While a dialog is
+ * up (data-lifted) they stand above its backdrop, under the admin's tips and
+ * menus; on the way home they stay above until they arrive. Under a
+ * reduced-motion preference they are simply in the new place. */
+.pyre-agent-launcher {
+  transition:
+    color 150ms,
+    background-color 150ms,
+    border-color 150ms;
+}
+.pyre-agent-launcher[data-lifted],
+.pyre-agent-window[data-lifted] {
+  z-index: 55;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pyre-agent-launcher {
+    --glide: 360ms cubic-bezier(0.32, 0.72, 0, 1);
+    transition:
+      right var(--glide),
+      bottom var(--glide),
+      width var(--glide),
+      height var(--glide),
+      z-index 0s 360ms,
+      color 150ms,
+      background-color 150ms,
+      border-color 150ms;
+  }
+  .pyre-agent-launcher[data-lifted] {
+    transition:
+      right var(--glide),
+      bottom var(--glide),
+      width var(--glide),
+      height var(--glide),
+      color 150ms,
+      background-color 150ms,
+      border-color 150ms;
+  }
+}
+@media (min-width: 48rem) and (prefers-reduced-motion: no-preference) {
+  .pyre-agent-window {
+    --glide: 360ms cubic-bezier(0.32, 0.72, 0, 1);
+    transition:
+      right var(--glide),
+      bottom var(--glide),
+      width var(--glide),
+      z-index 0s 360ms;
+  }
+  .pyre-agent-window[data-lifted] {
+    transition:
+      right var(--glide),
+      bottom var(--glide),
+      width var(--glide);
+  }
 }
 
 /* Opening and closing the window. PyreAgentDock sets data-anim only while
@@ -594,8 +660,8 @@ body:has([data-dock-lift="always"]) .pyre-agent-launcher {
 }
 
 @media (max-width: 63.99rem) {
-  body:has([data-dock-lift="below-lg"]) .pyre-agent-launcher {
-    bottom: calc(4rem + env(safe-area-inset-bottom));
+  :root:has([data-dock-lift="below-lg"]) {
+    --pyre-agent-bottom: calc(4rem + env(safe-area-inset-bottom));
   }
 }
 

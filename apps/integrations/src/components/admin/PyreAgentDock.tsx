@@ -27,13 +27,28 @@
 // goes on behind it and the launcher turns into a lit microphone to say so.
 // Between the window and the full page it is handed over (carryVoice).
 //
+// Neither covers what opens over the page. While a task's drawer or a dialog
+// is up, the launcher and the window slide to the nearest clear space beside
+// it, above its backdrop so that they can still be used, and slide home when
+// it closes (useDockPlacement; the movement is in admin.css). A window with
+// no room beside it tucks into the launcher meanwhile and comes back after;
+// tapping the launcher then brings it out over the dialog.
+//
 // The launcher itself has two gestures. A tap opens the window on the
 // conversation that was open (the chat restores it, and a new one only when
 // there was none). Pressing and holding opens it on a new conversation
 // instead, asked for the same way a page asks (openNewAgentChat); the one
 // that was open stays in the history.
 
-import { type RefObject, useCallback, useEffect, useRef, useState } from 'react';
+import {
+  type KeyboardEvent as ReactKeyboardEvent,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import {
   carryVoice,
   onChatOpen,
@@ -43,6 +58,7 @@ import {
 } from '@/lib/pyre-agent/open-chat';
 import { CloseIcon, ExpandIcon, FlameIcon, MicIcon, MicOffIcon, WorkingSpinner } from './ChatIcons';
 import { SopAsk } from './SopAsk';
+import { useDockPlacement } from './useDockPlacement';
 import { useSheetSwipe } from './useSheetSwipe';
 
 /** Whether the window was open, so a reload of the same tab keeps it open. */
@@ -164,6 +180,17 @@ export function PyreAgentDock({ isAdmin = false, hasBoards = false }: Props) {
   openRef.current = open;
   const panelRef = useRef<HTMLDivElement>(null);
   const launcherRef = useRef<HTMLButtonElement>(null);
+  const placement = useDockPlacement(panelRef, PHONE_QUERY);
+  const placementRef = useRef(placement);
+  placementRef.current = placement;
+  /** Brought out by hand over a dialog that leaves it no room: it stays until that closes. */
+  const [over, setOver] = useState(false);
+  /** Open, but put away for a dialog that leaves it no room. */
+  const [tucked, setTucked] = useState(false);
+  const tuckedRef = useRef(false);
+  tuckedRef.current = tucked;
+  /** The window is coming back on its own, so it does not take the focus. */
+  const returning = useRef(false);
   // The press on the launcher, while it is down: the timer that makes it a
   // hold, and whether it already was one — the click that follows letting go
   // (and the phone's long-press menu) is then not a tap.
@@ -175,12 +202,28 @@ export function PyreAgentDock({ isAdmin = false, hasBoards = false }: Props) {
   useEffect(() => endHold, [endHold]);
 
   const setOpen = useCallback((next: boolean) => {
-    if (next !== openRef.current && motionAllowed()) setAnim(next ? 'in' : 'out');
+    const showing = openRef.current && !tuckedRef.current;
+    if (next !== showing && motionAllowed()) setAnim(next ? 'in' : 'out');
     setOpenState(next);
+    setOver(next && placementRef.current.modal);
+    setTucked(false);
     setVoiceAside(false);
     if (next) setMounted(true);
     writeOpen(next);
   }, []);
+
+  useEffect(() => {
+    if (!placement.modal) setOver(false);
+  }, [placement.modal]);
+  // Before paint, so the window is never seen on top of the dialog.
+  const noRoom = open && !over && placement.window === 'none';
+  useLayoutEffect(() => {
+    if (noRoom === tuckedRef.current) return;
+    setTucked(noRoom);
+    if (!openRef.current) return;
+    returning.current = !noRoom;
+    if (motionAllowed()) setAnim(noRoom ? 'out' : 'in');
+  }, [noRoom]);
 
   // First paint: reopen if this tab had the window open, and note the page.
   useEffect(() => {
@@ -242,7 +285,7 @@ export function PyreAgentDock({ isAdmin = false, hasBoards = false }: Props) {
     return () => window.clearTimeout(timer);
   }, [anim]);
 
-  const visible = open && !onAskPage;
+  const visible = open && !onAskPage && !tucked;
 
   // The launcher comes and goes with the window, so a press does not outlive
   // either: a hold that opened the window must not swallow the next tap.
@@ -293,7 +336,7 @@ export function PyreAgentDock({ isAdmin = false, hasBoards = false }: Props) {
   // keyboard over the examples); closing hands focus back to the launcher.
   const wasVisible = useRef(false);
   useEffect(() => {
-    if (visible && !wasVisible.current && !isPhone()) {
+    if (visible && !wasVisible.current && !isPhone() && !returning.current) {
       requestAnimationFrame(() => {
         panelRef.current?.querySelector<HTMLTextAreaElement>('textarea')?.focus();
       });
@@ -303,8 +346,16 @@ export function PyreAgentDock({ isAdmin = false, hasBoards = false }: Props) {
         launcherRef.current?.focus({ preventScroll: true });
       }
     }
+    if (visible) returning.current = false;
     wasVisible.current = visible;
   }, [visible]);
+
+  // Escape here is not for the dialog behind: its listener is on the document.
+  const keepEscape = (event: ReactKeyboardEvent) => {
+    if (event.key !== 'Escape' || !placement.modal) return;
+    if (!panelRef.current?.querySelector('[aria-modal="true"]')) event.stopPropagation();
+  };
+  const windowPlace = typeof placement.window === 'object' ? placement.window : null;
 
   if (onAskPage && !mounted) return null;
 
@@ -314,6 +365,18 @@ export function PyreAgentDock({ isAdmin = false, hasBoards = false }: Props) {
         <button
           ref={launcherRef}
           type="button"
+          data-lifted={placement.modal || undefined}
+          style={
+            placement.launcher
+              ? {
+                  right: placement.launcher.right,
+                  bottom: placement.launcher.bottom,
+                  width: placement.launcher.size,
+                  height: placement.launcher.size,
+                }
+              : undefined
+          }
+          onKeyDown={keepEscape}
           onPointerDown={(event) => {
             if (event.button !== 0) return;
             endHold();
@@ -352,7 +415,7 @@ export function PyreAgentDock({ isAdmin = false, hasBoards = false }: Props) {
                   : 'Pyre Agent'
           }
           title="Pyre Agent (hold for a new chat)"
-          className={`pyre-agent-launcher fixed right-4 z-30 flex h-12 w-12 items-center justify-center rounded-full border bg-[var(--pyre-black)] shadow-lg shadow-black/40 transition-colors ${
+          className={`pyre-agent-launcher fixed right-4 z-30 flex h-12 w-12 items-center justify-center rounded-full border bg-[var(--pyre-black)] shadow-lg shadow-black/40 ${
             voice.on || busy
               ? 'border-sky-400/50 text-sky-400 hover:border-sky-400'
               : unread
@@ -385,6 +448,9 @@ export function PyreAgentDock({ isAdmin = false, hasBoards = false }: Props) {
           aria-hidden={!visible}
           inert={!visible}
           data-anim={anim ?? undefined}
+          data-lifted={placement.modal || undefined}
+          style={windowPlace ?? undefined}
+          onKeyDown={keepEscape}
           onAnimationEnd={(event) => {
             if (event.target === event.currentTarget) setAnim(null);
           }}
@@ -404,7 +470,7 @@ export function PyreAgentDock({ isAdmin = false, hasBoards = false }: Props) {
           <div className="flex min-h-0 flex-1 flex-col">
             <SopAsk
               variant="dock"
-              active={visible || (voiceAside && !onAskPage)}
+              active={visible || ((voiceAside || (tucked && voice.on)) && !onAskPage)}
               isAdmin={isAdmin}
               hasBoards={hasBoards}
               onBusyChange={setBusy}

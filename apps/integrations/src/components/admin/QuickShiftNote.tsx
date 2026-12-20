@@ -124,6 +124,7 @@ export function QuickShiftNote() {
       {done && (
         <div
           role="status"
+          data-dock-avoid=""
           className="fixed inset-x-4 bottom-4 z-50 flex items-center gap-3 rounded border border-[var(--pyre-sage)]/40 bg-[var(--pyre-black)] px-3 py-2 text-sm text-[var(--pyre-sage)] shadow-xl transition duration-150 ease-out starting:translate-y-2 starting:opacity-0 motion-reduce:transition-none sm:inset-x-auto sm:right-4 sm:max-w-sm"
         >
           <span className="min-w-0 flex-1">{done.message}</span>

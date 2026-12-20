@@ -204,6 +204,8 @@ test.describe('under its reply in a task’s comments', () => {
       const { data } = await db.from('board_cards').select('title').eq('id', card.id).single();
       expect(data).toEqual({ title: `Bath towels ${slug}` });
     } finally {
+      // Off the page first: an open task asks after its comments, and the card is about to go.
+      await page.goto('about:blank');
       const { data } = await db.from('boards').select('id').eq('slug', slug).maybeSingle();
       if (data) {
         await db.from('board_cards').delete().eq('board_id', data.id);
