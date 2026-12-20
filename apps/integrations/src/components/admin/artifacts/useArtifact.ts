@@ -36,7 +36,7 @@ function followersOf(id: string): Followers {
 }
 
 /** Every view of the artifact reads again, except `but`. */
-function reloadViews(id: string, but?: symbol): void {
+export function reloadViews(id: string, but?: symbol): void {
   for (const [token, reload] of FOLLOWERS.get(id)?.reloads ?? []) {
     if (token !== but) reload();
   }

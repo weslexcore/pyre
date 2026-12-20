@@ -8,6 +8,7 @@ import {
   artifactLinkTarget,
   parseArtifactMessage,
 } from './artifact-frame';
+import { ARTIFACT_MARKDOWN_SOURCE } from './artifact-markdown';
 import {
   artifactChanges,
   artifactExpiry,
@@ -15,6 +16,7 @@ import {
   artifactIdsOf,
   artifactsByTurn,
   expiryLabel,
+  toggleArtifactTask,
 } from './artifact-types';
 import { applyArtifactEdits } from './artifacts';
 
@@ -57,6 +59,89 @@ describe('applyArtifactEdits', () => {
   });
 });
 
+describe('markdown in an artifact', () => {
+  const render = new Function(`${ARTIFACT_MARKDOWN_SOURCE}; return pyreMarkdown;`)() as (
+    text: string
+  ) => { html: string; tasks: number };
+
+  const FENCE = '```';
+  const PLAN = [
+    '# Opening week',
+    '',
+    'Do these **before** Friday, see [the schedule](/admin/schedule).',
+    '',
+    '- [ ] Order towels',
+    '- [x] Book the plumber',
+    '  - [ ] Confirm the time',
+    '- A plain item',
+    '',
+    FENCE,
+    '- [ ] not a task, it is code',
+    FENCE,
+    '',
+    '1. [ ] Count the float',
+    '',
+    '| Day | Hours |',
+    '| --- | --- |',
+    '| Mon | 8 |',
+  ].join('\n');
+
+  it('draws headings, emphasis, links, lists, code and tables', () => {
+    const { html } = render(PLAN);
+    expect(html).toContain('<h1>Opening week</h1>');
+    expect(html).toContain('<strong>before</strong>');
+    expect(html).toContain('<a href="/admin/schedule">the schedule</a>');
+    expect(html).toContain('<li>A plain item');
+    expect(html).toContain('<pre><code>- [ ] not a task, it is code</code></pre>');
+    expect(html).toContain('<th>Day</th>');
+    expect(html).toContain('<td>8</td>');
+  });
+
+  it('draws each task as a checkbox, numbered in order, ticked where the text says', () => {
+    const { html, tasks } = render(PLAN);
+    expect(tasks).toBe(4);
+    expect(html).toContain('<input type="checkbox" data-task="0"> <span>Order towels</span>');
+    expect(html).toContain('data-task="1" checked> <span>Book the plumber</span>');
+    expect(html).toContain('data-task="2"> <span>Confirm the time</span>');
+    expect(html).toContain('data-task="3"> <span>Count the float</span>');
+  });
+
+  it('cannot be used to add markup, script or a link that runs something', () => {
+    const { html } = render('<img src=x onerror=alert(1)> [x](javascript:alert(1)) `<b>`');
+    expect(html).not.toContain('<img');
+    expect(html).not.toContain('javascript:');
+    expect(html).toContain('&lt;img');
+    expect(html).toContain('<code>&lt;b&gt;</code>');
+  });
+
+  const page = (markdown: string) =>
+    `<h1>Plan</h1>\n<script type="text/markdown">\n${markdown}\n</script>\n<script type="text/markdown">\n- [ ] Second block\n</script>`;
+
+  it('writes a tick into the text of the task the renderer numbered', () => {
+    // Every task the renderer draws can be ticked, and lands on its own line.
+    const { tasks } = render(PLAN);
+    let html = page(PLAN);
+    for (let index = 0; index < tasks; index += 1) {
+      const next = toggleArtifactTask(html, 0, index, true);
+      expect(next, `task ${index}`).not.toBeNull();
+      html = next as string;
+    }
+    expect(html).toContain('- [x] Order towels');
+    expect(html).toContain('  - [x] Confirm the time');
+    expect(html).toContain('1. [x] Count the float');
+    expect(html).toContain('- [ ] not a task, it is code');
+    expect(html).toContain('- [ ] Second block');
+    expect(toggleArtifactTask(html, 0, tasks, true)).toBeNull();
+  });
+
+  it('clears a tick, reaches a later block, and leaves a page without tasks alone', () => {
+    expect(toggleArtifactTask(page(PLAN), 0, 1, false)).toContain('- [ ] Book the plumber');
+    expect(toggleArtifactTask(page(PLAN), 1, 0, true)).toContain('- [x] Second block');
+    expect(toggleArtifactTask(page(PLAN), 2, 0, true)).toBeNull();
+    expect(toggleArtifactTask('<p>- [ ] not markdown</p>', 0, 0, true)).toBeNull();
+  });
+});
+
 describe('an artifact nobody kept', () => {
   it('expires thirty days after its last change', () => {
     expect(artifactExpiry('2026-12-01T10:00:00.000Z')).toBe('2026-12-31T10:00:00.000Z');
@@ -65,8 +150,9 @@ describe('an artifact nobody kept', () => {
   it('says how long it has, in days', () => {
     const now = Date.parse('2026-12-20T12:00:00Z');
     expect(expiryLabel('2026-12-31T10:00:00Z', now)).toBe('Expires in 11 days');
-    expect(expiryLabel('2026-12-21T10:00:00Z', now)).toBe('Expires tomorrow');
-    expect(expiryLabel('2026-12-20T18:00:00Z', now)).toBe('Expires today');
+    expect(expiryLabel('2026-12-21T10:00:00Z', now)).toBe('Expires within a day');
+    expect(expiryLabel('2026-12-20T18:00:00Z', now)).toBe('Expires within a day');
+    expect(expiryLabel('2026-12-20T12:00:00Z', now)).toBe('Expires today');
     expect(expiryLabel('2026-12-19T18:00:00Z', now)).toBe('Expires today');
   });
 });
@@ -144,6 +230,18 @@ describe('the frame', () => {
       height: 20000,
     });
     expect(parseArtifactMessage({ type: 'pyre:navigate', url: '/admin' })).toBeNull();
+    expect(parseArtifactMessage({ type: 'pyre:task', block: 0, index: 2, checked: true })).toEqual({
+      type: 'pyre:task',
+      block: 0,
+      index: 2,
+      checked: true,
+    });
+    expect(
+      parseArtifactMessage({ type: 'pyre:task', block: -1, index: 2, checked: true })
+    ).toBeNull();
+    expect(
+      parseArtifactMessage({ type: 'pyre:task', block: 0, index: 1.5, checked: true })
+    ).toBeNull();
     expect(parseArtifactMessage('pyre:ready')).toBeNull();
   });
 

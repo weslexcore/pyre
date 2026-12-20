@@ -67,8 +67,56 @@ export function artifactExpiry(updatedAt: string): string {
 export function expiryLabel(expiresAt: string, now = Date.now()): string {
   const days = Math.ceil((Date.parse(expiresAt) - now) / 86_400_000);
   if (days <= 0) return 'Expires today';
-  if (days === 1) return 'Expires tomorrow';
+  if (days === 1) return 'Expires within a day';
   return `Expires in ${days} days`;
+}
+
+const MARKDOWN_BLOCK_RE =
+  /(<script\b[^>]*\btype\s*=\s*(["'])text\/markdown\2[^>]*>)([\s\S]*?)(<\/script>)/gi;
+const FENCE_RE = /^\s*(```|~~~)/;
+const TASK_LINE_RE = /^(\s*(?:[-*+]|\d+[.)])\s+\[)( |x|X)(\]\s)/;
+const RULE_RE = /^\s*([-*_])(\s*\1){2,}\s*$/;
+
+/**
+ * A page with one task of one markdown block ticked or cleared: the `index`th
+ * task line (from 0, outside code fences) of the `block`th
+ * <script type="text/markdown"> (from 0). Null when there is no such task.
+ * Counts as the frame's renderer does (./artifact-markdown).
+ */
+export function toggleArtifactTask(
+  html: string,
+  block: number,
+  index: number,
+  checked: boolean
+): string | null {
+  let at = -1;
+  let done = false;
+  const next = html.replace(
+    MARKDOWN_BLOCK_RE,
+    (whole: string, open: string, _quote: string, body: string, close: string) => {
+      at += 1;
+      if (at !== block) return whole;
+      let seen = -1;
+      let fenced = false;
+      const lines = body.split('\n').map((line) => {
+        if (FENCE_RE.test(line)) {
+          fenced = !fenced;
+          return line;
+        }
+        if (fenced || RULE_RE.test(line) || !TASK_LINE_RE.test(line)) return line;
+        seen += 1;
+        if (seen !== index) return line;
+        done = true;
+        return line.replace(
+          TASK_LINE_RE,
+          (_match: string, before: string, _mark: string, after: string) =>
+            `${before}${checked ? 'x' : ' '}${after}`
+        );
+      });
+      return `${open}${lines.join('\n')}${close}`;
+    }
+  );
+  return done ? next : null;
 }
 
 export function artifactHref(id: string): string {

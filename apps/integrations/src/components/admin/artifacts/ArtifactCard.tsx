@@ -66,7 +66,12 @@ function ArtifactCard({ id }: { id: string }) {
         </div>
       </header>
       <div className="border-t border-white/10 p-1.5">
-        <ArtifactFrame artifactId={artifact.id} title={artifact.title} html={artifact.html} />
+        <ArtifactFrame
+          artifactId={artifact.id}
+          title={artifact.title}
+          html={artifact.html}
+          canEdit={artifact.role === 'owner'}
+        />
       </div>
       {artifact.role === 'owner' && artifact.expiresAt && (
         <p className="border-t border-white/10 px-3 py-1.5 text-[11px] text-white/40">

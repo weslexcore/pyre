@@ -19,6 +19,9 @@
 //   POST { action: 'share' | 'unshare', id, email }   → { artifact }  (owner)
 //   POST { action: 'share_staff', id, on }            → { artifact }  (owner)
 //   POST { action: 'archive', id, on }                → { artifact }  (owner)
+//   POST { action: 'check', id, block, index, checked }
+//                      → { artifact } (owner): tick or clear one task of one
+//                        markdown block, written into the page's own text
 //   POST { action: 'delete', id }                     → { ok }        (owner)
 //
 // Sharing keeps the artifact: a shared one is in its owner's library.
@@ -31,7 +34,7 @@ import { normalizeEmail } from '@/lib/email/address';
 import { beginMutation, dbError, isUuid, json } from '@/lib/http/route';
 import { pageMentionCandidates } from '@/lib/mentions';
 import { artifactNamesSource, runArtifactRead } from '@/lib/pyre-agent/artifact-data';
-import { ARTIFACT_MAX_SHARED_WITH } from '@/lib/pyre-agent/artifact-types';
+import { ARTIFACT_MAX_SHARED_WITH, toggleArtifactTask } from '@/lib/pyre-agent/artifact-types';
 import {
   ARTIFACT_SHARES,
   ARTIFACTS,
@@ -50,7 +53,16 @@ import { getPeopleNames } from '@/lib/sops/people';
 export const prerender = false;
 
 const NOT_FOUND = 'Artifact not found';
-const OWNER_ACTIONS = ['save', 'rename', 'share', 'unshare', 'share_staff', 'archive', 'delete'];
+const OWNER_ACTIONS = [
+  'save',
+  'rename',
+  'share',
+  'unshare',
+  'share_staff',
+  'archive',
+  'check',
+  'delete',
+];
 
 export const GET: APIRoute = async ({ cookies, url }) => {
   const gate = await requirePage(cookies, PYRE_AGENT_HREF);
@@ -152,6 +164,21 @@ export const POST: APIRoute = async ({ cookies, request }) => {
         return respond(await keep());
       case 'rename': {
         const result = await updateArtifact(db, email, id, { title: body.title });
+        if (!result.ok) return json({ error: result.error }, result.status);
+        return respond(result.row);
+      }
+      case 'check': {
+        if (typeof body.block !== 'number' || typeof body.index !== 'number') {
+          return json({ error: 'block and index are required' }, 400);
+        }
+        const html = toggleArtifactTask(
+          found.row.html,
+          body.block,
+          body.index,
+          body.checked === true
+        );
+        if (html === null) return json({ error: 'This artifact has no such task' }, 404);
+        const result = await updateArtifact(db, email, id, { html });
         if (!result.ok) return json({ error: result.error }, result.status);
         return respond(result.row);
       }

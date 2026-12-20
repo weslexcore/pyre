@@ -175,6 +175,7 @@ export function ArtifactPanel({ state, titleId, end, large }: Props) {
           title={artifact.title}
           html={artifact.html}
           refreshKey={refreshKey}
+          canEdit={artifact.role === 'owner'}
           fill
         />
       </div>

@@ -339,6 +339,57 @@ test.describe('artifacts', () => {
     await expect(page.getByRole('heading', { name: `Renamed ${marker}` })).toBeVisible();
   });
 
+  test('a markdown checklist: its owner ticks a task, and the tick is saved into the page', async ({
+    page,
+    request,
+    browser,
+    baseURL,
+    marker,
+  }) => {
+    const made = await pyreOp(request, SCHEDULER.email, 'artifact_create', {
+      title: `Checklist ${marker}`,
+      kind: 'document',
+      save: true,
+      html: [
+        '<script type="text/markdown">',
+        `# Opening ${marker}`,
+        '',
+        '- [ ] Order towels',
+        '- [x] Book the plumber',
+        '</script>',
+      ].join('\n'),
+    });
+    const id = (made.body.artifact as { id: string }).id;
+    await open(page, `/admin/ask/artifacts/${id}`);
+    const doc = pageOf(page);
+    await expect(doc.getByRole('heading', { name: `Opening ${marker}` })).toBeVisible();
+    const towels = doc.getByRole('checkbox', { name: 'Order towels' });
+    await expect(towels).not.toBeChecked();
+    await expect(doc.getByRole('checkbox', { name: 'Book the plumber' })).toBeChecked();
+
+    await towels.check();
+    await expect
+      .poll(async () => {
+        const res = await page.request.get(`${API}?id=${id}`);
+        return ((await res.json()).artifact?.html as string) ?? '';
+      })
+      .toContain('- [x] Order towels');
+    await page.reload();
+    await expect(pageOf(page).getByRole('checkbox', { name: 'Order towels' })).toBeChecked();
+
+    // Someone it is shared with sees the ticks, and cannot change them.
+    const shared = await page.request.post(API, {
+      data: { action: 'share_staff', id, on: true },
+    });
+    expect(shared.ok()).toBe(true);
+    const viewer = await viewerPage(browser, baseURL);
+    await open(viewer, `/admin/ask/artifacts/${id}`);
+    const theirs = pageOf(viewer).getByRole('checkbox', { name: 'Order towels' });
+    await expect(theirs).toBeChecked();
+    await expect(theirs).toBeDisabled();
+    await viewer.context().close();
+  });
+
   test('one not kept yet is on the artifacts page with its expiry, to keep, archive or delete', async ({
     page,
     request,

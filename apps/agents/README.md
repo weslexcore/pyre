@@ -197,7 +197,10 @@ would hand the web to the scheduler and the suggester too.
   `lib/pyre-agent/artifacts.test.ts` there pin the list. Store and rules:
   `lib/pyre-agent/artifacts.ts` and `POST /api/agent/pyre` (ops
   `artifact_create`, `artifact_update`, `artifact_get`, `artifacts`,
-  `artifact_data`). The agents app, the integrations app and migration
+  `artifact_data`). A page can carry markdown (`<script type="text/markdown">` blocks, drawn by
+  `lib/pyre-agent/artifact-markdown.ts` there); the checkboxes of its task
+  lists are live for the owner, and a tick is written back into the page's
+  own text as `[x]`, which is what `read_artifact` returns. The agents app, the integrations app and migration
   `20261220192357_pyre_agent_artifacts.sql` go out together.
 - **Who may ask** is the "Ask" checkbox on `/admin/users` (the
   `/admin/ask` page grant); the dashboard's ask route checks it on every

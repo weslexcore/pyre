@@ -13,7 +13,9 @@ import {
   artifactLinkTarget,
   parseArtifactMessage,
 } from '@/lib/pyre-agent/artifact-frame';
+import { toggleArtifactTask } from '@/lib/pyre-agent/artifact-types';
 import { goToPage } from '@/lib/pyre-agent/open-page';
+import { reloadViews } from './useArtifact';
 
 const API_URL = '/api/admin/agent-artifacts';
 /** A page that asks for more than this in a minute is told to slow down. */
@@ -29,6 +31,8 @@ interface Props {
   maxHeight?: number;
   /** Bump to make the page read its data again (the Refresh button). */
   refreshKey?: number;
+  /** Its owner is looking: the checkboxes of its markdown task lists are live. */
+  canEdit?: boolean;
 }
 
 export function ArtifactFrame({
@@ -38,6 +42,7 @@ export function ArtifactFrame({
   fill = false,
   maxHeight = 460,
   refreshKey = 0,
+  canEdit = false,
 }: Props) {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [shellReady, setShellReady] = useState(false);
@@ -49,6 +54,10 @@ export function ArtifactFrame({
   const htmlRef = useRef(html);
   htmlRef.current = html;
   const drawn = useRef(html);
+  const canEditRef = useRef(canEdit);
+  canEditRef.current = canEdit;
+  /** Ticks are saved one after another: each is an edit of the page before it. */
+  const ticks = useRef<Promise<void>>(Promise.resolve());
 
   useEffect(() => {
     const post = (message: unknown) => {
@@ -64,7 +73,11 @@ export function ArtifactFrame({
         case 'pyre:shell-ready':
           // Every time, not only the first: a frame moved in the document
           // (the docked chat rides along between pages) loads its shell again.
-          post({ type: 'pyre:render', doc: artifactDocument(htmlRef.current) });
+          drawn.current = htmlRef.current;
+          post({
+            type: 'pyre:render',
+            doc: artifactDocument(htmlRef.current, canEditRef.current),
+          });
           setShellReady(true);
           break;
         case 'pyre:height':
@@ -130,6 +143,48 @@ export function ArtifactFrame({
           })();
           break;
         }
+        case 'pyre:task': {
+          if (!canEditRef.current) break;
+          // The frame already shows the tick. The page's text is changed to
+          // match, here and on the server, so the page that comes back is the
+          // one on screen and is not drawn again.
+          const next = toggleArtifactTask(
+            drawn.current,
+            message.block,
+            message.index,
+            message.checked
+          );
+          if (next === null) break;
+          drawn.current = next;
+          const id = idRef.current;
+          ticks.current = ticks.current.then(async () => {
+            try {
+              const res = await fetch(API_URL, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  action: 'check',
+                  id,
+                  block: message.block,
+                  index: message.index,
+                  checked: message.checked,
+                }),
+              });
+              if (!res.ok) throw new Error(`HTTP ${res.status}`);
+              reloadViews(id);
+            } catch {
+              // Not saved: draw the page as it really is.
+              setScriptError('That tick could not be saved.');
+              drawn.current = htmlRef.current;
+              post({
+                type: 'pyre:render',
+                doc: artifactDocument(htmlRef.current, canEditRef.current),
+              });
+              reloadViews(id);
+            }
+          });
+          break;
+        }
         default:
           break;
       }
@@ -144,10 +199,10 @@ export function ArtifactFrame({
     drawn.current = html;
     setScriptError(null);
     frameRef.current?.contentWindow?.postMessage(
-      { type: 'pyre:render', doc: artifactDocument(html) },
+      { type: 'pyre:render', doc: artifactDocument(html, canEdit) },
       window.location.origin
     );
-  }, [shellReady, html]);
+  }, [shellReady, html, canEdit]);
 
   useEffect(() => {
     if (!shellReady || refreshKey === 0) return;

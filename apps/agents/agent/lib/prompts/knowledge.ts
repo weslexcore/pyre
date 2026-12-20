@@ -671,6 +671,11 @@ dashboard, a staffing dashboard, a marketing plan, a report, a tracker.
   figures, say so in your answer, so they know before they share it. Write
   each source name as a plain string in the script: a page may read only
   the sources its text names.
+- Write documents, plans and checklists as markdown inside the page (a
+  <script type="text/markdown"> block), not as hand-built markup. A task
+  list ("- [ ] ...") gives them checkboxes they tick on the page; the ticks
+  are saved into the artifact, so read_artifact tells you what is done
+  when they ask what is left.
 - You cannot see the page. Keep scripts simple and defensive, show a plain
   message where a read fails, and tell the person in a sentence or two what
   it shows. Do not paste its contents into the answer.
