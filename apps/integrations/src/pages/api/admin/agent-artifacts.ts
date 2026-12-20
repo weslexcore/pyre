@@ -5,7 +5,9 @@
 // (lib/pyre-agent/artifacts artifactRole), and an artifact they may not open
 // reads as not there.
 //
-//   GET                → { mine, shared } the kept ones, theirs and shared with them
+//   GET                → { mine, unsaved, archived, shared }: the ones they kept,
+//                        the ones not kept yet (with when each expires), the
+//                        ones they archived, and the ones shared with them
 //   GET ?id=…          → { artifact } with its page
 //   POST { action: 'read', id, source, input? }
 //                      → { data } | 4xx { error }: one read for the artifact's
@@ -16,6 +18,7 @@
 //   POST { action: 'rename', id, title }              → { artifact }  (owner)
 //   POST { action: 'share' | 'unshare', id, email }   → { artifact }  (owner)
 //   POST { action: 'share_staff', id, on }            → { artifact }  (owner)
+//   POST { action: 'archive', id, on }                → { artifact }  (owner)
 //   POST { action: 'delete', id }                     → { ok }        (owner)
 //
 // Sharing keeps the artifact: a shared one is in its owner's library.
@@ -47,7 +50,7 @@ import { getPeopleNames } from '@/lib/sops/people';
 export const prerender = false;
 
 const NOT_FOUND = 'Artifact not found';
-const OWNER_ACTIONS = ['save', 'rename', 'share', 'unshare', 'share_staff', 'delete'];
+const OWNER_ACTIONS = ['save', 'rename', 'share', 'unshare', 'share_staff', 'archive', 'delete'];
 
 export const GET: APIRoute = async ({ cookies, url }) => {
   const gate = await requirePage(cookies, PYRE_AGENT_HREF);
@@ -69,10 +72,12 @@ export const GET: APIRoute = async ({ cookies, url }) => {
     return json({ artifact: artifactView(found.row, found.role, names, sharedWith) });
   }
 
-  const { mine, shared } = await listArtifacts(db, email);
+  const { mine, unsaved, archived, shared } = await listArtifacts(db, email);
   const names = await getPeopleNames([...new Set(shared.map((row) => row.owner_email))]);
   return json({
     mine: mine.map((row) => artifactSummary(row, 'owner', names)),
+    unsaved: unsaved.map((row) => artifactSummary(row, 'owner', names)),
+    archived: archived.map((row) => artifactSummary(row, 'owner', names)),
     shared: shared.map((row) => artifactSummary(row, 'viewer', names)),
   });
 };
@@ -149,6 +154,16 @@ export const POST: APIRoute = async ({ cookies, request }) => {
         const result = await updateArtifact(db, email, id, { title: body.title });
         if (!result.ok) return json({ error: result.error }, result.status);
         return respond(result.row);
+      }
+      case 'archive': {
+        const { data, error } = await db
+          .from(ARTIFACTS)
+          .update({ archived_at: body.on === false ? null : new Date().toISOString() })
+          .eq('id', id)
+          .select('*')
+          .single();
+        if (error || !data) return dbError(error ?? { message: 'not updated' });
+        return respond(data as PyreAgentArtifactRow);
       }
       case 'share_staff':
         return respond(await keep({ shared_with_staff: body.on === true }));

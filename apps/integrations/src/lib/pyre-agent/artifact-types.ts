@@ -36,6 +36,10 @@ export interface ArtifactSummary {
   version: number;
   /** Kept in the library; false while it lives only in its conversation. */
   saved: boolean;
+  /** Put away by its owner: out of the lists, but kept, and restorable. */
+  archived: boolean;
+  /** When it goes with its conversation; null once it is kept or archived. */
+  expiresAt: string | null;
   role: ArtifactRole;
   /** Whose it is, as a name. */
   ownerName: string;
@@ -52,6 +56,19 @@ export interface ArtifactSummary {
 /** The same with the page, for drawing it. */
 export interface ArtifactView extends ArtifactSummary {
   html: string;
+}
+
+/** When an artifact nobody kept is let go: so many days after its last change. */
+export function artifactExpiry(updatedAt: string): string {
+  return new Date(Date.parse(updatedAt) + ARTIFACT_UNSAVED_DAYS * 86_400_000).toISOString();
+}
+
+/** "Expires in 12 days", for an artifact that has not been kept. */
+export function expiryLabel(expiresAt: string, now = Date.now()): string {
+  const days = Math.ceil((Date.parse(expiresAt) - now) / 86_400_000);
+  if (days <= 0) return 'Expires today';
+  if (days === 1) return 'Expires tomorrow';
+  return `Expires in ${days} days`;
 }
 
 export function artifactHref(id: string): string {

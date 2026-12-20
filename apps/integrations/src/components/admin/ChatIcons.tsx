@@ -496,6 +496,26 @@ export function HistoryIcon({ className = 'h-4 w-4' }: IconProps) {
   );
 }
 
+/** A storage box: put it away without deleting it. */
+export function ArchiveIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <rect x="2" y="3" width="12" height="3" rx="1" />
+      <path d="M3 6v6.5a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V6M6.5 9h3" />
+    </svg>
+  );
+}
+
+/** The box with an arrow coming up out of it: bring it back. */
+export function RestoreIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <path d="M3 8v4.5a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V8" />
+      <path d="M8 10.5V2.5M5 5.5l3-3 3 3" />
+    </svg>
+  );
+}
+
 /** A bookmark: keep this. */
 export function BookmarkIcon({ className = 'h-4 w-4' }: IconProps) {
   return (

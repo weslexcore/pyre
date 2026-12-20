@@ -339,6 +339,57 @@ test.describe('artifacts', () => {
     await expect(page.getByRole('heading', { name: `Renamed ${marker}` })).toBeVisible();
   });
 
+  test('one not kept yet is on the artifacts page with its expiry, to keep, archive or delete', async ({
+    page,
+    request,
+    marker,
+  }) => {
+    const make = async (name: string) => {
+      const made = await pyreOp(request, SCHEDULER.email, 'artifact_create', {
+        title: `${name} ${marker}`,
+        kind: 'page',
+        html: '<p>x</p>',
+      });
+      expect(made.status, JSON.stringify(made.body)).toBe(200);
+    };
+    await make('Keep me');
+    await make('Archive me');
+    await make('Delete me');
+
+    await open(page, '/admin/ask/artifacts');
+    const section = (name: string) => page.getByRole('region', { name });
+    const row = (scope: ReturnType<typeof section>, name: string) =>
+      scope.getByRole('listitem').filter({ hasText: `${name} ${marker}` });
+    const unsaved = section('Not kept yet');
+    for (const name of ['Keep me', 'Archive me', 'Delete me']) {
+      await expect(row(unsaved, name).getByTestId('artifact-expiry')).toHaveText(
+        /Expires in 30 days/
+      );
+    }
+
+    // Keep: it moves to the kept ones and no longer expires.
+    await row(unsaved, 'Keep me').getByRole('button', { name: 'Keep' }).click();
+    await expect(row(section('Yours'), 'Keep me')).toBeVisible();
+    await expect(row(section('Yours'), 'Keep me').getByTestId('artifact-expiry')).toHaveCount(0);
+    await expect(row(unsaved, 'Keep me')).toHaveCount(0);
+
+    // Archive: put away, without an expiry, and it comes back.
+    await row(unsaved, 'Archive me').getByRole('button', { name: 'Archive' }).click();
+    const archived = section('Archived');
+    await expect(row(archived, 'Archive me')).toBeVisible();
+    await expect(row(archived, 'Archive me').getByTestId('artifact-expiry')).toHaveCount(0);
+    await row(archived, 'Archive me').getByRole('button', { name: 'Restore' }).click();
+    await expect(row(unsaved, 'Archive me')).toBeVisible();
+
+    // Delete: gone.
+    page.once('dialog', (dialog) => void dialog.accept());
+    await row(unsaved, 'Delete me').getByRole('button', { name: 'Delete' }).click();
+    await expect(row(unsaved, 'Delete me')).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByText(`Delete me ${marker}`)).toHaveCount(0);
+    await expect(row(section('Yours'), 'Keep me')).toBeVisible();
+  });
+
   test('every floor source answers for someone who holds its page', async ({ request }) => {
     for (const source of ['shifts', 'staff', 'shift_notes', 'water_log', 'incidents', 'sops']) {
       const { status, body } = await pyreOp(request, ADMIN.email, 'artifact_data', {

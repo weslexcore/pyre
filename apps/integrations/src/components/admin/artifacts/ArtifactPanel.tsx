@@ -9,6 +9,7 @@ import {
   ARTIFACT_MAX_TITLE,
   type ArtifactSummary,
   type ArtifactView,
+  expiryLabel,
 } from '@/lib/pyre-agent/artifact-types';
 import { RefreshIcon } from '../ChatIcons';
 import { artifactButtonClass, KeepButton, ShareArtifact } from './ArtifactControls';
@@ -142,7 +143,14 @@ export function ArtifactPanel({ state, titleId, end, large }: Props) {
             <span className="text-white/40">
               {artifact.role === 'viewer' ? ` · by ${artifact.ownerName}` : ''} · updated{' '}
               {timeAgo(artifact.updatedAt)}
+              {artifact.archived ? ' · archived' : ''}
             </span>
+            {artifact.role === 'owner' && artifact.expiresAt && (
+              <span className="text-[var(--pyre-gold)]/80">
+                {' '}
+                · not kept, {expiryLabel(artifact.expiresAt).toLowerCase()}
+              </span>
+            )}
           </p>
           <ArtifactTitle artifact={artifact} titleId={titleId} large={large} onChange={patch} />
         </div>

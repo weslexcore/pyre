@@ -22,6 +22,7 @@ import {
   type ArtifactRole,
   type ArtifactSummary,
   type ArtifactView,
+  artifactExpiry,
   isArtifactKind,
 } from './artifact-types';
 
@@ -37,6 +38,8 @@ export interface PyreAgentArtifactRow {
   version: number;
   session_id: string | null;
   saved_at: string | null;
+  /** Put away by its owner: out of the lists, but kept. */
+  archived_at: string | null;
   shared_with_staff: boolean;
   created_at: string;
   updated_at: string;
@@ -44,7 +47,7 @@ export interface PyreAgentArtifactRow {
 
 /** Every column but the page, for lists. */
 const SUMMARY_COLUMNS =
-  'id, owner_email, title, kind, version, session_id, saved_at, shared_with_staff, created_at, updated_at';
+  'id, owner_email, title, kind, version, session_id, saved_at, archived_at, shared_with_staff, created_at, updated_at';
 
 /** The most edits one update may carry. */
 const MAX_EDITS = 40;
@@ -155,6 +158,7 @@ export async function createArtifact(
     .delete()
     .eq('owner_email', by.email)
     .is('saved_at', null)
+    .is('archived_at', null)
     .lt('updated_at', cutoff);
 
   const { data, error } = await db
@@ -302,6 +306,9 @@ export function artifactSummary(
     kind: row.kind,
     version: row.version,
     saved: row.saved_at !== null,
+    archived: row.archived_at !== null,
+    expiresAt:
+      row.saved_at === null && row.archived_at === null ? artifactExpiry(row.updated_at) : null,
     role,
     ownerName: names[row.owner_email] || 'A colleague',
     sharedWithStaff: row.shared_with_staff,
@@ -337,19 +344,25 @@ export async function loadArtifact(
 type SummaryRow = Omit<PyreAgentArtifactRow, 'html'>;
 
 /**
- * A person's library: the ones they kept, and the kept ones shared with them
- * (by name, or with all staff). Newest change first.
+ * A person's library: the ones they kept; the ones they have not kept yet,
+ * which go with their conversation when their time is up; the ones they
+ * archived; and the kept ones shared with them (by name, or with all staff).
+ * Newest change first.
  */
 export async function listArtifacts(
   db: SupabaseClient,
   email: string
-): Promise<{ mine: SummaryRow[]; shared: SummaryRow[] }> {
+): Promise<{
+  mine: SummaryRow[];
+  unsaved: SummaryRow[];
+  archived: SummaryRow[];
+  shared: SummaryRow[];
+}> {
   const [mineRes, sharesRes, staffRes] = await Promise.all([
     db
       .from(ARTIFACTS)
       .select(SUMMARY_COLUMNS)
       .eq('owner_email', email)
-      .not('saved_at', 'is', null)
       .order('updated_at', { ascending: false })
       .limit(LIST_LIMIT),
     db.from(ARTIFACT_SHARES).select('artifact_id').eq('shared_with_email', email).limit(LIST_LIMIT),
@@ -359,10 +372,19 @@ export async function listArtifacts(
       .eq('shared_with_staff', true)
       .neq('owner_email', email)
       .not('saved_at', 'is', null)
+      .is('archived_at', null)
       .order('updated_at', { ascending: false })
       .limit(LIST_LIMIT),
   ]);
-  const mine = (mineRes.data ?? []) as unknown as SummaryRow[];
+  const own = (mineRes.data ?? []) as unknown as SummaryRow[];
+  const now = new Date().toISOString();
+  const archived = own.filter((row) => row.archived_at !== null);
+  const mine = own.filter((row) => row.archived_at === null && row.saved_at !== null);
+  // Past its time and not swept yet: as good as gone.
+  const unsaved = own.filter(
+    (row) =>
+      row.archived_at === null && row.saved_at === null && artifactExpiry(row.updated_at) > now
+  );
   const shared = (staffRes.data ?? []) as unknown as SummaryRow[];
   const ids = ((sharesRes.data ?? []) as { artifact_id: string }[])
     .map((share) => share.artifact_id)
@@ -373,11 +395,12 @@ export async function listArtifacts(
       .select(SUMMARY_COLUMNS)
       .in('id', ids)
       .neq('owner_email', email)
-      .not('saved_at', 'is', null);
+      .not('saved_at', 'is', null)
+      .is('archived_at', null);
     shared.push(...((data ?? []) as unknown as SummaryRow[]));
     shared.sort((a, b) => b.updated_at.localeCompare(a.updated_at));
   }
-  return { mine, shared };
+  return { mine, unsaved, archived, shared };
 }
 
 /** The agent's list: what this person owns (kept, or made in this conversation). */

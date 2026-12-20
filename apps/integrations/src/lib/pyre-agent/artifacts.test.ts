@@ -8,7 +8,14 @@ import {
   artifactLinkTarget,
   parseArtifactMessage,
 } from './artifact-frame';
-import { artifactChanges, artifactIdOf, artifactIdsOf, artifactsByTurn } from './artifact-types';
+import {
+  artifactChanges,
+  artifactExpiry,
+  artifactIdOf,
+  artifactIdsOf,
+  artifactsByTurn,
+  expiryLabel,
+} from './artifact-types';
 import { applyArtifactEdits } from './artifacts';
 
 const ID = '3f2b8a54-9c1d-4e7a-8b6f-0a1b2c3d4e5f';
@@ -47,6 +54,20 @@ describe('applyArtifactEdits', () => {
   it('treats the replacement literally', () => {
     const result = applyArtifactEdits('cost: X', [{ find: 'X', replace: "$& $1 $'" }]);
     expect(result).toEqual({ ok: true, html: "cost: $& $1 $'" });
+  });
+});
+
+describe('an artifact nobody kept', () => {
+  it('expires thirty days after its last change', () => {
+    expect(artifactExpiry('2026-12-01T10:00:00.000Z')).toBe('2026-12-31T10:00:00.000Z');
+  });
+
+  it('says how long it has, in days', () => {
+    const now = Date.parse('2026-12-20T12:00:00Z');
+    expect(expiryLabel('2026-12-31T10:00:00Z', now)).toBe('Expires in 11 days');
+    expect(expiryLabel('2026-12-21T10:00:00Z', now)).toBe('Expires tomorrow');
+    expect(expiryLabel('2026-12-20T18:00:00Z', now)).toBe('Expires today');
+    expect(expiryLabel('2026-12-19T18:00:00Z', now)).toBe('Expires today');
   });
 });
 

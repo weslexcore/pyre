@@ -3,11 +3,7 @@
 // the person is on (ArtifactPeek); Full page goes to its own address. Until
 // its owner keeps it, an artifact lives only in this conversation.
 
-import {
-  ARTIFACT_KIND_LABELS,
-  ARTIFACT_UNSAVED_DAYS,
-  artifactHref,
-} from '@/lib/pyre-agent/artifact-types';
+import { ARTIFACT_KIND_LABELS, artifactHref, expiryLabel } from '@/lib/pyre-agent/artifact-types';
 import { ExpandIcon, SidebarIcon } from '../ChatIcons';
 import { artifactButtonClass, KeepButton, ShareArtifact } from './ArtifactControls';
 import { ArtifactFrame } from './ArtifactFrame';
@@ -72,10 +68,10 @@ function ArtifactCard({ id }: { id: string }) {
       <div className="border-t border-white/10 p-1.5">
         <ArtifactFrame artifactId={artifact.id} title={artifact.title} html={artifact.html} />
       </div>
-      {artifact.role === 'owner' && !artifact.saved && (
+      {artifact.role === 'owner' && artifact.expiresAt && (
         <p className="border-t border-white/10 px-3 py-1.5 text-[11px] text-white/40">
-          Not kept: it stays with this conversation for {ARTIFACT_UNSAVED_DAYS} days. Keep it to
-          come back to it and share it.
+          Not kept: {expiryLabel(artifact.expiresAt).toLowerCase()}. Keep it to come back to it and
+          share it.
         </p>
       )}
     </article>
