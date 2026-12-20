@@ -72,7 +72,8 @@ function PeekPanel({ id, onClose }: { id: string; onClose: () => void }) {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
+      // Escape in a field (renaming it) gives up the edit, not the panel.
+      if (event.key === 'Escape' && !(event.target instanceof HTMLInputElement)) onClose();
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);

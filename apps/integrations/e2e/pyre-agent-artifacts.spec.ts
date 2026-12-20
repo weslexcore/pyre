@@ -307,6 +307,38 @@ test.describe('artifacts', () => {
     await expect(pageOf(page.getByRole('main')).getByText('v two')).toBeVisible({ timeout: 8_000 });
   });
 
+  test('its owner renames it by clicking its name on the page', async ({
+    page,
+    request,
+    marker,
+  }) => {
+    const title = `Name ${marker}`;
+    const made = await pyreOp(request, SCHEDULER.email, 'artifact_create', {
+      title,
+      kind: 'document',
+      html: '<p>named</p>',
+      save: true,
+    });
+    const id = (made.body.artifact as { id: string }).id;
+    await open(page, `/admin/ask/artifacts/${id}`);
+    const heading = page.getByRole('heading', { name: title });
+    await expect(heading).toBeVisible();
+    // Escape puts it back.
+    await heading.getByRole('button', { name: title }).click();
+    const field = page.getByRole('textbox', { name: 'Artifact name' });
+    await expect(field).toHaveValue(title);
+    await field.fill('Thrown away');
+    await field.press('Escape');
+    await expect(heading.getByRole('button', { name: title })).toBeVisible();
+    // Enter keeps it.
+    await heading.getByRole('button', { name: title }).click();
+    await field.fill(`Renamed ${marker}`);
+    await field.press('Enter');
+    await expect(page.getByRole('heading', { name: `Renamed ${marker}` })).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole('heading', { name: `Renamed ${marker}` })).toBeVisible();
+  });
+
   test('every floor source answers for someone who holds its page', async ({ request }) => {
     for (const source of ['shifts', 'staff', 'shift_notes', 'water_log', 'incidents', 'sops']) {
       const { status, body } = await pyreOp(request, ADMIN.email, 'artifact_data', {
