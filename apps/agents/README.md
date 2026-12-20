@@ -198,7 +198,7 @@ would hand the web to the scheduler and the suggester too.
   `lib/pyre-agent/artifacts.ts` and `POST /api/agent/pyre` (ops
   `artifact_create`, `artifact_update`, `artifact_get`, `artifacts`,
   `artifact_data`). The agents app, the integrations app and migration
-  `20261220172601_pyre_agent_artifacts.sql` go out together.
+  `20261220192357_pyre_agent_artifacts.sql` go out together.
 - **Who may ask** is the "Ask" checkbox on `/admin/users` (the
   `/admin/ask` page grant); the dashboard's ask route checks it on every
   request.
