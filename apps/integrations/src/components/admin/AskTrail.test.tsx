@@ -23,7 +23,7 @@ describe('AskTrail', () => {
   it('shows one line while working: the activity, not the steps', () => {
     const html = render({ live: true });
     expect(html).toContain('Reading the schedule…');
-    expect(html).toContain('pyre-agent-thinking');
+    expect(html).toContain('ask-spinner');
     expect(html).not.toContain('Let me check the roster.');
     expect(html).toContain('aria-expanded="false"');
   });
@@ -45,7 +45,7 @@ describe('AskTrail', () => {
     expect(html).toContain('Let me check the roster.');
     expect(html).toContain('Read the schedule');
     expect(html).not.toContain('2026-12-01');
-    expect(html).not.toContain('pyre-agent-thinking');
+    expect(html).not.toContain('ask-spinner');
   });
 
   it('is absent when a finished answer took no steps', () => {

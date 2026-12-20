@@ -1,5 +1,5 @@
 // The assistant's trail for one answer on /admin/ask, in three depths. At
-// rest it is one quiet line: a breathing flame and what it is doing while it
+// rest it is one quiet line: a geometric spinner and what it is doing while it
 // works, then how many steps it took. Clicking the line lists the steps in
 // plain words (the narration it wrote between lookups and every tool it
 // called); clicking a step shows the call's exact input and result. It fills
@@ -16,7 +16,6 @@ import {
   type TrailStep,
   type TrailToolStep,
 } from '@/lib/knowledge/trail';
-import { FlameIcon } from './ChatIcons';
 
 interface Props {
   steps: TrailStep[];
@@ -61,6 +60,32 @@ function stepNote(step: TrailToolStep): string | null {
   if (step.status === 'failed') return 'did not work';
   const note = summarizeToolResult(step);
   return note === 'done' || note === 'no output' ? null : note;
+}
+
+/** Two squares, one inside the other, turning against each other (styles/admin.css). */
+function WorkingSpinner() {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinejoin="round"
+      className="ask-spinner h-4 w-4 shrink-0 text-sky-400"
+    >
+      <rect className="ask-spinner-outer" x="4.5" y="4.5" width="15" height="15" />
+      <rect
+        className="ask-spinner-inner"
+        x="8.5"
+        y="8.5"
+        width="7"
+        height="7"
+        fill="currentColor"
+        fillOpacity="0.3"
+      />
+    </svg>
+  );
 }
 
 function Chevron({ open }: { open: boolean }) {
@@ -109,11 +134,7 @@ export function AskTrail({ steps, live, writing = false, open, onToggle }: Props
         aria-expanded={hasSteps ? open : undefined}
         title={hasSteps ? (open ? 'Hide the steps' : 'Show the steps') : undefined}
       >
-        {live && (
-          <span className="pyre-agent-thinking flex shrink-0 text-sky-400">
-            <FlameIcon className="h-4 w-4" />
-          </span>
-        )}
+        {live && <WorkingSpinner />}
         {/* Keyed on the label while live, so each new activity fades in over the last. */}
         <span key={live ? headline : 'done'} className={`min-w-0 truncate ${easeIn}`}>
           {headline}
