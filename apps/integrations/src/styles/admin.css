@@ -454,48 +454,31 @@ body:has([data-dock-lift="always"]) .pyre-agent-launcher {
   }
 }
 
-/* The spinner beside that line: two nested squares turn against each other in
- * quarter turns, pausing at each, while the inner one swells and shrinks. A
- * quarter turn of a square ends where it began, so the loop has no seam.
- * Under a reduced-motion preference it holds still as a square and diamond. */
-.ask-spinner rect {
-  transform-box: fill-box;
-  transform-origin: center;
-}
-
-.ask-spinner-inner {
-  transform: rotate(45deg);
+/* The spinner beside that line: a streak runs round a three-looped knot (its
+ * path is 100 long, so one lap is an offset of 100) while the knot slowly
+ * turns. Under a reduced-motion preference both hold still. */
+.ask-spinner-streak {
+  stroke-dasharray: 32 68;
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .ask-spinner-outer {
-    animation: ask-spinner-outer 1.6s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+  .ask-spinner {
+    animation: ask-spinner-turn 9s linear infinite;
   }
-  .ask-spinner-inner {
-    animation: ask-spinner-inner 1.6s cubic-bezier(0.65, 0, 0.35, 1) infinite;
-  }
-}
-
-@keyframes ask-spinner-outer {
-  from {
-    transform: rotate(0deg);
-  }
-  85%,
-  to {
-    transform: rotate(90deg);
+  .ask-spinner-streak {
+    animation: ask-spinner-streak 1.8s linear infinite;
   }
 }
 
-@keyframes ask-spinner-inner {
-  from {
-    transform: rotate(45deg) scale(1);
-  }
-  42% {
-    transform: rotate(0deg) scale(0.6);
-  }
-  85%,
+@keyframes ask-spinner-turn {
   to {
-    transform: rotate(-45deg) scale(1);
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes ask-spinner-streak {
+  to {
+    stroke-dashoffset: -100;
   }
 }
 
