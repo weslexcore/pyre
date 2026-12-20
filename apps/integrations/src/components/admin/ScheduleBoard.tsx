@@ -71,8 +71,8 @@ import { IconTip } from '@/components/admin/IconTip';
 import { buttonClass, iconButtonClass } from '@/components/admin/ui';
 import { clearBackup, readBackup, writeBackup } from '@/lib/client/autosave';
 import { invalidateJson, useCachedJson } from '@/lib/client/cachedJson';
-import { MARK_PARAM } from '@/lib/client/markText';
 import { listParam, matchPeople } from '@/lib/client/linkFilters';
+import { MARK_PARAM } from '@/lib/client/markText';
 import { tempId } from '@/lib/client/optimistic';
 import type {
   HoursChangeRequestRow,
@@ -394,9 +394,9 @@ function readLink() {
     month: null as string | null,
     past: false,
     shift: null as string | null,
-  };
     people: [] as string[],
     mine: false,
+  };
   if (typeof window === 'undefined') return none;
   const params = new URLSearchParams(window.location.search);
   const view = params.get('view');
@@ -408,10 +408,10 @@ function readLink() {
     month: month && /^\d{4}-\d{2}$/.test(month) ? `${month}-01` : null,
     past: params.get('past') === '1',
     shift: params.get('shift'),
-  };
     // Filters a link asks for: whose shifts to show (names, manage side), or only the viewer's.
     people: listParam(params, 'people'),
     mine: params.get('mine') === '1',
+  };
 }
 
 async function api(
@@ -637,7 +637,6 @@ export function ScheduleBoard() {
     reload,
     setData,
   } = useCachedJson<BoardData>(boardUrl);
-  const error = actionError ?? loadError;
   // A link that names people (?people=Sam,Casey) sets that filter once the
   // roster is here, for whoever has it; ?mine=1 turns My shifts on for this
   // visit without changing the saved preference.
@@ -657,6 +656,7 @@ export function ScheduleBoard() {
   useEffect(() => {
     if (initialLink.mine) setMineOnly(true);
   }, [initialLink.mine]);
+  const error = actionError ?? loadError;
   // The sync and draft flows below refetch by name; they mean a forced read.
   const load = reload;
 

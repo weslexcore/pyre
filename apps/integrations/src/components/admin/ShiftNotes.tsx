@@ -489,21 +489,20 @@ export function ShiftNotes() {
   // Arriving from the global search: ?q= seeds the filter and #note-<id>
   // names the note to scroll to once the log has rendered.
   const landOnRef = useRef<string | null>(null);
-  useEffect(() => {
   /** People a link named for the Person filter, until the log says who they are. */
   const linkedAuthors = useRef<string[]>([]);
+  useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const q = params.get('q')?.trim();
     if (q) setQuery(q);
     const hash = window.location.hash;
     if (hash.startsWith('#note-')) landOnRef.current = hash.slice(1);
-  }, []);
     // A link can also set the filters: ?status=open,todo and ?author=Sam,Casey
     // (names; who they are is worked out once the log says who has written).
     const statuses = listParam(params, 'status').filter(isShiftNoteStatus);
     if (statuses.length > 0) setStatusFilter(new Set(statuses));
     linkedAuthors.current = listParam(params, 'author');
-
+  }, []);
   useEffect(() => {
     if (linkedAuthors.current.length === 0 || allAuthors.length === 0) return;
     const found = matchPeople(
@@ -517,6 +516,7 @@ export function ShiftNotes() {
     linkedAuthors.current = [];
     if (found.length > 0) setPersonFilter(new Set(found));
   }, [allAuthors, names]);
+
   // What is loaded, as one value, for folding a page into it (the pieces
   // live in their own state because the mutations touch them one at a time).
   const sliceRef = useRef<Slice>(EMPTY_SLICE);
