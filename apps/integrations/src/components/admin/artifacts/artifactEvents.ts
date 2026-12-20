@@ -28,6 +28,29 @@ export function artifactIdOfHref(href: string, origin: string): string | null {
   return match ? match[1].toLowerCase() : null;
 }
 
+/**
+ * The full Pyre Agent page, when it is wide enough, shows an artifact as a
+ * column beside its chat (ArtifactBeside) instead of the panel over the page,
+ * so the person can keep talking while they look at it. It claims that here;
+ * ArtifactPeek asks before it opens its own panel.
+ */
+const SPLIT_MEDIA = '(min-width: 1024px)';
+let split: ((id: string) => void) | null = null;
+
+export function claimArtifactSplit(open: (id: string) => void): () => void {
+  split = open;
+  return () => {
+    if (split === open) split = null;
+  };
+}
+
+/** Open it beside the chat when the page has claimed that and there is room; false otherwise. */
+export function openInSplit(id: string): boolean {
+  if (!split || !window.matchMedia(SPLIT_MEDIA).matches) return false;
+  split(id);
+  return true;
+}
+
 export function openArtifactBeside(id: string): void {
   window.dispatchEvent(new CustomEvent<string>(OPEN_ARTIFACT_EVENT, { detail: id }));
 }

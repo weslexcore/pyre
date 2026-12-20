@@ -121,7 +121,9 @@ import { AgentActions } from './AgentActions';
 import { AgentSuggestions, type ConversationSuggestions, NO_SUGGESTIONS } from './AgentSuggestions';
 import { AskHistory } from './AskHistory';
 import { AskTrail, liveActivityLabel } from './AskTrail';
+import { ArtifactBeside } from './artifacts/ArtifactBeside';
 import { AgentArtifacts } from './artifacts/ArtifactCard';
+import { claimArtifactSplit } from './artifacts/artifactEvents';
 import { useArtifactChanges } from './artifacts/useArtifact';
 import { AttachButton, PendingFiles, SentFiles, type ShownFile, useChatFiles } from './ChatFiles';
 import {
@@ -2396,6 +2398,9 @@ export function SopAsk({
   // Each proposal and suggestion sits under the answer whose trail made it.
   const actionsByTurn = placeByTurn(turns, actions, proposalIdsOf);
   const artifactIdsByTurn = artifactsByTurn(turns);
+  // On the full page an opened artifact sits beside the chat (from lg up).
+  const [besideId, setBesideId] = useState<string | null>(null);
+  useEffect(() => (docked ? undefined : claimArtifactSplit(setBesideId)), [docked]);
   // A change the agent just made reaches the artifact wherever it is open.
   useArtifactChanges(turns);
   const waitingAbout = about?.suggestionIds ?? [];
@@ -3178,6 +3183,9 @@ export function SopAsk({
         </form>
       </section>
 
+      {!docked && besideId && (
+        <ArtifactBeside key={besideId} id={besideId} onClose={() => setBesideId(null)} />
+      )}
       <QuoteButton containerRef={scrollRef} onQuote={addQuote} />
       {peekSlug && (
         <SopPeekModal slug={peekSlug} marks={peekMarks} onClose={() => setPeekSlug(null)} />

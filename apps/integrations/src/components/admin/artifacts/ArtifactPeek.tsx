@@ -4,14 +4,21 @@
 // message) opens it in a panel over the side of the current page instead of
 // leaving it, and so does the chat card's Open button. A modified click (new
 // tab), a link marked for the full page, and the artifact's own page are
-// left alone. Full page in the panel goes to its address.
+// left alone. Full page in the panel goes to its address. On the full Pyre
+// Agent page with room to spare, it opens beside the chat instead
+// (ArtifactBeside).
 
 import { useEffect, useId, useState } from 'react';
 import { artifactHref } from '@/lib/pyre-agent/artifact-types';
 import { CloseIcon, ExpandIcon } from '../ChatIcons';
 import { artifactButtonClass } from './ArtifactControls';
 import { ArtifactPanel } from './ArtifactPanel';
-import { artifactIdOfHref, FULL_PAGE_ATTR, OPEN_ARTIFACT_EVENT } from './artifactEvents';
+import {
+  artifactIdOfHref,
+  FULL_PAGE_ATTR,
+  OPEN_ARTIFACT_EVENT,
+  openInSplit,
+} from './artifactEvents';
 import { useArtifact } from './useArtifact';
 
 export function ArtifactPeek() {
@@ -45,11 +52,11 @@ export function ArtifactPeek() {
         return;
       }
       event.preventDefault();
-      setId(target);
+      if (!openInSplit(target)) setId(target);
     };
     const onOpen = (event: Event) => {
       const target = (event as CustomEvent<unknown>).detail;
-      if (typeof target === 'string') setId(target);
+      if (typeof target === 'string' && !openInSplit(target)) setId(target);
     };
     // Going to another page (Full page, a link inside it) closes the panel.
     const onNavigate = () => setId(null);

@@ -166,7 +166,7 @@ test.describe('artifacts', () => {
     await viewer.context().close();
   });
 
-  test('Open on the card puts it beside the page, from the chat and from the dock', async ({
+  test('Open on the card puts it beside the chat or the page, from the chat and from the dock', async ({
     page,
     marker,
   }) => {
@@ -182,15 +182,30 @@ test.describe('artifacts', () => {
         ],
         answer,
       },
+      { calls: [], answer: `Still talking ${marker}.` },
     ]);
     await openChat(page);
     await ask(page, `Build a page ${marker}`, answer);
     await cardOf(page, title).getByRole('button', { name: 'Open' }).click();
     const peek = page.getByRole('dialog', { name: title });
-    await expect(peek).toBeVisible();
-    await expect(pageOf(peek).getByText('beside the page')).toBeVisible();
-    await peek.getByRole('button', { name: 'Close' }).click();
-    await expect(peek).toBeHidden();
+    if ((page.viewportSize()?.width ?? 0) >= 1024) {
+      // The full chat page has room: it opens as a column beside the chat,
+      // and the conversation goes on while it is open.
+      const beside = page.getByTestId('artifact-beside');
+      await expect(beside).toBeVisible();
+      await expect(beside.getByRole('heading', { name: title })).toBeVisible();
+      await expect(pageOf(beside).getByText('beside the page')).toBeVisible();
+      await expect(peek).toHaveCount(0);
+      await ask(page, `Anything else ${marker}`, `Still talking ${marker}.`);      await expect(pageOf(beside).getByText('beside the page')).toBeVisible();
+      await beside.getByRole('button', { name: 'Close artifact' }).click();
+      await expect(beside).toHaveCount(0);
+    } else {
+      // A phone has no room beside the chat: the panel opens over it.
+      await expect(peek).toBeVisible();
+      await expect(pageOf(peek).getByText('beside the page')).toBeVisible();
+      await peek.getByRole('button', { name: 'Close' }).click();
+      await expect(peek).toBeHidden();
+    }
 
     // The same conversation in the dock, on another page.
     await open(page, '/admin/schedule');
