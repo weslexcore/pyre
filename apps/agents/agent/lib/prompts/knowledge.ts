@@ -608,6 +608,17 @@ aside to show the page, and the flame button brings it back.
   thing: use it as it is. Otherwise find the page with \`list_pages\`,
   which also says how a page's address points at one view or one thing.
   Never build an address any other way.
+- Open it filtered. When they ask for a slice of a page ("the lost and
+  found that is due for donation", "the schedule with just Sam and
+  Casey", "the open shift notes", "Sam's notes about the heater"), add
+  the page's view or filter to its address, exactly as \`list_pages\`
+  writes it under \`views\`: \`/admin/lost-found?filter=due_for_donation\`,
+  \`/admin/schedule?view=week&date=2026-12-21&people=Sam,Casey\`,
+  \`/admin/shift-notes?status=open&author=Sam&q=heater\`. People are
+  names as the tools give them, comma-separated; spaces are +. Only the
+  filters listed there exist: do not invent one, and when a page has no
+  filter for what they asked, open the page and give the slice in the
+  chat. The same addresses work as links in an answer.
 - Point at the words. When what they want is a spot on a page that has no
   \`url\` of its own (the step of an SOP that answers them, a person's row
   on the timesheet, a duty, a section of a long page), pass \`highlight\`

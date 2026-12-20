@@ -18,6 +18,7 @@ import {
   BOARDS_HREF,
   canOpenPath,
   hasScheduleManage,
+  NOTIFICATIONS_HREF,
   type PageAccess,
   SHIFT_NOTES_HREF,
   searchablePages,
@@ -40,13 +41,14 @@ export interface AgentPage {
 }
 
 const SCHEDULE_HREF = '/admin/schedule';
+const LOST_FOUND_HREF = '/admin/lost-found';
 
 /** The schedule board's deep links (ScheduleBoard readLink). */
 function scheduleViews(access: PageAccess): string {
   const everyone =
-    '?view=week&date=YYYY-MM-DD opens the week holding that date, and &shift=<shiftId> after it scrolls to that shift and rings it; ?view=month&month=YYYY-MM a month; ?view=set the schedule that is set in stone (where it opens by default).';
+    '?view=week&date=YYYY-MM-DD opens the week holding that date, and &shift=<shiftId> after it scrolls to that shift and rings it; ?view=month&month=YYYY-MM a month; ?view=set the schedule that is set in stone (where it opens by default). On any of those, &mine=1 shows only their own shifts.';
   return hasScheduleManage(access)
-    ? `${everyone} For this person, who manages the schedule: ?view=uncovered lists every upcoming shift still short of people; ?view=requests the shifts with an outstanding request; ?view=draft the upcoming weeks still to draft.`
+    ? `${everyone} For this person, who manages the schedule: &people=<names, comma-separated> on the week, month or set view shows only those people's shifts (first names or full names, e.g. &people=Sam,Casey+Lee); ?view=uncovered lists every upcoming shift still short of people; ?view=requests the shifts with an outstanding request; ?view=draft the upcoming weeks still to draft.`
     : everyone;
 }
 
@@ -57,7 +59,7 @@ function viewsOf(access: PageAccess, href: string): string | undefined {
     return '/admin/sops/<slug> is one document and /admin/sops/<slug>#<section anchor> one section of it (the slugs and anchors read_sop and list_sops return).';
   }
   if (href === SHIFT_NOTES_HREF) {
-    return '#note-<noteId> scrolls to one note; ?q=<words> shows only the notes with those words.';
+    return '#note-<noteId> scrolls to one note (the url get_shift_notes gives each note). Filters, which combine: ?q=<words> only the notes with those words; ?status=open|todo|resolved (comma-separated for several); ?author=<names, comma-separated> only notes those people wrote.';
   }
   if (href === INVENTORY_HREF) {
     return '?item=<itemId> opens one item; ?filter=reorder shows what is low, ?filter=due what is due for a count.';
@@ -67,7 +69,13 @@ function viewsOf(access: PageAccess, href: string): string | undefined {
     return '/admin/boards/<board slug> is one board, and /admin/boards/<board slug>#card-<cardId> opens one task on it.';
   }
   if (href === ALL_GOALS_HREF) return '#goal-<goalId> opens one goal.';
-  if (href === '/admin/incidents') return '/admin/incidents/<incidentId> is one report.';
+  if (href === '/admin/incidents') {
+    return '/admin/incidents/<incidentId> is one report. Filters on the list, which combine: ?status=open (anything not closed) or one status; ?severity=<severity>; ?category=<category>; ?range=30d|90d|1y|all; ?q=<words>.';
+  }
+  if (href === LOST_FOUND_HREF) {
+    return '/admin/lost-found/<itemId> is one item. Tabs on the list: ?filter=on_hand (in the bin, the default), ?filter=due_for_donation, ?filter=claims, ?filter=closed (picked up or donated), ?filter=all; &q=<words> searches within the tab.';
+  }
+  if (href === NOTIFICATIONS_HREF) return '?unread=1 shows only what is unread.';
   return undefined;
 }
 
@@ -85,7 +93,7 @@ export function pagesForAgent(access: PageAccess): { pages: AgentPage[]; note: s
   });
   return {
     pages,
-    note: `These are the pages this person holds. Pass one of these urls, or a dashboard url another tool returned, to open_page. Any of them can also point at words on the page: add ${MARK_PARAM}=<a few words exactly as the page shows them> to the address (or pass highlight to open_page) and the page scrolls to them and highlights them.`,
+    note: `These are the pages this person holds. Pass one of these urls, or a dashboard url another tool returned, to open_page. Where a page lists views, a link can open it with that view or filter already applied: add them to its url as written there. Any of them can also point at words on the page: add ${MARK_PARAM}=<a few words exactly as the page shows them> to the address (or pass highlight to open_page) and the page scrolls to them and highlights them.`,
   };
 }
 

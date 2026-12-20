@@ -15,7 +15,7 @@
 // report page invalidates this prefix after any change, so a status flip
 // there can't leave a stale row here.
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { formButtonClass } from '@/components/admin/ui';
 import { useCachedJson } from '@/lib/client/cachedJson';
 import type { IncidentRow } from '@/lib/db';
@@ -63,6 +63,27 @@ export function IncidentsIndex() {
   const [categoryFilter, setCategoryFilter] = useState<string>('');
   const [range, setRange] = useState<RangeKey>('90d');
   const [search, setSearch] = useState('');
+
+  // A link can open the list filtered: ?status=open&severity=...&category=...
+  // &range=30d|90d|1y|all&q=words. A value the controls do not offer shows
+  // as no filter there, and the API ignores it.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const status = params.get('status');
+    if (status === 'open' || (INCIDENT_STATUSES as readonly string[]).includes(status ?? '')) {
+      setStatusFilter(status ?? '');
+    }
+    const severity = params.get('severity');
+    if ((INCIDENT_SEVERITIES as readonly string[]).includes(severity ?? '')) {
+      setSeverityFilter(severity ?? '');
+    }
+    const category = params.get('category')?.trim();
+    if (category && /^[a-z_]{1,40}$/.test(category)) setCategoryFilter(category);
+    const wantedRange = RANGES.find((option) => option.key === params.get('range'));
+    if (wantedRange) setRange(wantedRange.key);
+    const q = params.get('q')?.trim();
+    if (q) setSearch(q);
+  }, []);
 
   // The URL is the cache key, so each filter combination caches separately.
   // `since` is quantised to the day: a timestamp of "now" would miss the

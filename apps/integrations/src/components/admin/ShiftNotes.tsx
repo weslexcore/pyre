@@ -72,6 +72,7 @@ import type { ClassificationView } from '@/lib/classify/view';
 import { readError } from '@/lib/client/api';
 import { primeJson, useCachedJson } from '@/lib/client/cachedJson';
 import { etStamp, etTime } from '@/lib/client/format';
+import { listParam, matchPeople } from '@/lib/client/linkFilters';
 import { isTempId, optimistic, tempId } from '@/lib/client/optimistic';
 import { useBroadcastTopic } from '@/lib/client/realtime';
 import type {
@@ -86,6 +87,7 @@ import {
   canReply,
   canSetStatus,
   canTouchReply,
+  isShiftNoteStatus,
   SHIFT_NOTE_STATUSES,
   statusLabel,
 } from '@/lib/shift-notes/access';
@@ -487,12 +489,33 @@ export function ShiftNotes() {
   // names the note to scroll to once the log has rendered.
   const landOnRef = useRef<string | null>(null);
   useEffect(() => {
-    const q = new URLSearchParams(window.location.search).get('q')?.trim();
+  /** People a link named for the Person filter, until the log says who they are. */
+  const linkedAuthors = useRef<string[]>([]);
+    const params = new URLSearchParams(window.location.search);
+    const q = params.get('q')?.trim();
     if (q) setQuery(q);
     const hash = window.location.hash;
     if (hash.startsWith('#note-')) landOnRef.current = hash.slice(1);
   }, []);
+    // A link can also set the filters: ?status=open,todo and ?author=Sam,Casey
+    // (names; who they are is worked out once the log says who has written).
+    const statuses = listParam(params, 'status').filter(isShiftNoteStatus);
+    if (statuses.length > 0) setStatusFilter(new Set(statuses));
+    linkedAuthors.current = listParam(params, 'author');
 
+  useEffect(() => {
+    if (linkedAuthors.current.length === 0 || allAuthors.length === 0) return;
+    const found = matchPeople(
+      linkedAuthors.current,
+      allAuthors,
+      (email) => email,
+      (email) => names[email]
+    );
+    // Names arrive with the first page; wait for them rather than match on emails alone.
+    if (found.length === 0 && Object.keys(names).length === 0) return;
+    linkedAuthors.current = [];
+    if (found.length > 0) setPersonFilter(new Set(found));
+  }, [allAuthors, names]);
   // What is loaded, as one value, for folding a page into it (the pieces
   // live in their own state because the mutations touch them one at a time).
   const sliceRef = useRef<Slice>(EMPTY_SLICE);

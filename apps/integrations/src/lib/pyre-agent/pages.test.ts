@@ -25,6 +25,10 @@ describe('pagesForAgent', () => {
     expect(views(employee)).toContain('?view=week&date=YYYY-MM-DD');
     expect(views(employee)).not.toContain('uncovered');
     expect(views(manager)).toContain('?view=uncovered');
+    // Whose shifts to show is the manage side's filter; My shifts is everyone's.
+    expect(views(employee)).toContain('&mine=1');
+    expect(views(employee)).not.toContain('&people=');
+    expect(views(manager)).toContain('&people=');
   });
 });
 

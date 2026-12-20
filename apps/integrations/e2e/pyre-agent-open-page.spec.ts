@@ -12,7 +12,7 @@
 import type { Page } from '@playwright/test';
 import { DESKTOP_ONLY_TAG } from '@pyre/e2e-utils';
 import { eve, expect, openChat, pyreOp, test } from './pyre-agent-helpers';
-import { SCHEDULE_VIEWER, SCHEDULER } from './roles';
+import { ADMIN, SCHEDULE_VIEWER, SCHEDULER, STAFF, STAFF_2 } from './roles';
 import { open } from './test';
 
 test.describe.configure({ mode: 'parallel' });
@@ -64,7 +64,11 @@ test.describe('show me a page', () => {
     }
     await expect(dock.getByText(answer)).toBeVisible({ timeout: 30_000 });
     // The same chat, not a fresh one: the question is still above the answer.
-    await expect(dock.getByText(`Show me the schedule for that week ${marker}`)).toBeVisible();
+    await expect(
+      dock
+        .getByRole('paragraph')
+        .filter({ hasText: `Show me the schedule for that week ${marker}` })
+    ).toBeVisible();
   });
 
   test('from the full page: the conversation comes along in the dock', async ({
@@ -153,6 +157,76 @@ test.describe('pointing at words on a page', () => {
     await open(page, `/admin/schedule?view=week&date=${week}&mark=Week`);
     await expectMarked(page, /^week$/i);
     await expect(page).toHaveURL(new RegExp(`view=week&date=${week}&mark=Week`));
+  });
+});
+
+test.describe('opening a page with a filter applied', () => {
+  test.use({ storageState: ADMIN.storageState as string });
+
+  test('lost and found opens on Due for donation, from the agent', async ({
+    page,
+    isMobile,
+    marker,
+  }) => {
+    const answer = `What is due for donation is open ${marker}.`;
+    await eve.script(marker, [
+      {
+        calls: [{ tool: 'open_page', input: { url: '/admin/lost-found?filter=due_for_donation' } }],
+        answer,
+      },
+    ]);
+    await open(page, '/admin/water');
+    const dock = dockOf(page);
+    await launcherOf(page).click();
+    await dock.getByLabel('Your question').fill(`Show me what is due for donation ${marker}`);
+    await dock.getByRole('button', { name: 'Send', exact: true }).click();
+
+    await expect(page).toHaveURL(/\/admin\/lost-found\?filter=due_for_donation/, {
+      timeout: 30_000,
+    });
+    await expect(
+      page.getByRole('button', { name: 'Due for donation', exact: true })
+    ).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('button', { name: 'In the bin', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'false'
+    );
+    if (isMobile) await launcherOf(page).click();
+    await expect(dock.getByText(answer)).toBeVisible({ timeout: 30_000 });
+  });
+
+  test('shift notes open with the filters a link names', async ({ page }) => {
+    const filtered = page.waitForRequest(
+      (request) => {
+        const url = new URL(request.url());
+        return (
+          url.pathname === '/api/admin/shift-notes' &&
+          url.searchParams.get('status') === 'resolved' &&
+          url.searchParams.get('q') === 'heater'
+        );
+      },
+      { timeout: 30_000 }
+    );
+    await open(page, '/admin/shift-notes?status=resolved&q=heater');
+    await filtered;
+  });
+});
+
+test.describe('the schedule with only some people', () => {
+  test.use({ storageState: SCHEDULER.storageState as string });
+
+  test('a link that names people shows only their shifts', async ({ page, seedShift }) => {
+    const sams = await seedShift({ staff: [STAFF] });
+    const caseys = await seedShift({ staff: [STAFF_2], startsAt: '12:00', endsAt: '13:00' });
+
+    await open(page, `/admin/schedule?view=week&date=${sams.date}`);
+    await expect(page.locator(`#shift-${sams.id}`)).toBeVisible();
+    await expect(page.locator(`#shift-${caseys.id}`)).toBeVisible();
+
+    // First name, as the agent would have it from the schedule tools.
+    await open(page, `/admin/schedule?view=week&date=${sams.date}&people=Casey`);
+    await expect(page.locator(`#shift-${caseys.id}`)).toBeVisible();
+    await expect(page.locator(`#shift-${sams.id}`)).toHaveCount(0);
   });
 });
 
