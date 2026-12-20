@@ -131,9 +131,9 @@ export function ShareArtifact({ artifact, onChange }: Props) {
           className="absolute inset-x-2 top-full z-30 mt-1 rounded-lg sm:inset-x-auto sm:right-0 sm:mt-2 sm:w-72 border border-white/15 bg-[var(--pyre-black)] p-3 text-left shadow-xl shadow-black/60"
         >
           <p className="text-xs normal-case tracking-normal text-white/60">
-            People you add can open this artifact and see it update. They cannot change it. Any live
-            data in it is read with their own access, so each person sees only what their pages
-            already show them.
+            People you add can open this artifact and see it update. They cannot change it. They see
+            everything it shows, including live data read with your access, even from pages they do
+            not hold themselves.
           </p>
           <label className="mt-3 flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-sm text-[var(--pyre-creme)] hover:bg-white/5">
             <input

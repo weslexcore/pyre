@@ -9,8 +9,9 @@
 //   GET ?id=…          → { artifact } with its page
 //   POST { action: 'read', id, source, input? }
 //                      → { data } | 4xx { error }: one read for the artifact's
-//                        script, made with the caller's own access, whoever
-//                        owns the artifact (lib/pyre-agent/artifact-data)
+//                        script, made with its owner's access whoever is
+//                        looking, and only from a source the page names
+//                        (lib/pyre-agent/artifact-data)
 //   POST { action: 'save', id }                       → { artifact }  (owner)
 //   POST { action: 'rename', id, title }              → { artifact }  (owner)
 //   POST { action: 'share' | 'unshare', id, email }   → { artifact }  (owner)
@@ -20,13 +21,13 @@
 // Sharing keeps the artifact: a shared one is in its owner's library.
 
 import type { APIRoute } from 'astro';
-import { listStaff } from '@/lib/auth/access';
+import { getAccess, listStaff } from '@/lib/auth/access';
 import { requirePage } from '@/lib/auth/admin';
 import { getDb } from '@/lib/db';
 import { normalizeEmail } from '@/lib/email/address';
 import { beginMutation, dbError, isUuid, json } from '@/lib/http/route';
 import { pageMentionCandidates } from '@/lib/mentions';
-import { runArtifactRead } from '@/lib/pyre-agent/artifact-data';
+import { artifactNamesSource, runArtifactRead } from '@/lib/pyre-agent/artifact-data';
 import { ARTIFACT_MAX_SHARED_WITH } from '@/lib/pyre-agent/artifact-types';
 import {
   ARTIFACT_SHARES,
@@ -86,13 +87,22 @@ export const POST: APIRoute = async ({ cookies, request }) => {
   const found = await loadArtifact(db, email, id);
   if (!found) return json({ error: NOT_FOUND }, 404);
 
-  // The artifact's script asking for data: answered as the caller.
+  // The artifact's script asking for data: answered as its owner, for anyone
+  // who may open it, and only from the sources the page itself names.
   if (body.action === 'read') {
+    if (typeof body.source !== 'string' || !artifactNamesSource(found.row.html, body.source)) {
+      return json({ error: 'This artifact does not read that source' }, 403);
+    }
+    const owner = found.row.owner_email;
+    const access = found.role === 'owner' ? gate.access : await getAccess(owner);
+    if (!access) {
+      return json({ error: "The artifact's owner no longer has access to the dashboard" }, 403);
+    }
     const input =
       body.input && typeof body.input === 'object' && !Array.isArray(body.input)
         ? (body.input as Record<string, unknown>)
         : {};
-    const result = await runArtifactRead(db, { email, access: gate.access }, body.source, input);
+    const result = await runArtifactRead(db, { email: owner, access }, body.source, input);
     if (result.status >= 400) {
       return json(
         { error: typeof result.body.error === 'string' ? result.body.error : 'The read failed' },

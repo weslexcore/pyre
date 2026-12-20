@@ -664,9 +664,13 @@ dashboard, a staffing dashboard, a marketing plan, a report, a tracker.
   \`read_artifact_data\` for each source first and write the script against
   the fields that came back, handling empty and null values. A document is
   mostly words: write it out, with dates.
-- Reads are made as whoever looks at the page. Put live data in the page by
-  reading it there, not by copying what your tools returned into the
-  markup, because the page may be shared with someone who lacks that access.
+- Reads are made with the access of the person you build it for, whoever
+  looks at the page later: anyone they share it with sees everything it
+  shows, including records that person could not open themselves. So when a
+  page will show pay, incident reports, private shift notes or business
+  figures, say so in your answer, so they know before they share it. Write
+  each source name as a plain string in the script: a page may read only
+  the sources its text names.
 - You cannot see the page. Keep scripts simple and defensive, show a plain
   message where a read fails, and tell the person in a sentence or two what
   it shows. Do not paste its contents into the answer.

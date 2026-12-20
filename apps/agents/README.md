@@ -185,9 +185,13 @@ would hand the web to the scheduler and the suggester too.
   full page, and can be shared with people or with everyone on Pyre Agent.
   The page runs in a sandboxed frame with no network (`lib/pyre-agent/artifact-frame.ts`
   in the integrations app): its only way to data is `pyre.read(source, input)`,
-  which the dashboard answers **as whoever is looking at the page**, never as
-  its author, so a shared dashboard shows each person what their own pages
-  already do. The sources are the reads in `ARTIFACT_SOURCES`
+  which the dashboard answers **with the access of the artifact's owner**,
+  whoever is looking: sharing an artifact shares everything it shows, and a
+  page may read only the sources its own text names, so a share is not a way
+  to the rest of what its owner can open. The sources are every read the
+  agent has plus the floor's records (shifts, roster, shift notes, water
+  log, incidents, SOPs: `lib/pyre-agent/reads/floor.ts` there), listed in
+  `ARTIFACT_SOURCES`
   (`agent/lib/knowledge/artifacts.ts`), which must match
   `artifactSources()` there; `tests/artifacts.test.ts` here and
   `lib/pyre-agent/artifacts.test.ts` there pin the list. Store and rules:

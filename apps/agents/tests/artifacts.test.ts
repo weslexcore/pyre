@@ -7,7 +7,7 @@ describe("artifact data sources", () => {
   // The same list is in apps/integrations (lib/pyre-agent/artifacts.test.ts,
   // from artifact-data.ts artifactSources): the two must name the same reads.
   it("are the reads the integrations app answers", () => {
-    expect(Object.keys(ARTIFACT_SOURCES).sort()).toEqual(["board", "business_overview", "campaign_performance", "campaigns", "cards", "checklist_runs", "email_stats", "email_templates", "find_a_time", "goals", "guest_checkins", "guest_profile", "guest_sessions", "inventory", "inventory_orders", "journey", "journeys", "lost_found", "message", "messages", "my_notifications", "newsletter", "newsletters", "schedule_availability", "schedule_changes", "schedule_duties", "schedule_lint", "schedule_opening_hours", "schedule_requests", "schedule_timesheet", "suggestions"]);
+    expect(Object.keys(ARTIFACT_SOURCES).sort()).toEqual(["board", "business_overview", "campaign_performance", "campaigns", "cards", "checklist_runs", "email_stats", "email_templates", "find_a_time", "goals", "guest_checkins", "guest_profile", "guest_sessions", "incidents", "inventory", "inventory_orders", "journey", "journeys", "lost_found", "message", "messages", "my_notifications", "newsletter", "newsletters", "schedule_availability", "schedule_changes", "schedule_duties", "schedule_lint", "schedule_opening_hours", "schedule_requests", "schedule_timesheet", "shift_notes", "shifts", "sops", "staff", "suggestions", "water_log"]);
   });
 
   it("are all named in the authoring guide", () => {

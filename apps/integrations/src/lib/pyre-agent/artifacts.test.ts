@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { artifactIdOfHref } from '@/components/admin/artifacts/artifactEvents';
 import type { TrailStep } from '@/lib/knowledge/trail';
-import { artifactSources, isArtifactSource } from './artifact-data';
+import { artifactNamesSource, artifactSources, isArtifactSource } from './artifact-data';
 import {
   ARTIFACT_CSP,
   artifactDocument,
@@ -163,6 +163,7 @@ describe('artifact data sources', () => {
       'guest_checkins',
       'guest_profile',
       'guest_sessions',
+      'incidents',
       'inventory',
       'inventory_orders',
       'journey',
@@ -180,7 +181,12 @@ describe('artifact data sources', () => {
       'schedule_opening_hours',
       'schedule_requests',
       'schedule_timesheet',
+      'shift_notes',
+      'shifts',
+      'sops',
+      'staff',
       'suggestions',
+      'water_log',
     ]);
   });
 
@@ -190,5 +196,17 @@ describe('artifact data sources', () => {
     expect(isArtifactSource('email')).toBe(false);
     expect(isArtifactSource('artifact_update')).toBe(false);
     expect(isArtifactSource('business_overview')).toBe(true);
+    expect(isArtifactSource('shift_notes')).toBe(true);
+  });
+
+  // A shared page reads with its owner's access, so it reads only what it names.
+  it('are open to a page only when its markup names them', () => {
+    const html = '<script>pyre.read(\'schedule_timesheet\', {}); pyre.read("shifts")</script>';
+    expect(artifactNamesSource(html, 'schedule_timesheet')).toBe(true);
+    expect(artifactNamesSource(html, 'shifts')).toBe(true);
+    expect(artifactNamesSource(html, 'schedule')).toBe(false);
+    expect(artifactNamesSource(html, 'business_overview')).toBe(false);
+    expect(artifactNamesSource('goals', 'goals')).toBe(true);
+    expect(artifactNamesSource('my_goals_list', 'goals')).toBe(false);
   });
 });

@@ -8,7 +8,7 @@
 // who holds Pyre Agent, when it is shared with staff; and, for one still in
 // its conversation, the people that conversation is shared with. Only its
 // owner changes it. Opening one shows the page: the live data its script
-// asks for is read with the viewer's own access (./artifact-data).
+// asks for is read with the owner's access, whoever is looking (./artifact-data).
 // Server-only.
 
 import type { SupabaseClient } from '@supabase/supabase-js';

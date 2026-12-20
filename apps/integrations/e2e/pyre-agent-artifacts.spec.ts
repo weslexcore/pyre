@@ -2,7 +2,7 @@
 // that are drawn in the chat, kept, opened beside any page or as a full
 // page, and shared. The page is the agent's own HTML and script, so it runs
 // in a sandboxed frame with no network; its live data is read through the
-// dashboard as whoever is looking at it.
+// dashboard with its owner's access, so sharing it shares what it shows.
 //
 // The agent is the mock Eve app (mock-server/eve.ts): a turn is scripted as
 // tool calls carried out through the app's real /api/agent/pyre. So what
@@ -10,8 +10,8 @@
 
 import type { Browser, Page } from '@playwright/test';
 import { allowConsole } from '@pyre/e2e-utils';
-import { ask, eve, expect, openChat, test } from './pyre-agent-helpers';
-import { SCHEDULE_VIEWER, SCHEDULER } from './roles';
+import { ask, eve, expect, openChat, pyreOp, test } from './pyre-agent-helpers';
+import { ADMIN, EMAIL_EDITOR, SCHEDULER } from './roles';
 import { open } from './test';
 
 test.describe.configure({ mode: 'parallel' });
@@ -24,11 +24,12 @@ const pageOf = (scope: Page | ReturnType<Page['locator']>) =>
 
 const cardOf = (page: Page, title: string) => page.getByRole('article', { name: title });
 
-/** A dashboard that reads the timesheet (live), asks for the Business page, and tries the network. */
+/** A dashboard that reads the timesheet and the shifts (live), asks for the Business page, and tries the network. */
 function dashboard(marker: string): string {
   return `
 <h1>Hours ${marker}</h1>
 <p id="hours">loading</p>
+<p id="shifts">loading</p>
 <p id="business">asking</p>
 <p id="network">trying</p>
 <script>
@@ -37,6 +38,10 @@ function dashboard(marker: string): string {
     document.getElementById('hours').textContent =
       data && typeof data === 'object' ? 'timesheet read' : 'nothing came back';
   });
+  pyre.read('shifts', {}).then(
+    (data) => { document.getElementById('shifts').textContent = Array.isArray(data.shifts) ? 'shifts read' : 'no shifts'; },
+    (error) => { document.getElementById('shifts').textContent = 'refused: ' + error.message; }
+  );
   pyre.read('business_overview', {}).then(
     () => { document.getElementById('business').textContent = 'business read'; },
     (error) => { document.getElementById('business').textContent = 'refused: ' + error.message; }
@@ -50,7 +55,8 @@ function dashboard(marker: string): string {
 
 async function viewerPage(browser: Browser, baseURL: string | undefined): Promise<Page> {
   const context = await browser.newContext({
-    storageState: SCHEDULE_VIEWER.storageState as string,
+    // Holds Pyre Agent, but neither the Schedule nor the Business page.
+    storageState: EMAIL_EDITOR.storageState as string,
     baseURL,
   });
   return context.newPage();
@@ -96,8 +102,9 @@ test.describe('artifacts', () => {
     await expect(card).toBeVisible();
     const drawn = pageOf(card);
     await expect(drawn.getByRole('heading', { name: title })).toBeVisible();
-    // A read the person holds the page for comes back; one they do not is refused.
+    // A read its owner holds the page for comes back; one they do not is refused.
     await expect(drawn.getByText('timesheet read')).toBeVisible({ timeout: 20_000 });
+    await expect(drawn.getByText('shifts read')).toBeVisible();
     await expect(drawn.getByText(/^refused: .*Business page/)).toBeVisible();
     // The frame has no network of its own.
     await expect(drawn.getByText('no network')).toBeVisible();
@@ -125,8 +132,23 @@ test.describe('artifacts', () => {
     const peek = viewer.getByRole('dialog', { name: title });
     await expect(peek).toBeVisible();
     await expect(viewer).toHaveURL(/\/admin\/ask\/artifacts$/);
-    // Read as the viewer, who holds the Schedule page too.
+    // Read with its owner's access: they do not hold the Schedule page, and
+    // see what the artifact shows all the same. What its owner cannot open
+    // stays refused.
     await expect(pageOf(peek).getByText('timesheet read')).toBeVisible({ timeout: 20_000 });
+    await expect(pageOf(peek).getByText('shifts read')).toBeVisible();
+    await expect(pageOf(peek).getByText(/^refused: /)).toBeVisible();
+    // Only what the artifact was built to show: a source its page does not
+    // name is not theirs to read through it.
+    const named = await viewer.request.post(API, {
+      data: { id, action: 'read', source: 'schedule_timesheet', input: {} },
+    });
+    expect(named.status()).toBe(200);
+    const unnamed = await viewer.request.post(API, {
+      data: { id, action: 'read', source: 'schedule_requests', input: {} },
+    });
+    expect(unnamed.status()).toBe(403);
+    expect(((await unnamed.json()) as { error: string }).error).toContain('does not read');
     // Theirs to look at, not to change.
     await expect(peek.getByRole('button', { name: /^Share/ })).toHaveCount(0);
     for (const action of ['delete', 'rename', 'share_staff']) {
@@ -142,6 +164,22 @@ test.describe('artifacts', () => {
     await expect(viewer.getByRole('dialog', { name: title })).toHaveCount(0);
     await expect(pageOf(viewer).getByRole('heading', { name: title })).toBeVisible();
     await viewer.context().close();
+  });
+
+  test('every floor source answers for someone who holds its page', async ({ request }) => {
+    for (const source of ['shifts', 'staff', 'shift_notes', 'water_log', 'incidents', 'sops']) {
+      const { status, body } = await pyreOp(request, ADMIN.email, 'artifact_data', {
+        source,
+        input: {},
+      });
+      expect(status, `${source}: ${JSON.stringify(body).slice(0, 200)}`).toBe(200);
+    }
+    // Nothing a page could read carries an address.
+    const { body } = await pyreOp(request, ADMIN.email, 'artifact_data', {
+      source: 'staff',
+      input: {},
+    });
+    expect(JSON.stringify(body)).not.toContain('@');
   });
 
   test('a change by the agent redraws the one card, under the newest answer', async ({

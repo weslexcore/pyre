@@ -1,19 +1,26 @@
 // The live data an artifact's page may ask for (pyre.read in
-// ./artifact-frame): the same reads Pyre Agent makes in a conversation, by
-// the same names, each behind its own page grant. A read is always answered
-// as the person looking at the artifact, never as whoever owns it, so a
-// shared dashboard shows each viewer what the dashboard itself would show
-// them, and tells the rest that they lack the page.
+// ./artifact-frame): the reads Pyre Agent makes in a conversation, by the
+// same names, plus the floor's records (./reads/floor), each behind its own
+// page grant.
 //
-// Two callers: /api/admin/agent-artifacts (a page being looked at, with the
-// viewer's own session) and /api/agent/pyre op 'artifact_data' (the agent
-// trying a read while it writes the page, as the person in the conversation).
+// A read is always answered with the access of the artifact's OWNER, whoever
+// is looking: sharing an artifact shares what it shows. The owner's access
+// is resolved fresh on every read, so a page they lose stops showing in
+// their artifacts too. Because a shared page is then a way to the owner's
+// data, a page may read only the sources its own markup names
+// (artifactNamesSource): someone it is shared with sees what the artifact
+// was built to show, not everything its owner can open.
+//
+// Two callers: /api/admin/agent-artifacts (a page being looked at) and
+// /api/agent/pyre op 'artifact_data' (the agent trying a read while it
+// writes the page, as the person in the conversation, who will own it).
 // Nothing here changes anything. Server-only.
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { isPyreReadOp, PYRE_READ_OPS, runPyreRead } from './read-ops';
 import { AGENT_READS, isAgentReadOp, runAgentRead } from './reads';
-import type { AgentReader } from './reads/types';
+import { FLOOR_READS } from './reads/floor';
+import { type AgentReader, isReadError } from './reads/types';
 
 /**
  * Reads an artifact cannot use: photos come back as addresses the frame is
@@ -25,6 +32,7 @@ const NOT_FOR_ARTIFACTS = new Set(['photos']);
 export function artifactSources(): string[] {
   return [
     ...Object.keys(AGENT_READS).filter((op) => !NOT_FOR_ARTIFACTS.has(op)),
+    ...Object.keys(FLOOR_READS),
     ...PYRE_READ_OPS,
   ].sort();
 }
@@ -33,11 +41,16 @@ export function isArtifactSource(source: unknown): source is string {
   return (
     typeof source === 'string' &&
     !NOT_FOR_ARTIFACTS.has(source) &&
-    (isAgentReadOp(source) || isPyreReadOp(source))
+    (isAgentReadOp(source) || isPyreReadOp(source) || Object.keys(FLOOR_READS).includes(source))
   );
 }
 
-/** One read for an artifact, as `reader`. */
+/** Whether a page's markup names the source, as a whole word. */
+export function artifactNamesSource(html: string, source: string): boolean {
+  return new RegExp(`(^|[^a-z_])${source}([^a-z_]|$)`).test(html);
+}
+
+/** One read for an artifact, as `reader` (its owner). */
 export async function runArtifactRead(
   db: SupabaseClient,
   reader: AgentReader,
@@ -51,9 +64,14 @@ export async function runArtifactRead(
     };
   }
   try {
-    return isAgentReadOp(source)
-      ? await runAgentRead(db, reader, source, input)
-      : await runPyreRead(db, reader, source, input);
+    if (isAgentReadOp(source)) return await runAgentRead(db, reader, source, input);
+    if (isPyreReadOp(source)) return await runPyreRead(db, reader, source, input);
+    const read = FLOOR_READS[source];
+    if (!read.canRead(reader.access)) return { status: 403, body: { error: read.noAccess } };
+    const result = await read.read(db, reader, input);
+    return isReadError(result)
+      ? { status: result.status ?? 400, body: { error: result.error } }
+      : { status: 200, body: result };
   } catch (error) {
     console.error(`[pyre-agent] artifact read ${source} failed:`, error);
     return { status: 500, body: { error: 'The read failed' } };

@@ -8,9 +8,10 @@
 // person in the conversation (./boards callPyre), which owns the store, who
 // may open what, and the reads a page may make. A page has no network: its
 // live data comes from pyre.read(source, input), answered by that app with
-// the access of whoever is looking at the page, never its owner's.
-// readArtifactData makes the same read as the person here, so the page's
-// script can be written against what it will really get.
+// the access of the artifact's owner, whoever is looking at the page: sharing
+// an artifact shares what it shows. readArtifactData makes the same read as
+// the person here (who will own it), so the page's script can be written
+// against what it will really get.
 
 import type { KnowledgeScope } from '../role';
 import { callPyre } from './boards';
@@ -54,6 +55,14 @@ export const ARTIFACT_SOURCES: Record<string, string> = {
   email_templates: 'get_email_templates',
   messages: 'get_messages',
   message: 'read_message',
+  shifts:
+    'every confirmed shift in a window with its crew (names, duties, hours), open spots, who is on call, hours per person, open sub requests; input { from, to, limit } (the Schedule page; like get_shifts with who: "everyone", without the "my" fields)',
+  staff: 'the roster: names, who leads shifts, who is active (the Schedule page)',
+  shift_notes: 'get_shift_notes; input { from, to, limit }; author is a name',
+  water_log: 'get_water_log; input { tub, days, limit }',
+  incidents:
+    'the incident log: reference, status, category, severity, when, area; input { from, to, limit }, or { reference } for one report in full as read_incident returns it (never the people involved)',
+  sops: 'the SOP library as list_sops returns it, or { slug } for one document with its markdown',
 };
 
 const SOURCE_LIST = Object.entries(ARTIFACT_SOURCES)
@@ -64,9 +73,9 @@ const SOURCE_LIST = Object.entries(ARTIFACT_SOURCES)
 export const ARTIFACT_AUTHORING = [
   'html is the body of the page: markup, <style> and <script> inline, no <html> or <head>. It runs in a sandboxed frame with no network at all: no fetch, no outside scripts, stylesheets, fonts or images (inline SVG and data: images work). Everything it shows it carries or reads through pyre.read.',
   'The frame already has the dashboard look (dark background, cream text, gold accent; CSS variables --pyre-gold, --pyre-sage, --pyre-red, --pyre-blue, --muted, --line) and these classes: .grid (responsive tiles), .card, .stat with .label .value .delta inside, .up .down .gold .muted, .pill, .row, .doc (a readable column for documents), td.num. Write for a phone and a desk: no fixed widths.',
-  'window.pyre: read(source, input) returns a promise of the data and rejects with a plain message when the viewer lacks the page (show that message where the data would go); live(fn, { every: seconds }) runs fn now, again on that interval (60 by default, 15 at least) and when the viewer presses Refresh: put every read and its rendering inside it; chart(elementOrSelector, { type: "bar" | "line", labels, series: [{ name, values }], format: "number" | "currency" | "percent" }); format.number, format.currency, format.percent, format.date.',
+  'window.pyre: read(source, input) returns a promise of the data and rejects with a plain message when the read is refused (show that message where the data would go); live(fn, { every: seconds }) runs fn now, again on that interval (60 by default, 15 at least) and when the viewer presses Refresh: put every read and its rendering inside it; chart(elementOrSelector, { type: "bar" | "line", labels, series: [{ name, values }], format: "number" | "currency" | "percent" }); format.number, format.currency, format.percent, format.date.',
   `Sources for pyre.read, each returning what the named tool returns for the same input: ${SOURCE_LIST}.`,
-  'Reads are made as whoever is looking at the page, so a shared dashboard shows each person their own access. Never write names, numbers or rows you read with your tools into a page that could read them live: someone it is shared with may not be allowed to see them. Anything else (shift notes, the water log, SOPs, shifts day by day, the web) has no live source: write it into the page as of today, and say on the page when it was written.',
+  'Reads are made with the access of the person you are building it for (its owner), whoever looks at it later: everyone they share it with sees everything it shows. A page may read only the sources its own text names, so write each source name out as a plain string in the script, never built from parts. Read data live where it can change, so the page is current each time it is opened; what has no source (the web, a file they attached) is written into the page as of today, with the date on the page.',
   'Links to dashboard pages (/admin/...) open them; other links ask the viewer first.',
 ].join('\n');
 
