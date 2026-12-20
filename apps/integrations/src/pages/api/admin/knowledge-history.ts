@@ -73,6 +73,7 @@ import { trailFromJson } from '@/lib/knowledge/trail';
 import { pageMentionCandidates } from '@/lib/mentions';
 import { describeCadence } from '@/lib/pyre-agent/cadence';
 import { cadenceOf, type RoutineRow, type RoutineRunRow } from '@/lib/pyre-agent/routines';
+import { taskLinksFor } from '@/lib/pyre-agent/task-conversations';
 
 export const prerender = false;
 
@@ -193,6 +194,15 @@ export const GET: APIRoute = async ({ cookies, request }) => {
     const all = [...conversations, ...(await sharedWithMe(db, email))].sort(
       (a, b) => new Date(b.lastAt).getTime() - new Date(a.lastAt).getTime()
     );
+    // A task's conversation says which task (lib/pyre-agent/task-conversations).
+    const tasks = await taskLinksFor(
+      db,
+      all.map((conversation) => conversation.sessionId)
+    );
+    for (const conversation of all) {
+      const task = tasks.get(conversation.sessionId);
+      if (task) conversation.task = task;
+    }
     return json({ conversations: all });
   }
 
@@ -261,6 +271,8 @@ export const GET: APIRoute = async ({ cookies, request }) => {
     token: createAskSessionToken(live, email),
     turns,
     routine,
+    // The task it belongs to, when comments on one named the agent into it.
+    task: (await taskLinksFor(db, [conversationId])).get(conversationId) ?? null,
     // Who is in it: nobody else, unless its owner shared it.
     sharing: {
       role: access.role,

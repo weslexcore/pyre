@@ -156,6 +156,76 @@ test.describe('Pyre Agent in task comments', { tag: DESKTOP_ONLY_TAG }, () => {
     ).toHaveLength(3);
   });
 
+  test('every mention on a task continues its one conversation', async ({ as, db, page }) => {
+    const admin = await as(ADMIN);
+    const marker = `one-thread-${task.slug}`;
+    const first = `The quote is 400 dollars (${marker} one).`;
+    const second = `Yes, that fits the budget (${marker} two).`;
+    await eve.script(marker, [{ answer: first }, { answer: second }]);
+
+    const asked = await admin.post(EVENTS_API, {
+      data: { cardId: task.cardId, note: `@pyre what is the quote? ${marker}` },
+    });
+    expect(((await asked.json()) as { pyreAgent?: unknown }).pyreAgent).toEqual({ started: true });
+    const session = await eve.knowledgeSession(marker);
+    expect(await eve.reportMention(session.id)).toEqual({ ok: true, closed: true });
+
+    // Named again on the same task: the same session takes the turn.
+    const again = await admin.post(EVENTS_API, {
+      data: { cardId: task.cardId, note: `@pyre does that fit the budget? ${marker}` },
+    });
+    expect(again.status(), await again.text()).toBe(201);
+    expect(((await again.json()) as { pyreAgent?: unknown }).pyreAgent).toEqual({ started: true });
+    await expect.poll(async () => (await eve.knowledgeSession(marker)).messages.length).toBe(2);
+    const followUp = (await eve.knowledgeSession(marker)).messages[1] ?? '';
+    expect(followUp).toContain('Another comment on the same task named you');
+    expect(followUp).toContain('<staff-question>\n@pyre does that fit the budget?');
+    expect(await eve.knowledgeSessions(marker)).toHaveLength(1);
+    expect(await eve.reportMention(session.id)).toEqual({ ok: true, closed: true });
+
+    // Each mention got its own turn's answer as its reply.
+    const comments = (await thread(admin, task.cardId)).events.filter(
+      (event) => event.action === 'comment'
+    );
+    expect(comments.map((event) => event.note)).toEqual([
+      expect.stringContaining('what is the quote?'),
+      first,
+      expect.stringContaining('does that fit the budget?'),
+      second,
+    ]);
+    const { data: runs } = await db
+      .from('pyre_agent_card_mentions')
+      .select('session_id, status, asker_email')
+      .eq('card_id', task.cardId)
+      .order('started_at', { ascending: true });
+    expect(runs).toEqual([
+      { session_id: session.id, status: 'answered', asker_email: ADMIN.email },
+      { session_id: session.id, status: 'answered', asker_email: ADMIN.email },
+    ]);
+
+    // The history says whose task the conversation is.
+    const listed = await admin.get('/api/admin/knowledge-history');
+    const { conversations } = (await listed.json()) as {
+      conversations: Array<{ sessionId: string; task?: { cardId: string; href: string } }>;
+    };
+    expect(conversations.find((c) => c.sessionId === session.id)?.task).toMatchObject({
+      cardId: task.cardId,
+      href: `/admin/boards/${task.slug}#card-${task.cardId}`,
+    });
+
+    // In the chat: the task icon on its row, and the way back to the task.
+    await open(page, `/admin/ask?c=${encodeURIComponent(session.id)}`);
+    const banner = page.getByTestId('task-banner');
+    await expect(banner).toContainText(task.title);
+    await expect(banner.getByRole('link', { name: /Open the task/ })).toHaveAttribute(
+      'href',
+      `/admin/boards/${task.slug}#card-${task.cardId}`
+    );
+    await expect(page.getByTestId('task-mark').first()).toBeVisible();
+    await expect(page.getByText(first)).toBeVisible();
+    await expect(page.getByText(second)).toBeVisible();
+  });
+
   test('the reply shows in the open task, under the agent’s name', async ({ as, page }) => {
     const admin = await as(ADMIN);
     const marker = `drawer-${task.slug}`;

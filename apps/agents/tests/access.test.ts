@@ -219,6 +219,18 @@ describe('routineRunOf', () => {
 });
 
 describe('cardMentionOf', () => {
+  it('is the mention of the message being answered, in a session that takes several', () => {
+    const first = '0b9f6c1e-5a2d-4e77-8c31-7d4a2e9b1f06';
+    const second = '7d4a2e9b-5a2d-4e77-8c31-0b9f6c1e1f06';
+    const initiator = principal({ agent: 'knowledge', cardMention: first });
+    // A later comment on the same task: its own mention.
+    expect(
+      cardMentionOf({ initiator, current: principal({ agent: 'knowledge', cardMention: second }) })
+    ).toBe(second);
+    // A question typed into the conversation from the Pyre Agent page: none.
+    expect(cardMentionOf({ initiator, current: principal({ agent: 'knowledge' }) })).toBeNull();
+  });
+
   const run = '0b9f6c1e-5a2d-4e77-8c31-7d4a2e9b1f06';
 
   it('reads the mention off a knowledge session a task comment opened', () => {

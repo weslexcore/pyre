@@ -30,6 +30,15 @@ export interface RoutineRunOrigin extends RoutineOrigin {
   prompt: string | null;
 }
 
+/** The task a conversation belongs to: the one whose comments named the agent into it. */
+export interface TaskLink {
+  cardId: string;
+  title: string;
+  /** What the board calls its cards ("task", "lead"). */
+  noun: string;
+  href: string;
+}
+
 /** One conversation in the sidebar list. */
 export interface ConversationSummary {
   sessionId: string;
@@ -52,6 +61,8 @@ export interface ConversationSummary {
   sharedWith?: string[];
   /** On a conversation somebody shared with the caller: its owner's email. */
   sharedBy?: string;
+  /** Set when it is a task's conversation (lib/pyre-agent/task-conversations). */
+  task?: TaskLink;
 }
 
 /** Who is in a conversation, as the route that opens it reports. */

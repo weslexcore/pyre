@@ -1,10 +1,10 @@
-// pyre-agents reports here when the turn a task-comment mention opened has
-// ended, so the mention is closed and the agent's answer is posted on the
+// pyre-agents reports here when the turn a task-comment mention started has
+// ended (the task's conversation takes a turn per mention), so the mention is closed and the agent's answer is posted on the
 // task as a comment (lib/pyre-agent/card-mentions). The mention id rode into
 // the session in a header when it started and comes back from the session's
 // auth on the agent side, not from the model.
 //
-//   POST { runId, sessionId?, error? } → { ok, closed }
+//   POST { runId, sessionId?, turnId?, error? } → { ok, closed }
 //     closed is false when the mention was already settled (a later turn in
 //     the same conversation, or the tick's sweep got there first).
 //
@@ -50,7 +50,8 @@ export const POST: APIRoute = async ({ request }) => {
     db,
     body.runId,
     error ? { ok: false, error: `The agent stopped: ${error}` } : { ok: true },
-    typeof body.sessionId === 'string' ? body.sessionId.slice(0, 200) : null
+    typeof body.sessionId === 'string' ? body.sessionId.slice(0, 200) : null,
+    typeof body.turnId === 'string' && body.turnId.trim() ? body.turnId.trim().slice(0, 200) : null
   );
   return json({ ok: true, closed });
 };

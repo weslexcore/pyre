@@ -2,8 +2,11 @@
 // whatever the admins called it: lib/pyre-agent/mention) opens a Pyre Agent
 // conversation as the person who wrote it — their access resolved now, the
 // same scope a question on the Pyre Agent page gets — with the task and its
-// thread as context. The conversation lands in their history like any other,
-// which is where a change the agent proposed is applied.
+// thread as context. A task has one conversation: the first mention opens
+// it and every later one, from anybody, continues it
+// (lib/pyre-agent/task-conversations), so the agent sees all that was asked
+// and done on the task. It is in the history of everyone who named the agent
+// there, which is where a change the agent proposed is applied.
 //
 // The agent reports back when the turn ends (pyre-agents posts to
 // /api/agent/card-mentions), and its answer is posted on the task as a
@@ -23,21 +26,25 @@ import { BOARD_LIMITS } from '@/lib/boards/types';
 import type { CronJobContext } from '@/lib/cron/jobs';
 import type { BoardCardRow, BoardEventRow, BoardRow } from '@/lib/db';
 import { normalizeEmail } from '@/lib/email/address';
+import { buildCarryOver } from '@/lib/knowledge/carry';
+import { conversationTurns, linkSession } from '@/lib/knowledge/conversation';
 import {
   buildCardMentionMessage,
   knowledgeHeaders,
   knowledgeScopeForAccess,
 } from '@/lib/knowledge/scope';
+import { buildSenderBlock } from '@/lib/knowledge/sharing';
 import { mentionedAddresses, mentionsAsNames } from '@/lib/mentions';
 import { createNotifications } from '@/lib/notifications/notify';
 import { boardCommentText } from '@/lib/notifications/text';
 import { daysFromNow, excerpt } from '@/lib/notifications/types';
-import { startEveSession } from '@/lib/schedule/eve-session';
+import { readEveSessionTail, sendEveFollowUp, startEveSession } from '@/lib/schedule/eve-session';
 import { getSetting } from '@/lib/settings/store';
 import { type PeopleNames, personName } from '@/lib/sops/names';
 import { getPeopleNames } from '@/lib/sops/people';
 import { cardHref } from '@/lib/suggestions/types';
 import { mentionsAgent, PYRE_AGENT_ACTOR, PYRE_AGENT_NAME } from './mention';
+import { addToTaskConversation, taskConversationOf } from './task-conversations';
 import { PYRE_AGENT_HREF } from './types';
 
 export interface CardMentionRow {
@@ -154,14 +161,19 @@ export async function startCardMention(
       };
     }
     const runId = (inserted as { id: string }).id;
-    const fail = async (error: string): Promise<MentionStart> => {
+    const fail = async (
+      error: string,
+      shown = 'Your comment is posted, but Pyre Agent could not be started. Try naming it again.'
+    ): Promise<MentionStart> => {
       console.error(`[card-mentions] run ${runId} did not start: ${error}`);
       await closeRun(db, runId, { status: 'failed', error });
-      return {
-        started: false,
-        error: 'Your comment is posted, but Pyre Agent could not be started. Try naming it again.',
-      };
+      return { started: false, error: shown };
     };
+    const busy = () =>
+      fail(
+        'The task conversation was mid-turn',
+        `Your comment is posted, but Pyre Agent is still working on this ${board.card_noun || 'task'}. Name it again once it has replied.`
+      );
 
     try {
       const [column, events] = await Promise.all([
@@ -177,7 +189,7 @@ export async function startCardMention(
         ...earlier.flatMap((entry) => mentionedAddresses(entry.note ?? '')),
         ...mentionedAddresses(comment),
       ]);
-      const message = buildCardMentionMessage({
+      const context = {
         handle,
         card: {
           id: card.id,
@@ -196,12 +208,65 @@ export async function startCardMention(
           text: withNames(entry.note ?? '', names),
         })),
         comment: withNames(comment, names),
-      });
+      };
 
       const scope = await knowledgeScopeForAccess(asker, input.access);
       const config = agentsEveConfig(knowledgeHeaders(scope, undefined, runId));
       if (!config) return fail('Pyre Agent is not configured');
-      const sessionId = await startEveSession(config, message);
+
+      // The task's conversation, when it has one: this comment continues it.
+      const existing = await taskConversationOf(db, card.id, runId);
+      let sessionId: string | null = null;
+      if (existing) {
+        const guest = existing.ownerEmail !== asker;
+        const tail = await readEveSessionTail(config, existing.sessionId);
+        if (tail.state === 'running') return busy();
+        if (tail.state === 'waiting') {
+          const sent = await sendEveFollowUp(
+            config,
+            existing.sessionId,
+            buildCardMentionMessage({
+              ...context,
+              followUp: true,
+              ...(guest ? { senderBlock: buildSenderBlock(asker) } : {}),
+            })
+          );
+          if (sent.ok) {
+            sessionId = existing.sessionId;
+            await addToTaskConversation(db, existing, asker);
+          } else if (sent.reason === 'running') return busy();
+          else if (sent.reason === 'error') return fail(sent.detail);
+        }
+        if (!sessionId) {
+          // Its session has ended: a new one is handed the conversation so far.
+          // Its owner's carries on as the same conversation. Anyone else's is
+          // a conversation of their own (the log files a session under whoever
+          // opens it), which the task's goes on in, with the last owner in it.
+          const carried = buildCarryOver(
+            await conversationTurns(db, existing.ownerEmail, existing.conversationId)
+          );
+          sessionId = await startEveSession(
+            config,
+            buildCardMentionMessage({ ...context, ...(carried ? { earlier: carried.block } : {}) })
+          );
+          if (sessionId && !guest) {
+            await linkSession(db, {
+              sessionId,
+              conversationId: existing.conversationId,
+              email: asker,
+              carriedTurns: carried?.count ?? 0,
+            });
+          } else if (sessionId) {
+            await addToTaskConversation(
+              db,
+              { conversationId: sessionId, ownerEmail: asker },
+              existing.ownerEmail
+            );
+          }
+        }
+      } else {
+        sessionId = await startEveSession(config, buildCardMentionMessage(context));
+      }
       if (!sessionId) return fail('The agent did not return a session');
       // Only while it has none: a turn quick enough to report first has set it.
       await db.from(TABLE).update({ session_id: sessionId }).eq('id', runId).is('session_id', null);
@@ -228,6 +293,37 @@ export async function cardAgentWorking(db: SupabaseClient, cardId: string): Prom
   return (count ?? 0) > 0;
 }
 
+/**
+ * The answer to a mention: its own turn's, in a conversation that holds the
+ * task's other mentions and whatever its people asked there in between. The
+ * agent names the turn when it reports; without that (the tick's sweep), it
+ * is the first question the session took once the mention had started.
+ */
+async function mentionAnswer(
+  db: SupabaseClient,
+  run: Pick<CardMentionRow, 'id' | 'session_id' | 'started_at'>,
+  turnId?: string | null
+): Promise<string> {
+  if (!run.session_id) return '';
+  const read = async (narrow: 'turn' | 'since' | 'first') => {
+    let query = db.from('knowledge_queries').select('answer').eq('session_id', run.session_id);
+    if (narrow === 'turn') query = query.eq('turn_id', turnId);
+    if (narrow === 'since') query = query.gte('asked_at', run.started_at);
+    const { data } = await query.order('asked_at', { ascending: true }).limit(1).maybeSingle();
+    return ((data as { answer: string | null } | null)?.answer ?? '').trim();
+  };
+  if (turnId) return read('turn');
+  const since = await read('since');
+  if (since) return since;
+  // Clocks may disagree by a moment: a session this mention opened has only its turn to read.
+  const { count } = await db
+    .from(TABLE)
+    .select('id', { count: 'exact', head: true })
+    .eq('session_id', run.session_id)
+    .lt('started_at', run.started_at);
+  return (count ?? 0) === 0 ? read('first') : '';
+}
+
 const FAILED_REPLY =
   'I could not finish a reply to this. Name me again to retry, or ask on the Pyre Agent page.';
 
@@ -252,7 +348,9 @@ export async function finishCardMention(
   runId: string,
   outcome: { ok: true } | { ok: false; error: string },
   /** The session reporting, for a report that lands before the start has stored it. */
-  reportedSessionId?: string | null
+  reportedSessionId?: string | null,
+  /** The turn that ended, so the reply is that turn's answer. */
+  turnId?: string | null
 ): Promise<boolean> {
   const { data, error } = await db
     .from(TABLE)
@@ -272,19 +370,7 @@ export async function finishCardMention(
     await db.from(TABLE).update({ session_id: reportedSessionId }).eq('id', run.id);
   }
 
-  // The turn this mention opened is the session's first; a follow-up the
-  // person asks in the conversation later is theirs, not the task's.
-  let answer = '';
-  if (outcome.ok && run.session_id) {
-    const { data: answerRow } = await db
-      .from('knowledge_queries')
-      .select('answer')
-      .eq('session_id', run.session_id)
-      .order('asked_at', { ascending: true })
-      .limit(1)
-      .maybeSingle();
-    answer = ((answerRow as { answer: string | null } | null)?.answer ?? '').trim();
-  }
+  const answer = outcome.ok ? await mentionAnswer(db, run, turnId) : '';
   if (outcome.ok && !answer) {
     await closeRun(db, run.id, { status: 'failed', error: 'The agent ended without an answer' });
   }
@@ -294,11 +380,14 @@ export async function finishCardMention(
 
   let note = FAILED_REPLY;
   if (answer && run.session_id) {
-    const { count } = await db
+    // What this reply proposed, not what earlier ones on the task left waiting.
+    let waiting = db
       .from('pyre_agent_actions')
       .select('id', { count: 'exact', head: true })
       .eq('session_id', run.session_id)
       .eq('status', 'pending');
+    waiting = turnId ? waiting.eq('turn_id', turnId) : waiting.gte('created_at', run.started_at);
+    const { count } = await waiting;
     const names = await getPeopleNames([run.asker_email]);
     note = replyNote(answer, {
       count: count ?? 0,
@@ -374,14 +463,7 @@ export async function settleStaleCardMentions(
   let settled = 0;
   for (const run of runs) {
     if (ctx.timeRemainingMs() < 5_000) break;
-    let answered = false;
-    if (run.session_id) {
-      const { data: rows } = await db
-        .from('knowledge_queries')
-        .select('answer')
-        .eq('session_id', run.session_id);
-      answered = ((rows ?? []) as { answer: string | null }[]).some((row) => !!row.answer);
-    }
+    const answered = !!(await mentionAnswer(db, run));
     const closed = await finishCardMention(
       db,
       run.id,

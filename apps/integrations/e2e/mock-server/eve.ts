@@ -464,6 +464,8 @@ async function followUp(request: MockRequest): Promise<MockResponse> {
   }
   if (session.state === 'running') return { status: 409, json: { code: 'session_busy' } };
   session.messages.push(message);
+  // As pyre-agents reads it: the mention is the message's, not the session's.
+  session.cardMentionId = header(request, 'x-pyre-card-mention') ?? null;
   if (session.role === 'knowledge') {
     await startKnowledgeTurn(session, message);
   } else {
@@ -633,6 +635,7 @@ export function eveRoutes(): MockRoute[] {
         const result = await callApp('/api/agent/card-mentions', {
           runId: session.cardMentionId,
           sessionId: session.id,
+          turnId: `turn-${session.turnCount}`,
         });
         return { status: result.status, json: result.body };
       },

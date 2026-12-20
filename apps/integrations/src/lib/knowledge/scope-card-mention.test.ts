@@ -33,6 +33,31 @@ describe('buildCardMentionMessage', () => {
     comment: '@pyre how many towels did we order last time?',
   };
 
+  it('says a later comment continues the conversation the task already has', () => {
+    const first = buildCardMentionMessage(context);
+    expect(first).toContain("This conversation is the task's from here on");
+    const next = buildCardMentionMessage({
+      ...context,
+      followUp: true,
+      senderBlock: '<sent-by>casey@pyre.test</sent-by>',
+    });
+    expect(next).toContain('Another comment on the same task named you (@pyre)');
+    expect(next).toContain('posted as a comment');
+    // Who sent it sits right ahead of their comment, as in a shared conversation.
+    expect(next).toContain(
+      '<sent-by>casey@pyre.test</sent-by>\n<staff-question>\n@pyre how many towels'
+    );
+  });
+
+  it('hands a new session the conversation so far when the old one ended', () => {
+    const message = buildCardMentionMessage({
+      ...context,
+      earlier: '<earlier-conversation>\n### 1. Staff member\nhi\n</earlier-conversation>',
+    });
+    expect(message).toContain("This continues the task's conversation, whose session ended");
+    expect(message).toContain('</task-comments>\n<earlier-conversation>');
+  });
+
   it('carries the comment as the question and the task as context', () => {
     const message = buildCardMentionMessage(context);
     expect(message).toContain(

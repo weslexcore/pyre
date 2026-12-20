@@ -259,14 +259,19 @@ export function routineRunOf(auth: SessionAuth | undefined): string | null {
 }
 
 /**
- * The task-comment mention a knowledge session was opened for (someone named
- * the agent in a comment on a card), or null for any other conversation. Read
- * from the initiator only, like the role.
+ * The task-comment mention this turn answers (someone named the agent in a
+ * comment on a card), or null for any other turn. A task's mentions all
+ * continue one session, each message carrying its own mention id, and a
+ * message sent into it from the Pyre Agent page carries none: so this is
+ * read from the message being answered, like the scope, in a session whose
+ * role (from the initiator) is knowledge.
  */
 export function cardMentionOf(auth: SessionAuth | undefined): string | null {
   const principal = auth?.initiator ?? auth?.current ?? null;
   if (attribute(principal, 'agent') !== 'knowledge') return null;
-  return parseSuggestRun(attribute(principal, 'cardMention'));
+  const current = auth?.current ?? null;
+  const message = attribute(current, 'agent') === 'knowledge' ? current : principal;
+  return parseSuggestRun(attribute(message, 'cardMention'));
 }
 
 /**

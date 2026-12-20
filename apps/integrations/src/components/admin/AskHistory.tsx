@@ -2,7 +2,8 @@
 // conversations with the knowledge assistant (their rows in the audit log,
 // via /api/admin/knowledge-history), newest activity first, with a way to
 // start a new one. A conversation a saved routine opened is listed under
-// the routine's name with a routine icon; a shared one carries a people icon. Rendered twice by SopAsk — as the desktop sidebar and
+// the routine's name with a routine icon; a task's conversation carries a
+// task icon; a shared one carries a people icon. Rendered twice by SopAsk — as the desktop sidebar and
 // inside the mobile drawer — so it carries no layout of its own.
 
 import {
@@ -348,6 +349,7 @@ function ConversationRow({
           <span className="flex items-start gap-1.5">
             <ConversationMarks
               routine={!!conversation.routine}
+              task={conversation.task}
               sharedBy={conversation.sharedBy}
               sharedWith={conversation.sharedWith}
               className="mt-0.5"

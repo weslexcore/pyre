@@ -60,6 +60,7 @@ import type {
   ConversationSummary,
   ConversationTurn,
   RoutineRunOrigin,
+  TaskLink,
 } from '@/lib/knowledge/history';
 import { cleanTypedTitle } from '@/lib/knowledge/history';
 import { MAX_QUESTION_LENGTH, MAX_QUOTES } from '@/lib/knowledge/question';
@@ -122,6 +123,7 @@ import {
   SendIcon,
   SidebarIcon,
   StopIcon,
+  TaskIcon,
   TrashIcon,
 } from './ChatIcons';
 import { ConversationMarks } from './ConversationMarks';
@@ -215,6 +217,8 @@ interface ConversationPayload {
   turns: ConversationTurn[];
   /** Set when a saved routine opened this conversation. */
   routine: RoutineRunOrigin | null;
+  /** Set when it is a task's conversation (lib/pyre-agent/task-conversations). */
+  task?: TaskLink | null;
   /** Who is in it (lib/knowledge/sharing). */
   sharing?: ConversationSharing;
 }
@@ -229,6 +233,36 @@ function formatRanAt(iso: string): string {
     hour: 'numeric',
     minute: '2-digit',
   });
+}
+
+/**
+ * The top of a task's conversation: which task, and the way back to it — so
+ * a conversation that comments opened says where its questions come from.
+ */
+export function TaskBanner({ task }: { task: TaskLink }) {
+  return (
+    <div
+      data-testid="task-banner"
+      className="mx-auto mb-5 flex max-w-3xl flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-emerald-300/25 bg-emerald-300/5 px-4 py-3"
+    >
+      <TaskIcon className="h-4 w-4 shrink-0 text-emerald-300/90" />
+      <p className="min-w-0 flex-1 text-sm text-[var(--pyre-creme)]">
+        <span className="font-mono text-[10px] uppercase tracking-wide text-white/45">
+          {task.noun} conversation
+        </span>
+        <span className="block truncate">{task.title}</span>
+        <span className="block text-xs text-white/50">
+          Every comment that names Pyre Agent on this {task.noun} lands here, with its replies.
+        </span>
+      </p>
+      <a
+        href={task.href}
+        className="shrink-0 font-mono text-xs uppercase tracking-wide text-emerald-300 hover:underline"
+      >
+        Open the {task.noun} →
+      </a>
+    </div>
+  );
 }
 
 /**
@@ -745,6 +779,8 @@ export function SopAsk({
   const [workingActionId, setWorkingActionId] = useState<string | null>(null);
   /** The routine that opened the conversation on screen, if one did. */
   const [routine, setRoutine] = useState<RoutineRunOrigin | null>(null);
+  /** The task the conversation on screen belongs to, if it is one's. */
+  const [task, setTask] = useState<TaskLink | null>(null);
   const [routineRequestOpen, setRoutineRequestOpen] = useState(false);
   /** The suggestion the next message is about ("Chat about this" on its card). */
   const [about, setAbout] = useState<ChatSeed | null>(null);
@@ -1301,6 +1337,7 @@ export function SopAsk({
             items: prev.items.filter((s) => aboutIdsRef.current.includes(s.id)),
           }));
           setRoutine(null);
+          setTask(null);
         }
         if (prior && body.fresh) {
           patchTurn(id, body.carried ? { continued: true } : { fresh: true });
@@ -1689,6 +1726,7 @@ export function SopAsk({
     setActions([]);
     setSuggestions(NO_SUGGESTIONS);
     setRoutine(null);
+    setTask(null);
     setSharing(null);
     setNotice(null);
     setQuestion('');
@@ -1803,6 +1841,7 @@ export function SopAsk({
           conversationId = stored.conversationId ?? stored.sessionId;
           reattach = { turnId, current: { id: live, token, nextIndex: null } };
           setRoutine(null);
+          setTask(null);
           setSharing(null);
         } else {
           if (!res.ok) throw new Error(await readError(res));
@@ -1817,6 +1856,7 @@ export function SopAsk({
           const lastTurn = loaded[loaded.length - 1];
           pause = lastTurn?.stopped ? 'stopped' : lastTurn?.status === 'error' ? 'failed' : null;
           setRoutine(body.routine ?? null);
+          setTask(body.task ?? null);
           setSharing(body.sharing ?? null);
           setRoutineRequestOpen(false);
           const opening = stored?.pending ?? body.routine?.prompt ?? body.routine?.title;
@@ -2405,6 +2445,7 @@ export function SopAsk({
             <>
               <ConversationMarks
                 routine={!!(activeConversation?.routine ?? routine)}
+                task={activeConversation?.task ?? task}
                 sharedBy={activeConversation?.sharedBy}
                 sharedWith={activeConversation?.sharedWith}
               />
@@ -2498,6 +2539,9 @@ export function SopAsk({
           ) : (
             <>
               {routine && <RoutineBanner routine={routine} />}
+              {(task ?? activeConversation?.task) && (
+                <TaskBanner task={(task ?? activeConversation?.task) as TaskLink} />
+              )}
               <ol className="mx-auto max-w-3xl space-y-5">
                 {turns.map((turn, index) => (
                   <li key={turn.id} className="space-y-3">

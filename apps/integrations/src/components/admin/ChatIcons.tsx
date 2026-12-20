@@ -143,6 +143,16 @@ export function RoutineIcon({ className = 'h-4 w-4' }: IconProps) {
   );
 }
 
+/** A card with a ticked line: the conversation belongs to a task. */
+export function TaskIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <rect x="2.5" y="2.5" width="11" height="11" rx="2" />
+      <path d="M5.2 8.2l1.9 1.9 3.7-4" />
+    </svg>
+  );
+}
+
 /** A filled square: stop the answer being written. */
 export function StopIcon({ className = 'h-4 w-4' }: IconProps) {
   return (

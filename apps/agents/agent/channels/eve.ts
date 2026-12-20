@@ -122,7 +122,8 @@ export default eveChannel({
     // turn ends, so its owner is told the answer is ready.
     const routine = parseSuggestRun(ctx.eve.request.headers.get(ROUTINE_RUN_HEADER));
     // A task comment that named the agent: reported back on when the turn
-    // ends, so the answer is posted on the task as a comment.
+    // ends, so the answer is posted on the task as a comment. Per message:
+    // a task's mentions all continue one session, each with its own id.
     const cardMention = parseSuggestRun(ctx.eve.request.headers.get(CARD_MENTION_HEADER));
     return {
       auth: {
@@ -215,7 +216,7 @@ export default eveChannel({
       const routine = routineRunOf(ctx.session.auth);
       if (routine) await reportRoutineEnded(routine, ctx.session.id);
       const mention = cardMentionOf(ctx.session.auth);
-      if (mention) await reportCardMentionEnded(mention, ctx.session.id);
+      if (mention) await reportCardMentionEnded(mention, ctx.session.id, data.turnId);
     },
     async 'turn.failed'(data, _channel, ctx) {
       const run = suggestRunOf(ctx);
@@ -228,7 +229,7 @@ export default eveChannel({
       const routine = routineRunOf(ctx.session.auth);
       if (routine) await reportRoutineEnded(routine, ctx.session.id, `${data.code}: ${data.message}`);
       const mention = cardMentionOf(ctx.session.auth);
-      if (mention) await reportCardMentionEnded(mention, ctx.session.id, `${data.code}: ${data.message}`);
+      if (mention) await reportCardMentionEnded(mention, ctx.session.id, data.turnId, `${data.code}: ${data.message}`);
     },
     async 'turn.cancelled'(data, _channel, ctx) {
       const run = suggestRunOf(ctx);
@@ -241,7 +242,7 @@ export default eveChannel({
       const routine = routineRunOf(ctx.session.auth);
       if (routine) await reportRoutineEnded(routine, ctx.session.id, 'The run was cancelled');
       const mention = cardMentionOf(ctx.session.auth);
-      if (mention) await reportCardMentionEnded(mention, ctx.session.id, 'The reply was cancelled');
+      if (mention) await reportCardMentionEnded(mention, ctx.session.id, data.turnId, 'The reply was cancelled');
     },
   },
 });
