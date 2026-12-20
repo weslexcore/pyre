@@ -6,9 +6,8 @@
 import { useState } from 'react';
 import type { PeopleNames } from '@/lib/sops/names';
 import type { RunView, SuggestionResultLink, SuggestionView } from '@/lib/suggestions/types';
-import { ChevronDownIcon, ChevronUpIcon, CircleCheckIcon } from '../ChatIcons';
+import { ChevronDownIcon, ChevronUpIcon, CircleCheckIcon, WorkingSpinner } from '../ChatIcons';
 import { IconTip } from '../IconTip';
-import { SparkleIcon } from '../Signals';
 import { groupForReview } from './grouping';
 import { InventoryBatch } from './InventoryBatch';
 import { SuggestionCard } from './SuggestionCard';
@@ -20,7 +19,7 @@ function RunLine({ run, onRetry }: { run: RunView; onRetry: () => void }) {
     case 'running':
       return (
         <p className={`${text} flex items-center gap-1.5`} aria-live="polite">
-          <SparkleIcon className="animate-pulse text-[var(--pyre-gold)]" />
+          <WorkingSpinner className="h-4 w-4 shrink-0 text-sky-400" />
           Looking for follow-up work…
         </p>
       );

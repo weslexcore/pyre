@@ -129,6 +129,7 @@ import {
   LockIcon,
   TrashIcon,
   UnlockIcon,
+  WorkingSpinner,
 } from './ChatIcons';
 import { ComposerField, composerToolClass } from './ComposerField';
 import { FilterMultiSelect } from './FilterMultiSelect';
@@ -1418,7 +1419,7 @@ export function ShiftNotes() {
                         >
                           <button
                             type="button"
-                            className={`${buttonClass} flex items-center px-2`}
+                            className={`${buttonClass} flex items-center px-2 disabled:!opacity-100`}
                             disabled={
                               signals.rerunning === note.id ||
                               suggestions.runs[note.id]?.status === 'queued' ||
@@ -1438,15 +1439,15 @@ export function ShiftNotes() {
                               )
                             }
                           >
-                            {/* Pulses while a read is under way. */}
-                            <SparkleIcon
-                              className={
-                                signals.rerunning === note.id ||
-                                signals.classifications[note.id]?.state === 'pending'
-                                  ? 'animate-pulse'
-                                  : undefined
-                              }
-                            />
+                            {/* The knot while the note is being read, or the agent is on it. */}
+                            {signals.rerunning === note.id ||
+                            signals.classifications[note.id]?.state === 'pending' ||
+                            suggestions.runs[note.id]?.status === 'queued' ||
+                            suggestions.runs[note.id]?.status === 'running' ? (
+                              <WorkingSpinner className="h-3.5 w-3.5 text-sky-400" />
+                            ) : (
+                              <SparkleIcon />
+                            )}
                           </button>
                         </IconTip>
                       )}

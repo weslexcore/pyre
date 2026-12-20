@@ -21,6 +21,7 @@ import {
   WEEKDAY_NAMES,
 } from '@/lib/pyre-agent/cadence';
 import { writeStored } from '@/lib/pyre-agent/conversation';
+import { WorkingSpinner } from './ChatIcons';
 
 const URL_ROUTINES = '/api/admin/agent-routines';
 
@@ -437,6 +438,9 @@ export function AgentRoutines() {
                                 : 'text-white/70'
                           }
                         >
+                          {routine.lastRun.status === 'running' && (
+                            <WorkingSpinner className="mr-1 inline h-4 w-4 align-text-bottom text-sky-400" />
+                          )}
                           {RUN_STATUS[routine.lastRun.status]}
                         </span>
                         {routine.lastRun.sessionId && (

@@ -22,6 +22,7 @@ import {
   SpeakerIcon,
   SpeakerOffIcon,
   StopIcon,
+  WorkingSpinner,
 } from './ChatIcons';
 import type { VoiceStatus } from './useVoiceChat';
 
@@ -213,8 +214,8 @@ const STATUS_NAME: Record<Exclude<VoiceStatus, 'off'>, string> = {
   listening: 'Listening',
   hearing: 'Hearing you',
   transcribing: 'Writing that down',
-  waiting: 'Pyre Agent is working',
-  speaking: 'Pyre Agent is talking',
+  waiting: 'Working',
+  speaking: 'Reading the answer aloud',
 };
 
 /** The microphone beside Send: voice chat on and off. */
@@ -402,7 +403,11 @@ export function VoicePanel({
               // Listening, hearing and muted are the large button's to show.
               (shown === 'transcribing' || shown === 'waiting' || shown === 'speaking') && (
                 <>
-                  {shown !== 'waiting' && <StateIcon status={shown} />}
+                  {shown === 'waiting' ? (
+                    <WorkingSpinner className="h-5 w-5 shrink-0 text-sky-400" />
+                  ) : (
+                    <StateIcon status={shown} />
+                  )}
                   {working && (
                     <p aria-hidden="true" className="min-w-0 truncate text-xs text-sky-100/90">
                       {working}…

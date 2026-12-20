@@ -21,10 +21,9 @@ import { isTempId, optimistic, tempId } from '@/lib/client/optimistic';
 import type { BoardColumnRow, BoardEventRow } from '@/lib/db';
 import { describeEvent, timeAgo } from '@/lib/goals/history';
 import { type MentionPerson, namesOf } from '@/lib/mentions';
-import { PYRE_AGENT_ACTOR, PYRE_AGENT_NAME } from '@/lib/pyre-agent/mention';
 import { type PeopleNames, personName } from '@/lib/sops/names';
 import { FilesField } from '../boards/FilesField';
-import { HistoryIcon, PaperclipIcon } from '../ChatIcons';
+import { HistoryIcon, PaperclipIcon, WorkingSpinner } from '../ChatIcons';
 import { ComposerField, composerToolClass } from '../ComposerField';
 import { SectionTitle } from '../goalsUi';
 import { SopMarkdown } from '../SopMarkdown';
@@ -253,8 +252,8 @@ export function ActivityFeed({
       {error && <p className="mb-2 text-sm text-[var(--pyre-red)]">{error}</p>}
       {agentWorking && (
         <p role="status" className="mb-2 flex items-center gap-1.5 text-sm text-white/60">
-          <StaffAvatar email={PYRE_AGENT_ACTOR} name={PYRE_AGENT_NAME} />
-          {PYRE_AGENT_NAME} is working on a reply…
+          <WorkingSpinner className="h-5 w-5 shrink-0 text-sky-400" />
+          Working on a reply…
         </p>
       )}
       <EventEntries

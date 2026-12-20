@@ -167,7 +167,7 @@ test.describe('Pyre Agent in task comments', { tag: DESKTOP_ONLY_TAG }, () => {
     await expect(composer).toHaveAttribute('placeholder', /@pyre to ask Pyre Agent/);
     await composer.fill(`@pyre when is this due? ${marker}`);
     await page.getByRole('button', { name: 'Comment', exact: true }).click();
-    await expect(page.getByText('Pyre Agent is working on a reply…')).toBeVisible();
+    await expect(page.getByText('Working on a reply…')).toBeVisible();
 
     const session = await eve.knowledgeSession(marker);
     await expect.poll(async () => (await thread(admin, task.cardId)).pyreAgent?.working).toBe(true);
@@ -178,6 +178,6 @@ test.describe('Pyre Agent in task comments', { tag: DESKTOP_ONLY_TAG }, () => {
     await expect(comments.getByRole('listitem').filter({ hasText: answer })).toContainText(
       'Pyre Agent'
     );
-    await expect(page.getByText('Pyre Agent is working on a reply…')).toBeHidden();
+    await expect(page.getByText('Working on a reply…')).toBeHidden();
   });
 });

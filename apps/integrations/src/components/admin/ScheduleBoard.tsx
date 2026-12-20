@@ -63,6 +63,7 @@ import {
   PersonXIcon,
   PlusIcon,
   SlidersIcon,
+  WorkingSpinner,
 } from '@/components/admin/ChatIcons';
 import { confirmAction } from '@/components/admin/ConfirmDialog';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
@@ -1692,11 +1693,14 @@ export function ScheduleBoard() {
             )}
 
           {drafting && (
-            <p className="rounded border border-white/10 bg-white/5 px-3 py-2 font-mono text-xs text-white/60">
-              Syncing Momence and drafting{' '}
-              {draftingRun.weeks > 1 ? `${draftingRun.weeks} weeks` : 'the week'}
-              {draftingRun.withNote ? ' with your note' : ''} — proposals will appear here (usually
-              under a minute)…
+            <p className="flex items-center gap-2 rounded border border-white/10 bg-white/5 px-3 py-2 font-mono text-xs text-white/60">
+              <WorkingSpinner className="h-5 w-5 shrink-0 text-sky-400" />
+              <span>
+                Syncing Momence and drafting{' '}
+                {draftingRun.weeks > 1 ? `${draftingRun.weeks} weeks` : 'the week'}
+                {draftingRun.withNote ? ' with your note' : ''} — proposals will appear here
+                (usually under a minute)…
+              </span>
             </p>
           )}
 
@@ -4451,7 +4455,8 @@ function ProposalBanner({
           )
         ))}
       {refining ? (
-        <p className="mt-2 rounded border border-white/10 bg-white/5 px-3 py-2 font-mono text-xs text-white/60">
+        <p className="mt-2 flex items-center gap-2 rounded border border-white/10 bg-white/5 px-3 py-2 font-mono text-xs text-white/60">
+          <WorkingSpinner className="h-5 w-5 shrink-0 text-sky-400" />
           Revising the draft with your note — the updated proposal will replace this one shortly…
         </p>
       ) : (
