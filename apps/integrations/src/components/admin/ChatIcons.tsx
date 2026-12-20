@@ -52,6 +52,31 @@ export function FlameIcon({ className = 'h-6 w-6' }: IconProps) {
   );
 }
 
+/** A three-looped knot, drawn as one closed line. */
+const KNOT_PATH =
+  'M12 15.4C14.97 15.4 17.89 14.21 19.59 12.46C21.29 10.7 21.72 8.44 20.83 6.9C19.94 5.36 17.77 4.61 15.4 5.2C13.03 5.79 10.54 7.73 9.06 10.3C7.57 12.87 7.14 15.99 7.81 18.34C8.48 20.7 10.22 22.2 12 22.2C13.78 22.2 15.52 20.7 16.19 18.34C16.86 15.99 16.43 12.87 14.94 10.3C13.46 7.73 10.97 5.79 8.6 5.2C6.23 4.61 4.06 5.36 3.17 6.9C2.28 8.44 2.71 10.7 4.41 12.46C6.11 14.21 9.03 15.4 12 15.4Z';
+
+/**
+ * Pyre Agent at work: a streak of light running round a knot while it slowly
+ * turns (styles/admin.css).
+ */
+export function WorkingSpinner({ className = 'h-5 w-5' }: IconProps) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      className={`ask-spinner ${className}`}
+    >
+      <path d={KNOT_PATH} opacity="0.25" />
+      <path className="ask-spinner-streak" d={KNOT_PATH} pathLength={100} />
+    </svg>
+  );
+}
+
 /** Quotation marks: quote the highlighted text. */
 export function QuoteIcon({ className = 'h-4 w-4' }: IconProps) {
   return (

@@ -41,14 +41,7 @@ import {
   peekCarriedVoice,
   registerChatHost,
 } from '@/lib/pyre-agent/open-chat';
-import {
-  CloseIcon,
-  ExpandIcon,
-  FlameIcon,
-  MicIcon,
-  MicOffIcon,
-  WorkingSpinner,
-} from './ChatIcons';
+import { CloseIcon, ExpandIcon, FlameIcon, MicIcon, MicOffIcon, WorkingSpinner } from './ChatIcons';
 import { SopAsk } from './SopAsk';
 import { useSheetSwipe } from './useSheetSwipe';
 

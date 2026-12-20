@@ -322,8 +322,8 @@ body:has([data-dock-lift="always"]) .pyre-agent-launcher {
   }
 }
 
-/* The launcher's flame while an answer is being written: a slow breath, not
- * a blink. Under a reduced-motion preference it holds still (and stays blue). */
+/* Voice chat's icon while an answer is being written: a slow breath, not a
+ * blink. Under a reduced-motion preference it holds still (and stays blue). */
 @media (prefers-reduced-motion: no-preference) {
   .pyre-agent-thinking {
     animation: pyre-agent-thinking 2.4s ease-in-out infinite;
@@ -454,9 +454,10 @@ body:has([data-dock-lift="always"]) .pyre-agent-launcher {
   }
 }
 
-/* The spinner beside that line: a streak runs round a three-looped knot (its
- * path is 100 long, so one lap is an offset of 100) while the knot slowly
- * turns. Under a reduced-motion preference both hold still. */
+/* Pyre Agent at work (WorkingSpinner, ChatIcons): a streak runs round a
+ * three-looped knot (its path is 100 long, so one lap is an offset of 100)
+ * while the knot slowly turns. Under a reduced-motion preference both hold
+ * still. */
 .ask-spinner-streak {
   stroke-dasharray: 32 68;
 }
