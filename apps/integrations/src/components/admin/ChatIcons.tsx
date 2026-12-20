@@ -434,6 +434,26 @@ export function PersonXIcon({ className = 'h-4 w-4' }: IconProps) {
   );
 }
 
+/** A page with a folded corner and lines on it: the artifacts the assistant has built. */
+export function ArtifactIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <path d="M9.5 2h-5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1V5l-3-3Z" />
+      <path d="M9.5 2v3h3M6 8.5h4M6 11h4" />
+    </svg>
+  );
+}
+
+/** A list with a mark beside each line: the log of everyone's questions. */
+export function LogIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <path d="M6 4h7.5M6 8h7.5M6 12h7.5" />
+      <path d="M2.5 4h.5M2.5 8h.5M2.5 12h.5" strokeWidth={2} />
+    </svg>
+  );
+}
+
 /** Three sliders: change the details. */
 export function SlidersIcon({ className = 'h-4 w-4' }: IconProps) {
   return (

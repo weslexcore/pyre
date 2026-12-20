@@ -18,7 +18,7 @@ import { createPortal } from 'react-dom';
 import { timeAgo } from '@/lib/client/relativeTime';
 import { useDismiss } from '@/lib/client/useDismiss';
 import type { ConversationSummary } from '@/lib/knowledge/history';
-import { CloseIcon, FilterIcon } from './ChatIcons';
+import { ArtifactIcon, CloseIcon, FilterIcon, GearIcon, LogIcon, RoutineIcon } from './ChatIcons';
 import { ConversationMarks } from './ConversationMarks';
 
 interface Props {
@@ -48,6 +48,10 @@ interface Props {
 
 const newChatClass =
   'min-w-0 flex-1 rounded border border-[var(--pyre-gold)]/50 bg-[var(--pyre-gold)]/10 px-3 py-2 text-xs font-mono uppercase tracking-wide text-[var(--pyre-gold)] hover:border-[var(--pyre-gold)] transition-colors disabled:opacity-40';
+
+/** A link under the list to one of Pyre Agent's other pages: an icon, named by its label and title. */
+const pageLinkClass =
+  'flex h-9 flex-1 items-center justify-center rounded border border-white/10 bg-white/5 text-white/70 transition-colors hover:border-[var(--pyre-gold)]/60 hover:text-[var(--pyre-gold)]';
 
 /** How wide the Archive and Delete buttons sit open behind a swiped row. */
 const STRIP_PX = 132;
@@ -680,34 +684,45 @@ export function AskHistory({
         />
       )}
 
-      <div className="shrink-0 space-y-1.5 border-t border-white/10 p-3">
+      <nav
+        aria-label="Pyre Agent pages"
+        className="flex shrink-0 gap-2 border-t border-white/10 p-3"
+      >
         <a
           href="/admin/ask/routines"
-          className="block font-mono text-[11px] uppercase tracking-wide text-[var(--pyre-gold)] hover:underline"
+          aria-label="Routines"
+          title="Routines"
+          className={pageLinkClass}
         >
-          Routines →
+          <RoutineIcon />
         </a>
         <a
           href="/admin/ask/artifacts"
-          className="block font-mono text-[11px] uppercase tracking-wide text-[var(--pyre-gold)] hover:underline"
+          aria-label="Artifacts"
+          title="Artifacts"
+          className={pageLinkClass}
         >
-          Artifacts →
+          <ArtifactIcon />
         </a>
         <a
           href="/admin/ask/settings"
-          className="block font-mono text-[11px] uppercase tracking-wide text-[var(--pyre-gold)] hover:underline"
+          aria-label="Settings"
+          title="Settings"
+          className={pageLinkClass}
         >
-          Settings →
+          <GearIcon />
         </a>
         {isAdmin && (
           <a
             href="/admin/ask/log"
-            className="block font-mono text-[11px] uppercase tracking-wide text-[var(--pyre-gold)] hover:underline"
+            aria-label="Review everyone's questions"
+            title="Review everyone's questions"
+            className={pageLinkClass}
           >
-            Review everyone's questions →
+            <LogIcon />
           </a>
         )}
-      </div>
+      </nav>
     </div>
   );
 }
