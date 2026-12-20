@@ -55,6 +55,29 @@ describe('trail building', () => {
   });
 });
 
+describe('helpers', () => {
+  const tasks = [{ title: 'Vendor prices' }, { title: 'Harvia E2 error' }];
+  const step = (output: unknown): TrailStep => ({
+    kind: 'tool',
+    callId: 'h',
+    tool: 'delegate',
+    input: { tasks },
+    status: 'completed',
+    output: JSON.stringify(output),
+  });
+
+  it('says what each was asked to do, and whether any did not finish', () => {
+    expect(plainToolCall({ tool: 'delegate', input: { tasks } })).toBe(
+      'Got help with Vendor prices, Harvia E2 error'
+    );
+    const summary = (output: unknown) => summarizeToolResult(step(output) as never);
+    expect(summary({ reports: [{ report: 'a' }, { report: 'b' }] })).toBe('2 helpers');
+    expect(summary({ reports: [{ report: 'a' }, { error: 'b' }] })).toBe(
+      '2 helpers, 1 did not finish'
+    );
+  });
+});
+
 describe('describing steps', () => {
   it('names the tool and its key argument', () => {
     expect(describeToolCall({ tool: 'search_knowledge_base', input: { query: 'shock' } })).toBe(

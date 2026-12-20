@@ -1,7 +1,7 @@
-// How hard Pyre Agent thinks, chosen from an icon in the composer: beside the
-// microphone while typing, beside the paperclip in voice chat. The icon's lit
-// bars are the current level. The choice is this browser's, kept for next
-// time, and goes with every question from the next one sent.
+// Which model Pyre Agent answers with, chosen from an icon in the composer:
+// beside the microphone while typing, beside the paperclip in voice chat. The
+// icon's lit bars are the current level. The choice is this browser's, kept
+// for next time, and goes with every question from the next one sent.
 
 import {
   type KeyboardEvent,
@@ -11,32 +11,38 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { DEFAULT_EFFORT, EFFORTS, type Effort, parseEffort } from '@/lib/knowledge/effort';
-import { CheckIcon, EffortIcon } from './ChatIcons';
+import {
+  DEFAULT_INTELLIGENCE,
+  INTELLIGENCE_CHOICES,
+  INTELLIGENCES,
+  type Intelligence,
+  parseIntelligence,
+} from '@/lib/knowledge/intelligence';
+import { CheckIcon, IntelligenceIcon } from './ChatIcons';
 
-const EFFORT_KEY = 'pyre-agent:effort';
+const INTELLIGENCE_KEY = 'pyre-agent:intelligence';
 
 // Shared by every chat on the page (the window and the full page), so a
 // choice made in one shows in the other.
-let current: Effort | null = null;
+let current: Intelligence | null = null;
 const listeners = new Set<() => void>();
 
-function readEffort(): Effort {
+function readIntelligence(): Intelligence {
   if (current === null) {
     try {
-      current = parseEffort(window.localStorage.getItem(EFFORT_KEY));
+      current = parseIntelligence(window.localStorage.getItem(INTELLIGENCE_KEY));
     } catch {
-      current = DEFAULT_EFFORT;
+      current = DEFAULT_INTELLIGENCE;
     }
   }
   return current;
 }
 
-function chooseEffort(effort: Effort): void {
-  current = effort;
+function chooseIntelligence(intelligence: Intelligence): void {
+  current = intelligence;
   try {
-    if (effort === DEFAULT_EFFORT) window.localStorage.removeItem(EFFORT_KEY);
-    else window.localStorage.setItem(EFFORT_KEY, effort);
+    if (intelligence === DEFAULT_INTELLIGENCE) window.localStorage.removeItem(INTELLIGENCE_KEY);
+    else window.localStorage.setItem(INTELLIGENCE_KEY, intelligence);
   } catch {
     // Not remembered, then.
   }
@@ -46,7 +52,7 @@ function chooseEffort(effort: Effort): void {
 function subscribe(listener: () => void): () => void {
   // Chosen in another tab.
   const onStorage = (event: StorageEvent) => {
-    if (event.key !== EFFORT_KEY && event.key !== null) return;
+    if (event.key !== INTELLIGENCE_KEY && event.key !== null) return;
     current = null;
     listener();
   };
@@ -58,28 +64,25 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
-/** The chosen effort, and how to change it. */
-export function useEffort(): [Effort, (effort: Effort) => void] {
-  return [useSyncExternalStore(subscribe, readEffort, () => DEFAULT_EFFORT), chooseEffort];
+/** The chosen level, and how to change it. */
+export function useIntelligence(): [Intelligence, (intelligence: Intelligence) => void] {
+  return [
+    useSyncExternalStore(subscribe, readIntelligence, () => DEFAULT_INTELLIGENCE),
+    chooseIntelligence,
+  ];
 }
-
-const CHOICES: Record<Effort, { label: string; hint: string }> = {
-  low: { label: 'Low', hint: 'Quick, everyday answers' },
-  medium: { label: 'Medium', hint: 'Thinks longer before it answers' },
-  high: { label: 'High', hint: 'Thinks hardest, slowest' },
-};
 
 const MENU_WIDTH = 248;
 const EDGE = 8;
 
-export function EffortPicker({
-  effort,
+export function IntelligencePicker({
+  intelligence,
   disabled,
   onChange,
 }: {
-  effort: Effort;
+  intelligence: Intelligence;
   disabled?: boolean;
-  onChange: (effort: Effort) => void;
+  onChange: (intelligence: Intelligence) => void;
 }) {
   const menuId = useId();
   const button = useRef<HTMLButtonElement | null>(null);
@@ -139,7 +142,7 @@ export function EffortPicker({
     items[next]?.focus();
   };
 
-  const name = `Intelligence: ${CHOICES[effort].label}`;
+  const name = `Intelligence: ${INTELLIGENCE_CHOICES[intelligence].label}`;
   return (
     <>
       <button
@@ -153,7 +156,7 @@ export function EffortPicker({
         className="shrink-0 rounded-lg p-1.5 text-white/50 transition-colors hover:text-white disabled:opacity-40"
         disabled={disabled}
       >
-        <EffortIcon level={EFFORTS.indexOf(effort) + 1} />
+        <IntelligenceIcon level={INTELLIGENCES.indexOf(intelligence) + 1} />
       </button>
       <div
         ref={menu}
@@ -169,25 +172,30 @@ export function EffortPicker({
         onToggle={(event) => setOpen(event.newState === 'open')}
         onKeyDown={onKeyDown}
       >
-        {EFFORTS.map((choice) => (
+        {INTELLIGENCES.map((choice) => (
           <button
             key={choice}
             type="button"
             role="menuitemradio"
-            aria-checked={choice === effort}
-            tabIndex={choice === effort ? 0 : -1}
+            aria-checked={choice === intelligence}
+            tabIndex={choice === intelligence ? 0 : -1}
             className="flex w-full items-center gap-2.5 rounded px-2.5 py-2 text-left hover:bg-white/10 focus-visible:bg-white/10 focus-visible:outline-none"
             onClick={() => {
               onChange(choice);
               close();
             }}
           >
-            <EffortIcon level={EFFORTS.indexOf(choice) + 1} className="h-4 w-4 shrink-0" />
+            <IntelligenceIcon
+              level={INTELLIGENCES.indexOf(choice) + 1}
+              className="h-4 w-4 shrink-0"
+            />
             <span className="min-w-0 flex-1">
-              <span className="block text-sm">{CHOICES[choice].label}</span>
-              <span className="block text-xs text-white/50">{CHOICES[choice].hint}</span>
+              <span className="block text-sm">{INTELLIGENCE_CHOICES[choice].label}</span>
+              <span className="block text-xs text-white/50">
+                {INTELLIGENCE_CHOICES[choice].model}: {INTELLIGENCE_CHOICES[choice].hint}
+              </span>
             </span>
-            {choice === effort && (
+            {choice === intelligence && (
               <CheckIcon className="h-3.5 w-3.5 shrink-0 text-[var(--pyre-gold)]" />
             )}
           </button>

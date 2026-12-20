@@ -54,8 +54,10 @@ import { defineDynamic, defineTool } from 'eve/tools';
 import { webFetch } from 'eve/tools/web_fetch';
 import { z } from 'zod';
 import { readArea } from '../lib/knowledge/area-reads';
+import { auditModelCall } from '../lib/knowledge/audit';
 import { findCards, getGoalsAndBoards, propose, readBoard } from '../lib/knowledge/boards';
 import { sendEmail } from '../lib/knowledge/email';
+import { delegate, delegateInput, webHelperTools } from '../lib/knowledge/helpers';
 import { getInventory, getInventoryOrders } from '../lib/knowledge/inventory';
 import { getShiftNotes, getWaterLog, readIncident } from '../lib/knowledge/logs';
 import { listPages, openPage } from '../lib/knowledge/pages';
@@ -100,6 +102,7 @@ import { readPublicPdf } from '../lib/knowledge/web-pdf';
 import { askedUrls, sessionKnownUrls } from '../lib/knowledge/web-state';
 import {
   cardMentionOf,
+  intelligenceOf,
   type KnowledgeScope,
   resolveRole,
   routineRunOf,
@@ -1273,6 +1276,37 @@ export default defineDynamic({
               page: async (url) =>
                 (await webFetch.execute({ url, format: 'markdown' }, ctx)) as FetchedPage,
               pdf: (url, fromPage) => readPublicPdf(url, fromPage, ctx.abortSignal),
+            });
+          },
+        }),
+        delegate: defineTool({
+          description:
+            'Hand self-contained parts of a question to helpers that work at the same time, each on a model you pick, and get their reports back together. Only when splitting makes the answer better or clearly faster: several separate things to research, or a lot to read and boil down. Not for anything a few lookups of your own would settle. Helpers only read, see nothing of this conversation, and work either in Pyre\'s records or on the web. Put every part in one call.',
+          inputSchema: delegateInput,
+          execute(input, ctx) {
+            const sessionId = ctx.session?.id ?? null;
+            return delegate(input.tasks, {
+              scope: scopeOf(ctx),
+              ceiling: intelligenceOf(ctx.session?.auth),
+              today: new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' }),
+              signal: ctx.abortSignal,
+              webTools: (signal) =>
+                webHelperTools({
+                  known: sessionKnownUrls(sessionId),
+                  asked: () => askedUrls(sessionId),
+                  page: async (url) =>
+                    (await webFetch.execute({ url, format: 'markdown' }, ctx)) as FetchedPage,
+                  signal,
+                }),
+              onUsage: async (index, task, model, usage) => {
+                if (!sessionId || !ctx.session?.turn) return;
+                await auditModelCall(sessionId, ctx.session.turn.id, {
+                  key: `helper:${ctx.callId}:${index}`,
+                  model,
+                  helper: task.title,
+                  usage,
+                });
+              },
             });
           },
         }),

@@ -198,6 +198,58 @@ export async function auditTurnStarted(
   }
 }
 
+/** The model a turn is answered with. In a write of its own, like sent_by. */
+export async function auditModel(sessionId: string, turnId: string, model: string): Promise<void> {
+  try {
+    const { error } = await getDb()
+      .from(TABLE)
+      .update({ model })
+      .eq('session_id', sessionId)
+      .eq('turn_id', turnId);
+    if (error) throw new Error(error.message);
+  } catch (error) {
+    warn('model', error);
+  }
+}
+
+/** What one model call, or one helper, used. */
+export interface ModelCall {
+  /** Unique within the turn, so a call that runs again replaces its own row. */
+  key: string;
+  model: string;
+  /** What a helper was asked to do; absent for the agent's own calls. */
+  helper?: string;
+  usage: { costUsd?: number; inputTokens?: number; outputTokens?: number };
+}
+
+/** Record what a model call used (public.knowledge_model_calls), for the log's costs. */
+export async function auditModelCall(
+  sessionId: string,
+  turnId: string,
+  call: ModelCall
+): Promise<void> {
+  try {
+    const { error } = await getDb()
+      .from('knowledge_model_calls')
+      .upsert(
+        {
+          session_id: sessionId,
+          turn_id: turnId,
+          call_key: call.key,
+          model: call.model,
+          helper: call.helper?.slice(0, 120) ?? null,
+          cost_usd: call.usage.costUsd ?? null,
+          input_tokens: call.usage.inputTokens ?? null,
+          output_tokens: call.usage.outputTokens ?? null,
+        },
+        { onConflict: 'session_id,turn_id,call_key' }
+      );
+    if (error) throw new Error(error.message);
+  } catch (error) {
+    warn('model call', error);
+  }
+}
+
 /** A message the person sent into a turn already running ("Send now" in the chat). */
 export interface AuditSteer {
   text: string;

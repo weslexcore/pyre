@@ -299,7 +299,7 @@ export function useLinger(on: boolean, ms = MODE_SWITCH_MS): boolean {
  * Voice chat, in the composer's place while it is on: the text box folds
  * away and this opens where it was (and the other way round on leaving).
  * The microphone is the large button in the middle, pressed to mute and
- * unmute; adding files and how hard the assistant thinks sit bottom left;
+ * unmute; adding files and the choice of model sit bottom left;
  * bottom right, whether answers are said aloud, and the way out. Above the
  * microphone: what it hears, as a drawing and then as words while they are
  * said, or what the assistant is doing while it works.
@@ -327,7 +327,7 @@ export function VoicePanel({
   notice: string;
   spoken: boolean;
   muted: boolean;
-  /** The composer's own buttons: adding files, and how hard the assistant thinks. */
+  /** The composer's own buttons: adding files, and the choice of model. */
   attach: ReactNode;
   onSpokenChange: (spoken: boolean) => void;
   onMutedChange: (muted: boolean) => void;

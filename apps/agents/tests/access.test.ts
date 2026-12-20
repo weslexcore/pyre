@@ -6,10 +6,11 @@
 
 import { describe, expect, it } from 'vitest';
 import { canViewSop, type SopRow } from '../agent/lib/knowledge/sops';
+import { knowledgeModelOf } from '../agent/lib/models';
 import {
   cardMentionOf,
   DEFAULT_KNOWLEDGE_SCOPE,
-  effortOf,
+  intelligenceOf,
   parseKnowledgeScope,
   resolveRole,
   routineRunOf,
@@ -22,23 +23,37 @@ const principal = (attributes: Record<string, string>) => ({
   attributes,
 });
 
-describe('effortOf', () => {
-  const asked = (effort?: string) =>
-    principal({ agent: 'knowledge', scope: '{}', ...(effort ? { effort } : {}) });
+describe('intelligenceOf', () => {
+  const asked = (intelligence?: string) =>
+    principal({ agent: 'knowledge', scope: '{}', ...(intelligence ? { intelligence } : {}) });
 
   it('follows the message being answered, not the one that opened the session', () => {
-    expect(effortOf({ initiator: asked('low'), current: asked('high') })).toBe('high');
-    expect(effortOf({ initiator: asked('high'), current: asked('medium') })).toBe('medium');
-    expect(effortOf({ initiator: asked('high'), current: asked() })).toBe('low');
+    expect(intelligenceOf({ initiator: asked('low'), current: asked('high') })).toBe('high');
+    expect(intelligenceOf({ initiator: asked('high'), current: asked('medium') })).toBe('medium');
+    expect(intelligenceOf({ initiator: asked('low'), current: asked() })).toBe('high');
   });
 
   it('reads the opening message when there is no other', () => {
-    expect(effortOf({ initiator: asked('medium'), current: null })).toBe('medium');
+    expect(intelligenceOf({ initiator: asked('medium'), current: null })).toBe('medium');
   });
 
-  it('is low for anything else', () => {
-    expect(effortOf(undefined)).toBe('low');
-    expect(effortOf({ initiator: asked('xhigh'), current: null })).toBe('low');
+  it('is high for anything else', () => {
+    expect(intelligenceOf(undefined)).toBe('high');
+    expect(intelligenceOf({ initiator: asked('xhigh'), current: null })).toBe('high');
+  });
+});
+
+describe('knowledgeModelOf', () => {
+  it('is Haiku, Sonnet or Opus by the level, and Opus when none was chosen', () => {
+    const on = (intelligence?: string) =>
+      knowledgeModelOf({
+        initiator: principal({ agent: 'knowledge', ...(intelligence ? { intelligence } : {}) }),
+        current: null,
+      });
+    expect(on('low')).toContain('haiku');
+    expect(on('medium')).toContain('sonnet');
+    expect(on('high')).toContain('opus');
+    expect(on()).toContain('opus');
   });
 });
 

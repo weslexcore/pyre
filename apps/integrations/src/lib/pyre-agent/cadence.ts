@@ -5,6 +5,7 @@
 // date and hour turned into an instant by easternToUtc.
 
 import { addDays, easternDate, easternToUtc } from '@pyre/schedule-core';
+import { type Intelligence, parseIntelligence } from '@/lib/knowledge/intelligence';
 
 export const FREQUENCIES = ['daily', 'weekly', 'monthly'] as const;
 export type Frequency = (typeof FREQUENCIES)[number];
@@ -101,12 +102,14 @@ export interface RoutineInput {
   title: string;
   prompt: string;
   cadence: Cadence;
+  /** Which model runs it. */
+  intelligence: Intelligence;
   enabled: boolean;
 }
 
 export type RoutineParse = { ok: true; value: RoutineInput } | { ok: false; error: string };
 
-/** A create or edit body, checked: { title, prompt, frequency, weekdays?, monthDay?, hour, enabled? }. */
+/** A create or edit body, checked: { title, prompt, frequency, weekdays?, monthDay?, hour, intelligence?, enabled? }. */
 export function parseRoutineInput(body: Record<string, unknown>): RoutineParse {
   const title = typeof body.title === 'string' ? body.title.trim() : '';
   if (!title || title.length > ROUTINE_LIMITS.title) {
@@ -146,6 +149,7 @@ export function parseRoutineInput(body: Record<string, unknown>): RoutineParse {
       title,
       prompt,
       cadence: { frequency: frequency as Frequency, weekdays, monthDay, hour },
+      intelligence: parseIntelligence(body.intelligence),
       enabled: body.enabled !== false,
     },
   };
@@ -157,6 +161,7 @@ export interface RoutineView {
   title: string;
   prompt: string;
   cadence: Cadence;
+  intelligence: Intelligence;
   enabled: boolean;
   nextRunAt: string | null;
   lastRunAt: string | null;

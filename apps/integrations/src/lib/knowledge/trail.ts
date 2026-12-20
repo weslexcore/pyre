@@ -60,6 +60,7 @@ export const TOOL_LABELS: Record<string, string> = {
   read_web_page: 'Read a web page',
   list_pages: 'Looked up the pages',
   open_page: 'Opened',
+  delegate: 'Got help with',
 };
 
 /** The same tools, present tense, for the line shown while one runs. */
@@ -94,6 +95,7 @@ export const TOOL_ACTIVITY_LABELS: Record<string, string> = {
   read_web_page: 'Reading a web page',
   list_pages: 'Finding the page',
   open_page: 'Opening a page',
+  delegate: 'Working on several parts at once',
 };
 
 /** A tool's output as one string for the trail, cut to the cap with a marker. */
@@ -146,6 +148,13 @@ function keyArgument(input: Record<string, unknown>): string | null {
   if (typeof input.url === 'string') return webAddress(input.url);
   if (typeof input.title === 'string') return `"${input.title}"`;
   if (typeof input.name === 'string') return `"${input.name}"`;
+  // Work handed to helpers: what each was asked to do.
+  if (Array.isArray(input.tasks)) {
+    const titles = input.tasks
+      .map((task) => (task as { title?: unknown } | null)?.title)
+      .filter((title) => typeof title === 'string');
+    if (titles.length > 0) return titles.join(', ');
+  }
   return null;
 }
 
@@ -257,6 +266,13 @@ export function summarizeToolResult(step: TrailToolStep): string {
     case 'open_page': {
       const page = out.open as { title?: unknown } | undefined;
       return typeof page?.title === 'string' && page.title ? page.title : 'done';
+    }
+    case 'delegate': {
+      const reports = Array.isArray(out.reports) ? (out.reports as { error?: unknown }[]) : null;
+      if (!reports) return 'done';
+      const failed = reports.filter((report) => typeof report?.error === 'string').length;
+      const count = `${reports.length} helper${reports.length === 1 ? '' : 's'}`;
+      return failed > 0 ? `${count}, ${failed} did not finish` : count;
     }
     case 'draft_schedule':
     case 'revise_schedule_draft':

@@ -10,6 +10,12 @@ import { ErrorBanner } from '@/components/admin/ErrorBanner';
 import { readError } from '@/lib/client/api';
 import { useCachedJson } from '@/lib/client/cachedJson';
 import {
+  DEFAULT_INTELLIGENCE,
+  INTELLIGENCE_CHOICES,
+  INTELLIGENCES,
+  type Intelligence,
+} from '@/lib/knowledge/intelligence';
+import {
   type Cadence,
   describeCadence,
   type Frequency,
@@ -34,6 +40,7 @@ interface Draft {
   title: string;
   prompt: string;
   cadence: Cadence;
+  intelligence: Intelligence;
 }
 
 const EMPTY_DRAFT: Draft = {
@@ -41,6 +48,7 @@ const EMPTY_DRAFT: Draft = {
   title: '',
   prompt: '',
   cadence: { frequency: 'weekly', weekdays: [1], monthDay: 1, hour: 8 },
+  intelligence: DEFAULT_INTELLIGENCE,
 };
 
 const buttonClass =
@@ -122,6 +130,7 @@ export function AgentRoutines() {
           weekdays: draft.cadence.weekdays,
           monthDay: draft.cadence.monthDay,
           hour: draft.cadence.hour,
+          intelligence: draft.intelligence,
         }),
       });
       if (!res.ok) throw new Error(await readError(res));
@@ -227,7 +236,7 @@ export function AgentRoutines() {
                     type="button"
                     className={buttonClass}
                     onClick={() =>
-                      setDraft({ id: null, ...preset, cadence: { ...preset.cadence } })
+                      setDraft({ ...draft, ...preset, cadence: { ...preset.cadence } })
                     }
                   >
                     {preset.title}
@@ -352,6 +361,23 @@ export function AgentRoutines() {
               ? 'Pick at least one day.'
               : `${describeCadence(draft.cadence)}${nextPreview ? ` — next run ${formatWhen(nextPreview)}` : ''}`}
           </p>
+          <div className="sm:max-w-xs">
+            <label htmlFor="routine-model" className={labelClass}>
+              Model
+            </label>
+            <select
+              id="routine-model"
+              className={inputClass}
+              value={draft.intelligence}
+              onChange={(e) => setDraft({ ...draft, intelligence: e.target.value as Intelligence })}
+            >
+              {INTELLIGENCES.map((level) => (
+                <option key={level} value={level}>
+                  {INTELLIGENCE_CHOICES[level].model}: {INTELLIGENCE_CHOICES[level].hint}
+                </option>
+              ))}
+            </select>
+          </div>
           <div className="flex gap-2">
             <button
               type="submit"
@@ -393,7 +419,7 @@ export function AgentRoutines() {
               className={`${goldButtonClass} mt-4`}
               onClick={() =>
                 setDraft({
-                  id: null,
+                  ...EMPTY_DRAFT,
                   ...ROUTINE_PRESETS[0],
                   cadence: { ...ROUTINE_PRESETS[0].cadence },
                 })
@@ -422,6 +448,7 @@ export function AgentRoutines() {
                           ? ` · next ${formatWhen(routine.nextRunAt)}`
                           : ''
                         : ' · paused'}
+                      {` · ${INTELLIGENCE_CHOICES[routine.intelligence].model}`}
                     </p>
                     <p className="mt-2 line-clamp-3 whitespace-pre-wrap text-xs text-white/60">
                       {routine.prompt}
@@ -484,6 +511,7 @@ export function AgentRoutines() {
                             ...routine.cadence,
                             monthDay: routine.cadence.monthDay ?? 1,
                           },
+                          intelligence: routine.intelligence,
                         })
                       }
                     >

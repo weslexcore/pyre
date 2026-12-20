@@ -33,8 +33,8 @@ export function ExpandIcon({ className = 'h-4 w-4' }: IconProps) {
   );
 }
 
-/** Three rising bars, as many lit as the level (1 to 3): how hard the assistant thinks. */
-export function EffortIcon({ level, className = 'h-4 w-4' }: IconProps & { level: number }) {
+/** Three rising bars, as many lit as the level (1 to 3): which model the assistant answers with. */
+export function IntelligenceIcon({ level, className = 'h-4 w-4' }: IconProps & { level: number }) {
   return (
     <svg {...base} strokeWidth={2.5} aria-hidden="true" className={className}>
       <path d="M3 13v-2" />

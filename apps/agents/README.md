@@ -36,11 +36,21 @@ scheduler. The initiator decides for the life of a session, so a follow-up
 can never flip a conversation to the other role, and a knowledge session
 never sees `save_proposal`.
 
-The chat's Intelligence choice rides on each message as `x-pyre-effort`
-(`low`, `medium` or `high`) and sets the model's reasoning effort for that
-turn (`agent/agent.ts`, `effortOf` in `agent/lib/role.ts`). A message without
-it, such as a routine or a task comment, is answered at low. The model is the
-same at every level.
+The chat's Intelligence choice rides on each message as
+`x-pyre-intelligence` and picks the model for that turn: `low` is Haiku,
+`medium` Sonnet, `high` Opus, all at low reasoning effort
+(`agent/lib/models.ts`). A routine carries the model chosen for it. A message
+without the header, such as a task comment, is answered by Opus. The audit log
+keeps each turn's model (`knowledge_queries.model`) and what every model call
+used (`knowledge_model_calls`), and `/admin/ask/log` compares the models' time
+and cost.
+
+For a question with separate parts, the agent can hand them to helpers with
+`delegate` (`agent/lib/knowledge/helpers.ts`): up to five bounded, read-only
+tool loops that run side by side inside the tool call, each on the level the
+agent picks, never above the message's own. They are not eve subagents, which
+answer in a later turn; the chat, the audit log, routines and task replies all
+take one turn to be one answer.
 
 Both roles run with eve's optional built-in tools off (`defaultTools: false`
 in `agent/agent.ts`: no sandbox, web, delegation, or question tools): the

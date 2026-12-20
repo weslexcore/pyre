@@ -25,6 +25,7 @@ import { type AuthFn, extractBearerToken, localDev, vercelOidc } from 'eve/chann
 import { defaultEveAuth, eveChannel } from 'eve/channels/eve';
 import {
   auditAnswer,
+  auditModel,
   auditOutcome,
   auditThought,
   auditToolCalls,
@@ -34,14 +35,15 @@ import {
 } from '../lib/knowledge/audit';
 import { reportCardMentionEnded } from '../lib/knowledge/card-mentions';
 import { reportRoutineEnded } from '../lib/knowledge/routines';
+import { knowledgeModelOf } from '../lib/models';
 import { reportTurnEnded } from '../lib/suggester/report';
 import {
   AGENT_HEADER,
   CARD_MENTION_HEADER,
   cardMentionOf,
-  EFFORT_HEADER,
+  INTELLIGENCE_HEADER,
   type KnowledgeScope,
-  parseEffort,
+  parseIntelligence,
   parseKnowledgeScope,
   parseSuggestRun,
   parseSuggestSource,
@@ -134,8 +136,8 @@ export default eveChannel({
           ...caller.attributes,
           agent: 'knowledge',
           scope: JSON.stringify(scope),
-          // How hard to think about this message (agent/agent.ts).
-          effort: parseEffort(ctx.eve.request.headers.get(EFFORT_HEADER)),
+          // Which model answers this message (lib/models.ts).
+          intelligence: parseIntelligence(ctx.eve.request.headers.get(INTELLIGENCE_HEADER)),
           ...(routine ? { routine } : {}),
           ...(cardMention ? { cardMention } : {}),
         },
@@ -154,6 +156,7 @@ export default eveChannel({
           scope,
           resolveRole(ctx.session.auth).owner
         );
+        await auditModel(ctx.session.id, data.turnId, knowledgeModelOf(ctx.session.auth));
       }
     },
     async 'actions.requested'(data, _channel, ctx) {
