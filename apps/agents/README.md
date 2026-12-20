@@ -150,7 +150,13 @@ would hand the web to the scheduler and the suggester too.
   its path and refuses any other site before the network, and a routine's
   run or a task-comment reply, which nobody is watching, opens nothing. The
   agent cannot see the page, so the prompt has it read what was asked about
-  with the other tools and say it in the chat as well. `tests/pages.test.ts`
+  with the other tools and say it in the chat as well. Links go to the thing
+  itself: the `url` a tool returns for a shift, a shift note, a task, a goal,
+  an SOP section, an inventory item or an order opens on it. For a spot with
+  no address of its own (a step of an SOP, a row of the timesheet),
+  `open_page` takes `highlight`, and any dashboard link can carry
+  `mark=<words>`: the page scrolls to those words and highlights them
+  (`lib/client/markText.ts` there, run by the admin layout on every page). `tests/pages.test.ts`
   here and `pages.test.ts` there pin the rules.
 - **Who may ask** is the "Ask" checkbox on `/admin/users` (the
   `/admin/ask` page grant); the dashboard's ask route checks it on every

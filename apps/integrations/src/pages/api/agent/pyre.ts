@@ -16,7 +16,8 @@
 //     op 'inventory_orders' → { status?: open | delivered | cancelled | all, query?,
 //                        orderId?, itemId?, limit? } orders, their lines and deliveries
 //     op 'pages'     → every dashboard page this person may be shown, and the views some take
-//     op 'open_page' → { url } an address under /admin → { open: { url, title } } | 4xx { error }
+//     op 'open_page' → { url, highlight? } an address under /admin, and words on the page to
+//                      scroll to and mark → { open: { url, title } } | 4xx { error }
 //                      (checked here, opened by the chat the person is in; lib/pyre-agent/pages)
 //     op 'propose'   → { kind, ...the change, rationale } → { proposal } | 422 { error }
 //     op 'messages'  → { query?, limit?, includeArchived? } the admin messages they can open
@@ -254,7 +255,7 @@ export const POST: APIRoute = async ({ request }) => {
       case 'pages':
         return json(pagesForAgent(access));
       case 'open_page': {
-        const page = resolvePage(access, input.url);
+        const page = resolvePage(access, input.url, input.highlight);
         if (!page.ok) return json({ error: page.error }, page.status);
         return json({ open: { url: page.url, title: page.title } });
       }

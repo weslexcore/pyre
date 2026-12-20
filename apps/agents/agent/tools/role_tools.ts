@@ -343,7 +343,7 @@ export default defineDynamic({
         }),
         list_pages: defineTool({
           description:
-            'The pages of the dashboard this person holds: each with its url, title, where it lives, what it is for, and, for pages whose address takes a view (the schedule on a given week, the shifts still short of people), how to write it. Use it to find the page for open_page when no other tool returned a url for what they asked to see, and to answer "where do I ...".',
+            'The pages of the dashboard this person holds: each with its url, title, where it lives, what it is for, and, for pages whose address can point at one view or one thing (the schedule on a given week or shift, one shift note, one task, one inventory item), how to write it. Use it to find the page for open_page when no other tool returned a url for what they asked to see, and to answer "where do I ...".',
           inputSchema: z.object({}),
           execute(_input, ctx) {
             return listPages(scopeOf(ctx), ctx.abortSignal);
@@ -351,13 +351,19 @@ export default defineDynamic({
         }),
         open_page: defineTool({
           description:
-            'Open a page of the dashboard on the person\'s screen, with the chat beside it: for "show me ...", "take me to ...", "open ...", "pull up ...". Pass a url another tool returned for the thing itself (a shift\'s week, a board, a document, an item) or one from list_pages, with a view when the page takes one (the schedule on next week: /admin/schedule?view=week&date=<that Monday>). Only pages they hold open; anything else comes back as an error to pass on. It opens the page and nothing more: you cannot see it, so read what they asked about with the other tools and say it in the chat too. One page per answer, and only when the person asked to see something.',
+            'Open a page of the dashboard on the person\'s screen, with the chat beside it: for "show me ...", "take me to ...", "open ...", "pull up ...". Pass the url another tool returned for the thing itself (a shift, a shift note, a task, a goal, a board, an SOP section, an inventory item or order: each opens on that very thing) or one from list_pages, with a view when the page takes one (the schedule on next week: /admin/schedule?view=week&date=<that Monday>). To point at something on the page that has no url of its own (a step of an SOP, a person\'s row on the timesheet, a section heading), pass highlight: the page scrolls to those words and highlights them, and the url that comes back carries them, so link that. Only pages they hold open; anything else comes back as an error to pass on. It opens the page and nothing more: you cannot see it, so read what they asked about with the other tools and say it in the chat too. One page per answer, and only when the person asked to see something.',
           inputSchema: z.object({
             url: z
               .string()
               .min(1)
               .max(600)
               .describe('A dashboard address: a url from another tool or from list_pages, e.g. /admin/schedule?view=week&date=2026-12-21.'),
+            highlight: z
+              .string()
+              .min(2)
+              .max(200)
+              .optional()
+              .describe('A few words exactly as the page shows them, from one line (a name, a heading, a phrase from the step), to scroll to and highlight. Plain words: no markdown marks.'),
           }),
           execute(input, ctx) {
             const auth = ctx.session?.auth;

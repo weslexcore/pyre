@@ -15,7 +15,7 @@ vi.mock('../agent/lib/api', () => ({ postAgentApi }));
 
 const { areaOf } = await import('../agent/lib/knowledge/boards');
 const { dashboardPath, listPages, openPage } = await import('../agent/lib/knowledge/pages');
-const { scheduleUrl, siteUrl } = await import('../agent/lib/knowledge/urls');
+const { scheduleUrl, shiftNoteUrl, siteUrl } = await import('../agent/lib/knowledge/urls');
 const { knowledgeInstructionsFor } = await import('../agent/lib/prompts/knowledge');
 const { DEFAULT_KNOWLEDGE_SCOPE } = await import('../agent/lib/role');
 
@@ -63,6 +63,23 @@ describe('open_page', () => {
     );
     expect(result.open).toEqual({ url: '/admin/schedule', title: 'Staff Schedule' });
     expect(String(result.note)).toContain('cannot see the page');
+  });
+
+  it('sends the words to highlight along', async () => {
+    await openPage(PERSON, { url: '/admin/schedule/timesheet', highlight: ' Sam Rivera ' }, true);
+    expect(postAgentApi.mock.calls[0]?.[1]).toMatchObject({
+      op: 'open_page',
+      input: { url: '/admin/schedule/timesheet', highlight: 'Sam Rivera' },
+    });
+  });
+
+  it('links a shift and a shift note, not just their pages', () => {
+    const shift = '11111111-2222-4333-8444-555555555555';
+    expect(dashboardPath(scheduleUrl('2026-12-21', shift))).toBe(
+      `/admin/schedule?view=week&date=2026-12-21&shift=${shift}`
+    );
+    expect(dashboardPath(shiftNoteUrl(shift))).toBe(`/admin/shift-notes#note-${shift}`);
+    expect(dashboardPath(shiftNoteUrl('not-an-id'))).toBe('/admin/shift-notes');
   });
 
   it('refuses another site before the network', async () => {

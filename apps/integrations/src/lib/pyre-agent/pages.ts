@@ -7,18 +7,26 @@
 // outside the dashboard is ever opened.
 //
 // The directory is the one the global search lists (adminTools
-// searchablePages): the pages this person holds, and their sub-pages. A few
-// pages take a view in the address; those say how.
+// searchablePages): the pages this person holds, and their sub-pages. Pages
+// whose address can point at one thing on them (a week, a shift, a note, a
+// task, an item) say how, and any address can ask for words on the page to
+// be scrolled to and highlighted (?mark=, lib/client/markText).
 //
 // Pure: the caller resolves the person's access (/api/agent/pyre).
 
 import {
+  BOARDS_HREF,
   canOpenPath,
   hasScheduleManage,
   type PageAccess,
+  SHIFT_NOTES_HREF,
   searchablePages,
   toolsForAccess,
 } from '@/components/admin/adminTools';
+import { MARK_PARAM, marksOf } from '@/lib/client/markText';
+import { ALL_GOALS_HREF } from '@/lib/goals/types';
+import { INVENTORY_ORDERS_HREF } from '@/lib/inventory/orders';
+import { INVENTORY_HREF } from '@/lib/inventory/types';
 
 /** One page the agent may open for this person. */
 export interface AgentPage {
@@ -27,7 +35,7 @@ export interface AgentPage {
   /** Where it lives: its section, or the tool it is a sub-page of. */
   under: string;
   about?: string;
-  /** The views its address takes, when it takes any. */
+  /** How its address points at one view or one thing on it, when it can. */
   views?: string;
 }
 
@@ -36,7 +44,7 @@ const SCHEDULE_HREF = '/admin/schedule';
 /** The schedule board's deep links (ScheduleBoard readLink). */
 function scheduleViews(access: PageAccess): string {
   const everyone =
-    '?view=week&date=YYYY-MM-DD opens the week holding that date; ?view=month&month=YYYY-MM a month; ?view=set the schedule that is set in stone (where it opens by default).';
+    '?view=week&date=YYYY-MM-DD opens the week holding that date, and &shift=<shiftId> after it scrolls to that shift and rings it; ?view=month&month=YYYY-MM a month; ?view=set the schedule that is set in stone (where it opens by default).';
   return hasScheduleManage(access)
     ? `${everyone} For this person, who manages the schedule: ?view=uncovered lists every upcoming shift still short of people; ?view=requests the shifts with an outstanding request; ?view=draft the upcoming weeks still to draft.`
     : everyone;
@@ -45,6 +53,21 @@ function scheduleViews(access: PageAccess): string {
 function viewsOf(access: PageAccess, href: string): string | undefined {
   if (href === SCHEDULE_HREF) return scheduleViews(access);
   if (href === '/admin/schedule/calendar') return '?month=YYYY-MM opens that month.';
+  if (href === '/admin/sops') {
+    return '/admin/sops/<slug> is one document and /admin/sops/<slug>#<section anchor> one section of it (the slugs and anchors read_sop and list_sops return).';
+  }
+  if (href === SHIFT_NOTES_HREF) {
+    return '#note-<noteId> scrolls to one note; ?q=<words> shows only the notes with those words.';
+  }
+  if (href === INVENTORY_HREF) {
+    return '?item=<itemId> opens one item; ?filter=reorder shows what is low, ?filter=due what is due for a count.';
+  }
+  if (href === INVENTORY_ORDERS_HREF) return '?order=<orderId> scrolls to one order.';
+  if (href === BOARDS_HREF) {
+    return '/admin/boards/<board slug> is one board, and /admin/boards/<board slug>#card-<cardId> opens one task on it.';
+  }
+  if (href === ALL_GOALS_HREF) return '#goal-<goalId> opens one goal.';
+  if (href === '/admin/incidents') return '/admin/incidents/<incidentId> is one report.';
   return undefined;
 }
 
@@ -62,7 +85,7 @@ export function pagesForAgent(access: PageAccess): { pages: AgentPage[]; note: s
   });
   return {
     pages,
-    note: 'These are the pages this person holds. Pass one of these urls, or a dashboard url another tool returned, to open_page.',
+    note: `These are the pages this person holds. Pass one of these urls, or a dashboard url another tool returned, to open_page. Any of them can also point at words on the page: add ${MARK_PARAM}=<a few words exactly as the page shows them> to the address (or pass highlight to open_page) and the page scrolls to them and highlights them.`,
   };
 }
 
@@ -87,9 +110,10 @@ function titleOf(access: PageAccess, pathname: string): string {
 
 /**
  * The address the chat should open for `raw`, or why not. Only a path under
- * /admin that this person may open; the query and the anchor ride along.
+ * /admin that this person may open; the query and the anchor ride along,
+ * and `highlight` (words on the page to scroll to and mark) joins the query.
  */
-export function resolvePage(access: PageAccess, raw: unknown): PageResolution {
+export function resolvePage(access: PageAccess, raw: unknown, highlight?: unknown): PageResolution {
   const bad = (error: string, status = 400): PageResolution => ({ ok: false, status, error });
   const text = typeof raw === 'string' ? raw.trim() : '';
   if (!text) return bad('url is required: a dashboard address such as /admin/schedule');
@@ -117,6 +141,17 @@ export function resolvePage(access: PageAccess, raw: unknown): PageResolution {
       'This person does not hold that page, so it cannot be opened for them; an admin can grant it on /admin/users',
       403
     );
+  }
+  // Words to scroll to and highlight on the page ride in the address, so the
+  // link the agent gives in its answer points at the same place. Markdown's
+  // emphasis marks (quoted from a document's source) are not on the page.
+  if (typeof highlight === 'string' && highlight.trim()) {
+    const [mark] = marksOf(
+      new URLSearchParams({ [MARK_PARAM]: highlight.replace(/[*`]|~~/g, '') }).toString()
+    );
+    if (mark && !url.searchParams.getAll(MARK_PARAM).includes(mark)) {
+      url.searchParams.append(MARK_PARAM, mark);
+    }
   }
   return { ok: true, url: `${pathname}${url.search}${url.hash}`, title: titleOf(access, pathname) };
 }

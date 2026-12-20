@@ -5,7 +5,13 @@
 
 import { getDb } from '../db';
 import type { KnowledgeScope } from '../role';
-import { incidentUrl, SHIFT_NOTES_URL_PATH, siteUrl, WATER_LOG_URL_PATH } from './urls';
+import {
+  incidentUrl,
+  SHIFT_NOTES_URL_PATH,
+  shiftNoteUrl,
+  siteUrl,
+  WATER_LOG_URL_PATH,
+} from './urls';
 
 const EASTERN = 'America/New_York';
 
@@ -187,6 +193,7 @@ export async function getShiftNotes(scope: KnowledgeScope, input: ShiftNotesInpu
     count: rows.length,
     notes: rows.map((row) => ({
       id: row.id,
+      url: shiftNoteUrl(row.id),
       shiftDate: row.note_date,
       writtenAt: easternDateTime(row.created_at),
       author: row.author_email,

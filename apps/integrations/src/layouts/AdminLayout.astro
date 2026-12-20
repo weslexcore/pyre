@@ -245,6 +245,7 @@ const widthClass = full ? 'max-w-none' : wide ? 'max-w-7xl' : 'max-w-6xl';
 
       import { warmJson } from '@/lib/client/cachedJson';
       import { holdLoadingBar } from '@/lib/client/loadingBar';
+      import { markIn, marksOf } from '@/lib/client/markText';
       import { isWarmableHref, jsonUrlsFor } from '@/lib/client/pageData';
       import { showAgentChat } from '@/lib/pyre-agent/open-chat';
       import { onPageRequest } from '@/lib/pyre-agent/open-page';
@@ -295,6 +296,23 @@ const widthClass = full ? 'max-w-none' : wide ? 'max-w-7xl' : 'max-w-6xl';
             release();
           }
         };
+      });
+
+      // A link that points at words on the page (?mark=, lib/client/markText):
+      // scroll to them and highlight them, on every page. The address is
+      // noted as the page is swapped in, before its islands can rewrite it;
+      // the words are looked for once the page has loaded, and for a while
+      // after, since most pages draw their data later.
+      let markedSearch = window.location.search;
+      let clearMarks = () => {};
+      document.addEventListener('astro:after-swap', () => {
+        markedSearch = window.location.search;
+      });
+      document.addEventListener('astro:page-load', () => {
+        clearMarks();
+        const marks = marksOf(markedSearch);
+        const main = document.querySelector('main');
+        clearMarks = main && marks.length > 0 ? markIn(main, marks) : () => {};
       });
 
       // Pyre Agent taking the person to a page (lib/pyre-agent/open-page):

@@ -95,6 +95,67 @@ test.describe('show me a page', () => {
   });
 });
 
+/** The words the page has highlighted (lib/client/markText), once it has any. */
+async function expectMarked(page: Page, words: RegExp): Promise<void> {
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() => {
+          const registry = (CSS as unknown as { highlights?: Map<string, Iterable<Range>> })
+            .highlights;
+          const marked = registry?.get('pyre-mark');
+          return marked ? [...marked].map((range) => range.toString()).join('|') : '';
+        }),
+      { timeout: 15_000 }
+    )
+    .toMatch(words);
+}
+
+test.describe('pointing at words on a page', () => {
+  test.use({ storageState: SCHEDULER.storageState as string });
+
+  test('the agent opens a page scrolled to the words, highlighted', async ({
+    page,
+    isMobile,
+    marker,
+  }) => {
+    const answer = `The timesheet is open ${marker}.`;
+    await eve.script(marker, [
+      {
+        calls: [
+          {
+            tool: 'open_page',
+            input: { url: '/admin/schedule/timesheet', highlight: '**Timesheet**' },
+          },
+        ],
+        answer,
+      },
+    ]);
+
+    await open(page, '/admin/schedule');
+    const dock = dockOf(page);
+    await launcherOf(page).click();
+    await dock.getByLabel('Your question').fill(`Show me the timesheet ${marker}`);
+    await dock.getByRole('button', { name: 'Send', exact: true }).click();
+
+    await expect(page).toHaveURL(/\/admin\/schedule\/timesheet\?mark=Timesheet/, {
+      timeout: 30_000,
+    });
+    await expectMarked(page, /^timesheet$/i);
+    if (isMobile) await launcherOf(page).click();
+    await expect(dock.getByText(answer)).toBeVisible({ timeout: 30_000 });
+  });
+
+  test('a link with ?mark= highlights on a fresh load, and the board keeps it', async ({
+    page,
+    week,
+  }) => {
+    await open(page, `/admin/schedule?view=week&date=${week}&mark=Week`);
+    await expectMarked(page, /^week$/i);
+    await expect(page).toHaveURL(new RegExp(`view=week&date=${week}&mark=Week`));
+  });
+});
+
 test.describe('a page they do not hold', () => {
   test.use({ storageState: SCHEDULE_VIEWER.storageState as string });
 
@@ -133,6 +194,15 @@ test.describe('what may be opened', { tag: DESKTOP_ONLY_TAG }, () => {
     expect((await openPage(SCHEDULE_VIEWER.email, '/admin/schedule/settings')).status).toBe(403);
     expect((await openPage(SCHEDULER.email, '/admin/schedule/settings')).status).toBe(200);
     expect((await openPage(SCHEDULER.email, '/admin/inventory')).status).toBe(403);
+
+    // Words to point at ride in the address that comes back.
+    const marked = await pyreOp(request, SCHEDULER.email, 'open_page', {
+      url: '/admin/schedule/timesheet',
+      highlight: 'Sam Rivera',
+    });
+    expect((marked.body.open as { url: string }).url).toBe(
+      '/admin/schedule/timesheet?mark=Sam+Rivera'
+    );
 
     for (const url of [
       'https://example.com/admin/schedule',

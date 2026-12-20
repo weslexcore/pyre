@@ -10,6 +10,11 @@
 // (lib/pyre-agent/pages there). Only addresses under /admin are ever opened:
 // a link on the dashboard's own site is cut down to its path here, and
 // anything else is refused before the network.
+//
+// An address can point at one thing on a page (a shift, a note, a task: the
+// urls the other tools return) and, with `highlight`, at words on it: the
+// integrations app adds them to the address as ?mark=, and the page scrolls
+// to them and highlights them (lib/client/markText there).
 
 import type { KnowledgeScope } from '../role';
 import { callPyre } from './boards';
@@ -45,17 +50,24 @@ export function listPages(scope: KnowledgeScope, signal?: AbortSignal) {
  */
 export async function openPage(
   scope: KnowledgeScope,
-  input: { url: string },
+  input: { url: string; highlight?: string },
   watched: boolean,
   signal?: AbortSignal
 ): Promise<Record<string, unknown>> {
   if (!watched) return { error: NOBODY_WATCHING };
   const path = dashboardPath(input.url);
   if (!path) return { error: NOT_DASHBOARD };
-  const result = await callPyre(scope, null, 'open_page', { url: path }, signal);
+  const highlight = input.highlight?.trim();
+  const result = await callPyre(
+    scope,
+    null,
+    'open_page',
+    highlight ? { url: path, highlight } : { url: path },
+    signal
+  );
   if ('error' in result) return result;
   return {
     ...result,
-    note: 'Opening on their screen now, with the chat beside it. Say which page is open and link it. You cannot see the page: what you say about what is on it comes from the other tools.',
+    note: 'Opening on their screen now, with the chat beside it. Say which page is open and link it with the url above, which points at the same place. You cannot see the page: what you say about what is on it comes from the other tools.',
   };
 }

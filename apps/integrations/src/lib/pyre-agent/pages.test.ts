@@ -43,6 +43,20 @@ describe('resolvePage', () => {
     expect(resolvePage(employee, '/admin')).toMatchObject({ ok: true, url: '/admin' });
   });
 
+  it('adds the words to highlight to the address', () => {
+    expect(resolvePage(employee, '/admin/schedule/timesheet#top', '  Sam   Rivera ')).toMatchObject(
+      { ok: true, url: '/admin/schedule/timesheet?mark=Sam+Rivera#top' }
+    );
+    expect(
+      resolvePage(employee, '/admin/schedule?view=week&date=2026-12-21', 'Set Up A')
+    ).toMatchObject({ ok: true, url: '/admin/schedule?view=week&date=2026-12-21&mark=Set+Up+A' });
+    // Nothing worth finding adds nothing.
+    expect(resolvePage(employee, '/admin/schedule', ' * ')).toMatchObject({
+      ok: true,
+      url: '/admin/schedule',
+    });
+  });
+
   it('refuses a page the person does not hold', () => {
     expect(resolvePage(employee, '/admin/inventory')).toMatchObject({ ok: false, status: 403 });
     expect(resolvePage(employee, '/admin/schedule/settings')).toMatchObject({

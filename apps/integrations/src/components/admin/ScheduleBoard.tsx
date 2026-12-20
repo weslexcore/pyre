@@ -70,6 +70,7 @@ import { IconTip } from '@/components/admin/IconTip';
 import { buttonClass, iconButtonClass } from '@/components/admin/ui';
 import { clearBackup, readBackup, writeBackup } from '@/lib/client/autosave';
 import { invalidateJson, useCachedJson } from '@/lib/client/cachedJson';
+import { MARK_PARAM } from '@/lib/client/markText';
 import { tempId } from '@/lib/client/optimistic';
 import type {
   HoursChangeRequestRow,
@@ -554,6 +555,10 @@ export function ScheduleBoard() {
     if (view === 'month') {
       params.set('month', monthStart.slice(0, 7));
       if (showPast) params.set('past', '1');
+    }
+    // Words a link asked to have marked (lib/client/markText) stay with it.
+    for (const mark of new URLSearchParams(window.location.search).getAll(MARK_PARAM)) {
+      params.append(MARK_PARAM, mark);
     }
     const next = `${window.location.pathname}?${params}${window.location.hash}`;
     if (next !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {

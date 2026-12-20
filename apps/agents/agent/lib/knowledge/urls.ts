@@ -17,11 +17,25 @@ export function sopUrl(slug: string, anchor?: string | null): string {
 export const WATER_LOG_URL_PATH = '/admin/water';
 export const SCHEDULE_URL_PATH = '/admin/schedule';
 
-/** The schedule board, opened on the week holding `date` (YYYY-MM-DD) when one is given. */
-export function scheduleUrl(date?: string | null): string {
-  return siteUrl(date ? `${SCHEDULE_URL_PATH}?view=week&date=${date}` : SCHEDULE_URL_PATH);
+/**
+ * The schedule board, opened on the week holding `date` (YYYY-MM-DD) when one
+ * is given, and with a shift, scrolled to that shift and ringed.
+ */
+export function scheduleUrl(date?: string | null, shiftId?: string | null): string {
+  if (!date) return siteUrl(SCHEDULE_URL_PATH);
+  const week = `${SCHEDULE_URL_PATH}?view=week&date=${date}`;
+  return siteUrl(shiftId ? `${week}&shift=${shiftId}` : week);
 }
 export const SHIFT_NOTES_URL_PATH = '/admin/shift-notes';
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The shift notes log, scrolled to one note when its id is given. */
+export function shiftNoteUrl(noteId?: string | null): string {
+  return siteUrl(
+    noteId && UUID_RE.test(noteId) ? `${SHIFT_NOTES_URL_PATH}#note-${noteId}` : SHIFT_NOTES_URL_PATH
+  );
+}
 
 export function incidentUrl(id: string): string {
   return siteUrl(`/admin/incidents/${id}`);

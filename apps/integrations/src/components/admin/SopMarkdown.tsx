@@ -172,7 +172,7 @@ export const SopMarkdown = memo(function SopMarkdown({
 }: {
   content: string;
   highlight?: string;
-  onSopLink?: (slug: string) => void;
+  onSopLink?: (slug: string, href: string) => void;
   /** Keep single line breaks as line breaks (see the header). */
   lineBreaks?: boolean;
   /** Extra classes on the wrapper, e.g. to trim the outer margins in a card. */
@@ -286,7 +286,7 @@ export const SopMarkdown = memo(function SopMarkdown({
               return (
                 <button
                   type="button"
-                  onClick={() => onSopLink(slug)}
+                  onClick={() => onSopLink(slug, href ?? '')}
                   aria-haspopup="dialog"
                   className="cursor-pointer text-[var(--pyre-gold)] underline hover:text-white"
                 >

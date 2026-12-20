@@ -169,7 +169,7 @@ export function shapeShifts(
         staffNeeded: shift.staff_needed,
         openSpots: Math.max(0, shift.staff_needed - crew.length),
         notes: shift.notes,
-        url: scheduleUrl(shift.shift_date),
+        url: scheduleUrl(shift.shift_date, shift.id),
         crew,
         myHours: round1(crew.filter((c) => c.isMe).reduce((sum, c) => sum + c.hours, 0)),
         onCall: shift.on_call_staff_id ? (nameOf.get(shift.on_call_staff_id) ?? 'Unknown') : null,

@@ -52,6 +52,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
 import { readError, sendJson } from '@/lib/client/api';
 import { useCachedJson } from '@/lib/client/cachedJson';
+import { marksOf } from '@/lib/client/markText';
 import { useChannel, useRealtimeSession } from '@/lib/client/realtime';
 import type {
   ConversationAction,
@@ -725,6 +726,12 @@ export function SopAsk({
     return () => window.clearTimeout(timer);
   }, [historyAnim]);
   const [peekSlug, setPeekSlug] = useState<string | null>(null);
+  // Words the link pointed at in that document (its ?mark=), highlighted in the peek.
+  const [peekMarks, setPeekMarks] = useState<string[]>([]);
+  const openPeek = useCallback((slug: string, href = '') => {
+    setPeekMarks(marksOf(href.split('#')[0]?.split('?')[1] ?? ''));
+    setPeekSlug(slug);
+  }, []);
   const [actions, setActions] = useState<ActionView[]>([]);
   const [suggestions, setSuggestions] = useState<ConversationSuggestions>(NO_SUGGESTIONS);
   const [workingActionId, setWorkingActionId] = useState<string | null>(null);
@@ -2578,7 +2585,7 @@ export function SopAsk({
                           <div className="text-sm">
                             <SopMarkdown
                               content={relativizeDashboardLinks(turn.answer)}
-                              onSopLink={setPeekSlug}
+                              onSopLink={openPeek}
                               remoteImages={false}
                             />
                           </div>
@@ -2586,7 +2593,7 @@ export function SopAsk({
                           <div className="text-sm">
                             <SopMarkdown
                               content={relativizeDashboardLinks(turn.live)}
-                              onSopLink={setPeekSlug}
+                              onSopLink={openPeek}
                               remoteImages={false}
                               streaming
                             />
@@ -2972,7 +2979,9 @@ export function SopAsk({
       </section>
 
       <QuoteButton containerRef={scrollRef} onQuote={addQuote} />
-      {peekSlug && <SopPeekModal slug={peekSlug} onClose={() => setPeekSlug(null)} />}
+      {peekSlug && (
+        <SopPeekModal slug={peekSlug} marks={peekMarks} onClose={() => setPeekSlug(null)} />
+      )}
     </div>
   );
 }

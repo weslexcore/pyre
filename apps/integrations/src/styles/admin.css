@@ -569,3 +569,10 @@ body:has([data-dock-lift="always"]) .pyre-agent-launcher {
     bottom: calc(4rem + env(safe-area-inset-bottom));
   }
 }
+
+/* Words a link asked to have marked (?mark=, lib/client/markText): painted
+   over the text as a custom highlight, so nothing in the DOM changes. */
+::highlight(pyre-mark) {
+  background-color: var(--pyre-gold);
+  color: var(--pyre-black);
+}
