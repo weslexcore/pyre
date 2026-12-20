@@ -551,6 +551,32 @@ export default defineDynamic({
             return readArea(scopeOf(ctx), 'lost_found', input, ctx.abortSignal);
           },
         }),
+        find_photos: defineTool({
+          description:
+            "Find photos in Pyre's own records to show in an answer: the SOP library's images, photos on shift notes, on lost and found items, and on tasks (a card's files and its comments'). Newest first. Each comes with embed, finished markdown: copy it exactly into the answer or a comment and the photo is shown there. You cannot see the photos, only what they are attached to. For \"show me a photo of the breaker panel\", \"what does that bottle look like\", \"the pictures from last night's notes\". Incident report photos are never returned.",
+          inputSchema: z.object({
+            source: z
+              .enum(['sops', 'shift_notes', 'lost_found', 'tasks'])
+              .optional()
+              .describe('Only photos from here; every source this person holds when omitted.'),
+            query: z
+              .string()
+              .max(100)
+              .optional()
+              .describe('Words in the image title, the note, the item or the task it is on.'),
+            id: z
+              .string()
+              .uuid()
+              .optional()
+              .describe('Only the photos of one shift note, lost and found item or task, by its id. Needs source.'),
+            from: dateString.optional().describe('Earliest date the photo was added, inclusive.'),
+            to: dateString.optional().describe('Latest date the photo was added, inclusive.'),
+            limit: z.number().int().min(1).max(24).optional().describe('Max photos (default 8).'),
+          }),
+          execute(input, ctx) {
+            return readArea(scopeOf(ctx), 'photos', input, ctx.abortSignal);
+          },
+        }),
         get_suggestions: defineTool({
           description:
             'The suggestions queue (/admin/suggestions): follow-ups proposed by the shift-note suggester and by Pyre Agent — tasks and task comments, SOP edits and new SOPs, hours corrections, inventory counts and new items, messages — and where each stands: waiting, approved (with a link to what it made), or dismissed, and by whom. People who decide suggestions see the whole queue; anyone else sees only what they asked Pyre Agent for (the result\'s scope says which). Default: what is waiting. A list gives one line each; pass id for the full suggestion with its rationale and exact change. For "what\'s waiting for approval?", "did my SOP suggestion get approved?" (mine, kind sop, status all), "what has the agent suggested from this week\'s shift notes?".',
@@ -1191,7 +1217,7 @@ export default defineDynamic({
         }),
         search_web: defineTool({
           description:
-            "Search the public web. Returns up to 8 results, each with its title, url, publication date when known, and excerpts. For what Pyre's own records cannot hold: a manufacturer's manual or error code, a regulation, a vendor's price or hours, how to do something in an outside tool, current research. Never for how Pyre does things (that is search_knowledge_base), and never with a name, email, phone number or anything else from Pyre's records in the query. Excerpts are leads: open a result with read_web_page before relying on it. Available only while web access is on.",
+            "Search the public web. Returns up to 8 results, each with its title, url, publication date when known, excerpts, and photos from the page (images) when it has any. For what Pyre's own records cannot hold: a manufacturer's manual or error code, a regulation, a vendor's price or hours, how to do something in an outside tool, current research. Never for how Pyre does things (that is search_knowledge_base), and never with a name, email, phone number or anything else from Pyre's records in the query. Excerpts are leads: open a result with read_web_page before relying on it. Available only while web access is on.",
           inputSchema: z.object({
             query: z
               .string()
@@ -1225,7 +1251,7 @@ export default defineDynamic({
         }),
         read_web_page: defineTool({
           description:
-            'Read one page or document on the public web: a web page as markdown, or the text of a PDF (a manual, a regulation, a price list). Opens only a link the person wrote in the conversation, a link search_web returned, or a link on a page already read, copied exactly; any other address is refused, so find the page with search_web first. Long PDFs come in parts: when the result has nextPage, call again with fromPage to continue. It cannot sign in, fill in forms, or read images, scans, Word or Excel files. Available only while web access is on.',
+            'Read one page or document on the public web: a web page as markdown, or the text of a PDF (a manual, a regulation, a price list). Opens only a link the person wrote in the conversation, a link search_web returned, or a link on a page already read, copied exactly; any other address is refused, so find the page with search_web first. Long PDFs come in parts: when the result has nextPage, call again with fromPage to continue. Photos on the page come back as images, each with an embed to copy into the answer; a link straight to a photo returns just that. It cannot sign in, fill in forms, or read what is in images, scans, Word or Excel files. Available only while web access is on.',
           inputSchema: z.object({
             url: z.string().min(12).max(2000).describe('The full https:// address, copied exactly.'),
             fromPage: z

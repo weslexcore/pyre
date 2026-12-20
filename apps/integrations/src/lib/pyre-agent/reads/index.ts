@@ -15,6 +15,7 @@ import { journeyRead, journeysRead } from './journeys';
 import { LOST_FOUND_READ } from './lost-found';
 import { newsletterRead, newslettersRead } from './newsletters';
 import { myNotificationsRead } from './notifications';
+import { photosRead } from './photos';
 import { scheduleLintRead } from './schedule-lint';
 import { SUGGESTIONS_READ } from './suggestions';
 import { type AgentRead, type AgentReader, isReadError } from './types';
@@ -23,6 +24,7 @@ export const AGENT_READS: Record<string, AgentRead> = {
   checklist_runs: checklistRunsRead,
   my_notifications: myNotificationsRead,
   lost_found: LOST_FOUND_READ,
+  photos: photosRead,
   suggestions: SUGGESTIONS_READ,
   schedule_lint: scheduleLintRead,
   find_a_time: findATimeRead,

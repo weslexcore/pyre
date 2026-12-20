@@ -55,6 +55,7 @@ export const TOOL_LABELS: Record<string, string> = {
   propose_shift_crew: 'Proposed a crew change',
   propose_request_decisions: 'Proposed request decisions',
   propose_availability: 'Proposed time off or preferences',
+  find_photos: 'Looked for photos',
   search_web: 'Searched the web',
   read_web_page: 'Read a web page',
   list_pages: 'Looked up the pages',
@@ -88,6 +89,7 @@ export const TOOL_ACTIVITY_LABELS: Record<string, string> = {
   propose_shift_crew: 'Preparing a crew change',
   propose_request_decisions: 'Preparing request decisions',
   propose_availability: 'Preparing time off or preferences',
+  find_photos: 'Looking for photos',
   search_web: 'Searching the web',
   read_web_page: 'Reading a web page',
   list_pages: 'Finding the page',
@@ -239,7 +241,12 @@ export function summarizeToolResult(step: TrailToolStep): string {
       const count = typeof out.count === 'number' ? out.count : null;
       return count === null ? 'done' : count === 1 ? '1 result' : `${count} results`;
     }
+    case 'find_photos': {
+      const count = typeof out.count === 'number' ? out.count : null;
+      return count === null ? 'done' : count === 1 ? '1 photo' : `${count} photos`;
+    }
     case 'read_web_page': {
+      if (out.kind === 'image') return 'a photo';
       if (out.kind === 'pdf') {
         return typeof out.pages === 'string' && typeof out.totalPages === 'number'
           ? `PDF, pages ${out.pages} of ${out.totalPages}`

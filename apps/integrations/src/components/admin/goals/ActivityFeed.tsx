@@ -380,7 +380,8 @@ export function EventEntries({
               </span>
               {entry.note?.trim() && (
                 <div className="[&>div>:first-child]:mt-0 [&>div>:last-child]:mb-0">
-                  <SopMarkdown content={entry.note} mentions={people} />
+                  {/* Pyre Agent writes some of these after reading the web. */}
+                  <SopMarkdown content={entry.note} mentions={people} remoteImages={false} />
                 </div>
               )}
               {agentWork?.replies[entry.id] && (
