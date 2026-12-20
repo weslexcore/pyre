@@ -10,7 +10,7 @@ import {
   type ArtifactSummary,
   artifactHref,
 } from '@/lib/pyre-agent/artifact-types';
-import { SidebarIcon } from '../ChatIcons';
+import { ExpandIcon, SidebarIcon } from '../ChatIcons';
 import { artifactButtonClass } from './ArtifactControls';
 import { ARTIFACTS_CHANGED_EVENT, FULL_PAGE_ATTR, openArtifactBeside } from './artifactEvents';
 import { ARTIFACTS_API } from './useArtifact';
@@ -47,12 +47,21 @@ function Rows({ artifacts }: { artifacts: ArtifactSummary[] }) {
           <button
             type="button"
             className={artifactButtonClass}
+            aria-label="Open"
             title="Open it in the side panel"
             onClick={() => openArtifactBeside(artifact.id)}
           >
-            <SidebarIcon className="h-3 w-3" />
-            Open
+            <SidebarIcon className="h-4 w-4" />
           </button>
+          <a
+            href={artifactHref(artifact.id)}
+            {...{ [FULL_PAGE_ATTR]: '' }}
+            className={artifactButtonClass}
+            aria-label="Full page"
+            title="Open it as a full page"
+          >
+            <ExpandIcon className="h-4 w-4" />
+          </a>
         </li>
       ))}
     </ul>

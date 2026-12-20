@@ -1,6 +1,12 @@
 // One artifact, kept current: read through /api/admin/agent-artifacts, read
 // again when the database says it changed (the migration's broadcast on
 // pyre-artifact:<id>), and on a slow poll while that channel is not up.
+//
+// The same artifact is often on screen twice (its card in the chat and the
+// side panel over it), and a realtime topic can be joined only once. So the
+// views of one artifact share one follower: the first to mount joins the
+// topic and polls, and tells the others to read again; when it goes, the
+// next takes over.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { readError } from '@/lib/client/api';
@@ -9,6 +15,31 @@ import { type ArtifactView, artifactTopic } from '@/lib/pyre-agent/artifact-type
 
 export const ARTIFACTS_API = '/api/admin/agent-artifacts';
 const POLL_MS = 30_000;
+
+interface Followers {
+  /** In mount order: the first one follows for all. */
+  tokens: symbol[];
+  /** Told when the first changes. */
+  elections: Set<() => void>;
+  reloads: Map<symbol, () => void>;
+}
+const FOLLOWERS = new Map<string, Followers>();
+
+function followersOf(id: string): Followers {
+  let entry = FOLLOWERS.get(id);
+  if (!entry) {
+    entry = { tokens: [], elections: new Set(), reloads: new Map() };
+    FOLLOWERS.set(id, entry);
+  }
+  return entry;
+}
+
+/** Every view of the artifact reads again, except `but`. */
+function reloadViews(id: string, but?: symbol): void {
+  for (const [token, reload] of FOLLOWERS.get(id)?.reloads ?? []) {
+    if (token !== but) reload();
+  }
+}
 
 export interface ArtifactState {
   artifact: ArtifactView | null;
@@ -62,18 +93,46 @@ export function useArtifact(id: string | null): ArtifactState {
     if (id) void reload();
   }, [id, reload]);
 
-  const live = useBroadcastTopic(id ? artifactTopic(id) : null, () => void reload());
+  // Whether this view is the one following the artifact for all of them.
+  const [token] = useState(() => Symbol('artifact-view'));
+  const [leads, setLeads] = useState(false);
   useEffect(() => {
-    if (!id || live) return;
+    if (!id) return;
+    const entry = followersOf(id);
+    const elect = () => setLeads(entry.tokens[0] === token);
+    entry.tokens.push(token);
+    entry.elections.add(elect);
+    entry.reloads.set(token, () => void reload());
+    elect();
+    return () => {
+      entry.tokens = entry.tokens.filter((other) => other !== token);
+      entry.elections.delete(elect);
+      entry.reloads.delete(token);
+      setLeads(false);
+      if (entry.tokens.length === 0) FOLLOWERS.delete(id);
+      else for (const other of entry.elections) other();
+    };
+  }, [id, token, reload]);
+
+  const live = useBroadcastTopic(id && leads ? artifactTopic(id) : null, () => {
+    if (id) reloadViews(id);
+  });
+  useEffect(() => {
+    if (!id || !leads || live) return;
     const timer = window.setInterval(() => {
-      if (!document.hidden) void reload();
+      if (!document.hidden) reloadViews(id);
     }, POLL_MS);
     return () => window.clearInterval(timer);
-  }, [id, live, reload]);
+  }, [id, leads, live]);
 
-  const patch = useCallback((next: Partial<ArtifactView>) => {
-    setArtifact((was) => (was ? { ...was, ...next } : was));
-  }, []);
+  const patch = useCallback(
+    (next: Partial<ArtifactView>) => {
+      setArtifact((was) => (was ? { ...was, ...next } : was));
+      // Kept or shared in one view: the others show it too.
+      if (idRef.current) reloadViews(idRef.current, token);
+    },
+    [token]
+  );
 
   return { artifact, error, loading, reload, patch };
 }

@@ -496,6 +496,25 @@ export function HistoryIcon({ className = 'h-4 w-4' }: IconProps) {
   );
 }
 
+/** A bookmark: keep this. */
+export function BookmarkIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <path d="M4 2.5h8v11L8 10.5l-4 3z" />
+    </svg>
+  );
+}
+
+/** Two arrows chasing round a circle: read it again. */
+export function RefreshIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <path d="M13 8a5 5 0 0 1-8.7 3.4M3 8a5 5 0 0 1 8.7-3.4" />
+      <path d="M11.8 2v2.7H9.1M4.2 14v-2.7h2.7" />
+    </svg>
+  );
+}
+
 /** A window with a side panel: the conversation history. */
 export function SidebarIcon({ className = 'h-4 w-4' }: IconProps) {
   return (

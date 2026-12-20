@@ -166,6 +166,53 @@ test.describe('artifacts', () => {
     await viewer.context().close();
   });
 
+  test('Open on the card puts it beside the page, from the chat and from the dock', async ({
+    page,
+    marker,
+  }) => {
+    const title = `Beside ${marker}`;
+    const answer = `Built ${marker}.`;
+    await eve.script(marker, [
+      {
+        calls: [
+          {
+            tool: 'create_artifact',
+            input: { title, kind: 'page', html: '<p>beside the page</p>' },
+          },
+        ],
+        answer,
+      },
+    ]);
+    await openChat(page);
+    await ask(page, `Build a page ${marker}`, answer);
+    await cardOf(page, title).getByRole('button', { name: 'Open' }).click();
+    const peek = page.getByRole('dialog', { name: title });
+    await expect(peek).toBeVisible();
+    await expect(pageOf(peek).getByText('beside the page')).toBeVisible();
+    await peek.getByRole('button', { name: 'Close' }).click();
+    await expect(peek).toBeHidden();
+
+    // The same conversation in the dock, on another page.
+    await open(page, '/admin/schedule');
+    await page.getByRole('button', { name: 'Pyre Agent' }).click();
+    const dock = page.getByRole('dialog', { name: 'Pyre Agent' });
+    await expect(dock).toBeVisible();
+    await dock.getByRole('button', { name: 'History' }).click();
+    await dock
+      .getByRole('button', { name: new RegExp(marker) })
+      .first()
+      .click();
+    const docked = dock.getByRole('article', { name: title });
+    await expect(docked).toBeVisible({ timeout: 20_000 });
+    await docked.getByRole('button', { name: 'Open' }).click();
+    await expect(peek).toBeVisible();
+    await expect(pageOf(peek).getByText('beside the page')).toBeVisible();
+    await expect(page).toHaveURL(/\/admin\/schedule/);
+    // It is on top: its own buttons can be pressed.
+    await peek.getByRole('button', { name: 'Close' }).click();
+    await expect(peek).toBeHidden();
+  });
+
   test('every floor source answers for someone who holds its page', async ({ request }) => {
     for (const source of ['shifts', 'staff', 'shift_notes', 'water_log', 'incidents', 'sops']) {
       const { status, body } = await pyreOp(request, ADMIN.email, 'artifact_data', {

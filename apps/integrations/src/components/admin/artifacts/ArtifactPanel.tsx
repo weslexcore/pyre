@@ -4,6 +4,7 @@
 import { useState } from 'react';
 import { timeAgo } from '@/lib/client/relativeTime';
 import { ARTIFACT_KIND_LABELS, type ArtifactView } from '@/lib/pyre-agent/artifact-types';
+import { RefreshIcon } from '../ChatIcons';
 import { artifactButtonClass, KeepButton, ShareArtifact } from './ArtifactControls';
 import { ArtifactFrame } from './ArtifactFrame';
 import type { ArtifactState } from './useArtifact';
@@ -29,7 +30,7 @@ export function ArtifactPanel({ state, titleId, end }: Props) {
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="artifact-panel">
       <header className="relative flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-white/10 px-4 py-2.5">
-        <div className="min-w-0 flex-1 basis-full sm:basis-0">
+        <div className="min-w-0 flex-1">
           <p className="font-mono text-[10px] uppercase tracking-wide text-[var(--pyre-gold)]">
             {ARTIFACT_KIND_LABELS[artifact.kind]}
             <span className="text-white/40">
@@ -45,10 +46,11 @@ export function ArtifactPanel({ state, titleId, end }: Props) {
           <button
             type="button"
             className={artifactButtonClass}
+            aria-label="Refresh"
             title="Read its data again"
             onClick={() => setRefreshKey((key) => key + 1)}
           >
-            Refresh
+            <RefreshIcon className="h-4 w-4" />
           </button>
           <KeepButton artifact={artifact} onChange={patch} />
           <ShareArtifact artifact={artifact} onChange={patch} />

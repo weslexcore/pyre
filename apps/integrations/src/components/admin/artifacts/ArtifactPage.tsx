@@ -71,7 +71,7 @@ export function ArtifactPage({ id }: { id: string }) {
                 aria-label="Rename"
                 onClick={() => void rename(artifact.title)}
               >
-                <EditIcon className="h-3 w-3" />
+                <EditIcon className="h-4 w-4" />
               </button>
               <button
                 type="button"
@@ -80,7 +80,7 @@ export function ArtifactPage({ id }: { id: string }) {
                 aria-label="Delete"
                 onClick={() => void remove(artifact.title)}
               >
-                <TrashIcon className="h-3 w-3" />
+                <TrashIcon className="h-4 w-4" />
               </button>
             </>
           ) : null

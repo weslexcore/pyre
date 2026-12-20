@@ -8,13 +8,14 @@ import { useRef, useState } from 'react';
 import { sendJson } from '@/lib/client/api';
 import { useDismiss } from '@/lib/client/useDismiss';
 import type { ArtifactSummary, ArtifactView } from '@/lib/pyre-agent/artifact-types';
-import { CheckIcon, PeopleIcon } from '../ChatIcons';
+import { BookmarkIcon, CheckIcon, PeopleIcon } from '../ChatIcons';
 import { useChatPeople } from '../ShareConversation';
 import { announceArtifactsChanged } from './artifactEvents';
 import { ARTIFACTS_API } from './useArtifact';
 
+/** A square button holding one icon; the button carries the name (aria-label, title). */
 export const artifactButtonClass =
-  'inline-flex items-center gap-1.5 rounded border border-white/10 bg-white/5 px-2.5 py-1 font-mono text-[10px] uppercase tracking-wide text-white/70 transition-colors hover:border-white/30 hover:text-white disabled:opacity-40';
+  'inline-flex h-8 w-8 shrink-0 items-center justify-center rounded border border-white/10 bg-white/5 text-white/70 transition-colors hover:border-white/30 hover:text-white disabled:opacity-40';
 
 interface Props {
   artifact: ArtifactView;
@@ -43,12 +44,13 @@ export function KeepButton({ artifact, onChange }: Props) {
   if (artifact.saved) {
     return (
       <span
+        role="img"
+        aria-label="Kept"
         data-testid="artifact-kept"
-        className="inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-wide text-emerald-300/80"
+        className="inline-flex h-8 w-8 shrink-0 items-center justify-center text-emerald-300/80"
         title="Kept in your artifacts"
       >
-        <CheckIcon className="h-3 w-3" />
-        Kept
+        <CheckIcon className="h-4 w-4" />
       </span>
     );
   }
@@ -57,6 +59,7 @@ export function KeepButton({ artifact, onChange }: Props) {
       type="button"
       className={`${artifactButtonClass} border-[var(--pyre-gold)]/50 bg-[var(--pyre-gold)]/10 text-[var(--pyre-gold)] hover:border-[var(--pyre-gold)]`}
       disabled={saving}
+      aria-label={saving ? 'Keeping' : error ? 'Try keeping it again' : 'Keep'}
       title={error ?? 'Keep it in your artifacts, to come back to and share'}
       onClick={async () => {
         setSaving(true);
@@ -70,7 +73,7 @@ export function KeepButton({ artifact, onChange }: Props) {
         }
       }}
     >
-      {saving ? 'Keeping' : error ? 'Try again' : 'Keep'}
+      <BookmarkIcon className="h-4 w-4" />
     </button>
   );
 }
@@ -113,6 +116,7 @@ export function ShareArtifact({ artifact, onChange }: Props) {
         type="button"
         aria-expanded={open}
         aria-haspopup="dialog"
+        aria-label={shared ? 'Shared' : 'Share'}
         title={label}
         className={`${artifactButtonClass} ${
           shared
@@ -121,8 +125,7 @@ export function ShareArtifact({ artifact, onChange }: Props) {
         }`}
         onClick={() => setOpen((was) => !was)}
       >
-        <PeopleIcon className="h-3 w-3" />
-        {shared ? 'Shared' : 'Share'}
+        <PeopleIcon className="h-4 w-4" />
       </button>
       {open && (
         <div

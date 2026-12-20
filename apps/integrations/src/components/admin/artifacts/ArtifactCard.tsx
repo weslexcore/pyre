@@ -37,7 +37,7 @@ function ArtifactCard({ id }: { id: string }) {
       className="overflow-visible rounded-lg border border-white/15 bg-white/[0.03]"
     >
       <header className="relative flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2">
-        <div className="min-w-0 flex-1 basis-full sm:basis-0">
+        <div className="min-w-0 flex-1">
           <p className="font-mono text-[10px] uppercase tracking-wide text-[var(--pyre-gold)]">
             {ARTIFACT_KIND_LABELS[artifact.kind]}
             {artifact.role === 'viewer' && (
@@ -52,20 +52,20 @@ function ArtifactCard({ id }: { id: string }) {
           <button
             type="button"
             className={artifactButtonClass}
+            aria-label="Open"
             title="Open it beside the page you are on"
             onClick={() => openArtifactBeside(artifact.id)}
           >
-            <SidebarIcon className="h-3 w-3" />
-            Open
+            <SidebarIcon className="h-4 w-4" />
           </button>
           <a
             href={artifactHref(artifact.id)}
             {...{ [FULL_PAGE_ATTR]: '' }}
             className={artifactButtonClass}
+            aria-label="Full page"
             title="Open it as a full page"
           >
-            <ExpandIcon className="h-3 w-3" />
-            Full page
+            <ExpandIcon className="h-4 w-4" />
           </a>
         </div>
       </header>

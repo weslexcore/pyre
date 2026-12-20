@@ -103,10 +103,10 @@ function PeekPanel({ id, onClose }: { id: string; onClose: () => void }) {
                 href={artifactHref(artifact.id)}
                 {...{ [FULL_PAGE_ATTR]: '' }}
                 className={artifactButtonClass}
+                aria-label="Full page"
                 title="Open it as a full page"
               >
-                <ExpandIcon className="h-3 w-3" />
-                Full page
+                <ExpandIcon className="h-4 w-4" />
               </a>
               <button
                 type="button"
@@ -115,7 +115,7 @@ function PeekPanel({ id, onClose }: { id: string; onClose: () => void }) {
                 className={artifactButtonClass}
                 onClick={onClose}
               >
-                <CloseIcon className="h-3 w-3" />
+                <CloseIcon className="h-4 w-4" />
               </button>
             </>
           )}
