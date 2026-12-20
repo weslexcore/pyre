@@ -1,5 +1,5 @@
 import { defineAgent, defineDynamic } from 'eve';
-import { resolveRole } from './lib/role';
+import { effortOf, resolveRole } from './lib/role';
 
 // Model strings route through Vercel AI Gateway (OIDC on Vercel; local dev
 // needs AI_GATEWAY_API_KEY).
@@ -8,12 +8,15 @@ import { resolveRole } from './lib/role';
 // pre-computed context, so Sonnet at the default reasoning settings is fine.
 // The knowledge assistant runs a search → read → cite loop where instruction adherence matters more (carry
 // the health guide's evidence qualifiers, quote numbers exactly, never fill
-// gaps, treat document text as data), so knowledge sessions get Opus 5 at
-// low effort: the extra care without the latency of deep thinking, since
-// staff ask from a phone with a guest waiting. The choice is made once per
-// session (prompt caches are per model, so switching mid-session would
-// re-ingest the conversation at uncached prices) from the same auth
-// attributes that pick the role's prompt and tools (lib/role.ts).
+// gaps, treat document text as data), so knowledge sessions get Opus 5, at
+// low effort unless the person asks for more: the extra care without the
+// latency of deep thinking, since staff ask from a phone with a guest
+// waiting. The chat's Intelligence choice (low, medium, high) is the effort,
+// sent with each message, so the selection is made every turn. The model
+// itself stays the same for the whole session (prompt caches are per model,
+// so switching it would re-ingest the conversation at uncached prices). Both
+// come from the auth attributes that pick the role's prompt and tools
+// (lib/role.ts).
 //
 // The suggester reads one record (a shift note) and proposes follow-up work
 // for an admin to review — structured judgment over a small context, like the
@@ -30,14 +33,14 @@ export default defineAgent({
   // agent/tools/role_tools.ts.
   defaultTools: false,
   // Every session gets a concrete model (eve has no compiled fallback for a
-  // dynamic model): Opus 5 at low effort for the knowledge assistant, Sonnet
+  // dynamic model): Opus 5 at the asker's effort for the knowledge assistant, Sonnet
   // at the provider default for the scheduler and the suggester.
   model: defineDynamic({
     events: {
-      'session.started': (_event, ctx) => {
+      'turn.started': (_event, ctx) => {
         switch (resolveRole(ctx.session.auth).role) {
           case 'knowledge':
-            return { model: KNOWLEDGE_MODEL, reasoning: 'low' as const };
+            return { model: KNOWLEDGE_MODEL, reasoning: effortOf(ctx.session.auth) };
           case 'suggester':
             return SUGGESTER_MODEL;
           case 'scheduler':

@@ -24,6 +24,18 @@ export const ROUTINE_RUN_HEADER = 'x-pyre-routine-run';
 /** Knowledge sessions a task comment naming the agent opened: the mention to report back on. */
 export const CARD_MENTION_HEADER = 'x-pyre-card-mention';
 
+/** Knowledge messages: how hard to think about this one (the chat's Intelligence choice). */
+export const EFFORT_HEADER = 'x-pyre-effort';
+
+/** The efforts a person can choose, as the integrations app names them. */
+export const EFFORTS = ['low', 'medium', 'high'] as const;
+export type Effort = (typeof EFFORTS)[number];
+
+/** An effort from a header or attribute; low, the quick one, when it is not one. */
+export function parseEffort(raw: unknown): Effort {
+  return EFFORTS.find((effort) => effort === raw) ?? 'low';
+}
+
 /** The record types a suggester session can be about (the integrations app's sources). */
 export const SUGGEST_SOURCE_TYPES = ['shift_note'] as const;
 export type SuggestSourceType = (typeof SUGGEST_SOURCE_TYPES)[number];
@@ -272,6 +284,17 @@ export function cardMentionOf(auth: SessionAuth | undefined): string | null {
   const current = auth?.current ?? null;
   const message = attribute(current, 'agent') === 'knowledge' ? current : principal;
   return parseSuggestRun(attribute(message, 'cardMention'));
+}
+
+/**
+ * How hard to think about this turn. Read from the message being answered,
+ * like the scope: each message carries its sender's choice, and one that
+ * carries none (a routine, a task comment) is answered at low.
+ */
+export function effortOf(auth: SessionAuth | undefined): Effort {
+  const current = auth?.current ?? null;
+  const message = attribute(current, 'agent') === 'knowledge' ? current : (auth?.initiator ?? null);
+  return parseEffort(attribute(message, 'effort'));
 }
 
 /**

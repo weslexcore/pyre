@@ -39,7 +39,9 @@ import {
   AGENT_HEADER,
   CARD_MENTION_HEADER,
   cardMentionOf,
+  EFFORT_HEADER,
   type KnowledgeScope,
+  parseEffort,
   parseKnowledgeScope,
   parseSuggestRun,
   parseSuggestSource,
@@ -132,6 +134,8 @@ export default eveChannel({
           ...caller.attributes,
           agent: 'knowledge',
           scope: JSON.stringify(scope),
+          // How hard to think about this message (agent/agent.ts).
+          effort: parseEffort(ctx.eve.request.headers.get(EFFORT_HEADER)),
           ...(routine ? { routine } : {}),
           ...(cardMention ? { cardMention } : {}),
         },

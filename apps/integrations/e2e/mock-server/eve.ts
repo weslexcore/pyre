@@ -79,6 +79,8 @@ export interface EveSessionView {
   routineRunId: string | null;
   /** The task-comment mention the session was opened for (x-pyre-card-mention). */
   cardMentionId: string | null;
+  /** How hard to think about the latest message (x-pyre-effort). */
+  effort: string | null;
   /** Suggester sessions: the run to save into, and the record (`shift_note:<id>`). */
   suggestRunId: string | null;
   suggestSource: string | null;
@@ -413,6 +415,7 @@ async function openSession(request: MockRequest): Promise<MockResponse> {
     scope,
     routineRunId: header(request, 'x-pyre-routine-run') ?? null,
     cardMentionId: header(request, 'x-pyre-card-mention') ?? null,
+    effort: header(request, 'x-pyre-effort') ?? null,
     suggestRunId: header(request, 'x-pyre-suggest-run') ?? null,
     suggestSource: header(request, 'x-pyre-suggest-source') ?? null,
     createdAt: Date.now(),
@@ -471,6 +474,7 @@ async function followUp(request: MockRequest): Promise<MockResponse> {
   session.messages.push(message);
   // As pyre-agents reads it: the mention is the message's, not the session's.
   session.cardMentionId = header(request, 'x-pyre-card-mention') ?? null;
+  session.effort = header(request, 'x-pyre-effort') ?? null;
   if (session.role === 'knowledge') {
     await startKnowledgeTurn(session, message);
   } else {
@@ -566,6 +570,7 @@ function view(session: Session): EveSessionView {
     scope,
     routineRunId,
     cardMentionId,
+    effort,
     suggestRunId,
     suggestSource,
     createdAt,
@@ -580,6 +585,7 @@ function view(session: Session): EveSessionView {
     scope,
     routineRunId,
     cardMentionId,
+    effort,
     suggestRunId,
     suggestSource,
     createdAt,

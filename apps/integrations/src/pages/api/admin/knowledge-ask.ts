@@ -53,6 +53,10 @@
 // A question asked in voice chat with spoken replies on says so — { voice: true }
 // — and the assistant is told to answer briefly, as speech (buildVoiceBlock).
 //
+// A question says how hard to think about it — { effort: 'low' | 'medium' |
+// 'high' }, the composer's Intelligence choice — and is answered at that
+// effort (lib/knowledge/effort); low when it says nothing.
+//
 // A question may say which suggestions it is about — { about: { suggestionIds } },
 // from "Chat about this" on a suggestion card. The pending ones the asker
 // decides are named to the assistant ahead of the question (scope.ts
@@ -75,6 +79,7 @@ import { json } from '@/lib/http/route';
 import { createAskSessionToken, verifyAskSessionToken } from '@/lib/knowledge/ask-token';
 import { buildCarryOver } from '@/lib/knowledge/carry';
 import { conversationOf, conversationTurns, linkSession } from '@/lib/knowledge/conversation';
+import { EFFORT_HEADER, parseEffort } from '@/lib/knowledge/effort';
 import { storeChatFiles } from '@/lib/knowledge/file-store';
 import { buildFilesBlock, validateFiles, withFileParts } from '@/lib/knowledge/files';
 import {
@@ -290,7 +295,10 @@ export const POST: APIRoute = async ({ cookies, request }) => {
     ]
       .filter(Boolean)
       .join('\n') || undefined;
-  const sessionConfig: EveConfig = { ...config, headers: knowledgeHeaders(scope) };
+  const sessionConfig: EveConfig = {
+    ...config,
+    headers: { ...knowledgeHeaders(scope), [EFFORT_HEADER]: parseEffort(body.effort) },
+  };
 
   // A follow-up into the caller's own conversation, when it is still there.
   // `resume` marks a conversation reopened from the history sidebar: the

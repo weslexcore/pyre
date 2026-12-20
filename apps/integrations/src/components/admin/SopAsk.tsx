@@ -136,6 +136,7 @@ import {
   typingLabel,
   useOthersTyping,
 } from './chatTyping';
+import { EffortPicker, useEffort } from './EffortPicker';
 import { PromptActions } from './PromptActions';
 import { QuoteButton } from './QuoteSelection';
 import { SlashMenu, useSavedPrompts } from './SavedPrompts';
@@ -1242,6 +1243,12 @@ export function SopAsk({
     [loadQueue]
   );
 
+  // How hard the assistant thinks, as chosen when a question goes out: one
+  // that waited in the queue takes the choice at that moment.
+  const [effort, setEffort] = useEffort();
+  const effortRef = useRef(effort);
+  effortRef.current = effort;
+
   const ask = useCallback(
     async (raw: string, heard?: HeardAudio): Promise<TurnOutcome | null> => {
       const text = raw.trim();
@@ -1309,6 +1316,7 @@ export function SopAsk({
             ...(sentFiles.length > 0 ? { files: sentFiles } : {}),
             // The answer will be said aloud: it is asked for short and spoken.
             ...(speaksRepliesRef.current ? { voice: true } : {}),
+            effort: effortRef.current,
             ...(prior
               ? {
                   session: {
@@ -2971,10 +2979,13 @@ export function SopAsk({
               onMutedChange={voice.setMuted}
               notice={voice.notice}
               attach={
-                <AttachButton
-                  disabled={openingSessionId !== null || readingFiles}
-                  onPick={(picked) => void addFiles(picked)}
-                />
+                <>
+                  <AttachButton
+                    disabled={openingSessionId !== null || readingFiles}
+                    onPick={(picked) => void addFiles(picked)}
+                  />
+                  <EffortPicker effort={effort} onChange={setEffort} />
+                </>
               }
               onSpokenChange={(spoken) => {
                 setSpokenReplies(spoken);
@@ -3075,6 +3086,11 @@ export function SopAsk({
                         submit();
                       }
                     }}
+                  />
+                  <EffortPicker
+                    effort={effort}
+                    disabled={openingSessionId !== null}
+                    onChange={setEffort}
                   />
                   <VoiceButton
                     status={voice.status}

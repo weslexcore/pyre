@@ -9,6 +9,7 @@ import { canViewSop, type SopRow } from '../agent/lib/knowledge/sops';
 import {
   cardMentionOf,
   DEFAULT_KNOWLEDGE_SCOPE,
+  effortOf,
   parseKnowledgeScope,
   resolveRole,
   routineRunOf,
@@ -19,6 +20,26 @@ const principal = (attributes: Record<string, string>) => ({
   principalId: 'pyre-integrations',
   principalType: 'service',
   attributes,
+});
+
+describe('effortOf', () => {
+  const asked = (effort?: string) =>
+    principal({ agent: 'knowledge', scope: '{}', ...(effort ? { effort } : {}) });
+
+  it('follows the message being answered, not the one that opened the session', () => {
+    expect(effortOf({ initiator: asked('low'), current: asked('high') })).toBe('high');
+    expect(effortOf({ initiator: asked('high'), current: asked('medium') })).toBe('medium');
+    expect(effortOf({ initiator: asked('high'), current: asked() })).toBe('low');
+  });
+
+  it('reads the opening message when there is no other', () => {
+    expect(effortOf({ initiator: asked('medium'), current: null })).toBe('medium');
+  });
+
+  it('is low for anything else', () => {
+    expect(effortOf(undefined)).toBe('low');
+    expect(effortOf({ initiator: asked('xhigh'), current: null })).toBe('low');
+  });
 });
 
 describe('resolveRole', () => {

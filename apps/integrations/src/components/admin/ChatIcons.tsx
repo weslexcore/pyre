@@ -33,6 +33,17 @@ export function ExpandIcon({ className = 'h-4 w-4' }: IconProps) {
   );
 }
 
+/** Three rising bars, as many lit as the level (1 to 3): how hard the assistant thinks. */
+export function EffortIcon({ level, className = 'h-4 w-4' }: IconProps & { level: number }) {
+  return (
+    <svg {...base} strokeWidth={2.5} aria-hidden="true" className={className}>
+      <path d="M3 13v-2" />
+      <path d="M8 13V7.5" opacity={level >= 2 ? 1 : 0.3} />
+      <path d="M13 13V3" opacity={level >= 3 ? 1 : 0.3} />
+    </svg>
+  );
+}
+
 /** A paper plane: send. */
 export function SendIcon({ className = 'h-4 w-4' }: IconProps) {
   return (

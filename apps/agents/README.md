@@ -36,6 +36,12 @@ scheduler. The initiator decides for the life of a session, so a follow-up
 can never flip a conversation to the other role, and a knowledge session
 never sees `save_proposal`.
 
+The chat's Intelligence choice rides on each message as `x-pyre-effort`
+(`low`, `medium` or `high`) and sets the model's reasoning effort for that
+turn (`agent/agent.ts`, `effortOf` in `agent/lib/role.ts`). A message without
+it, such as a routine or a task comment, is answered at low. The model is the
+same at every level.
+
 Both roles run with eve's optional built-in tools off (`defaultTools: false`
 in `agent/agent.ts`: no sandbox, web, delegation, or question tools): the
 scheduler works from
