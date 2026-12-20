@@ -23,6 +23,14 @@ describe('transcribeTurn', () => {
     expect(await transcribeTurn(new Uint8Array(1))).toBe('Hello there.');
   });
 
+  it('says which language to listen for, so a short recording is not taken for another', async () => {
+    transcribe.mockResolvedValue({ text: 'Hello.' });
+    await transcribeTurn(new Uint8Array(1));
+    expect(transcribe.mock.calls[0]?.[0]).toMatchObject({
+      providerOptions: { openai: { language: 'en' } },
+    });
+  });
+
   it('returns nothing when no words could be made out', async () => {
     transcribe.mockRejectedValue(new NoTranscriptGeneratedError({ responses: [] }));
     expect(await transcribeTurn(new Uint8Array(1))).toBe('');
