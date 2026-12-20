@@ -86,6 +86,21 @@ export function artifactIdOf(output: string | undefined): string | null {
   }
 }
 
+/** Every finished step that made or changed an artifact, by its call. */
+export function artifactChanges(turns: { trail: TrailStep[] }[]): { callId: string; id: string }[] {
+  const changes: { callId: string; id: string }[] = [];
+  for (const turn of turns) {
+    for (const step of turn.trail) {
+      if (step.kind !== 'tool' || !ARTIFACT_TOOLS.has(step.tool) || step.status !== 'completed') {
+        continue;
+      }
+      const id = artifactIdOf(step.output);
+      if (id) changes.push({ callId: step.callId, id });
+    }
+  }
+  return changes;
+}
+
 /** The artifacts a turn's trail made or changed, each once, in order. */
 export function artifactIdsOf(trail: TrailStep[]): string[] {
   const ids: string[] = [];

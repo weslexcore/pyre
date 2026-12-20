@@ -213,6 +213,100 @@ test.describe('artifacts', () => {
     await expect(peek).toBeHidden();
   });
 
+  test('a change reaches an artifact that is open, on its page and in the side panel', async ({
+    page,
+    browser,
+    baseURL,
+    request,
+    marker,
+  }) => {
+    const title = `Open ${marker}`;
+    const made = await pyreOp(request, SCHEDULER.email, 'artifact_create', {
+      title,
+      kind: 'document',
+      html: '<p>as first written</p>',
+      save: true,
+    });
+    expect(made.status, JSON.stringify(made.body)).toBe(200);
+    const id = (made.body.artifact as { id: string }).id;
+    const change = async (find: string, replace: string) => {
+      const result = await pyreOp(request, SCHEDULER.email, 'artifact_update', {
+        id,
+        edits: [{ find, replace }],
+      });
+      expect(result.status, JSON.stringify(result.body)).toBe(200);
+    };
+
+    // Its own page.
+    await open(page, `/admin/ask/artifacts/${id}`);
+    await expect(pageOf(page).getByText('as first written')).toBeVisible();
+    await change('as first written', 'changed once');
+    // Well inside the slow poll: the change itself brings it.
+    await expect(pageOf(page).getByText('changed once')).toBeVisible({ timeout: 8_000 });
+
+    // The side panel, over the library.
+    await open(page, '/admin/ask/artifacts');
+    await page
+      .getByRole('listitem')
+      .filter({ hasText: title })
+      .getByRole('button', { name: 'Open' })
+      .click();
+    const peek = page.getByRole('dialog', { name: title });
+    await expect(pageOf(peek).getByText('changed once')).toBeVisible();
+    await change('changed once', 'changed twice');
+    await expect(pageOf(peek).getByText('changed twice')).toBeVisible({ timeout: 8_000 });
+
+    // Someone it is shared with, looking at it on its page.
+    const shared = await page.request.post(API, { data: { id, action: 'share_staff', on: true } });
+    expect(shared.status()).toBe(200);
+    const viewer = await viewerPage(browser, baseURL);
+    await open(viewer, `/admin/ask/artifacts/${id}`);
+    await expect(pageOf(viewer).getByText('changed twice')).toBeVisible();
+    await change('changed twice', 'changed for everyone');
+    await expect(pageOf(viewer).getByText('changed for everyone')).toBeVisible({ timeout: 8_000 });
+    await expect(pageOf(peek).getByText('changed for everyone')).toBeVisible({ timeout: 8_000 });
+    await viewer.context().close();
+  });
+
+  test('the agent changing one in the chat redraws it where it is open beside the chat', async ({
+    page,
+    marker,
+  }) => {
+    const title = `Both ${marker}`;
+    const first = `Made ${marker}.`;
+    const second = `Changed ${marker}.`;
+    await eve.script(marker, [
+      {
+        calls: [
+          { tool: 'create_artifact', input: { title, kind: 'document', html: '<p>v one</p>' } },
+        ],
+        answer: first,
+      },
+      {
+        calls: [
+          {
+            tool: 'update_artifact',
+            input: { id: '$last', edits: [{ find: 'v one', replace: 'v two' }] },
+          },
+        ],
+        answer: second,
+      },
+    ]);
+    await page.setViewportSize({ width: 1500, height: 900 });
+    await openChat(page);
+    await ask(page, `Write it ${marker}`, first);
+    await cardOf(page, title).getByRole('link', { name: 'Full page' }).click();
+    await expect(pageOf(page.getByRole('main')).getByText('v one')).toBeVisible();
+    // The conversation comes along in the dock; ask for the change from there.
+    await page.getByRole('button', { name: 'Pyre Agent' }).click();
+    const dock = page.getByRole('dialog', { name: 'Pyre Agent' });
+    await expect(dock.getByText(first)).toBeVisible({ timeout: 20_000 });
+    await dock.getByLabel('Your question').fill('Change it');
+    await dock.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(dock.getByText(second)).toBeVisible({ timeout: 30_000 });
+    await expect(pageOf(page.getByRole('main')).getByText('v two')).toBeVisible({ timeout: 8_000 });
+  });
+
   test('every floor source answers for someone who holds its page', async ({ request }) => {
     for (const source of ['shifts', 'staff', 'shift_notes', 'water_log', 'incidents', 'sops']) {
       const { status, body } = await pyreOp(request, ADMIN.email, 'artifact_data', {

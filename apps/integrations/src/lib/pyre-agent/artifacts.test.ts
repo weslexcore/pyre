@@ -8,7 +8,7 @@ import {
   artifactLinkTarget,
   parseArtifactMessage,
 } from './artifact-frame';
-import { artifactIdOf, artifactIdsOf, artifactsByTurn } from './artifact-types';
+import { artifactChanges, artifactIdOf, artifactIdsOf, artifactsByTurn } from './artifact-types';
 import { applyArtifactEdits } from './artifacts';
 
 const ID = '3f2b8a54-9c1d-4e7a-8b6f-0a1b2c3d4e5f';
@@ -71,6 +71,17 @@ describe('artifacts in a trail', () => {
       made('read_artifact', OTHER),
     ];
     expect(artifactIdsOf(trail)).toEqual([ID]);
+  });
+
+  it('names each finished change by its call, so a new one can be told from history', () => {
+    const changes = artifactChanges([
+      { trail: [made('create_artifact', ID)] },
+      { trail: [made('update_artifact', ID), made('update_artifact', OTHER, 'failed')] },
+    ]);
+    expect(changes).toEqual([
+      { callId: `create_artifact-${ID}`, id: ID },
+      { callId: `update_artifact-${ID}`, id: ID },
+    ]);
   });
 
   it('draws an artifact under the latest turn that touched it', () => {

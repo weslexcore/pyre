@@ -122,6 +122,7 @@ import { AgentSuggestions, type ConversationSuggestions, NO_SUGGESTIONS } from '
 import { AskHistory } from './AskHistory';
 import { AskTrail, liveActivityLabel } from './AskTrail';
 import { AgentArtifacts } from './artifacts/ArtifactCard';
+import { useArtifactChanges } from './artifacts/useArtifact';
 import { AttachButton, PendingFiles, SentFiles, type ShownFile, useChatFiles } from './ChatFiles';
 import {
   CheckIcon,
@@ -2395,6 +2396,8 @@ export function SopAsk({
   // Each proposal and suggestion sits under the answer whose trail made it.
   const actionsByTurn = placeByTurn(turns, actions, proposalIdsOf);
   const artifactIdsByTurn = artifactsByTurn(turns);
+  // A change the agent just made reaches the artifact wherever it is open.
+  useArtifactChanges(turns);
   const waitingAbout = about?.suggestionIds ?? [];
   const suggestionsByTurn = suggestionsByTurnOf(turns, suggestions.items, waitingAbout);
   const waitingSuggestions = suggestions.items.filter((s) => waitingAbout.includes(s.id));

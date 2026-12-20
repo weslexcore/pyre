@@ -11,7 +11,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { readError } from '@/lib/client/api';
 import { useBroadcastTopic } from '@/lib/client/realtime';
-import { type ArtifactView, artifactTopic } from '@/lib/pyre-agent/artifact-types';
+import type { TrailStep } from '@/lib/knowledge/trail';
+import { type ArtifactView, artifactChanges, artifactTopic } from '@/lib/pyre-agent/artifact-types';
 
 export const ARTIFACTS_API = '/api/admin/agent-artifacts';
 const POLL_MS = 30_000;
@@ -39,6 +40,30 @@ function reloadViews(id: string, but?: symbol): void {
   for (const [token, reload] of FOLLOWERS.get(id)?.reloads ?? []) {
     if (token !== but) reload();
   }
+}
+
+/**
+ * The chat's own word that an artifact changed: when a step that made or
+ * changed one finishes in the conversation on screen, every open view of it
+ * (its card, the side panel) reads again at once, without waiting for the
+ * database's broadcast or the poll. Steps already there when the conversation
+ * was opened are history, not changes.
+ */
+export function useArtifactChanges(turns: { trail: TrailStep[] }[]): void {
+  const seen = useRef<Set<string> | null>(null);
+  const changes = artifactChanges(turns);
+  const key = changes.map((change) => change.callId).join(' ');
+  // biome-ignore lint/correctness/useExhaustiveDependencies: key stands for changes
+  useEffect(() => {
+    const first = seen.current === null;
+    const known = seen.current ?? new Set<string>();
+    seen.current = known;
+    for (const change of changes) {
+      if (known.has(change.callId)) continue;
+      known.add(change.callId);
+      if (!first) reloadViews(change.id);
+    }
+  }, [key]);
 }
 
 export interface ArtifactState {
