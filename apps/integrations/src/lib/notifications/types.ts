@@ -22,6 +22,7 @@ export const NOTIFICATION_KINDS: readonly NotificationKind[] = [
   'inventory_low',
   'lost_found_claim',
   'agent_routine',
+  'agent_alert',
 ];
 
 export function isNotificationKind(value: unknown): value is NotificationKind {
@@ -42,6 +43,7 @@ export const KIND_LABELS: Record<NotificationKind, string> = {
   inventory_low: 'Low stock',
   agent_routine: 'Pyre Agent',
   lost_found_claim: 'Lost & found',
+  agent_alert: 'Alert',
 };
 
 /**
@@ -108,6 +110,11 @@ export const KIND_DETAILS: Record<
     label: 'Pyre Agent routines',
     description: 'A routine you saved for Pyre Agent has run and its answer is ready.',
   },
+  agent_alert: {
+    label: 'Pyre Agent alerts',
+    description:
+      'A heads-up Pyre Agent sends you when you ask it to, from a chat, a routine or a task.',
+  },
 };
 
 /** Whether a person may switch this kind off. */
@@ -146,6 +153,36 @@ export function normalizeMutedKinds(value: unknown): NotificationKind[] {
   if (!Array.isArray(value)) return [];
   const wanted = new Set(value.filter(isNotificationKind));
   return NOTIFICATION_KINDS.filter((kind) => wanted.has(kind) && isMutableKind(kind));
+}
+
+/**
+ * A stored or submitted list of kinds not to push, cleaned: known kinds,
+ * each once, in inbox order. Every kind may be kept off push, the always-on
+ * ones included: those still land in the inbox.
+ */
+export function normalizePushMutedKinds(value: unknown): NotificationKind[] {
+  if (!Array.isArray(value)) return [];
+  const wanted = new Set(value.filter(isNotificationKind));
+  return NOTIFICATION_KINDS.filter((kind) => wanted.has(kind));
+}
+
+/** One person's two switches per kind, as stored. */
+export interface NotificationPrefs {
+  /** Kinds kept out of the inbox altogether. */
+  muted: readonly NotificationKind[];
+  /** Kinds kept in the inbox but not pushed. */
+  pushMuted: readonly NotificationKind[];
+}
+
+/**
+ * Whether a notification of `kind` is pushed to a person's devices: it must
+ * reach their inbox (always, for the required kinds) and not be switched off
+ * for push.
+ */
+export function wantsPush(prefs: NotificationPrefs | undefined, kind: NotificationKind): boolean {
+  if (!prefs) return true;
+  if (isMutableKind(kind) && prefs.muted.includes(kind)) return false;
+  return !prefs.pushMuted.includes(kind);
 }
 
 /** The inbox's filter: a read state and any number of kinds (none = every kind). */

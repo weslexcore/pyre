@@ -10,11 +10,13 @@ import {
   isUnread,
   kindCounts,
   normalizeMutedKinds,
+  normalizePushMutedKinds,
   parseInboxFilter,
   preferenceKinds,
   scheduleHref,
   shiftNotificationExpiry,
   sortInbox,
+  wantsPush,
 } from './types';
 
 const NOW = '2026-09-14T12:00:00.000Z';
@@ -212,5 +214,30 @@ describe('inbox filters', () => {
       unreadOnly: false,
       kinds: ['mention'],
     });
+  });
+});
+
+describe('push preferences', () => {
+  it('cleans a push-muted list: known kinds once each, required kinds allowed', () => {
+    expect(normalizePushMutedKinds(['mention', 'nope', 'sop_updated', 'mention'])).toEqual([
+      'mention',
+      'sop_updated',
+    ]);
+    expect(normalizePushMutedKinds('mention')).toEqual([]);
+  });
+
+  it('pushes a kind only when it reaches the inbox and is not kept off push', () => {
+    expect(wantsPush(undefined, 'sop_updated')).toBe(true);
+    expect(wantsPush({ muted: [], pushMuted: [] }, 'sop_updated')).toBe(true);
+    expect(wantsPush({ muted: ['sop_updated'], pushMuted: [] }, 'sop_updated')).toBe(false);
+    expect(wantsPush({ muted: [], pushMuted: ['sop_updated'] }, 'sop_updated')).toBe(false);
+    // Required kinds always reach the inbox, so a stray muted entry is ignored,
+    // but push for them can be switched off.
+    expect(wantsPush({ muted: ['mention'], pushMuted: [] }, 'mention')).toBe(true);
+    expect(wantsPush({ muted: [], pushMuted: ['mention'] }, 'mention')).toBe(false);
+  });
+
+  it('offers Pyre Agent alerts to everyone', () => {
+    expect(preferenceKinds(false)).toContain('agent_alert');
   });
 });

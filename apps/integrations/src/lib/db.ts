@@ -804,7 +804,8 @@ export type NotificationKind =
   | 'agent_suggestion'
   | 'inventory_low'
   | 'agent_routine'
-  | 'lost_found_claim';
+  | 'lost_found_claim'
+  | 'agent_alert';
 
 // One row in one person's inbox (see the staff notifications migration).
 // Written by the API routes that record the event; read/dismissed/expires
@@ -839,6 +840,26 @@ export interface StaffNotificationPrefsRow {
   user_email: string;
   /** Kinds this person has switched off (lib/notifications/types). */
   muted_kinds: NotificationKind[];
+  /** Kinds kept in the inbox but not sent as push notifications. */
+  push_muted_kinds: NotificationKind[];
+  created_at: string;
+  updated_at: string;
+}
+
+// One device a person turned push notifications on for (see the staff push
+// notifications migration). Keyed by the push service endpoint.
+export interface StaffPushSubscriptionRow {
+  id: string;
+  user_email: string;
+  endpoint: string;
+  /** The browser's P-256 public key, base64url. */
+  p256dh: string;
+  /** The browser's auth secret, base64url. */
+  auth: string;
+  device_label: string;
+  last_success_at: string | null;
+  last_failure_at: string | null;
+  failure_count: number;
   created_at: string;
   updated_at: string;
 }

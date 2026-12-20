@@ -324,6 +324,19 @@ would hand the web to the scheduler and the suggester too.
   `/admin/email-templates` (or `EMAIL_LIVE_TEMPLATES`). The prompt has the
   agent show a draft and wait for a yes in a live chat, and send without
   asking in a routine run.
+- **Push notifications.** `send_push` (`agent/lib/knowledge/push.ts`) sends
+  the person the agent works for (the asker, a routine's owner, or whoever
+  gave it a task) a short alert: a `agent_alert` row in their inbox and a
+  Web Push notification on every device they turned push on for at
+  `/admin/notifications`. It goes through `POST /api/agent/pyre` (op
+  `push`; `lib/pyre-agent/push.ts` in the integrations app) with no
+  recipient from the model, so it can only reach that one person, and their
+  own switches decide inbox and push. The link must be a dashboard page they
+  can open. A replay within 10 minutes is reported as already sent; at most
+  10 alerts per session and 20 per person per hour. Push itself needs
+  `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` on the integrations app; without
+  them the alert still lands in the inbox and the result says nothing was
+  pushed.
 - **Conversations that outlive their session.** When someone writes into a
   conversation whose session has ended, the integrations ask route starts a
   new session whose opening message carries the conversation so far in an

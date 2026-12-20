@@ -43,6 +43,7 @@ export type PyreOp =
   | 'suggest'
   | 'suggest_inventory'
   | 'email'
+  | 'push'
   | 'schedule_draft'
   | 'schedule_start'
   | 'schedule_revise'
@@ -78,7 +79,9 @@ export function areaOf(
   op: PyreOp,
   kind?: ProposalKind
 ): 'boards' | 'inventory' | 'schedule' | 'schedule_read' | 'schedule_changes' | 'any' {
-  if (op === 'messages' || op === 'message' || op === 'suggest' || op === 'email') return 'any';
+  if (op === 'messages' || op === 'message' || op === 'suggest' || op === 'email' || op === 'push') {
+    return 'any';
+  }
   // The directory of pages, and opening one: the integrations app answers
   // from the pages the person holds, whichever those are.
   if (op === 'pages' || op === 'open_page') return 'any';

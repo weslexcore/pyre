@@ -31,6 +31,7 @@ export const KIND_STYLE: Record<StaffNotificationRow['kind'], string> = {
   inventory_low: 'border-[var(--pyre-red)]/40 text-[var(--pyre-red)]/90',
   agent_routine: 'border-[var(--pyre-gold)]/40 text-[var(--pyre-gold)]/90',
   lost_found_claim: 'border-[var(--pyre-creme)]/30 text-[var(--pyre-creme)]/80',
+  agent_alert: 'border-[var(--pyre-gold)]/40 text-[var(--pyre-gold)]/90',
 };
 
 // What a swipe in progress promises, drawn in the track the row uncovers.

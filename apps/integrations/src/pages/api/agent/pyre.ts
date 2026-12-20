@@ -71,6 +71,11 @@
 //                or their staff email), or nothing is sent (lib/pyre-agent/email)
 //                → { subject, sentTo, alreadySent, notSent } | 4xx { error }
 //
+//   op 'push'  → { title, body?, url? } a Pyre Agent alert to this person only: a row in
+//                their inbox and, on the devices they turned push on for, a push
+//                notification, as their own switches allow (lib/pyre-agent/push)
+//                → { sent, inbox, push, devices?, delivered?, note } | 4xx { error }
+//
 //   The schedule reads need only the Schedule page, and each applies the
 //   dashboard's own visibility (lib/pyre-agent/schedule-reads): what an
 //   employee sees of other people is what the board shows them.
@@ -111,6 +116,7 @@ import {
 } from '@/lib/pyre-agent/artifacts';
 import { parseEmailInput, resolveRecipients, sendAgentEmail } from '@/lib/pyre-agent/email';
 import { pagesForAgent, resolvePage } from '@/lib/pyre-agent/pages';
+import { parsePushInput, sendAgentPush } from '@/lib/pyre-agent/push';
 import { isPyreReadOp, runPyreRead } from '@/lib/pyre-agent/read-ops';
 import { isAgentReadOp, runAgentRead } from '@/lib/pyre-agent/reads';
 import { loadScheduleDraft } from '@/lib/pyre-agent/schedule';
@@ -411,6 +417,14 @@ export const POST: APIRoute = async ({ request }) => {
         if (!result.ok) return json({ error: result.error }, result.status);
         return json(result.result);
       }
+      case 'push': {
+        if (!sessionId) return json({ error: 'sessionId is required to send an alert' }, 400);
+        const parsed = parsePushInput(input);
+        if (!parsed.ok) return json({ error: parsed.error }, 400);
+        const result = await sendAgentPush(db, access, { email, sessionId, push: parsed.push });
+        if (!result.ok) return json({ error: result.error }, result.status);
+        return json(result.result);
+      }
       case 'schedule_draft': {
         if (!isWeekStart(input.weekStart)) {
           return json({ error: 'weekStart must be a Monday as YYYY-MM-DD' }, 400);
@@ -463,7 +477,7 @@ export const POST: APIRoute = async ({ request }) => {
         return json(
           {
             error:
-              'op must be goals, board, cards, pages, open_page, inventory, inventory_orders, propose, messages, message, suggest, suggest_inventory, revise_suggestion, email, schedule_draft, schedule_start, schedule_revise, schedule_opening_hours, schedule_requests, schedule_availability, schedule_duties, schedule_timesheet, schedule_changes, artifact_create, artifact_update, artifact_get, artifacts, or artifact_data',
+              'op must be goals, board, cards, pages, open_page, inventory, inventory_orders, propose, messages, message, suggest, suggest_inventory, revise_suggestion, email, push, schedule_draft, schedule_start, schedule_revise, schedule_opening_hours, schedule_requests, schedule_availability, schedule_duties, schedule_timesheet, schedule_changes, artifact_create, artifact_update, artifact_get, artifacts, or artifact_data',
           },
           400
         );

@@ -84,7 +84,7 @@ test.describe('the notification bell', () => {
         // The gear opens the inbox with its preferences showing.
         await panel.getByRole('link', { name: 'Notification preferences' }).click();
         await expect(page).toHaveURL(/\/admin\/notifications#notification-prefs$/);
-        await expect(page.getByRole('heading', { name: 'What reaches your inbox' })).toBeVisible();
+        await expect(page.getByRole('heading', { name: 'What reaches you' })).toBeVisible();
       } finally {
         await db
           .from('staff_notifications')

@@ -31,7 +31,7 @@
 // The read-only knowledge tools that call the integrations app pass
 // ctx.abortSignal, which aborts when the person presses Stop in the chat, so
 // a slow read does not hold up the cancel. Tools that change something
-// (propose_*, suggest_*, send_email, draft_schedule, revise_schedule_draft)
+// (propose_*, suggest_*, send_email, send_push, draft_schedule, revise_schedule_draft)
 // do not: they finish, so a stopped turn never leaves one half-done.
 //
 // The defineTool calls must sit lexically inside a block-bodied handler:
@@ -65,6 +65,7 @@ import {
 } from '../lib/knowledge/artifacts';
 import { findCards, getGoalsAndBoards, propose, readBoard } from '../lib/knowledge/boards';
 import { sendEmail } from '../lib/knowledge/email';
+import { sendPush } from '../lib/knowledge/push';
 import { delegate, delegateInput, webHelperTools } from '../lib/knowledge/helpers';
 import { getInventory, getInventoryOrders } from '../lib/knowledge/inventory';
 import { getShiftNotes, getWaterLog, readIncident } from '../lib/knowledge/logs';
@@ -1818,6 +1819,26 @@ export default defineDynamic({
           }),
           execute(input, ctx) {
             return sendEmail(scopeOf(ctx), ctx.session?.id ?? null, routineRunOf(ctx.session?.auth), input);
+          },
+        }),
+        send_push: defineTool({
+          description:
+            'Send this person a push notification now: a short heads-up from Pyre Agent that lands in their notification inbox (the bell) and pops up on every phone or computer they turned push notifications on for. Only ever to this person (in a routine, its owner; on a task, whoever gave it to you) — never anyone else; for the team, use send_email. Use it when they ask to be alerted, pinged, notified or told on their phone ("push me who is on today", "let me know when it is done"), and in a routine whose request asks for a push or notification. Keep it short: a title that says the news, a line or two of text, and a link (url) to the dashboard page with the detail. Send once per thing to say. The result says whether it reached their inbox and how many devices it was pushed to; when it did not push (no device with push on, push switched off for Pyre Agent alerts, or alerts switched off altogether), tell them what the result says.',
+          inputSchema: z.object({
+            title: z.string().min(1).max(120).describe('The news in one short line: "3 items are low on stock".'),
+            body: z
+              .string()
+              .max(300)
+              .optional()
+              .describe('A line or two of plain text under the title. No markdown.'),
+            url: z
+              .string()
+              .max(500)
+              .optional()
+              .describe('The dashboard page that opens when they tap it: a url another tool returned, or a path such as /admin/inventory.'),
+          }),
+          execute(input, ctx) {
+            return sendPush(scopeOf(ctx), ctx.session?.id ?? null, input);
           },
         }),
         get_inventory: defineTool({

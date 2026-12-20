@@ -7,9 +7,17 @@
 // are warned and swallowed and callers never await a result they'd act on.
 
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { waitUntil } from '@vercel/functions';
 import type { NotificationKind, StaffNotificationRow } from '@/lib/db';
 import { normalizeEmail } from '@/lib/email/address';
-import { isMutableKind, normalizeMutedKinds } from './types';
+import { type PushOutcome, pushNotifications } from './push';
+import { type PushPayload, payloadFor } from './push-shared';
+import {
+  isMutableKind,
+  type NotificationPrefs,
+  normalizeMutedKinds,
+  normalizePushMutedKinds,
+} from './types';
 
 /** Sanity bound far above the roster size. */
 const MAX_RECIPIENTS = 500;
@@ -70,23 +78,67 @@ async function mutedRecipients(
   }
 }
 
+/** The rows written, one per recipient; [] when nothing was (or storage failed). */
+type WrittenRow = Pick<
+  StaffNotificationRow,
+  'recipient_email' | 'kind' | 'title' | 'body' | 'href' | 'source_type' | 'source_id'
+>;
+
+/** Each written row's push payload, keyed by its recipient. */
+function payloadsOf(rows: WrittenRow[]): Map<string, PushPayload> {
+  return new Map(rows.map((row) => [row.recipient_email, payloadFor(row)]));
+}
+
 /**
- * One row per recipient, minus anyone who switched this kind off. Returns how many were written (0 when nothing
- * needed writing, or when storage failed).
+ * One row per recipient, minus anyone who switched this kind off, and a push
+ * to the devices of those who want this kind pushed (./push). The push runs
+ * after the response, in the background (waitUntil), so a slow push service
+ * never holds up the event. Returns how many rows were written (0 when
+ * nothing needed writing, or when storage failed).
  */
 export async function createNotifications(
   db: SupabaseClient,
   recipients: Iterable<string>,
   input: NotificationInput
 ): Promise<number> {
+  const rows = await writeNotifications(db, recipients, input);
+  if (rows.length > 0) {
+    waitUntil(
+      pushNotifications(db, input.kind, payloadsOf(rows)).catch((error) =>
+        console.warn('[notifications] push failed:', error)
+      )
+    );
+  }
+  return rows.length;
+}
+
+/**
+ * createNotifications, but waiting for the push and reporting how it went —
+ * for a caller that tells someone the outcome (Pyre Agent's push tool).
+ */
+export async function createNotificationsAndPush(
+  db: SupabaseClient,
+  recipients: Iterable<string>,
+  input: NotificationInput
+): Promise<{ written: string[]; push: PushOutcome }> {
+  const rows = await writeNotifications(db, recipients, input);
+  const push = await pushNotifications(db, input.kind, payloadsOf(rows));
+  return { written: rows.map((row) => row.recipient_email), push };
+}
+
+async function writeNotifications(
+  db: SupabaseClient,
+  recipients: Iterable<string>,
+  input: NotificationInput
+): Promise<WrittenRow[]> {
   const actor = normalizeEmail(input.actorEmail) || null;
   const wanted = normalizeRecipients(recipients, actor);
-  if (wanted.length === 0) return 0;
+  if (wanted.length === 0) return [];
 
   try {
     const muted = await mutedRecipients(db, wanted, input.kind);
     const emails = wanted.filter((email) => !muted.has(email));
-    if (emails.length === 0) return 0;
+    if (emails.length === 0) return [];
 
     if (input.supersede) {
       const { error } = await db
@@ -115,12 +167,12 @@ export async function createNotifications(
     const { error } = await db.from('staff_notifications').insert(rows);
     if (error) {
       console.warn('[notifications] insert failed:', error.message);
-      return 0;
+      return [];
     }
-    return rows.length;
+    return rows;
   } catch (error) {
     console.warn('[notifications] write failed:', error);
-    return 0;
+    return [];
   }
 }
 
@@ -337,28 +389,43 @@ export async function resolveSourceForAll(
   }
 }
 
-/** The kinds `email` has switched off; [] when none, or on any failure. */
-export async function getMutedKinds(
+/** The kinds `email` has switched off, for the inbox and for push. */
+export async function getNotificationPrefs(
   db: SupabaseClient,
   email: string
-): Promise<{ muted: NotificationKind[]; error: string | null }> {
+): Promise<{
+  prefs: { muted: NotificationKind[]; pushMuted: NotificationKind[] };
+  error: string | null;
+}> {
   const { data, error } = await db
     .from('staff_notification_prefs')
-    .select('muted_kinds')
+    .select('muted_kinds, push_muted_kinds')
     .eq('user_email', email)
     .maybeSingle();
-  if (error) return { muted: [], error: error.message };
-  return { muted: normalizeMutedKinds(data?.muted_kinds), error: null };
+  if (error) return { prefs: { muted: [], pushMuted: [] }, error: error.message };
+  return {
+    prefs: {
+      muted: normalizeMutedKinds(data?.muted_kinds),
+      pushMuted: normalizePushMutedKinds(data?.push_muted_kinds),
+    },
+    error: null,
+  };
 }
 
-/** Replace `email`'s switched-off kinds with `muted` (already validated). */
-export async function setMutedKinds(
+/**
+ * Replace either or both of `email`'s lists (already validated); a list left
+ * out keeps what is stored.
+ */
+export async function setNotificationPrefs(
   db: SupabaseClient,
   email: string,
-  muted: NotificationKind[]
+  next: Partial<NotificationPrefs>
 ): Promise<string | null> {
+  const row: Record<string, unknown> = { user_email: email };
+  if (next.muted) row.muted_kinds = [...next.muted];
+  if (next.pushMuted) row.push_muted_kinds = [...next.pushMuted];
   const { error } = await db
     .from('staff_notification_prefs')
-    .upsert({ user_email: email, muted_kinds: muted }, { onConflict: 'user_email' });
+    .upsert(row, { onConflict: 'user_email' });
   return error ? error.message : null;
 }
