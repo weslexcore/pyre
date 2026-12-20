@@ -16,7 +16,18 @@
 // The words are shown as they are said (`heard`): while a turn is open, what
 // there is of it so far is written down again every second or so, one request
 // at a time, further apart as the turn gets longer. That is for the eye only;
-// what is asked is the whole turn, written down once when it ends.
+// what is asked is the whole turn, written down once.
+//
+// Handing over is kept short. As soon as the person pauses, the turn so far
+// is sent to be written down, without waiting to know the pause is the end:
+// if they talk on it is dropped, and if they do not the words are already
+// here, or on their way, when the turn ends. Those words also say how long to
+// wait (lib/voice/turn-end): a finished sentence ends the turn sooner, one
+// left hanging is given longer.
+//
+// An answer is said while it is still being written (`speakStream`): its
+// sentences are handed over as they are finished, and the voice starts on
+// the first while the rest is on its way.
 //
 // Saying an answer does not need the microphone: `speak` works with voice
 // off too (the button under an answer), through an AudioContext of its own
@@ -46,8 +57,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { readError } from '@/lib/client/api';
 import { MAX_UTTERANCE_MS, VOICE_SAMPLE_RATE } from '@/lib/voice/limits';
-import { speechPieces } from '@/lib/voice/speakable';
+import { speechGroup, speechPieces } from '@/lib/voice/speakable';
 import { createTurnDetector, frameLevel, INTERRUPT_DETECTOR } from '@/lib/voice/turn-detector';
+import { pauseFor } from '@/lib/voice/turn-end';
 import { downsample, encodeWav, joinFrames, toBase64 } from '@/lib/voice/wav';
 
 const TRANSCRIBE_URL = '/api/admin/voice-transcribe';
@@ -65,6 +77,8 @@ const SAY_GAP_MS = 2_500;
 /** The words so far are asked for this long after the last time, or this share of the turn's length if that is longer. */
 const DRAFT_EVERY_MS = 900;
 const DRAFT_SHARE = 0.1;
+/** Quiet this long, a turn is sent to be written down in case the pause is its end. */
+const EARLY_AFTER_MS = 250;
 /** Out of sight this long, voice chat ends rather than waiting for the person to come back. */
 const AWAY_MS = 5 * 60_000;
 /** "Didn't catch that" stays up this long, unless the person talks again first. */
@@ -79,6 +93,46 @@ export interface HeardClip {
   seconds: number;
   /** It was said over the assistant, while it was working or talking. */
   interrupted: boolean;
+}
+
+/** What the transcribe route made of a recording: its words, or why not. */
+type Words = { ok: true; text: string } | { ok: false; status: number; message: string };
+
+/** A recording sent to be written down; throws when the connection fails or it is dropped. */
+async function fetchWords(wav: Uint8Array, signal?: AbortSignal): Promise<Words> {
+  const res = await fetch(TRANSCRIBE_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ audio: toBase64(wav) }),
+    ...(signal ? { signal } : {}),
+  });
+  if (!res.ok) return { ok: false, status: res.status, message: await readError(res) };
+  const { text } = (await res.json()) as { text?: string };
+  return { ok: true, text: text ?? '' };
+}
+
+/** A turn sent to be written down at a pause, before the pause was known to be its end. */
+interface EarlyWords {
+  wav: Uint8Array;
+  seconds: number;
+  words: Promise<Words>;
+  drop: AbortController;
+}
+
+/** An answer being said as it is written. */
+export interface SpeechStream {
+  /** More to say, in order: whole sentences (lib/voice/speakable's speechFeed). */
+  add(sentences: string[]): void;
+  /** Nothing more is coming: it ends once what it has is said. */
+  end(): void;
+  /** Resolves when it has all been said, or it was stopped. */
+  finished: Promise<void>;
+}
+
+/** The one being said now, as the hook holds it. */
+interface OpenSpeech {
+  stream: SpeechStream;
+  cancel(): void;
 }
 
 /** Text as audio, from the speak route. */
@@ -232,6 +286,12 @@ export interface VoiceChat {
    * stopped. Works with voice off too, when called from a press.
    */
   speak: (markdown: string) => Promise<void>;
+  /**
+   * Say an answer as it is written: whatever was being said makes way, and
+   * what is added is said in order, starting as soon as there is a sentence.
+   * Null when this browser has nothing to play it with.
+   */
+  speakStream: () => SpeechStream | null;
   /** Whether an answer is being said right now. */
   speaking: boolean;
   stopSpeaking: () => void;
@@ -284,6 +344,8 @@ export function useVoiceChat({ hold, cue, speed, onHeard, onError }: Options): V
   /** Goes up each time a spoken answer is started or stopped. */
   const speech = useRef(0);
   const playing = useRef<AudioBufferSourceNode | null>(null);
+  /** What is being said, or waiting for more to say. */
+  const openSpeech = useRef<OpenSpeech | null>(null);
   const holdRef = useRef(hold);
   holdRef.current = hold;
   const transcribingRef = useRef(false);
@@ -296,6 +358,8 @@ export function useVoiceChat({ hold, cue, speed, onHeard, onError }: Options): V
 
   const stopSpeaking = useCallback(() => {
     speech.current += 1;
+    openSpeech.current?.cancel();
+    openSpeech.current = null;
     try {
       playing.current?.stop();
     } catch {
@@ -365,38 +429,49 @@ export function useVoiceChat({ hold, cue, speed, onHeard, onError }: Options): V
     setPhase('off');
   }, [stopSpeaking, endDraft]);
 
-  /** A finished turn: written down, and handed to the chat. */
+  /**
+   * A finished turn: written down, and handed to the chat. `early` is the
+   * turn as it was sent when the pause began, which is the whole of it: its
+   * words are used, or waited for, rather than asked for again.
+   */
   const send = useCallback(
-    async (frames: Float32Array[], sampleRate: number, started: number, interrupted: boolean) => {
+    async (
+      frames: Float32Array[],
+      sampleRate: number,
+      started: number,
+      interrupted: boolean,
+      early: EarlyWords | null
+    ) => {
       transcribingRef.current = true;
       setTranscribing(true);
       // The words so far stay up until the finished ones take their place in the chat.
       endDraft();
       try {
-        const { wav, seconds } = toWav(frames, sampleRate);
+        const { wav, seconds } = early ?? toWav(frames, sampleRate);
         const clip: HeardClip = {
           audio: new Blob([wav as BlobPart], { type: 'audio/wav' }),
           seconds,
           interrupted,
         };
-        const res = await fetch(TRANSCRIBE_URL, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ audio: toBase64(wav) }),
-        });
+        // Sent early and lost on the way, or not made out: asked once more.
+        const heard = early
+          ? await early.words
+              .then(
+                (words) => words,
+                () => null
+              )
+              .then((words) => (words?.ok ? words : fetchWords(wav)))
+          : await fetchWords(wav);
         if (run.current !== started) return;
-        if (!res.ok) {
-          const message = await readError(res);
+        if (!heard.ok) {
           // Not set up, or not theirs to use: there is no point listening on.
-          if (res.status === 503 || res.status === 401 || res.status === 403) stop();
-          if (res.status === 502)
+          if (heard.status === 503 || heard.status === 401 || heard.status === 403) stop();
+          if (heard.status === 502)
             setNotice('Something went wrong writing that down. Say it again?');
-          else onErrorRef.current(message);
+          else onErrorRef.current(heard.message);
           return;
         }
-        const { text } = (await res.json()) as { text?: string };
-        if (run.current !== started) return;
-        if (text && WORDS.test(text)) onHeardRef.current(text.trim(), clip);
+        if (WORDS.test(heard.text)) onHeardRef.current(heard.text.trim(), clip);
         else setNotice("Didn't catch that. Say it again?");
       } catch {
         if (run.current === started) {
@@ -472,10 +547,37 @@ export function useVoiceChat({ hold, cue, speed, onHeard, onError }: Options): V
       const frameMs = (1024 / context.sampleRate) * 1000;
       let preroll: Float32Array[] = [];
       let turn: Float32Array[] = [];
+      /** The open turn as sent at the pause it is in, if it has been. */
+      let early: EarlyWords | null = null;
+      const dropEarly = () => {
+        early?.drop.abort();
+        early = null;
+      };
+      /**
+       * The person has paused: the turn so far is written down now. If the
+       * pause is the end, these are its words; meanwhile they are shown, and
+       * say how long the pause should be.
+       */
+      const sendEarly = () => {
+        endDraft();
+        const drop = new AbortController();
+        const { wav, seconds } = toWav(turn, context.sampleRate);
+        const mine: EarlyWords = { wav, seconds, drop, words: fetchWords(wav, drop.signal) };
+        early = mine;
+        mine.words
+          .then((heard) => {
+            if (early !== mine || run.current !== started || !heard.ok) return;
+            if (heard.text.trim()) setHeard(heard.text.trim());
+            detector.endAfter(pauseFor(heard.text));
+          })
+          // Dropped, or lost: the turn's end asks again.
+          .catch(() => undefined);
+      };
       /** The open turn came to nothing: its words go too. */
       const dropTurn = () => {
         detector.reset();
         turn = [];
+        dropEarly();
         endDraft();
         setHeard('');
         setHearing(false);
@@ -529,13 +631,24 @@ export function useVoiceChat({ hold, cue, speed, onHeard, onError }: Options): V
           setHearing(true);
         } else if (wasTalking) {
           turn.push(frame);
-          if (happened === 'end') void send(turn, context.sampleRate, started, interrupting);
+          if (happened === 'end') {
+            void send(turn, context.sampleRate, started, interrupting, early);
+            early = null;
+          }
           if (happened) {
             if (happened !== 'end') dropTurn();
             turn = [];
             interrupting = false;
             setHearing(false);
-          } else if (
+          } else if (detector.quietMs === 0) {
+            // Talking again: what was sent at the pause is not the whole turn.
+            if (early) dropEarly();
+          } else if (detector.quietMs >= EARLY_AFTER_MS) {
+            if (!early && detector.worthSending) sendEarly();
+          }
+          if (
+            !happened &&
+            !early &&
             !draft.current &&
             Date.now() - draftedAt.current >=
               Math.max(DRAFT_EVERY_MS, turn.length * frameMs * DRAFT_SHARE)
@@ -566,31 +679,69 @@ export function useVoiceChat({ hold, cue, speed, onHeard, onError }: Options): V
     }
   }, []);
 
-  const speak = useCallback(
-    async (markdown: string) => {
-      const Context = audioContextClass();
-      if (!rig.current && !player.current && Context) player.current = new Context();
-      const context = rig.current?.context ?? player.current;
-      const pieces = speechPieces(markdown);
-      if (!context || pieces.length === 0) return;
-      void context.resume().catch(() => undefined);
-      stopSpeaking();
-      const mine = ++speech.current;
-      speakingRef.current = true;
-      setSpeaking(true);
+  const speakStream = useCallback((): SpeechStream | null => {
+    const Context = audioContextClass();
+    if (!rig.current && !player.current && Context) player.current = new Context();
+    const context = rig.current?.context ?? player.current;
+    if (!context) return null;
+    void context.resume().catch(() => undefined);
+    stopSpeaking();
+    const mine = ++speech.current;
+    const current = () => speech.current === mine;
 
-      const fetchPiece = (text: string) => fetchSpeech(context, text, speedRef.current);
+    const waiting: string[] = [];
+    let ended = false;
+    let first = true;
+    /** The next thing to say has been sent for and not yet begun. */
+    let fetching = false;
+    /** Set while the voice has nothing to say and is waiting for more. */
+    let wake: (() => void) | null = null;
+    const nudge = () => {
+      wake?.();
+      wake = null;
+    };
+    /** Talking, or about to; between sentences still being written it is not. */
+    const mark = (talking: boolean) => {
+      if (!current() || speakingRef.current === talking) return;
+      if (!talking) quietUntil.current = Date.now() + AFTER_SPEECH_MS;
+      speakingRef.current = talking;
+      setSpeaking(talking);
+    };
 
+    /** The audio of the next thing to say, once there is something; null when there will not be. */
+    const next = async (): Promise<AudioBuffer | null> => {
+      while (waiting.length === 0) {
+        if (ended || !current()) return null;
+        await new Promise<void>((resolve) => {
+          wake = resolve;
+        });
+      }
+      if (!current()) return null;
+      const text = speechGroup(waiting, first);
+      first = false;
+      fetching = true;
+      mark(true);
+      return fetchSpeech(context, text, speedRef.current);
+    };
+
+    const finished = (async () => {
       try {
         // The next piece is fetched while this one is being said.
-        let next: Promise<AudioBuffer> | null = fetchPiece(pieces[0] as string);
-        for (let i = 0; i < pieces.length && next; i++) {
-          const buffer = await next;
-          const following = pieces[i + 1];
-          next = following ? fetchPiece(following) : null;
-          // Stopped before it began: nothing more is fetched or said.
-          next?.catch(() => undefined);
-          if (speech.current !== mine) return;
+        let coming = next();
+        while (true) {
+          const buffer = await coming;
+          if (!buffer || !current()) return;
+          fetching = false;
+          coming = next();
+          // Stopped before it began: nothing more is said.
+          coming.catch(() => undefined);
+          // A few words said over the wait make way for the answer.
+          try {
+            aside.current?.stop();
+          } catch {
+            // Already ended.
+          }
+          aside.current = null;
           await new Promise<void>((resolve) => {
             const source = context.createBufferSource();
             source.buffer = buffer;
@@ -599,24 +750,62 @@ export function useVoiceChat({ hold, cue, speed, onHeard, onError }: Options): V
             playing.current = source;
             source.start();
           });
-          if (speech.current !== mine) return;
+          if (!current()) return;
+          playing.current = null;
+          // Nothing ready to follow: the floor is open until there is.
+          if (!fetching) mark(false);
         }
       } catch (error) {
-        if (speech.current === mine) {
+        if (current()) {
           onErrorRef.current(
             `Could not say the answer aloud: ${error instanceof Error ? error.message : 'unknown error'}`
           );
         }
       } finally {
-        if (speech.current === mine) {
+        if (current()) {
+          ended = true;
+          waiting.length = 0;
           playing.current = null;
-          quietUntil.current = Date.now() + AFTER_SPEECH_MS;
-          speakingRef.current = false;
-          setSpeaking(false);
+          openSpeech.current = null;
+          mark(false);
         }
       }
+    })();
+
+    const stream: SpeechStream = {
+      add(sentences) {
+        if (ended || !current() || sentences.length === 0) return;
+        waiting.push(...sentences);
+        nudge();
+      },
+      end() {
+        ended = true;
+        nudge();
+      },
+      finished,
+    };
+    openSpeech.current = {
+      stream,
+      cancel() {
+        ended = true;
+        waiting.length = 0;
+        nudge();
+      },
+    };
+    return stream;
+  }, [stopSpeaking]);
+
+  const speak = useCallback(
+    async (markdown: string) => {
+      const pieces = speechPieces(markdown);
+      if (pieces.length === 0) return;
+      const stream = speakStream();
+      if (!stream) return;
+      stream.add(pieces);
+      stream.end();
+      await stream.finished;
     },
-    [stopSpeaking]
+    [speakStream]
   );
 
   const say = useCallback((text: string) => {
@@ -719,6 +908,7 @@ export function useVoiceChat({ hold, cue, speed, onHeard, onError }: Options): V
     start,
     stop,
     speak,
+    speakStream,
     speaking,
     stopSpeaking,
     muted,

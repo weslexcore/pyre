@@ -32,7 +32,7 @@ describe('createTurnDetector', () => {
     expect(feed(detector, QUIET, 1000)).toEqual([]);
     expect(feed(detector, TALK, 1500)).toEqual([['start', 120]]);
     expect(detector.talking).toBe(true);
-    expect(feed(detector, QUIET, 2000)).toEqual([['end', 900]]);
+    expect(feed(detector, QUIET, 2000)).toEqual([['end', 660]]);
     expect(detector.talking).toBe(false);
   });
 
@@ -42,7 +42,7 @@ describe('createTurnDetector', () => {
     expect(feed(detector, TALK, 600)).toEqual([['start', 120]]);
     expect(feed(detector, QUIET, 600)).toEqual([]);
     expect(feed(detector, TALK, 600)).toEqual([]);
-    expect(feed(detector, QUIET, 880)).toEqual([]);
+    expect(feed(detector, QUIET, 640)).toEqual([]);
     expect(feed(detector, QUIET, 40)).toEqual([['end', 20]]);
   });
 
@@ -58,7 +58,7 @@ describe('createTurnDetector', () => {
     feed(detector, QUIET, 500);
     // Just long enough to start, then nothing.
     expect(feed(detector, TALK, 140)).toEqual([['start', 120]]);
-    expect(feed(detector, QUIET, 1000)).toEqual([['cancel', 900]]);
+    expect(feed(detector, QUIET, 1000)).toEqual([['cancel', 660]]);
   });
 
   it('takes speech over a noisy room, and not the room itself', () => {
@@ -68,7 +68,7 @@ describe('createTurnDetector', () => {
     detector.reset();
     expect(feed(detector, 0.03, 3000)).toEqual([]);
     expect(feed(detector, 0.2, 1000)).toEqual([['start', 120]]);
-    expect(feed(detector, 0.03, 1500)).toEqual([['end', 900]]);
+    expect(feed(detector, 0.03, 1500)).toEqual([['end', 660]]);
   });
 
   it('ends a turn that never goes quiet at the limit', () => {
@@ -86,6 +86,69 @@ describe('createTurnDetector', () => {
     detector.reset();
     expect(detector.talking).toBe(false);
     expect(feed(detector, QUIET, 2000)).toEqual([]);
+  });
+});
+
+describe('a pause given its own length', () => {
+  const talking = () => {
+    const detector = createTurnDetector();
+    feed(detector, QUIET, 500);
+    feed(detector, TALK, 600);
+    return detector;
+  };
+
+  it('says how long the turn has been quiet, and whether it is worth sending', () => {
+    const detector = createTurnDetector();
+    feed(detector, QUIET, 500);
+    expect(detector.quietMs).toBe(0);
+    expect(detector.worthSending).toBe(false);
+    feed(detector, TALK, 600);
+    expect(detector.quietMs).toBe(0);
+    expect(detector.worthSending).toBe(true);
+    feed(detector, QUIET, 300);
+    expect(detector.quietMs).toBe(300);
+    feed(detector, TALK, 20);
+    expect(detector.quietMs).toBe(0);
+  });
+
+  it('ends sooner when the words were finished', () => {
+    const detector = talking();
+    expect(feed(detector, QUIET, 300)).toEqual([]);
+    detector.endAfter(450);
+    expect(feed(detector, QUIET, 400)).toEqual([['end', 160]]);
+  });
+
+  it('ends at once when the pause is already longer than it was given', () => {
+    const detector = talking();
+    feed(detector, QUIET, 600);
+    detector.endAfter(450);
+    expect(feed(detector, QUIET, 40)).toEqual([['end', 20]]);
+  });
+
+  it('waits longer on words left hanging', () => {
+    const detector = talking();
+    feed(detector, QUIET, 300);
+    detector.endAfter(1400);
+    expect(feed(detector, QUIET, 1080)).toEqual([]);
+    expect(feed(detector, QUIET, 40)).toEqual([['end', 20]]);
+  });
+
+  it('forgets the length when they talk again', () => {
+    const detector = talking();
+    feed(detector, QUIET, 300);
+    detector.endAfter(1400);
+    feed(detector, TALK, 200);
+    expect(feed(detector, QUIET, 1000)).toEqual([['end', 660]]);
+  });
+
+  it('does not carry the length into the next turn', () => {
+    const detector = talking();
+    feed(detector, QUIET, 300);
+    detector.endAfter(1400);
+    detector.reset();
+    feed(detector, QUIET, 500);
+    feed(detector, TALK, 600);
+    expect(feed(detector, QUIET, 1000)).toEqual([['end', 660]]);
   });
 });
 
@@ -119,7 +182,7 @@ describe('talking over the assistant', () => {
     detector.open(300);
     expect(detector.talking).toBe(true);
     expect(feed(detector, TALK, 400)).toEqual([]);
-    expect(feed(detector, QUIET, 1000)).toEqual([['end', 900]]);
+    expect(feed(detector, QUIET, 1000)).toEqual([['end', 660]]);
   });
 });
 

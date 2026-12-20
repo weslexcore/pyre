@@ -3,6 +3,10 @@
 // noise, so the markup comes off, what cannot be said is left on screen, and
 // the rest goes to the voice in pieces — a short first one, so it starts
 // talking quickly, and a limit after which it says the rest is on screen.
+//
+// An answer still being written is said as it comes (speechFeed): each
+// sentence is handed over once it is certainly whole, and the voice groups
+// whatever has gathered by the time it wants more (speechGroup).
 // Pure; client-bundle-safe.
 
 import { MAX_SPEECH_TEXT } from './limits';
@@ -42,7 +46,8 @@ export function toSpeech(markdown: string): string {
 
 /** Text as sentences, a sentence longer than `limit` cut at a space. */
 function sentences(text: string, limit: number): string[] {
-  const parts = text.match(/[^.!?]+(?:[.!?]+(?=\s|$)|$)/g) ?? [];
+  // A full stop inside a word or a number (7.4, pyresauna.com) does not end one.
+  const parts = text.match(/(?:[^.!?]|[.!?](?!\s|$))+(?:[.!?]+(?=\s|$)|$)/g) ?? [];
   return parts.flatMap((raw) => {
     let rest = raw.trim();
     const out: string[] = [];
@@ -55,6 +60,70 @@ function sentences(text: string, limit: number): string[] {
     if (rest) out.push(rest);
     return out;
   });
+}
+
+/** Markup an unfinished answer has opened and not yet closed: not to be read out. */
+const LOOSE_MARKUP = /\*\*|__|~~|`/g;
+/** A sentence with none of these has nothing in it to say. */
+const SAYABLE = /[\p{L}\p{N}]/u;
+
+/** Takes an answer as far as it has been written, and gives the sentences that are new and whole. */
+export interface SpeechFeed {
+  /**
+   * The text so far of the block being written. With `whole` the block is
+   * finished: its last sentence goes too, and the next call starts another
+   * block (an assistant may write a line, do some work, then write on).
+   */
+  take(markdown: string, whole: boolean): string[];
+}
+
+/**
+ * An answer said while it is being written. The last sentence of unfinished
+ * text is held back, since it may not be over ("It is 7." before "4"), so
+ * what is given never changes as the text grows. Past the spoken limit it
+ * says the rest is on screen, once, and then nothing.
+ */
+export function speechFeed(): SpeechFeed {
+  const limit = Math.min(PIECE, MAX_SPEECH_TEXT);
+  let taken = 0;
+  let spoken = 0;
+  let cut = false;
+  return {
+    take(markdown, whole) {
+      const all = sentences(toSpeech(markdown), limit);
+      const ready = whole ? all.length : Math.max(0, all.length - 1);
+      const fresh = all.slice(taken, ready);
+      taken = whole ? 0 : Math.max(taken, ready);
+      const out: string[] = [];
+      for (const raw of fresh) {
+        if (cut) break;
+        const sentence = raw.replace(LOOSE_MARKUP, '').trim();
+        if (!SAYABLE.test(sentence)) continue;
+        if (spoken + sentence.length > MAX_SPOKEN && spoken > 0) {
+          cut = true;
+          out.push(REST_ON_SCREEN);
+          break;
+        }
+        spoken += sentence.length;
+        out.push(sentence);
+      }
+      return out;
+    },
+  };
+}
+
+/**
+ * The next thing to say from what is waiting: as many from the front of
+ * `waiting` as fit one request (a smaller one to start with), taken out of it.
+ * Always at least one, when there is one.
+ */
+export function speechGroup(waiting: string[], first: boolean): string {
+  const room = first ? FIRST_PIECE : Math.min(PIECE, MAX_SPEECH_TEXT);
+  let group = waiting.shift() ?? '';
+  while (waiting.length > 0 && group.length + 1 + (waiting[0] as string).length <= room) {
+    group = `${group} ${waiting.shift()}`;
+  }
+  return group;
 }
 
 /**

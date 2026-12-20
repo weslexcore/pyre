@@ -16,7 +16,10 @@ export interface TurnDetectorOptions {
    * its own length.
    */
   startMs: number;
-  /** This long quiet after talking ends the turn. */
+  /**
+   * This long quiet after talking ends the turn, unless the pause was given
+   * its own length (endAfter).
+   */
   endSilenceMs: number;
   /** A turn with less talking in it than this is dropped. */
   minSpeechMs: number;
@@ -43,7 +46,7 @@ export const INTERRUPT_DETECTOR: Partial<TurnDetectorOptions> = {
 
 export const DEFAULT_TURN_DETECTOR: TurnDetectorOptions = {
   startMs: 120,
-  endSilenceMs: 900,
+  endSilenceMs: 650,
   minSpeechMs: 250,
   maxTurnMs: 45_000,
   ratio: 2.5,
@@ -68,6 +71,16 @@ export interface TurnDetector {
    * for a turn somebody else noticed starting (talking over the assistant).
    */
   open(speechMs: number): void;
+  /** How long the open turn has been quiet: 0 while they are talking. */
+  readonly quietMs: number;
+  /** Whether the open turn has enough talking in it to be sent. */
+  readonly worthSending: boolean;
+  /**
+   * Give the pause the turn is in its own length, from somebody who knows
+   * more than the levels do (turn-end.ts): the turn ends once it has been
+   * quiet this long. Forgotten when they talk again, and with the turn.
+   */
+  endAfter(quietMs: number | null): void;
   /** Forget the open turn, keeping what was learned about the room. */
   reset(): void;
 }
@@ -87,11 +100,14 @@ export function createTurnDetector(overrides: Partial<TurnDetectorOptions> = {})
   let turnMs = 0;
   let speechMs = 0;
   let quietRun = 0;
+  /** The length given to this pause, if one was. */
+  let pauseMs: number | null = null;
 
   const close = (): TurnEvent => {
     const event: TurnEvent = speechMs >= options.minSpeechMs ? 'end' : 'cancel';
     talking = false;
     loudRun = 0;
+    pauseMs = null;
     return event;
   };
 
@@ -99,9 +115,19 @@ export function createTurnDetector(overrides: Partial<TurnDetectorOptions> = {})
     get talking() {
       return talking;
     },
+    get quietMs() {
+      return talking ? quietRun : 0;
+    },
+    get worthSending() {
+      return talking && speechMs >= options.minSpeechMs;
+    },
+    endAfter(ms) {
+      if (talking) pauseMs = ms;
+    },
     reset() {
       talking = false;
       loudRun = 0;
+      pauseMs = null;
     },
     open(ms) {
       talking = true;
@@ -109,6 +135,7 @@ export function createTurnDetector(overrides: Partial<TurnDetectorOptions> = {})
       turnMs = ms;
       speechMs = ms;
       quietRun = 0;
+      pauseMs = null;
     },
     push(level, frameMs) {
       const threshold = Math.max(options.minLevel, floor * options.ratio);
@@ -126,6 +153,7 @@ export function createTurnDetector(overrides: Partial<TurnDetectorOptions> = {})
         turnMs = loudRun;
         speechMs = loudRun;
         quietRun = 0;
+        pauseMs = null;
         return 'start';
       }
 
@@ -133,10 +161,13 @@ export function createTurnDetector(overrides: Partial<TurnDetectorOptions> = {})
       if (level >= threshold * HOLD_FRACTION) {
         speechMs += frameMs;
         quietRun = 0;
+        pauseMs = null;
       } else {
         quietRun += frameMs;
       }
-      if (quietRun >= options.endSilenceMs || turnMs >= options.maxTurnMs) return close();
+      if (quietRun >= (pauseMs ?? options.endSilenceMs) || turnMs >= options.maxTurnMs) {
+        return close();
+      }
       return null;
     },
   };

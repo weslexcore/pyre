@@ -350,6 +350,35 @@ test.describe('voice chat with Pyre Agent', () => {
     expect(view.messages).toHaveLength(2);
   });
 
+  test('the answer is said as it is written, a sentence at a time', async ({ page, marker }) => {
+    test.setTimeout(90_000);
+    const question = `Tell me about the tubs ${marker}`;
+    const first = `The left tub is at 7.4 ${marker}.`;
+    const second = `And the right one is closed ${marker}.`;
+    await eve.script(marker, [
+      { answer: `${first} ${second}`, hold: { partial: `${first} And the right` } },
+    ]);
+    const { recordings, said } = await answerVoiceRoutes(page, question);
+    await fakeMicrophone(page);
+
+    await open(page, '/admin/ask');
+    const main = page.getByRole('main');
+    await main.getByRole('button', { name: 'Voice chat', exact: true }).click();
+
+    // Still being written: the sentence that is whole is said, the one that is not waits.
+    await expect.poll(() => said, { timeout: 40_000 }).toEqual([first]);
+    const session = await eve.knowledgeSession(marker);
+    // The turn was sent to be written down once: at the pause, not again at its end.
+    expect(recordings).toHaveLength(1);
+
+    await eve.release(session.id);
+    await expect.poll(() => said, { timeout: 20_000 }).toEqual([first, second]);
+    // Said once: the finished answer is not read out again from the top.
+    const bar = main.getByTestId('voice-bar');
+    await expect(bar).toHaveAttribute('data-voice-status', 'listening', { timeout: 15_000 });
+    expect(said).toHaveLength(2);
+  });
+
   test('under an answer: read it aloud at a chosen speed, and copy it as markdown', async ({
     page,
     marker,

@@ -107,6 +107,7 @@ import {
 } from '@/lib/pyre-agent/types';
 import type { SuggestionResultLink, SuggestionView } from '@/lib/suggestions/types';
 import { isStopPhrase } from '@/lib/voice/commands';
+import { type SpeechFeed, speechFeed } from '@/lib/voice/speakable';
 import { AgentActions } from './AgentActions';
 import { AgentSuggestions, type ConversationSuggestions, NO_SUGGESTIONS } from './AgentSuggestions';
 import { AskHistory } from './AskHistory';
@@ -143,7 +144,7 @@ import { personLabel, ShareConversation, useChatPeople } from './ShareConversati
 import { SopMarkdown } from './SopMarkdown';
 import { SopPeekModal } from './SopPeekModal';
 import { useDrawerSwipe } from './useDrawerSwipe';
-import { useVoiceChat } from './useVoiceChat';
+import { type SpeechStream, useVoiceChat } from './useVoiceChat';
 import {
   type HeardAudio,
   HeardClipPlayer,
@@ -582,6 +583,14 @@ export function SopAsk({
   busyRef.current = busy;
   /** Voice chat as it is now, for the answer's stream to carry to the next page. */
   const voiceNow = useRef({ on: false, muted: false });
+  /**
+   * Voice chat saying an answer while it is written: given each block's text
+   * as it grows, and again whole when the block is finished (`final` for the
+   * answer itself). Set further down, beside the microphone.
+   */
+  const liveSpeech = useRef<
+    ((turnId: string, text: string, block: 'writing' | 'written' | 'final') => void) | null
+  >(null);
   /** The conversation on screen (its first session's id), as the sidebar and ?c= name it. */
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   // The same, for callbacks that must not wait for a render. The live session
@@ -1022,11 +1031,16 @@ export function SopAsk({
                   break;
                 case 'delta':
                   liveText = event.text;
+                  if (options.openPages) liveSpeech.current?.(turnId, event.text, 'writing');
                   patchTurn(turnId, { live: event.text, status: 'streaming' });
                   break;
                 case 'message':
                   liveText = '';
                   // Narration before a tool call joins the trail; the final block is the answer.
+                  if (options.openPages) {
+                    const final = event.finishReason === 'stop' || event.finishReason === 'length';
+                    liveSpeech.current?.(turnId, event.text, final ? 'final' : 'written');
+                  }
                   if (event.finishReason === 'stop' || event.finishReason === 'length') {
                     answerText = event.text;
                     patchTurn(turnId, { answer: event.text, live: '' });
@@ -1533,7 +1547,9 @@ export function SopAsk({
   // The microphone beside Send (useVoiceChat). What it hears is asked as a
   // typed question would be — queued when an answer is being written — and,
   // unless the person chose text only, each answer asked for this visit is
-  // said aloud once it is finished. A draft in the composer is left alone.
+  // said aloud as it is written, a sentence at a time, so the voice starts
+  // on the first while the rest is on its way (a line written before some
+  // work is said too). A draft in the composer is left alone.
   // A spoken question keeps its recording for the visit, playable under it.
   // While the assistant works, the voice strip names what it is doing (the
   // trail's own words) and, with spoken replies on, says each new step.
@@ -1601,7 +1617,7 @@ export function SopAsk({
   const voiceOn = voice.status !== 'off';
   // Clipped only while it folds and unfolds: open, the /command menu rises out of it.
   const composerFolding = useLinger(voiceOn);
-  const { stop: stopVoice, speak: speakAnswer, stopSpeaking, say } = voice;
+  const { stop: stopVoice, speak: speakAnswer, speakStream, stopSpeaking, say } = voice;
   const toggleVoice = () => {
     setVoiceError(null);
     if (voiceOn) {
@@ -1650,17 +1666,46 @@ export function SopAsk({
   const speaksReplies = voiceOn && spokenReplies;
   const speaksRepliesRef = useRef(speaksReplies);
   speaksRepliesRef.current = speaksReplies;
+  /** The answer being said as it is written: whose it is, and what of it has gone to the voice. */
+  const saying = useRef<{ turnId: string; feed: SpeechFeed; stream: SpeechStream } | null>(null);
+  liveSpeech.current = (turnId, text, block) => {
+    if (!speaksRepliesRef.current) return;
+    if (saying.current?.turnId !== turnId) {
+      const stream = speakStream();
+      if (!stream) return;
+      saying.current = { turnId, feed: speechFeed(), stream };
+      setVoiceError(null);
+      setReadingTurnId(turnId);
+      void stream.finished.finally(() =>
+        setReadingTurnId((current) => (current === turnId ? null : current))
+      );
+    }
+    const { feed, stream } = saying.current;
+    stream.add(feed.take(text, block !== 'writing'));
+    if (block === 'final') stream.end();
+  };
   const answering = useRef(false);
   const lastStatus = turns[turns.length - 1]?.status;
   useEffect(() => {
     const finished = answering.current && !busy;
     answering.current = busy;
+    // However the turn ended, nothing more of it is coming: what was held back of it goes now.
+    if (finished && saying.current) {
+      const { turnId, feed, stream } = saying.current;
+      const ended = turnsRef.current[turnsRef.current.length - 1];
+      if (ended?.id === turnId && ended.answer && !ended.stopped) {
+        stream.add(feed.take(ended.answer, true));
+      }
+      stream.end();
+    }
     // One owed may have finished before this chat had even loaded it.
     const owed = answerOwed.current && !busy && !openingSessionId && lastStatus === 'done';
     if ((!finished && !owed) || !speaksReplies) return;
     answerOwed.current = false;
     const last = turnsRef.current[turnsRef.current.length - 1];
     if (last?.status !== 'done' || last.stopped || !last.answer) return;
+    // Said already, while it was being written.
+    if (!owed && saying.current?.turnId === last.id) return;
     if (owed || isLocalId(last.id)) readAloud(last.id, last.answer);
   }, [busy, openingSessionId, lastStatus, speaksReplies, readAloud]);
 
