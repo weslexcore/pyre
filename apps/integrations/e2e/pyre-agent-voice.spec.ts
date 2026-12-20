@@ -216,11 +216,74 @@ test.describe('voice chat with Pyre Agent', () => {
     await page.waitForTimeout(500);
     await expect(bar).toHaveAttribute('data-voice-status', 'listening');
 
-    // Closing the window turns the microphone off.
+    // Closing the window does not hang up; ending it from the launcher does.
     await dock.getByRole('button', { name: 'Close', exact: true }).click();
-    await page.getByRole('button', { name: 'Pyre Agent' }).click();
+    await expect(dock).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Pyre Agent (voice chat on)' })).toBeVisible();
+    await page
+      .getByRole('group', { name: 'Voice chat' })
+      .getByRole('button', { name: 'End voice chat' })
+      .click();
+    await expect(page.getByRole('group', { name: 'Voice chat' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Pyre Agent', exact: true }).click();
     await expect(mic).toHaveAttribute('aria-pressed', 'false');
     await expect(bar).toHaveCount(0);
+  });
+
+  test('voice chat goes on with the window closed, with mute and end on the launcher', async ({
+    page,
+    marker,
+  }) => {
+    const question = `Is the cold plunge clean ${marker}`;
+    await eve.script(marker, [{ answer: `It was cleaned today ${marker}.` }]);
+    const { said } = await answerVoiceRoutes(page, question);
+    // Said after the window has been closed.
+    await fakeMicrophone(page, [4]);
+
+    await open(page, '/admin/water');
+    const dock = page.getByRole('dialog', { name: 'Pyre Agent' });
+    await page.getByRole('button', { name: 'Pyre Agent' }).click();
+    await dock.getByRole('button', { name: 'Voice chat', exact: true }).click();
+    await expect(dock.getByTestId('voice-bar')).toBeVisible();
+    // No buttons over the launcher's place while the window has its own.
+    const controls = page.getByRole('group', { name: 'Voice chat' });
+    await expect(controls).toHaveCount(0);
+
+    await dock.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(dock).toBeHidden();
+    const launcher = page.getByRole('button', { name: /^Pyre Agent/ });
+    await expect(launcher).toHaveAccessibleName('Pyre Agent (voice chat on)');
+    const mute = controls.getByRole('button', { name: 'Mute microphone' });
+    const end = controls.getByRole('button', { name: 'End voice chat' });
+    await expect(mute).toHaveAttribute('aria-pressed', 'false');
+    await expect(end).toBeVisible();
+
+    // The question is heard and the answer said, all behind the closed window.
+    await expect.poll(() => said, { timeout: 45_000 }).toEqual([`It was cleaned today ${marker}.`]);
+    await expect(dock).toBeHidden();
+
+    // Mute and unmute from the launcher.
+    await mute.click();
+    await expect(mute).toHaveAttribute('aria-pressed', 'true');
+    await expect(launcher).toHaveAccessibleName('Pyre Agent (voice chat muted)');
+    await mute.click();
+    await expect(mute).toHaveAttribute('aria-pressed', 'false');
+    await expect(launcher).toHaveAccessibleName('Pyre Agent (voice chat on)');
+
+    // The window, opened again, shows the same voice chat and what was said.
+    await launcher.click();
+    await expect(controls).toHaveCount(0);
+    await expect(dock.getByTestId('voice-bar')).toBeVisible();
+    await expect(dock.locator('.ask-bubble', { hasText: question })).toBeVisible();
+
+    // Ended from the launcher, it is over: the window comes back to typing.
+    await dock.getByRole('button', { name: 'Close', exact: true }).click();
+    await end.click();
+    await expect(controls).toHaveCount(0);
+    await expect(launcher).not.toHaveAccessibleName(/voice chat/);
+    await launcher.click();
+    await expect(dock.getByTestId('voice-bar')).toHaveCount(0);
+    await expect(dock.getByLabel('Your question')).toBeVisible();
   });
 
   test('with spoken replies off the answer is text only, and the choice is kept', async ({
@@ -479,8 +542,13 @@ test.describe('voice chat with Pyre Agent', () => {
       await expect(dock.locator('.ask-bubble', { hasText: second })).toBeVisible();
       await expect(dock.getByTestId('voice-bar')).toBeVisible();
 
-      // Closing the window by hand is the person hanging up.
+      // Closing the window by hand leaves it on; the launcher's button hangs up.
       await dock.getByRole('button', { name: 'Close', exact: true }).click();
+      await expect(page.getByRole('button', { name: /voice chat on/ })).toBeVisible();
+      await page
+        .getByRole('group', { name: 'Voice chat' })
+        .getByRole('button', { name: 'End voice chat' })
+        .click();
       await expect(page.getByRole('button', { name: /voice chat on/ })).toHaveCount(0);
       await launcher.click();
       await expect(dock.getByTestId('voice-bar')).toHaveCount(0);

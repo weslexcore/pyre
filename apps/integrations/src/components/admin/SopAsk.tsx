@@ -48,7 +48,15 @@
 // question then either lands in the same session or, when the assistant has
 // let it go, starts a fresh one and says so.
 
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
 import { readError, sendJson } from '@/lib/client/api';
 import { useCachedJson } from '@/lib/client/cachedJson';
@@ -560,11 +568,23 @@ interface Props {
    */
   toolbarEnd?: ReactNode;
   /**
-   * Whether the chat is in front of the person. The dock keeps it mounted
-   * while its window is closed, and a window they closed must not go on
-   * listening: voice chat ends when this goes false.
+   * Whether this chat is the one the person has. The dock keeps its chat
+   * mounted while its window is closed, and voice chat goes on behind it;
+   * it goes false on the full page, whose own chat takes over, and voice
+   * chat here ends then.
    */
   active?: boolean;
+  /**
+   * Filled with voice chat's mute and hang-up, for the dock's buttons over
+   * its launcher while the window is closed.
+   */
+  voiceControls?: RefObject<VoiceControls | null>;
+}
+
+/** Voice chat's controls, as the dock is handed them. */
+export interface VoiceControls {
+  setMuted: (muted: boolean) => void;
+  stop: () => void;
 }
 
 export function SopAsk({
@@ -575,6 +595,7 @@ export function SopAsk({
   onVoiceChange,
   toolbarEnd,
   active = true,
+  voiceControls,
 }: Props) {
   const docked = variant === 'dock';
   const [question, setQuestion] = useState('');
@@ -1658,6 +1679,13 @@ export function SopAsk({
       if (carried.muted) muteVoice(true);
     });
   }, [active, startVoice, stopVoice, muteVoice]);
+  useEffect(() => {
+    if (!voiceControls) return;
+    voiceControls.current = { setMuted: muteVoice, stop: stopVoice };
+    return () => {
+      voiceControls.current = null;
+    };
+  }, [voiceControls, muteVoice, stopVoice]);
   /** Say one answer, marking it as the one being said until it ends or is stopped. */
   const readAloud = useCallback(
     (turnId: string, answer: string) => {

@@ -22,10 +22,12 @@
 // attached. The dock being mounted is what tells those buttons there is a
 // chat to open.
 //
-// Voice chat ends when the person closes the window, but not when a page
-// opening does it: on a phone, where the window steps aside for the page, it
-// goes on behind it and the launcher turns into a lit microphone to say so.
-// Between the window and the full page it is handed over (carryVoice).
+// Voice chat does not end with the window: closed by hand, or stepping
+// aside for a page on a phone, the conversation goes on behind it. The
+// launcher turns into a lit microphone to say so, and over it stand two
+// buttons, to mute the microphone and to end voice chat, so neither needs
+// the window opened again. Between the window and the full page it is
+// handed over (carryVoice).
 //
 // Neither covers what opens over the page. While a task's drawer or a dialog
 // is up, the launcher and the window slide to the nearest clear space beside
@@ -56,8 +58,16 @@ import {
   peekCarriedVoice,
   registerChatHost,
 } from '@/lib/pyre-agent/open-chat';
-import { CloseIcon, ExpandIcon, FlameIcon, MicIcon, MicOffIcon, WorkingSpinner } from './ChatIcons';
-import { SopAsk } from './SopAsk';
+import {
+  CloseIcon,
+  ExpandIcon,
+  FlameIcon,
+  MicIcon,
+  MicOffIcon,
+  StopIcon,
+  WorkingSpinner,
+} from './ChatIcons';
+import { SopAsk, type VoiceControls } from './SopAsk';
 import { useDockPlacement } from './useDockPlacement';
 import { useSheetSwipe } from './useSheetSwipe';
 
@@ -118,6 +128,12 @@ const ANIMATION_FALLBACK_MS = 500;
 /** Holding the launcher this long opens a new chat instead of the open one. */
 export const HOLD_FOR_NEW_CHAT_MS = 500;
 
+/** The space between the launcher and the voice buttons over it. */
+const VOICE_CONTROLS_GAP = 8;
+
+const voiceControlClass =
+  'flex h-10 w-10 items-center justify-center rounded-full border bg-[var(--pyre-black)] shadow-lg shadow-black/40 transition-colors';
+
 const headerButtonClass =
   'rounded border border-white/10 bg-white/5 p-1.5 text-white/70 transition-colors hover:border-white/30 hover:text-white';
 
@@ -159,10 +175,9 @@ export function PyreAgentDock({ isAdmin = false, hasBoards = false }: Props) {
   const voiceRef = useRef(voice);
   const busyRef = useRef(false);
   busyRef.current = busy;
-  /** The window went out of the way of a page with voice chat on, which goes on behind it. */
-  const [voiceAside, setVoiceAside] = useState(false);
+  /** The chat's own mute and hang-up, for the buttons over the launcher. */
+  const voiceControls = useRef<VoiceControls | null>(null);
   const onVoiceChange = useCallback((next: { on: boolean; muted: boolean }) => {
-    if (voiceRef.current.on && !next.on) setVoiceAside(false);
     voiceRef.current = next;
     setVoice(next);
   }, []);
@@ -207,7 +222,6 @@ export function PyreAgentDock({ isAdmin = false, hasBoards = false }: Props) {
     setOpenState(next);
     setOver(next && placementRef.current.modal);
     setTucked(false);
-    setVoiceAside(false);
     if (next) setMounted(true);
     writeOpen(next);
   }, []);
@@ -260,13 +274,11 @@ export function PyreAgentDock({ isAdmin = false, hasBoards = false }: Props) {
         writeOpen(false);
       }
       if (askPage) {
-        setVoiceAside(false);
         const { on, muted } = voiceRef.current;
         if (on) carryVoice({ muted, answering: busyRef.current });
-      } else if (isPhone() && (voiceRef.current.on || peekCarriedVoice())) {
+      } else if (peekCarriedVoice()) {
         // Mounted for a chat coming from the full page, which has none here yet.
         setMounted(true);
-        setVoiceAside(true);
       }
     };
     document.addEventListener('astro:after-swap', onSwap);
@@ -358,10 +370,60 @@ export function PyreAgentDock({ isAdmin = false, hasBoards = false }: Props) {
   const windowPlace = typeof placement.window === 'object' ? placement.window : null;
 
   if (onAskPage && !mounted) return null;
+  const launcherShown = !visible && !onAskPage;
 
   return (
     <>
-      {!visible && !onAskPage && (
+      {launcherShown && voice.on && (
+        // biome-ignore lint/a11y/useSemanticElements: a fieldset brings a border and a legend to undo
+        <div
+          role="group"
+          aria-label="Voice chat"
+          data-testid="launcher-voice-controls"
+          data-lifted={placement.modal || undefined}
+          style={
+            placement.launcher
+              ? {
+                  right: placement.launcher.right,
+                  bottom: placement.launcher.bottom + placement.launcher.size + VOICE_CONTROLS_GAP,
+                  width: placement.launcher.size,
+                }
+              : undefined
+          }
+          onKeyDown={keepEscape}
+          className="pyre-agent-voice-controls fixed right-4 z-30 flex w-12 flex-col items-center gap-2"
+        >
+          <button
+            type="button"
+            aria-label="Mute microphone"
+            aria-pressed={voice.muted}
+            title={voice.muted ? 'Microphone muted. Press to unmute.' : 'Mute the microphone'}
+            className={`${voiceControlClass} ${
+              voice.muted
+                ? 'border-[var(--pyre-red)]/60 text-[var(--pyre-red)] hover:border-[var(--pyre-red)]'
+                : 'border-sky-400/50 text-sky-300 hover:border-sky-400'
+            }`}
+            onClick={() => voiceControls.current?.setMuted(!voice.muted)}
+          >
+            {voice.muted ? <MicOffIcon className="h-5 w-5" /> : <MicIcon className="h-5 w-5" />}
+          </button>
+          <button
+            type="button"
+            aria-label="End voice chat"
+            title="End voice chat"
+            className={`${voiceControlClass} border-white/15 text-white/70 hover:border-[var(--pyre-red)]/60 hover:text-[var(--pyre-red)]`}
+            onClick={() => {
+              voiceControls.current?.stop();
+              // These buttons go with voice chat; the launcher stays.
+              launcherRef.current?.focus({ preventScroll: true });
+            }}
+          >
+            <StopIcon className="h-5 w-5" />
+          </button>
+        </div>
+      )}
+
+      {launcherShown && (
         <button
           ref={launcherRef}
           type="button"
@@ -470,7 +532,8 @@ export function PyreAgentDock({ isAdmin = false, hasBoards = false }: Props) {
           <div className="flex min-h-0 flex-1 flex-col">
             <SopAsk
               variant="dock"
-              active={visible || ((voiceAside || (tucked && voice.on)) && !onAskPage)}
+              active={!onAskPage}
+              voiceControls={voiceControls}
               isAdmin={isAdmin}
               hasBoards={hasBoards}
               onBusyChange={setBusy}
