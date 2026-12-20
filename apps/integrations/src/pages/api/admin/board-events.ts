@@ -7,6 +7,8 @@
 // discussion from the audit trail using the event action.
 //
 //   GET ?cardId=<uuid>   → { events, people, mentionPeople, attachments, pyreAgent? }
+//     pyreAgent.work, when the agent's replies came with proposed changes or
+//     suggestions this viewer acts on (lib/pyre-agent/card-replies).
 //   GET ?goalId=<uuid>   → { events, people, mentionPeople }
 //   GET ?since=<iso>     → { events, people }   (the recent-activity read)
 //   POST { cardId? | goalId?, note, attachmentIds? } → { event, attachments?, pyreAgent? } 201
@@ -52,6 +54,7 @@ import {
   cardAgentWorking,
   startCardMention,
 } from '@/lib/pyre-agent/card-mentions';
+import { cardAgentWork } from '@/lib/pyre-agent/card-replies';
 import { PYRE_AGENT_NAME } from '@/lib/pyre-agent/mention';
 import { getPeopleNames } from '@/lib/sops/people';
 
@@ -122,6 +125,11 @@ export const GET: APIRoute = async ({ cookies, url }) => {
   const agent = cardId ? await agentMentionSettings() : null;
   const offerAgent = Boolean(agent?.enabled && canMentionAgent(gate.access));
   const candidates = cardId || goalId ? mentionPeople((await listStaff()) ?? [], slugs) : [];
+  // What the agent's replies proposed and filed, drawn under them for whoever acts on it.
+  const agentWork =
+    cardId && agent?.enabled && viewer
+      ? await cardAgentWork(db, cardId, { email: viewer, access: gate.access })
+      : null;
   return json({
     events,
     // Names for the actors, and for whoever the comments @-mention.
@@ -139,6 +147,7 @@ export const GET: APIRoute = async ({ cookies, url }) => {
           pyreAgent: {
             handle: offerAgent ? agent.handle : null,
             working: await cardAgentWorking(db, cardId),
+            ...(agentWork ? { work: agentWork } : {}),
           },
         }
       : {}),

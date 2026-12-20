@@ -380,14 +380,15 @@ export async function finishCardMention(
 
   let note = FAILED_REPLY;
   if (answer && run.session_id) {
-    // What this reply proposed, not what earlier ones on the task left waiting.
-    let waiting = db
+    // What this reply proposed, not what earlier ones on the task left waiting:
+    // the conversation takes one turn at a time, so anything since the
+    // mention started is its own.
+    const { count } = await db
       .from('pyre_agent_actions')
       .select('id', { count: 'exact', head: true })
       .eq('session_id', run.session_id)
-      .eq('status', 'pending');
-    waiting = turnId ? waiting.eq('turn_id', turnId) : waiting.gte('created_at', run.started_at);
-    const { count } = await waiting;
+      .eq('status', 'pending')
+      .gte('created_at', run.started_at);
     const names = await getPeopleNames([run.asker_email]);
     note = replyNote(answer, {
       count: count ?? 0,

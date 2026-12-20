@@ -226,6 +226,56 @@ test.describe('Pyre Agent in task comments', { tag: DESKTOP_ONLY_TAG }, () => {
     await expect(page.getByText(second)).toBeVisible();
   });
 
+  test('what a reply proposed is applied from the task’s comments', async ({ as, db, page }) => {
+    const admin = await as(ADMIN);
+    const marker = `rename-${task.slug}`;
+    const renamed = `Order bath towels ${task.slug}`;
+    const answer = `I proposed the new title (${marker}).`;
+    await eve.script(marker, [
+      {
+        calls: [{ tool: 'propose_card_update', input: { cardId: task.cardId, title: renamed } }],
+        answer,
+      },
+    ]);
+
+    const posted = await admin.post(EVENTS_API, {
+      data: { cardId: task.cardId, note: `@pyre rename this to bath towels ${marker}` },
+    });
+    expect(posted.status(), await posted.text()).toBe(201);
+    const session = await eve.knowledgeSession(marker);
+    await expect
+      .poll(async () => (await eve.knowledgeSession(marker)).state, { timeout: 15_000 })
+      .toBe('waiting');
+    expect(await eve.reportMention(session.id)).toEqual({ ok: true, closed: true });
+
+    // The thread carries the proposal under the reply that made it.
+    const after = (await thread(admin, task.cardId)) as Thread & {
+      pyreAgent?: { work?: { replies: Record<string, { actions: { status: string }[] }> } };
+    };
+    const reply = after.events.find((event) => event.actor === 'pyre-agent');
+    expect(reply?.note).toContain('1 proposed change is waiting');
+    expect(after.pyreAgent?.work?.replies[reply?.id ?? '']?.actions).toMatchObject([
+      { status: 'pending' },
+    ]);
+
+    // And it is applied right there, as the person who asked.
+    await open(page, `/admin/boards/${task.slug}#card-${task.cardId}`);
+    const work = page.getByTestId('agent-reply-work');
+    await expect(work).toContainText(renamed);
+    await work.getByRole('button', { name: 'Apply', exact: true }).click();
+    await expect
+      .poll(async () => {
+        const { data } = await db
+          .from('board_cards')
+          .select('title')
+          .eq('id', task.cardId)
+          .single();
+        return (data as { title: string } | null)?.title;
+      })
+      .toBe(renamed);
+    await expect(work.getByRole('button', { name: 'Apply', exact: true })).toHaveCount(0);
+  });
+
   test('the reply shows in the open task, under the agent’s name', async ({ as, page }) => {
     const admin = await as(ADMIN);
     const marker = `drawer-${task.slug}`;

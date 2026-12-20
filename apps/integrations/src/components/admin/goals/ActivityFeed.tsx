@@ -21,7 +21,9 @@ import { isTempId, optimistic, tempId } from '@/lib/client/optimistic';
 import type { BoardColumnRow, BoardEventRow } from '@/lib/db';
 import { describeEvent, timeAgo } from '@/lib/goals/history';
 import { type MentionPerson, namesOf } from '@/lib/mentions';
+import type { CardAgentWork } from '@/lib/pyre-agent/card-replies';
 import { type PeopleNames, personName } from '@/lib/sops/names';
+import { AgentReplyWork } from '../boards/AgentReplyWork';
 import { FilesField } from '../boards/FilesField';
 import { HistoryIcon, PaperclipIcon, WorkingSpinner } from '../ChatIcons';
 import { ComposerField, composerToolClass } from '../ComposerField';
@@ -36,7 +38,7 @@ interface EventsResponse {
   /** A card's comments' files. */
   attachments?: AttachmentSummary[];
   /** Pyre Agent on a card's thread: the name this viewer may call it by, and whether a reply is on its way. */
-  pyreAgent?: { handle: string | null; working: boolean };
+  pyreAgent?: { handle: string | null; working: boolean; work?: CardAgentWork };
 }
 
 /** What posting a comment that named Pyre Agent came to. */
@@ -264,6 +266,8 @@ export function ActivityFeed({
         subjectTitle={subjectTitle}
         columns={columns}
         people={names}
+        agentWork={feed.data?.pyreAgent?.work}
+        onAgentWorkChanged={() => void reloadFeed()}
       />
       {cardId && (
         <details className="mt-5 border-t border-white/10 pt-4">
@@ -299,6 +303,8 @@ export function EventEntries({
   subjectTitle,
   columns,
   people,
+  agentWork,
+  onAgentWorkChanged,
 }: {
   events: BoardEventRow[];
   mode: 'comments' | 'activity' | 'all';
@@ -308,6 +314,9 @@ export function EventEntries({
   subjectTitle: string;
   columns: BoardColumnRow[];
   people: PeopleNames;
+  /** What Pyre Agent's replies proposed and filed, drawn under each (a card's thread). */
+  agentWork?: CardAgentWork;
+  onAgentWorkChanged?: () => void;
 }) {
   const visible = events.filter(
     (entry) =>
@@ -373,6 +382,13 @@ export function EventEntries({
                 <div className="[&>div>:first-child]:mt-0 [&>div>:last-child]:mb-0">
                   <SopMarkdown content={entry.note} mentions={people} />
                 </div>
+              )}
+              {agentWork?.replies[entry.id] && (
+                <AgentReplyWork
+                  work={agentWork.replies[entry.id]}
+                  context={agentWork.suggestions}
+                  onChanged={onAgentWorkChanged ?? (() => {})}
+                />
               )}
               {filesByEvent.has(entry.id) && (
                 <div className="mt-2">
