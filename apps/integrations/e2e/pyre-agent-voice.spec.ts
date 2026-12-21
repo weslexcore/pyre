@@ -209,8 +209,9 @@ test.describe('voice chat with Pyre Agent', () => {
     await expect(bar).toHaveAttribute('data-voice-status', 'listening', { timeout: 15_000 });
     // The draft was not what was said, and is still there.
     await expect(dock.getByLabel('Your question')).toHaveValue('a draft being typed');
-    // The panel shows its state as pictures, not sentences.
-    await expect(bar.locator('p')).toHaveCount(0);
+    // The panel shows its state as pictures, not sentences. (The closed Chat
+    // options menu inside it has headings, which nobody sees.)
+    await expect(bar.locator('p').filter({ visible: true })).toHaveCount(0);
 
     // The microphone closes and opens without ending voice chat.
     const mute = bar.getByRole('button', { name: 'Mute microphone' });
