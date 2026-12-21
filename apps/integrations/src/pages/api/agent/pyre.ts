@@ -54,6 +54,9 @@
 //   cancel, withdraw) and entering time off and preferences (kind
 //   schedule_availability.change) are proposals anyone with the Schedule
 //   page may make, for what the board lets them do themselves.
+//   What the agent remembers about the person is a proposal too (kinds
+//   memory.create, memory.update, memory.delete; lib/pyre-agent/memories),
+//   needing only the Pyre Agent page: the memories are their own.
 //   The schedule ops need the schedule's manage grant. Confirming parts of a
 //   draft is a proposal (op 'propose', kind schedule.review), applied only
 //   when the person presses Apply — the agent never makes a draft live.
@@ -144,6 +147,7 @@ import {
   type ActionKind,
   appliesWithoutAsking,
   INVENTORY_ACTION_KINDS,
+  MEMORY_ACTION_KINDS,
   PYRE_AGENT_HREF,
   SCHEDULE_ACTION_KINDS,
   SCHEDULE_SELF_ACTION_KINDS,
@@ -356,7 +360,9 @@ export const POST: APIRoute = async (context) => {
         if (onOwnSchedule && !canViewPage(access, '/admin/schedule')) {
           return json({ error: NO_SCHEDULE_PAGE }, 403);
         }
-        if (!onInventory && !onSchedule && !onOwnSchedule && !boards) {
+        // A memory is the person's own: the Pyre Agent page is enough.
+        const onMemory = (MEMORY_ACTION_KINDS as readonly string[]).includes(kind);
+        if (!onInventory && !onSchedule && !onOwnSchedule && !onMemory && !boards) {
           return json({ error: NO_BOARDS }, 403);
         }
         const result = await proposeAction(
