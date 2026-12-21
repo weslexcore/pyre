@@ -83,6 +83,15 @@ async function fakeMicrophone(page: Page, talkAt: number[] = [1]): Promise<void>
   }, talkAt);
 }
 
+/** The page goes out of sight (another tab, or another app on a phone), or comes back. */
+function look(page: Page, state: 'hidden' | 'visible'): Promise<void> {
+  return page.evaluate((value) => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value });
+    Object.defineProperty(document, 'hidden', { configurable: true, value: value === 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, state);
+}
+
 test.use({ storageState: ADMIN.storageState as string });
 
 /**
@@ -212,13 +221,8 @@ test.describe('voice chat with Pyre Agent', () => {
     await expect(bar).toHaveAttribute('data-voice-status', 'listening');
 
     // Looking at another tab for a moment does not end it either.
-    const look = (state: 'hidden' | 'visible') =>
-      page.evaluate((value) => {
-        Object.defineProperty(document, 'visibilityState', { configurable: true, value });
-        document.dispatchEvent(new Event('visibilitychange'));
-      }, state);
-    await look('hidden');
-    await look('visible');
+    await look(page, 'hidden');
+    await look(page, 'visible');
     await page.waitForTimeout(500);
     await expect(bar).toHaveAttribute('data-voice-status', 'listening');
 
@@ -290,6 +294,34 @@ test.describe('voice chat with Pyre Agent', () => {
     await launcher.click();
     await expect(dock.getByTestId('voice-bar')).toHaveCount(0);
     await expect(dock.getByLabel('Your question')).toBeVisible();
+  });
+
+  test('voice chat goes on out of sight: heard and answered while in another app', async ({
+    page,
+    marker,
+  }) => {
+    const question = `Is the sauna at temperature ${marker}`;
+    await eve.script(marker, [{ answer: `It is at temperature ${marker}.` }]);
+    const { recordings, said } = await answerVoiceRoutes(page, question);
+    // Said once the page is out of sight.
+    await fakeMicrophone(page, [4]);
+
+    await open(page, '/admin/water');
+    const dock = page.getByRole('dialog', { name: 'Pyre Agent' });
+    await page.getByRole('button', { name: 'Pyre Agent' }).click();
+    await dock.getByRole('button', { name: 'Voice chat', exact: true }).click();
+    const bar = dock.getByTestId('voice-bar');
+    await expect(bar).toHaveAttribute('data-voice-status', 'listening', { timeout: 15_000 });
+
+    // Off to another app: the microphone stays open and the answer is still said.
+    await look(page, 'hidden');
+    await expect.poll(() => said, { timeout: 45_000 }).toEqual([`It is at temperature ${marker}.`]);
+    expect(recordings).toHaveLength(1);
+
+    // Back again, it is still on and listening.
+    await look(page, 'visible');
+    await expect(dock.locator('.ask-bubble', { hasText: question })).toBeVisible();
+    await expect(bar).toHaveAttribute('data-voice-status', 'listening', { timeout: 15_000 });
   });
 
   test('with spoken replies off the answer is text only, and the choice is kept', async ({
