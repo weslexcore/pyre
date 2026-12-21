@@ -84,9 +84,9 @@ const DRAFT_SHARE = 0.1;
 /** Quiet this long, a turn is sent to be written down in case the pause is its end. */
 const EARLY_AFTER_MS = 250;
 /** Out of sight with nothing said either way for this long, voice chat ends: it was left on. */
-const IDLE_AWAY_MS = 10 * 60_000;
+const IDLE_AWAY_MS = 30_000;
 /** How often that is checked while out of sight. */
-const IDLE_CHECK_MS = 30_000;
+const IDLE_CHECK_MS = 5_000;
 /** "Didn't catch that" stays up this long, unless the person talks again first. */
 const NOTICE_MS = 6_000;
 /** A transcript with none of these has no words in it. */

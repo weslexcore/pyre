@@ -324,6 +324,32 @@ test.describe('voice chat with Pyre Agent', () => {
     await expect(bar).toHaveAttribute('data-voice-status', 'listening', { timeout: 15_000 });
   });
 
+  test('voice chat left idle out of sight ends after 30 seconds', async ({ page }) => {
+    test.setTimeout(90_000);
+    await answerVoiceRoutes(page, 'unused');
+    await fakeMicrophone(page);
+
+    await open(page, '/admin/water');
+    const dock = page.getByRole('dialog', { name: 'Pyre Agent' });
+    await page.getByRole('button', { name: 'Pyre Agent' }).click();
+    const mic = dock.getByRole('button', { name: 'Voice chat', exact: true });
+    await mic.click();
+    const bar = dock.getByTestId('voice-bar');
+    await expect(bar).toHaveAttribute('data-voice-status', 'listening', { timeout: 15_000 });
+    // Muted, so nothing is heard: it sits idle.
+    const mute = bar.getByRole('button', { name: 'Mute microphone' });
+    await mute.click();
+    await expect(bar).toHaveAttribute('data-voice-status', 'muted');
+
+    await look(page, 'hidden');
+    // Still on a moment later; over within the half-minute and the check after it.
+    await page.waitForTimeout(5_000);
+    await expect(bar).toBeVisible();
+    await expect(bar).toHaveCount(0, { timeout: 45_000 });
+    await look(page, 'visible');
+    await expect(mic).toHaveAttribute('aria-pressed', 'false');
+  });
+
   test('with spoken replies off the answer is text only, and the choice is kept', async ({
     page,
     marker,
