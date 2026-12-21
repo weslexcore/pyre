@@ -9,7 +9,6 @@ import { sendJson } from '@/lib/client/api';
 import { useCachedJson } from '@/lib/client/cachedJson';
 import { timeAgo } from '@/lib/client/relativeTime';
 import {
-  ARTIFACT_KIND_LABELS,
   ARTIFACT_UNSAVED_DAYS,
   type ArtifactSummary,
   artifactHref,
@@ -24,6 +23,7 @@ import {
   TrashIcon,
 } from '../ChatIcons';
 import { artifactButtonClass, ChatAboutArtifact, PinArtifact } from './ArtifactControls';
+import { ArtifactKindIcon } from './ArtifactKindIcon';
 import {
   ARTIFACTS_CHANGED_EVENT,
   announceArtifactsChanged,
@@ -78,24 +78,28 @@ function Row({
 
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2.5">
-      <div className="min-w-0 flex-1 basis-48">
-        <a
-          href={artifactHref(artifact.id)}
-          {...{ [FULL_PAGE_ATTR]: '' }}
-          className="block truncate text-sm text-[var(--pyre-creme)] hover:underline"
-        >
-          {artifact.title}
-        </a>
-        <p className="text-xs text-white/45">
-          {ARTIFACT_KIND_LABELS[artifact.kind]} · {sharingLine(artifact)} · updated{' '}
-          {timeAgo(artifact.updatedAt)}
-          {artifact.expiresAt && (
-            <span className="text-[var(--pyre-gold)]/80" data-testid="artifact-expiry">
-              {' '}
-              · {expiryLabel(artifact.expiresAt)}
-            </span>
-          )}
-        </p>
+      <div className="flex min-w-0 flex-1 basis-48 items-start gap-2.5">
+        <span className="mt-0.5 text-[var(--pyre-gold)]">
+          <ArtifactKindIcon kind={artifact.kind} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <a
+            href={artifactHref(artifact.id)}
+            {...{ [FULL_PAGE_ATTR]: '' }}
+            className="block truncate text-sm text-[var(--pyre-creme)] hover:underline"
+          >
+            {artifact.title}
+          </a>
+          <p className="text-xs text-white/45">
+            {sharingLine(artifact)} · updated {timeAgo(artifact.updatedAt)}
+            {artifact.expiresAt && (
+              <span className="text-[var(--pyre-gold)]/80" data-testid="artifact-expiry">
+                {' '}
+                · {expiryLabel(artifact.expiresAt)}
+              </span>
+            )}
+          </p>
+        </div>
       </div>
       <div className="flex items-center gap-1.5">
         {owner && !artifact.saved && !artifact.archived && (
