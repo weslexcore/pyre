@@ -193,7 +193,7 @@ const chipWindow = nextShift
               {onCallNow[0].isInSession ? 'On call now' : 'On call next'}
             </h2>
           )}
-          <div class="flex flex-wrap items-center gap-2">
+          <div class="flex flex-wrap gap-2">
             {onCallNow.map((entry) => {
               const href = shiftHref(entry.shift);
               const Tag = href ? 'a' : 'span';
@@ -225,7 +225,7 @@ const chipWindow = nextShift
             {nextShift && (
               <ChipTag
                 href={chipHref ?? undefined}
-                class={`inline-flex flex-wrap items-center gap-x-2 gap-y-1 rounded-full border border-[var(--chip-accent)]/60 bg-[var(--chip-accent)]/10 px-4 py-2 font-mono text-xs ${
+                class={`inline-flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-[var(--chip-accent)]/60 bg-[var(--chip-accent)]/10 px-4 py-2 font-mono text-xs ${
                   chipHref
                     ? 'transition-colors hover:border-[var(--chip-accent)] hover:bg-[var(--chip-accent)]/20'
                     : ''
