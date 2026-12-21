@@ -778,13 +778,13 @@ const ADMIN_SUBPAGES: AdminSubpage[] = [
   },
   {
     href: '/admin/ask/routines',
-    title: 'Pyre Agent Routines',
+    title: 'Routines',
     parent: '/admin/ask',
     keywords: ['schedule', 'recurring', 'weekly', 'summary', 'report', 'automation', 'routine'],
   },
   {
     href: '/admin/ask/artifacts',
-    title: 'Pyre Agent Artifacts',
+    title: 'Artifacts',
     parent: '/admin/ask',
     keywords: ['dashboard', 'document', 'report', 'plan', 'saved', 'shared', 'artifact'],
   },
