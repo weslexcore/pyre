@@ -86,6 +86,33 @@ describe('pickWeekShifts', () => {
     expect(mid).toMatchObject({ isPast: false, isToday: true, isInSession: true });
     expect(next).toMatchObject({ isPast: false, isToday: false, isInSession: false });
   });
+
+  it('keeps set shifts in later weeks and drops tentative ones', () => {
+    // Mon 8/31 with the default 14-day horizon: 9/14 onward is tentative.
+    const shifts = [
+      { ...shift('next-week', '2026-09-08', '16:00', '22:00'), confirmed_at: null },
+      { ...shift('tentative', '2026-09-15', '16:00', '22:00'), confirmed_at: null },
+      {
+        ...shift('confirmed', '2026-09-22', '16:00', '22:00'),
+        confirmed_at: '2026-08-30T12:00:00Z',
+      },
+    ] as ShiftRow[];
+    const mine = [
+      assignment('a1', 'next-week', '16:00'),
+      assignment('a2', 'tentative', '16:00'),
+      assignment('a3', 'confirmed', '16:00'),
+    ];
+    expect(pickWeekShifts(shifts, mine, now).map((w) => w.shift.id)).toEqual([
+      'next-week',
+      'confirmed',
+    ]);
+    // A longer horizon locks the 9/15 week too.
+    expect(pickWeekShifts(shifts, mine, now, 21).map((w) => w.shift.id)).toEqual([
+      'next-week',
+      'tentative',
+      'confirmed',
+    ]);
+  });
 });
 
 describe('pickOnCallShifts', () => {
