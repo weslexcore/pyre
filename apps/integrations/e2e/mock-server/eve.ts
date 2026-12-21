@@ -108,6 +108,11 @@ interface Session extends Omit<EveSessionView, 'holding'> {
   events: EveEvent[];
   turns: ScriptTurn[];
   turnCount: number;
+  /**
+   * A knowledge turn is being played, held or not. Its stream stays open
+   * until the session is waiting again, as eve's does while a turn runs.
+   */
+  writing: boolean;
   /** The held turn, and how to end it. */
   held: { turnId: string; end: (how: HoldEnd) => void } | null;
   /** Streams waiting for the next event. */
@@ -450,6 +455,7 @@ async function openSession(request: MockRequest): Promise<MockResponse> {
     events: [],
     turns: script?.turns ?? [],
     turnCount: 0,
+    writing: false,
     held: null,
     waiters: [],
   };
@@ -474,7 +480,10 @@ async function startKnowledgeTurn(session: Session, message: string): Promise<vo
   const holding = new Promise<void>((resolve) => {
     held = resolve;
   });
-  const run = runKnowledgeTurn(session, message, held);
+  session.writing = true;
+  const run = runKnowledgeTurn(session, message, held).finally(() => {
+    session.writing = false;
+  });
   run.catch((error) => console.error('[mock eve] turn failed', error));
   await Promise.race([run, holding]);
 }
@@ -560,8 +569,11 @@ function stream(request: MockRequest): MockResponse {
   const session = sessions.get(sessionIdOf(request.path));
   if (!session) return { status: 404, json: { code: 'session_not_found' } };
   const start = Number.parseInt(request.query.get('startIndex') ?? '0', 10);
-  if (session.held) {
-    // Mid-answer: the newest event (a text delta) already reads as running.
+  // Mid-turn, held or between its answer and session.waiting (the turn's
+  // audit write): a closed stream there would end on a made-up event, and the
+  // app would read the session as gone and start a new one.
+  if (session.held || session.writing) {
+    // Mid-answer: the newest event already reads as running.
     const tailIndex = String(session.events.length - 1);
     if (start < 0) {
       return {
