@@ -118,7 +118,7 @@ export function PinnedArtifacts({ initial }: { initial: PinnedArtifact[] }) {
           items={items.map((item) => item.id)}
           strategy={horizontalListSortingStrategy}
         >
-          <div className="-mx-4 overflow-x-auto overscroll-x-contain sm:mx-0">
+          <div className="-mx-4 -mb-2 overflow-x-auto overscroll-x-contain sm:mx-0">
             <ul className="flex w-max items-stretch gap-2 px-4 pb-2 sm:px-0">
               {items.map((item) => (
                 <PinnedCard key={item.id} item={item} draggedRef={draggedRef} />

@@ -26,11 +26,11 @@ export function ShiftSopsPanel({ shift }: { shift: ShiftSops }) {
   // another gold SOP strip.
   return (
     <section>
-      <h2 className="mb-3 flex flex-wrap items-baseline gap-x-2 font-mono text-xs uppercase tracking-wide text-[var(--pyre-sage)]">
+      <h2 className="mb-2 flex flex-wrap items-baseline gap-x-2 font-mono text-xs uppercase tracking-wide text-[var(--pyre-sage)]">
         Shift SOPs
         <span className="text-white/40">{shiftSopsWhen(shift)}</span>
       </h2>
-      <div className="-mx-4 snap-x snap-mandatory scroll-px-4 overflow-x-auto overscroll-x-contain sm:mx-0 sm:scroll-px-0">
+      <div className="-mx-4 -mb-2 snap-x snap-mandatory scroll-px-4 overflow-x-auto overscroll-x-contain sm:mx-0 sm:scroll-px-0">
         <ul className="flex w-max gap-3 px-4 pb-2 sm:px-0">
           {shift.sops.map((sop) => (
             <li key={sop.duty} className="w-64 shrink-0 snap-start">

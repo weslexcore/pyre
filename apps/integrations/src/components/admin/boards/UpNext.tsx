@@ -38,7 +38,7 @@ export function UpNext({
       {cards.length === 0 ? (
         <p className="font-mono text-xs text-white/35">Nothing with a due date is on you.</p>
       ) : (
-        <div className="-mx-4 snap-x snap-mandatory scroll-px-4 overflow-x-auto overscroll-x-contain sm:mx-0 sm:scroll-px-0">
+        <div className="-mx-4 -mb-2 snap-x snap-mandatory scroll-px-4 overflow-x-auto overscroll-x-contain sm:mx-0 sm:scroll-px-0">
           <ul className="flex w-max gap-2 px-4 pb-2 sm:px-0">
             {cards.map((card, index) => {
               const repeat = repeatRuleOf(card);

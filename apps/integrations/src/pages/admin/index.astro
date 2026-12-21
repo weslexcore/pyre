@@ -275,7 +275,7 @@ const chipWindow = nextShift
           <h2 class="mb-2 font-mono text-xs uppercase tracking-wide text-[var(--pyre-gold)]">
             Your shifts
           </h2>
-          <div class="-mx-4 overflow-x-auto overscroll-x-contain sm:mx-0">
+          <div class="-mx-4 -mb-2 overflow-x-auto overscroll-x-contain sm:mx-0">
             <ul class="flex w-max items-stretch gap-2 px-4 pb-2 sm:px-0">
             {weekShifts.map((week, index) => {
               const href = shiftHref(week.shift);
@@ -347,7 +347,7 @@ const chipWindow = nextShift
     {
       activeRuns.length > 0 && (
         <section>
-          <h2 class="mb-3 font-mono text-xs uppercase tracking-wide text-[var(--pyre-gold)]">
+          <h2 class="mb-2 font-mono text-xs uppercase tracking-wide text-[var(--pyre-gold)]">
             ☑ Checklists in progress
           </h2>
           <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
