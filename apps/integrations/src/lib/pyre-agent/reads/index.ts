@@ -14,6 +14,7 @@ import { findATimeRead } from './find-a-time';
 import { guestCheckinsRead, guestProfileRead, guestSessionsRead } from './guests';
 import { journeyRead, journeysRead } from './journeys';
 import { LOST_FOUND_READ } from './lost-found';
+import { mediaRead } from './media';
 import { newsletterRead, newslettersRead } from './newsletters';
 import { myNotificationsRead } from './notifications';
 import { photosRead } from './photos';
@@ -26,6 +27,7 @@ export const AGENT_READS: Record<string, AgentRead> = {
   my_notifications: myNotificationsRead,
   lost_found: LOST_FOUND_READ,
   photos: photosRead,
+  media: mediaRead,
   suggestions: SUGGESTIONS_READ,
   schedule_lint: scheduleLintRead,
   find_a_time: findATimeRead,
