@@ -34,6 +34,7 @@ import {
   auditTurnStarted,
 } from '../lib/knowledge/audit';
 import { reportCardMentionEnded } from '../lib/knowledge/card-mentions';
+import { reportEmailRunEnded } from '../lib/knowledge/email-runs';
 import { reportRoutineEnded } from '../lib/knowledge/routines';
 import { knowledgeModelOf } from '../lib/models';
 import { reportTurnEnded } from '../lib/suggester/report';
@@ -41,6 +42,8 @@ import {
   AGENT_HEADER,
   CARD_MENTION_HEADER,
   cardMentionOf,
+  EMAIL_RUN_HEADER,
+  emailRunOf,
   INTELLIGENCE_HEADER,
   type KnowledgeScope,
   parseIntelligence,
@@ -129,6 +132,10 @@ export default eveChannel({
     // ends, so the answer is posted on the task as a comment. Per message:
     // a task's mentions all continue one session, each with its own id.
     const cardMention = parseSuggestRun(ctx.eve.request.headers.get(CARD_MENTION_HEADER));
+    // An email to the agent's address: reported back on when the turn ends,
+    // so the answer is emailed back. Per message: an email thread's emails
+    // all continue one session, each with its own run id.
+    const emailRun = parseSuggestRun(ctx.eve.request.headers.get(EMAIL_RUN_HEADER));
     return {
       auth: {
         ...caller,
@@ -140,6 +147,7 @@ export default eveChannel({
           intelligence: parseIntelligence(ctx.eve.request.headers.get(INTELLIGENCE_HEADER)),
           ...(routine ? { routine } : {}),
           ...(cardMention ? { cardMention } : {}),
+          ...(emailRun ? { emailRun } : {}),
         },
       },
     };
@@ -224,6 +232,8 @@ export default eveChannel({
       if (routine) await reportRoutineEnded(routine, ctx.session.id);
       const mention = cardMentionOf(ctx.session.auth);
       if (mention) await reportCardMentionEnded(mention, ctx.session.id, data.turnId);
+      const email = emailRunOf(ctx.session.auth);
+      if (email) await reportEmailRunEnded(email, ctx.session.id, data.turnId);
     },
     async 'turn.failed'(data, _channel, ctx) {
       const run = suggestRunOf(ctx);
@@ -237,6 +247,8 @@ export default eveChannel({
       if (routine) await reportRoutineEnded(routine, ctx.session.id, `${data.code}: ${data.message}`);
       const mention = cardMentionOf(ctx.session.auth);
       if (mention) await reportCardMentionEnded(mention, ctx.session.id, data.turnId, `${data.code}: ${data.message}`);
+      const email = emailRunOf(ctx.session.auth);
+      if (email) await reportEmailRunEnded(email, ctx.session.id, data.turnId, `${data.code}: ${data.message}`);
     },
     async 'turn.cancelled'(data, _channel, ctx) {
       const run = suggestRunOf(ctx);
@@ -250,6 +262,8 @@ export default eveChannel({
       if (routine) await reportRoutineEnded(routine, ctx.session.id, 'The run was cancelled');
       const mention = cardMentionOf(ctx.session.auth);
       if (mention) await reportCardMentionEnded(mention, ctx.session.id, data.turnId, 'The reply was cancelled');
+      const email = emailRunOf(ctx.session.auth);
+      if (email) await reportEmailRunEnded(email, ctx.session.id, data.turnId, 'The answer was cancelled');
     },
   },
 });

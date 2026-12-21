@@ -155,6 +155,12 @@ export const CRON_JOBS: CronJob[] = [
       (await import('@/lib/pyre-agent/card-mentions')).settleStaleCardMentions(ctx),
   },
   {
+    // Emails to Pyre Agent's address whose run never reported back: settled
+    // from the audit log, so the sender gets an answer either way.
+    name: 'pyre-agent-email-runs',
+    run: async (ctx) => (await import('@/lib/pyre-agent/inbound-email')).settleStaleEmailRuns(ctx),
+  },
+  {
     // Monday morning: each employee's locked-in shifts for the week ahead,
     // one deep link per shift. Runs after sync-shifts so the roundup reflects
     // the latest Momence coverage. No-op on every other day/hour.

@@ -38,6 +38,7 @@ export const WRITTEN_ON: Partial<Record<EmailTemplateKey, string>> = {
   journey: 'each step of a journey, on /admin/journeys',
   newsletter: 'each issue, on /admin/newsletters',
   'pyre-agent-email': 'each email Pyre Agent sends the team',
+  'pyre-agent-reply': 'each answer Pyre Agent emails back to someone who emailed it',
   'admin-message': 'each message, on /admin/messages',
 };
 

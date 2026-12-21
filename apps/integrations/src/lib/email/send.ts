@@ -27,6 +27,18 @@ export interface SendTemplateArgs<K extends EmailTemplateKey> {
    * Pyre Agent email was written for). Not gated: it never receives this send.
    */
   replyTo?: string;
+  /**
+   * The From address for this send instead of RESEND_FROM (e.g. Pyre Agent's
+   * own mailbox, AGENT_EMAIL_ADDRESS). Must be on a domain verified for
+   * sending in Resend.
+   */
+  from?: string;
+  /**
+   * Extra headers for this send (e.g. In-Reply-To and References, so the
+   * agent's reply threads under the email it answers). Merged under the
+   * headers sendTemplate sets itself, which win.
+   */
+  headers?: Record<string, string>;
   template: K;
   props: EmailPropsByTemplate[K];
   /**
@@ -68,6 +80,8 @@ export async function sendTemplate<K extends EmailTemplateKey>({
   to,
   cc,
   replyTo,
+  from: fromOverride,
+  headers: extraHeaders,
   template,
   props,
   kind = 'transactional',
@@ -120,7 +134,7 @@ export async function sendTemplate<K extends EmailTemplateKey>({
   };
 
   let unsubscribeUrl: string | undefined;
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string> = { ...(extraHeaders ?? {}) };
 
   if (kind === 'marketing') {
     // Suppression fails CLOSED (no store -> suppressed); compliance beats reach.
@@ -156,7 +170,7 @@ export async function sendTemplate<K extends EmailTemplateKey>({
     claimedId = claim.id;
   }
 
-  const from = import.meta.env.RESEND_FROM ?? 'Pyre <hello@pyresauna.com>';
+  const from = fromOverride ?? import.meta.env.RESEND_FROM ?? 'Pyre <hello@pyresauna.com>';
 
   // Marketing templates declare unsubscribeUrl in their props; injecting it here
   // means no call site can forget it. Harmless extra prop for transactional.

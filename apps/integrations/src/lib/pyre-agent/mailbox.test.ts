@@ -1,0 +1,243 @@
+import { describe, expect, it } from 'vitest';
+import {
+  agentRecipient,
+  automatedReason,
+  bareAddress,
+  checkSender,
+  headerValues,
+  htmlToText,
+  mailboxFrom,
+  messageIdOf,
+  newThreadToken,
+  parseRawHeaders,
+  replySubject,
+  stripQuotedReply,
+  threadAddress,
+  threadingHeaders,
+} from './mailbox';
+
+// Pyre Agent's mailbox decides who may set the agent off by email, so the
+// checks here are the ones that keep a forged or automated email out.
+
+const mailbox = mailboxFrom('Agent@Agent.PyreSauna.com')!;
+const TRUSTED = ['amazonses.com'];
+
+describe('mailboxFrom', () => {
+  it('normalises the address and builds the From line', () => {
+    expect(mailbox).toEqual({
+      address: 'agent@agent.pyresauna.com',
+      local: 'agent',
+      domain: 'agent.pyresauna.com',
+      from: 'Pyre Agent <agent@agent.pyresauna.com>',
+    });
+    expect(mailboxFrom('agent@agent.pyresauna.com', 'Pyre <Bot>')?.from).toBe(
+      'Pyre Bot <agent@agent.pyresauna.com>'
+    );
+  });
+
+  it('is off without a usable address, or with a plus in it', () => {
+    expect(mailboxFrom(undefined)).toBeNull();
+    expect(mailboxFrom('not an address')).toBeNull();
+    expect(mailboxFrom('agent+x@agent.pyresauna.com')).toBeNull();
+  });
+});
+
+describe('agentRecipient and threadAddress', () => {
+  it('finds the thread token in the address a reply was sent to', () => {
+    const token = newThreadToken();
+    const address = threadAddress(mailbox, token);
+    expect(address).toBe(`agent+${token}@agent.pyresauna.com`);
+    expect(agentRecipient(mailbox, [`Pyre Agent <${address}>`])).toEqual({
+      addressed: true,
+      token,
+    });
+  });
+
+  it('is addressed with no token for the bare address, in any case', () => {
+    expect(agentRecipient(mailbox, ['AGENT@agent.pyresauna.com'])).toEqual({
+      addressed: true,
+      token: null,
+    });
+  });
+
+  it('is not addressed for anyone else, or a lookalike domain', () => {
+    expect(agentRecipient(mailbox, ['hello@pyresauna.com'])).toEqual({ addressed: false });
+    expect(agentRecipient(mailbox, ['agent@agent.pyresauna.com.evil.test'])).toEqual({
+      addressed: false,
+    });
+    expect(agentRecipient(mailbox, ['other@agent.pyresauna.com'])).toEqual({ addressed: false });
+  });
+
+  it('ignores a malformed token rather than trusting it', () => {
+    expect(agentRecipient(mailbox, ['agent+short@agent.pyresauna.com'])).toEqual({
+      addressed: true,
+      token: null,
+    });
+  });
+});
+
+describe('bareAddress', () => {
+  it('takes the address out of a display form, lowercased', () => {
+    expect(bareAddress('Wes McLaughlin <Wes@PyreSauna.com>')).toBe('wes@pyresauna.com');
+    expect(bareAddress('wes@pyresauna.com')).toBe('wes@pyresauna.com');
+    expect(bareAddress('Wes')).toBe('');
+    expect(bareAddress(null)).toBe('');
+  });
+});
+
+describe('checkSender', () => {
+  const from = 'wes@pyresauna.com';
+
+  it('accepts a DMARC pass from a trusted server', () => {
+    expect(
+      checkSender(
+        [
+          'amazonses.com; spf=pass smtp.mailfrom=pyresauna.com; dkim=pass header.i=@pyresauna.com; dmarc=pass header.from=pyresauna.com;',
+        ],
+        from,
+        TRUSTED
+      )
+    ).toEqual({ ok: true, method: 'dmarc' });
+  });
+
+  it('accepts aligned DKIM or SPF when there is no DMARC result', () => {
+    expect(checkSender(['amazonses.com; dkim=pass header.d=pyresauna.com'], from, TRUSTED)).toEqual(
+      {
+        ok: true,
+        method: 'dkim',
+      }
+    );
+    expect(
+      checkSender(
+        ['amazonses.com; spf=pass smtp.mailfrom=bounce@mail.pyresauna.com'],
+        from,
+        TRUSTED
+      )
+    ).toEqual({ ok: true, method: 'spf' });
+  });
+
+  it('refuses DKIM or SPF that pass for some other domain', () => {
+    expect(
+      checkSender(
+        ['amazonses.com; dkim=pass header.d=evil.test; spf=pass smtp.mailfrom=evil.test'],
+        from,
+        TRUSTED
+      ).ok
+    ).toBe(false);
+  });
+
+  it('refuses a DMARC fail even when something else passed', () => {
+    expect(
+      checkSender(
+        ['amazonses.com; dkim=pass header.d=pyresauna.com; dmarc=fail header.from=pyresauna.com'],
+        from,
+        TRUSTED
+      )
+    ).toEqual({ ok: false, reason: 'DMARC failed' });
+  });
+
+  it('ignores results a server we do not trust wrote, such as one the sender added', () => {
+    const check = checkSender(
+      ['mx.evil.test; dmarc=pass header.from=pyresauna.com'],
+      from,
+      TRUSTED
+    );
+    expect(check.ok).toBe(false);
+    if (!check.ok) expect(check.reason).toContain('mx.evil.test');
+  });
+
+  it('fails closed with no trusted server configured, naming what it saw', () => {
+    const check = checkSender(['amazonses.com; dmarc=pass header.from=pyresauna.com'], from, []);
+    expect(check.ok).toBe(false);
+    if (!check.ok) expect(check.reason).toContain('seen: amazonses.com');
+  });
+
+  it('fails closed with no results at all', () => {
+    expect(checkSender([], from, TRUSTED).ok).toBe(false);
+  });
+});
+
+describe('parseRawHeaders and headerValues', () => {
+  it('keeps headers in order and unfolds continued lines, stopping at the body', () => {
+    const raw =
+      'Authentication-Results: amazonses.com;\r\n spf=pass smtp.mailfrom=pyresauna.com\r\n' +
+      'From: Wes <wes@pyresauna.com>\r\n' +
+      'Authentication-Results: other.test; dmarc=pass\r\n\r\nBody: not a header';
+    const headers = parseRawHeaders(raw);
+    expect(headerValues(headers, 'Authentication-Results')).toEqual([
+      'amazonses.com; spf=pass smtp.mailfrom=pyresauna.com',
+      'other.test; dmarc=pass',
+    ]);
+    expect(headerValues(headers, 'body')).toEqual([]);
+  });
+
+  it('reads a header record case-insensitively', () => {
+    expect(headerValues({ 'Auto-Submitted': 'auto-replied' }, 'auto-submitted')).toEqual([
+      'auto-replied',
+    ]);
+  });
+});
+
+describe('automatedReason', () => {
+  const person = 'wes@pyresauna.com';
+
+  it('is null for a message a person wrote', () => {
+    expect(automatedReason({ Subject: 'Hi' }, person, mailbox)).toBeNull();
+    expect(automatedReason({ 'Auto-Submitted': 'no' }, person, mailbox)).toBeNull();
+  });
+
+  it('catches auto-replies, bulk and list mail, bounces, and the agent itself', () => {
+    expect(automatedReason({ 'Auto-Submitted': 'auto-replied' }, person, mailbox)).toBe(
+      'auto-submitted'
+    );
+    expect(automatedReason({ Precedence: 'bulk' }, person, mailbox)).toBe('bulk');
+    expect(automatedReason({ 'List-Id': '<team.example>' }, person, mailbox)).toBe('list-mail');
+    expect(automatedReason({ 'X-Autoreply': 'yes' }, person, mailbox)).toBe('auto-reply');
+    expect(automatedReason({}, 'mailer-daemon@pyresauna.com', mailbox)).toBe('system-sender');
+    expect(automatedReason({}, 'agent@agent.pyresauna.com', mailbox)).toBe('from-agent');
+  });
+});
+
+describe('stripQuotedReply', () => {
+  it('keeps the new words above the quoted thread', () => {
+    const text =
+      'Thanks, and how many robes?\n\nOn Mon, Dec 21, 2026 at 9:00 AM Pyre Agent <agent@agent.pyresauna.com>\nwrote:\n> You have 38 towels.';
+    expect(stripQuotedReply(text)).toBe('Thanks, and how many robes?');
+  });
+
+  it('drops quote lines and stops at an Outlook header', () => {
+    expect(stripQuotedReply('Yes please\n> earlier\n\nFrom: Pyre Agent\nSent: today')).toBe(
+      'Yes please'
+    );
+    expect(stripQuotedReply('Do it\n-----Original Message-----\nold')).toBe('Do it');
+  });
+});
+
+describe('htmlToText', () => {
+  it('turns blocks into lines, drops tags and quoted history, decodes entities', () => {
+    expect(
+      htmlToText(
+        '<div>How many towels &amp; robes?</div><div>Thanks</div><div class="gmail_quote">On Mon wrote: old</div>'
+      )
+    ).toBe('How many towels & robes?\nThanks');
+    expect(htmlToText('<p>a<br>b</p><blockquote>old</blockquote>')).toBe('a\nb');
+  });
+});
+
+describe('replySubject, messageIdOf and threadingHeaders', () => {
+  it('adds Re: once', () => {
+    expect(replySubject('Towels')).toBe('Re: Towels');
+    expect(replySubject('RE: Towels')).toBe('RE: Towels');
+    expect(replySubject('  ')).toBe('Re: Your email to Pyre Agent');
+  });
+
+  it('threads a reply under the email it answers', () => {
+    expect(messageIdOf('abc@mail.test')).toBe('<abc@mail.test>');
+    expect(messageIdOf('has space')).toBeNull();
+    expect(threadingHeaders(['<a@x>', '<b@x>'], '<b@x>')).toEqual({
+      'In-Reply-To': '<b@x>',
+      References: '<a@x> <b@x>',
+    });
+    expect(threadingHeaders(['<a@x>'], null)).toEqual({});
+  });
+});

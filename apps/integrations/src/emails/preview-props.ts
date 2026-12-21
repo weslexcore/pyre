@@ -18,6 +18,7 @@ import { PartnerReconciliation } from './templates/PartnerReconciliation';
 import { PartnerVerificationRequest } from './templates/PartnerVerificationRequest';
 import { PartnerVerified } from './templates/PartnerVerified';
 import { PyreAgentEmail } from './templates/PyreAgentEmail';
+import { PyreAgentReply } from './templates/PyreAgentReply';
 import { ReferralRedeemed } from './templates/ReferralRedeemed';
 import { ReferralRewardEarned } from './templates/ReferralRewardEarned';
 import { ScheduleLint } from './templates/ScheduleLint';
@@ -44,6 +45,7 @@ export const EMAIL_PREVIEW_PROPS: { [K in keyof EmailPropsByTemplate]: EmailProp
   'referral-reward-earned': ReferralRewardEarned.PreviewProps,
   'admin-message': AdminMessage.PreviewProps,
   'pyre-agent-email': PyreAgentEmail.PreviewProps,
+  'pyre-agent-reply': PyreAgentReply.PreviewProps,
   'sub-request-notice': SubRequestNotice.PreviewProps,
   'sub-open-notice': SubOpenNotice.PreviewProps,
   'sub-claimed-notice': SubClaimedNotice.PreviewProps,
