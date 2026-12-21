@@ -16,6 +16,8 @@ import { filterFileAnswers, syncCardAttachments } from './card-media';
 import { defaultColumn, nextSortOrder } from './cards';
 import { withoutChecklists } from './checklist';
 import { logBoardEvent } from './events';
+import { reminderColumns } from './reminder';
+import { scheduleReminder } from './reminders';
 import { loadColumns } from './store';
 import { isFinishedKind } from './types';
 import type { CardCreate } from './validate';
@@ -92,10 +94,14 @@ export async function createCard(
   if (!prepared.ok) return { ok: false, status: 400, error: prepared.error };
   const properties = await filterFileAnswers(db, board.id, null, fields, prepared.properties);
 
+  // The reminder is not a column: it becomes the remind_* columns, set by
+  // whoever is making the card.
+  const { reminder, ...columnsIn } = input.card;
   const { data, error } = await db
     .from('board_cards')
     .insert({
-      ...input.card,
+      ...columnsIn,
+      ...(reminder ? reminderColumns(reminder, input.actor) : {}),
       board_id: board.id,
       column_id: column.id,
       // Filed straight into a done or dropped column (work already finished),
@@ -124,6 +130,8 @@ export async function createCard(
   if (error) return { ok: false, status: 500, error: error.message };
 
   const written = data as BoardCardRow;
+  // Filed already finished, a reminder has nothing left to remind about.
+  if (written.completed_at === null) await scheduleReminder(written);
   await syncCardAttachments(db, written.id, fields, {}, written.properties);
   await logBoardEvent(db, {
     cardId: written.id,

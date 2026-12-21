@@ -39,6 +39,7 @@ export const WRITTEN_ON: Partial<Record<EmailTemplateKey, string>> = {
   newsletter: 'each issue, on /admin/newsletters',
   'pyre-agent-email': 'each email Pyre Agent sends the team',
   'admin-message': 'each message, on /admin/messages',
+  'task-reminder': "each task's reminder: the card's title is the reminder",
 };
 
 export function canReadEmailTemplates(access: PageAccess): boolean {

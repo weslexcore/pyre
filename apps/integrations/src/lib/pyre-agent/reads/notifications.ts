@@ -87,6 +87,10 @@ const KIND_ALIASES: Record<string, NotificationKind> = {
   'lost found': 'lost_found_claim',
   claim: 'lost_found_claim',
   claims: 'lost_found_claim',
+  reminder: 'task_reminder',
+  reminders: 'task_reminder',
+  'task reminder': 'task_reminder',
+  'task reminders': 'task_reminder',
 };
 
 /** One kind name from the model: the stored key, its chip label, or a plain word. */

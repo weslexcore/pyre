@@ -151,6 +151,48 @@ const repeatRule = z
     'Makes it a recurring task: when it is finished it comes back, due one interval after its due date. Give dueDate as the first round; without one it starts due today.'
   );
 
+/**
+ * A reminder on a card: it goes off once, at a moment, to the person asking
+ * (or the people named), as a notification (inbox + push) and/or an email.
+ */
+const reminderInput = z
+  .object({
+    in: z
+      .object({
+        amount: z.number().positive().max(1000),
+        unit: z.enum(['minute', 'hour', 'day', 'week']),
+      })
+      .optional()
+      .describe(
+        'Relative: "in one hour" is { amount: 1, unit: "hour" }. Counted from when the proposal is applied.'
+      ),
+    at: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d$/, 'YYYY-MM-DDTHH:MM')
+      .optional()
+      .describe(
+        'Absolute, on the Eastern wall clock: "tomorrow" with no time given is tomorrow at 09:00.'
+      ),
+    channels: z
+      .array(z.enum(['notification', 'email']))
+      .min(1)
+      .max(2)
+      .optional()
+      .describe(
+        'notification = their inbox and a push to their devices (the default); email = an email. Both when they ask for both.'
+      ),
+    to: z
+      .array(z.string().max(120))
+      .max(10)
+      .optional()
+      .describe(
+        'Who to remind, by name. Leave out to remind only the person asking ("remind me").'
+      ),
+  })
+  .describe(
+    'A reminder: give exactly one of `in` or `at`. It goes off once at that moment and links the card.'
+  );
+
 function scopeOf(ctx: {
   session?: { auth?: Parameters<typeof resolveRole>[0] };
 }): KnowledgeScope {
@@ -1458,7 +1500,7 @@ export default defineDynamic({
         }),
         propose_card: defineTool({
           description:
-            'Propose a new card (task) on an existing board — one-off, or recurring with `repeat` (weekly restock, monthly deep clean). It is shown to the person with Apply and Dismiss; nothing is created until they apply it. Name the board by slug, the column by key or label (omit for the first open column), people by name or email.',
+            'Propose a new card (task) on an existing board — one-off, or recurring with `repeat` (weekly restock, monthly deep clean), optionally with a `reminder` ("remind me in an hour to call Laurent"). It is shown to the person with Apply and Dismiss; nothing is created until they apply it. Name the board by slug, the column by key or label (omit for the first open column), people by name or email.',
           inputSchema: z.object({
             board: z.string().min(1).max(60).describe('Board slug.'),
             title: z.string().min(1).max(200),
@@ -1470,6 +1512,7 @@ export default defineDynamic({
             column: z.string().max(60).optional(),
             dueDate: dateString.optional(),
             repeat: repeatRule.optional(),
+            reminder: reminderInput.optional(),
             assignees: z.array(z.string().max(120)).max(10).optional(),
             rationale: z
               .string()
@@ -1482,7 +1525,7 @@ export default defineDynamic({
         }),
         propose_card_update: defineTool({
           description:
-            'Propose a change to an existing card: move it to another column (including a done or dropped one), set or clear its due date, make it recurring or change or stop its repeat, put it on different people, rename it, or replace its notes. Only the fields given change. Applied only when the person presses Apply.',
+            'Propose a change to an existing card: move it to another column (including a done or dropped one), set or clear its due date, make it recurring or change or stop its repeat, set, move or clear its reminder, put it on different people, rename it, or replace its notes. Only the fields given change. Applied only when the person presses Apply.',
           inputSchema: z.object({
             cardId: z.string().uuid().describe('The card id from find_cards or read_board.'),
             column: z.string().max(60).optional().describe('Column key or label on the same board.'),
@@ -1491,6 +1534,10 @@ export default defineDynamic({
               .nullable()
               .optional()
               .describe('Make it recurring, change how often, or null to stop it repeating.'),
+            reminder: reminderInput
+              .nullable()
+              .optional()
+              .describe('Set or replace the card\'s reminder, or null to clear it.'),
             assignees: z
               .array(z.string().max(120))
               .max(10)

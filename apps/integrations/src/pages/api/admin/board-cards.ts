@@ -36,6 +36,8 @@
 //            waitingOn?, area?, notesMd?, properties? } → { card } 201
 //          (no assignees takes the board's defaults; repeat is
 //          { every, unit } or null)
+//          reminder is { at | in, channels?, emails? } or null
+//          (lib/boards/reminder); emails defaults to whoever saves it
 //   PATCH  { id, ...any of the above } → { card }
 //   DELETE ?id=<uuid>  → { ok: true }
 
@@ -53,6 +55,8 @@ import { createCard, goalTitle, loadBoardFields } from '@/lib/boards/create-card
 import { eventsForCardPatch } from '@/lib/boards/diff';
 import { logBoardEvents } from '@/lib/boards/events';
 import { boardViewerExtras } from '@/lib/boards/people';
+import { reminderColumns } from '@/lib/boards/reminder';
+import { scheduleReminder } from '@/lib/boards/reminders';
 import { restartRepeat } from '@/lib/boards/repeat-card';
 import { loadBoardSops, sopsForViewer } from '@/lib/boards/sops';
 import {
@@ -149,7 +153,10 @@ export const PATCH: APIRoute = async ({ cookies, request }) => {
 
   const parsed = parseCardPatch(body);
   if (!parsed.ok) return json({ error: parsed.error }, 400);
-  const patch = parsed.value;
+  // The reminder is not a column: it becomes the remind_* columns, set by
+  // whoever is saving (lib/boards/reminder).
+  const { reminder, ...patch } = parsed.value;
+  const reminderPatch = reminder === undefined ? {} : reminderColumns(reminder, email);
 
   const before = await loadCard(db, body.id);
   if (!before) return json({ error: 'Card not found' }, 404);
@@ -224,13 +231,21 @@ export const PATCH: APIRoute = async ({ cookies, request }) => {
 
   const { data, error } = await db
     .from('board_cards')
-    .update({ ...patch, ...(completion ?? {}), ...properties, updated_by: email })
+    .update({
+      ...patch,
+      ...reminderPatch,
+      ...(completion ?? {}),
+      ...properties,
+      updated_by: email,
+    })
     .eq('id', before.id)
     .select('*')
     .single();
   if (error) return dbError(error);
 
   let written = data as BoardCardRow;
+  // A new reminder time goes off on the minute (a delayed QStash message).
+  if (reminder) await scheduleReminder(written);
   if (properties.properties) {
     await syncCardAttachments(db, written.id, fields, before.properties, written.properties);
   }

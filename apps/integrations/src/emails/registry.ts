@@ -45,6 +45,7 @@ import {
   subSwapAcceptedNoticeEditable,
 } from './templates/SubSwapAcceptedNotice';
 import { SubSwapOfferNotice, subSwapOfferNoticeEditable } from './templates/SubSwapOfferNotice';
+import { TaskReminder } from './templates/TaskReminder';
 import { WeeklyShifts, weeklyShiftsEditable } from './templates/WeeklyShifts';
 import type { EmailPropsByTemplate, EmailTemplateKey } from './types';
 
@@ -142,6 +143,11 @@ export const EMAIL_TEMPLATES: Registry = {
     subject: (p) => p.subject,
     Component: PyreAgentEmail,
     plainText: (p) => (p.plain ? p.bodyMd : null),
+  },
+  // A reminder set on a card came due (lib/boards/reminders); the card's title says what.
+  'task-reminder': {
+    subject: (p) => `Reminder: ${p.title}`,
+    Component: TaskReminder,
   },
   'sub-request-notice': {
     subject: (p) =>

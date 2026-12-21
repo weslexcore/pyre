@@ -136,7 +136,12 @@ async function sendOne(
       JSON.stringify(payload),
       {
         TTL: TTL_SECONDS,
-        urgency: payload.kind === 'mention' || payload.kind === 'agent_alert' ? 'high' : 'normal',
+        urgency:
+          payload.kind === 'mention' ||
+          payload.kind === 'agent_alert' ||
+          payload.kind === 'task_reminder'
+            ? 'high'
+            : 'normal',
         timeout: SEND_TIMEOUT_MS,
         vapidDetails: {
           subject: config.subject,

@@ -24,11 +24,19 @@ import {
   type RepeatRule,
   type RepeatUnit,
 } from '@/lib/boards/recurrence';
+import {
+  describeChannels,
+  formatReminderAt,
+  REMINDER_CHANNELS,
+  reminderPresets,
+  shortReminderLabel,
+  wallClockOf,
+} from '@/lib/boards/reminder';
 import { BOARD_LIMITS } from '@/lib/boards/types';
 import { formatYmd } from '@/lib/boards/validate';
 import { useDismiss } from '@/lib/client/useDismiss';
-import type { BoardColumnRow } from '@/lib/db';
-import { CalendarIcon } from '../ChatIcons';
+import type { BoardColumnRow, ReminderChannel } from '@/lib/db';
+import { CalendarIcon, ReminderIcon } from '../ChatIcons';
 import { AvatarStack, ColumnDot, inputBaseClass, inputClass, RepeatIcon } from '../goalsUi';
 
 /** The chip every picker opens from: quiet until hovered. */
@@ -602,6 +610,146 @@ export function DuePicker({
               </p>
             )}
           </div>
+        </div>
+      )}
+    </Picker>
+  );
+}
+
+/** The reminder a card holds, as the drawer edits it. */
+export interface ReminderValue {
+  /** ISO instant; null for none. */
+  at: string | null;
+  channels: ReminderChannel[];
+  /** When it went off; null while it is still to come. */
+  remindedAt: string | null;
+}
+
+/** What the card route takes: a wall-clock time and the channels, or null. */
+export interface ReminderChange {
+  at: string;
+  channels: ReminderChannel[];
+}
+
+const CHANNEL_LABELS: Record<ReminderChannel, string> = {
+  notification: 'Notification (inbox and push)',
+  email: 'Email',
+};
+
+/**
+ * When to be reminded about the card: quick picks, a date and time on the
+ * bathhouse's clock, and how it arrives. It goes off once
+ * (lib/boards/reminders).
+ */
+export function ReminderPicker({
+  value,
+  onChange,
+}: {
+  value: ReminderValue;
+  onChange: (next: ReminderChange | null) => void;
+}) {
+  const timeId = useId();
+  const pending = value.at !== null && value.remindedAt === null;
+  const [channels, setChannels] = useState<ReminderChannel[]>(value.channels);
+  useEffect(() => setChannels(value.channels), [value.channels]);
+
+  const label = pending
+    ? `Reminder ${formatReminderAt(value.at as string)}, by ${describeChannels(value.channels)}`
+    : value.at
+      ? `Reminder went off ${formatReminderAt(value.at)}; set another`
+      : 'Reminder: none';
+
+  const set = (at: string, nextChannels = channels) => onChange({ at, channels: nextChannels });
+
+  return (
+    <Picker
+      label={label}
+      panelClassName="w-72"
+      trigger={
+        <span
+          className={`inline-flex items-center gap-1.5 ${pending ? 'text-[var(--pyre-gold)]' : 'text-white/45'}`}
+        >
+          <ReminderIcon className="h-3 w-3" />
+          <span>{pending ? shortReminderLabel(value.at as string) : 'Remind'}</span>
+        </span>
+      }
+    >
+      {(close) => (
+        <div className="space-y-3 p-1">
+          <div className="flex flex-wrap gap-1.5">
+            {reminderPresets().map((preset) => (
+              <button
+                key={preset.label}
+                type="button"
+                className="rounded border border-white/10 px-2 py-1 font-mono text-[11px] text-white/70 hover:border-white/25 hover:text-white"
+                onClick={() => {
+                  set(preset.at);
+                  close();
+                }}
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+          <div>
+            <label
+              className="mb-1 block font-mono text-[10px] uppercase tracking-wide text-white/45"
+              htmlFor={timeId}
+            >
+              Remind at (Eastern)
+            </label>
+            <div className="flex items-center gap-2">
+              <input
+                id={timeId}
+                className={`${inputBaseClass} min-w-0 flex-1`}
+                type="datetime-local"
+                value={pending ? wallClockOf(value.at as string) : ''}
+                onChange={(e) => {
+                  if (e.target.value) set(e.target.value);
+                }}
+              />
+              {pending && (
+                <button
+                  type="button"
+                  className="rounded border border-white/10 px-2 py-1.5 font-mono text-[10px] uppercase tracking-wide text-white/50 hover:text-white"
+                  onClick={() => {
+                    onChange(null);
+                    close();
+                  }}
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+          </div>
+          <fieldset>
+            <legend className="mb-1 block font-mono text-[10px] uppercase tracking-wide text-white/45">
+              Send as
+            </legend>
+            {REMINDER_CHANNELS.map((channel) => (
+              <label key={channel} className="flex items-center gap-2 py-0.5 text-xs text-white/70">
+                <input
+                  type="checkbox"
+                  checked={channels.includes(channel)}
+                  // At least one way to arrive.
+                  disabled={channels.length === 1 && channels.includes(channel)}
+                  onChange={(e) => {
+                    const next = REMINDER_CHANNELS.filter((c) =>
+                      c === channel ? e.target.checked : channels.includes(c)
+                    );
+                    setChannels(next);
+                    if (pending) set(wallClockOf(value.at as string), next);
+                  }}
+                />
+                {CHANNEL_LABELS[channel]}
+              </label>
+            ))}
+          </fieldset>
+          {value.at && !pending && (
+            <p className="text-xs text-white/40">
+              The last reminder went off {formatReminderAt(value.at)}.
+            </p>
+          )}
         </div>
       )}
     </Picker>

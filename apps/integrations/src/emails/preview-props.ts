@@ -27,6 +27,7 @@ import { SubOpenNotice } from './templates/SubOpenNotice';
 import { SubRequestNotice } from './templates/SubRequestNotice';
 import { SubSwapAcceptedNotice } from './templates/SubSwapAcceptedNotice';
 import { SubSwapOfferNotice } from './templates/SubSwapOfferNotice';
+import { TaskReminder } from './templates/TaskReminder';
 import { WeeklyShifts } from './templates/WeeklyShifts';
 import type { EmailPropsByTemplate } from './types';
 
@@ -44,6 +45,7 @@ export const EMAIL_PREVIEW_PROPS: { [K in keyof EmailPropsByTemplate]: EmailProp
   'referral-reward-earned': ReferralRewardEarned.PreviewProps,
   'admin-message': AdminMessage.PreviewProps,
   'pyre-agent-email': PyreAgentEmail.PreviewProps,
+  'task-reminder': TaskReminder.PreviewProps,
   'sub-request-notice': SubRequestNotice.PreviewProps,
   'sub-open-notice': SubOpenNotice.PreviewProps,
   'sub-claimed-notice': SubClaimedNotice.PreviewProps,

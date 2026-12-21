@@ -29,7 +29,7 @@ import { LinkTextarea } from '../LinkTextarea';
 import { SopMarkdown } from '../SopMarkdown';
 import { useSheetSwipe } from '../useSheetSwipe';
 import { CardLinkField } from './CardLinkField';
-import { AssigneePicker, DuePicker, InlineTitle, StatusPicker } from './CardMeta';
+import { AssigneePicker, DuePicker, InlineTitle, ReminderPicker, StatusPicker } from './CardMeta';
 import { ChecklistField } from './ChecklistField';
 import { FilesField } from './FilesField';
 import { useCardAutosave } from './useCardAutosave';
@@ -300,6 +300,26 @@ export function CardDrawer({
             onRepeatChange={(next, delay) => {
               setRepeat(next);
               autosave.schedule({ repeat: next }, delay);
+            }}
+          />
+          <ReminderPicker
+            value={{
+              at: card.remind_at,
+              channels: card.remind_channels,
+              remindedAt: card.reminded_at,
+            }}
+            onChange={(next) => {
+              // Whoever it was for keeps it; a new one is for whoever sets it.
+              const emails =
+                card.remind_emails.length > 0 && card.reminded_at === null
+                  ? card.remind_emails
+                  : viewerEmail
+                    ? [viewerEmail]
+                    : [];
+              autosave.schedule(
+                { reminder: next ? { ...next, ...(emails.length ? { emails } : {}) } : null },
+                0
+              );
             }}
           />
         </div>

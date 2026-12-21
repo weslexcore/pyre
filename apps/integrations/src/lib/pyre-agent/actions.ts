@@ -29,6 +29,12 @@ import {
   type RepeatRule,
   repeatRuleOf,
 } from '@/lib/boards/recurrence';
+import {
+  describeChannels,
+  formatReminderAt,
+  parseReminder,
+  type ReminderSpec,
+} from '@/lib/boards/reminder';
 import { canReachGoal, loadBoardBySlug, loadCard, loadColumns } from '@/lib/boards/store';
 import { BOARD_LIMITS } from '@/lib/boards/types';
 import { parseBoardCreate, parseCardCreate, parseCardPatch } from '@/lib/boards/validate';
@@ -171,6 +177,57 @@ function dateInput(
 }
 
 /**
+ * A reminder from the agent: { in: { amount, unit } } or { at, …time on the
+ * bathhouse's clock }, optional channels and people (by name, default the
+ * person asking), null to clear it, or undefined when absent. Returns the
+ * body the card route takes and the line the person sees. `in` stays relative
+ * in the stored request, so "in an hour" counts from when it is applied.
+ */
+export async function reminderInput(
+  value: unknown,
+  now: Date = new Date()
+): Promise<
+  | { ok: true; value: { body: Record<string, unknown> | null; line: string } | undefined }
+  | { ok: false; error: string }
+> {
+  if (value === undefined) return { ok: true, value: undefined };
+  if (value === null) return { ok: true, value: { body: null, line: 'Clear the reminder' } };
+  if (typeof value !== 'object' || Array.isArray(value)) {
+    return fail('reminder must be { in } or { at }, with optional channels and to, or null');
+  }
+  const input = value as Record<string, unknown>;
+  const body: Record<string, unknown> = {};
+  if (input.in !== undefined) body.in = input.in;
+  if (input.at !== undefined) body.at = input.at;
+  if (input.channels !== undefined) body.channels = input.channels;
+  let labels: string[] = [];
+  if (input.to !== undefined) {
+    if (!Array.isArray(input.to)) return fail('reminder.to must be a list of names');
+    // "me" is the default: whoever applies it (the person asking).
+    const isMe = (name: unknown) => ['me', 'myself'].includes(str(name).toLowerCase());
+    const others = input.to.filter((name) => !isMe(name));
+    if (others.length > 0 && others.length < input.to.length) {
+      return fail(
+        'reminder.to: to remind the person asking along with others, name them by their own name too, or leave to out to remind only them'
+      );
+    }
+    const people = await resolvePeople(others);
+    if (!people.ok) return people;
+    if (people.emails.length > 0) body.emails = people.emails;
+    labels = people.labels;
+  }
+  const parsed = parseReminder(body, now);
+  if (!parsed.ok) return fail(parsed.error);
+  const spec = parsed.value as ReminderSpec;
+  const offset = body.in as { amount: number; unit: string } | undefined;
+  const when = offset
+    ? `in ${offset.amount} ${offset.unit}${Number(offset.amount) === 1 ? '' : 's'} (from when it is applied; about ${formatReminderAt(spec.remind_at)})`
+    : formatReminderAt(spec.remind_at);
+  const line = `Reminder ${when}, by ${describeChannels(spec.remind_channels)}${labels.length > 0 ? `, to ${labels.join(', ')}` : ', to you'}`;
+  return { ok: true, value: { body, line } };
+}
+
+/**
  * A repeat rule from the agent: { every, unit }, null to stop repeating, or
  * undefined when absent. The board API takes the same shape as `repeat`.
  */
@@ -246,6 +303,8 @@ async function proposeCardCreate(
   const dueDate = firstDueDate(due.value, repeat.value);
   const people = input.assignees === undefined ? null : await resolvePeople(input.assignees);
   if (people && !people.ok) return people;
+  const reminder = await reminderInput(input.reminder);
+  if (!reminder.ok) return reminder;
 
   const body: Record<string, unknown> = {
     board: board.slug,
@@ -255,6 +314,7 @@ async function proposeCardCreate(
     ...(dueDate ? { dueDate } : {}),
     ...(repeat.value ? { repeat: repeat.value } : {}),
     ...(people && people.emails.length > 0 ? { assigneeEmails: people.emails } : {}),
+    ...(reminder.value?.body ? { reminder: reminder.value.body } : {}),
   };
   const parsed = parseCardCreate(body);
   if (!parsed.ok) return fail(parsed.error);
@@ -270,6 +330,7 @@ async function proposeCardCreate(
       : board.default_assignee_emails.length > 0
         ? "On the board's default people"
         : null,
+    reminder.value?.body ? reminder.value.line : null,
     str(input.notes) ? clip(str(input.notes), 400) : null,
   ].filter((line): line is string => Boolean(line));
 
@@ -359,6 +420,14 @@ async function proposeCardUpdate(
     details.push(
       people.labels.length > 0 ? `Put it on ${people.labels.join(', ')}` : 'Unassign everyone'
     );
+  }
+  if (input.reminder !== undefined) {
+    const reminder = await reminderInput(input.reminder);
+    if (!reminder.ok) return reminder;
+    if (reminder.value && !(reminder.value.body === null && card.remind_at === null)) {
+      body.reminder = reminder.value.body;
+      details.push(reminder.value.line);
+    }
   }
   if (input.waitingOn !== undefined) {
     const waiting = input.waitingOn === null ? null : str(input.waitingOn) || null;

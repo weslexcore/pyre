@@ -6,7 +6,7 @@ vi.mock('@pyre/schedule-core', async (importOriginal) => ({
 }));
 vi.mock('@/lib/db', () => ({ getDb: () => null }));
 
-const { firstDueDate, repeatInput } = await import('./actions');
+const { firstDueDate, reminderInput, repeatInput } = await import('./actions');
 
 describe('repeatInput', () => {
   it('takes a rule, null to stop repeating, or nothing', () => {
@@ -38,5 +38,44 @@ describe('firstDueDate', () => {
     expect(firstDueDate('2026-10-24', { every: 1, unit: 'week' })).toBe('2026-10-24');
     expect(firstDueDate(undefined, undefined)).toBeNull();
     expect(firstDueDate(null, null)).toBeNull();
+  });
+});
+
+describe('reminderInput', () => {
+  // 10:00 AM Eastern on Mon Dec 21 2026.
+  const NOW = new Date('2026-12-21T15:00:00.000Z');
+
+  it('keeps "in an hour" relative in the stored body, so it counts from Apply', async () => {
+    const result = await reminderInput({ in: { amount: 1, unit: 'hour' } }, NOW);
+    expect(result).toEqual({
+      ok: true,
+      value: {
+        body: { in: { amount: 1, unit: 'hour' } },
+        line: 'Reminder in 1 hour (from when it is applied; about Mon, Dec 21, 11:00 AM), by notification, to you',
+      },
+    });
+  });
+
+  it('reads "tomorrow at 9" on the Eastern clock and takes email', async () => {
+    const result = await reminderInput(
+      { at: '2026-12-22T09:00', channels: ['notification', 'email'] },
+      NOW
+    );
+    expect(result.ok && result.value?.line).toBe(
+      'Reminder Tue, Dec 22, 9:00 AM, by notification and email, to you'
+    );
+  });
+
+  it('treats "me" as the default and refuses a time long gone', async () => {
+    const me = await reminderInput({ in: { amount: 1, unit: 'week' }, to: ['me'] }, NOW);
+    expect(me.ok && me.value?.body).toEqual({ in: { amount: 1, unit: 'week' } });
+    expect((await reminderInput({ at: '2026-12-01T09:00' }, NOW)).ok).toBe(false);
+  });
+
+  it('clears on null', async () => {
+    expect(await reminderInput(null, NOW)).toEqual({
+      ok: true,
+      value: { body: null, line: 'Clear the reminder' },
+    });
   });
 });
