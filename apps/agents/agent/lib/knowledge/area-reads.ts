@@ -1,5 +1,5 @@
 // Pyre Agent's area reads: checklist runs, the asker's notifications, guests
-// (who's coming, check-ins, profiles), lost & found, photos, the suggestions queue,
+// (who's coming, check-ins, profiles), lost & found, photos and the files people attached, the suggestions queue,
 // schedule lint, find a time, campaigns and their performance, email stats,
 // journeys, newsletters, and the email templates. Each is one op on the
 // integrations app's /api/agent/pyre, called as
@@ -20,6 +20,7 @@ export const AREA_READS = {
   my_notifications: 'the dashboard',
   lost_found: 'the Lost & Found page (/admin/lost-found)',
   photos: 'any page that holds photos (SOPs, Shift Notes, Lost & Found or Boards)',
+  media: 'the page that file is on (SOPs, Shift Notes, Lost & Found or Boards)',
   suggestions: 'Pyre Agent',
   schedule_lint: 'the Schedule Lint page (/admin/schedule-lint)',
   find_a_time: 'the manage side of the schedule (schedule:manage)',

@@ -28,7 +28,18 @@ export type ProposalKind =
   | 'schedule_shift.create'
   | 'schedule_crew.change'
   | 'schedule_request.decide'
-  | 'schedule_availability.change';
+  | 'schedule_availability.change'
+  | MemoryKind;
+
+/** What the agent remembers about the person (./memories). */
+export type MemoryKind = 'memory.create' | 'memory.update' | 'memory.delete';
+
+/** The memory kinds: the person's own, so Pyre Agent itself is all they need. */
+export const MEMORY_KINDS: readonly ProposalKind[] = [
+  'memory.create',
+  'memory.update',
+  'memory.delete',
+];
 
 export type PyreOp =
   | 'goals'
@@ -90,8 +101,9 @@ export function areaOf(
   // Artifacts are the person's own pages; each read one makes is checked by
   // the integrations app against the page that read needs.
   if (op.startsWith('artifact')) return 'any';
-  // Their own routines: nothing beyond Pyre Agent itself.
+  // Their own routines and memories: nothing beyond Pyre Agent itself.
   if (op === 'routines') return 'any';
+  if (op === 'propose' && kind && MEMORY_KINDS.includes(kind)) return 'any';
   if (op === 'schedule_changes') return 'schedule_changes';
   if (SCHEDULE_READ_OPS.includes(op)) return 'schedule_read';
   // Deciding requests and entering time off or preferences need only the

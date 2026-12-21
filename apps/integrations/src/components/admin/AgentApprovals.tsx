@@ -16,6 +16,7 @@ import {
   type AgentPreferences,
   BOARD_ACTION_KINDS,
   INVENTORY_ACTION_KINDS,
+  MEMORY_ACTION_KINDS,
 } from '@/lib/pyre-agent/types';
 
 const API = '/api/admin/agent-preferences';
@@ -25,8 +26,12 @@ const GROUPS: { label: string; has: (kind: ActionKind) => boolean }[] = [
   { label: 'Inventory', has: (kind) => INVENTORY_ACTION_KINDS.includes(kind) },
   {
     label: 'Schedule',
-    has: (kind) => !BOARD_ACTION_KINDS.includes(kind) && !INVENTORY_ACTION_KINDS.includes(kind),
+    has: (kind) =>
+      !BOARD_ACTION_KINDS.includes(kind) &&
+      !INVENTORY_ACTION_KINDS.includes(kind) &&
+      !MEMORY_ACTION_KINDS.includes(kind),
   },
+  { label: 'Memory', has: (kind) => MEMORY_ACTION_KINDS.includes(kind) },
 ];
 
 export function AgentApprovals() {

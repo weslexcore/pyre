@@ -10,7 +10,8 @@
 // opening-hours for the core hours, slots and one-off days, and shifts for
 // new shifts; shift-assignments for who is on a live shift; shift-requests,
 // hours-change-requests, shift-sub and shift-swap for decisions on requests;
-// schedule-time-off and staff-preferences for availability; sync-shifts
+// schedule-time-off and staff-preferences for availability; agent-memories
+// for what the agent remembers about the person; sync-shifts
 // re-plans after a partly applied opening hours change), handed this
 // request's own cookies — so the change is made by the person, under their
 // grants, with every rule, trail entry, and notification the page would give
@@ -53,6 +54,7 @@ import { type ActionView, type ApplyStep, PYRE_AGENT_HREF } from '@/lib/pyre-age
 import { getPeopleNames } from '@/lib/sops/people';
 import { resolveLinks } from '@/lib/suggestions/store';
 import { currentPayload, isUuid, type SuggestionView } from '@/lib/suggestions/types';
+import * as agentMemories from './agent-memories';
 import * as boardCards from './board-cards';
 import * as boardEvents from './board-events';
 import * as boardOrder from './board-order';
@@ -108,6 +110,11 @@ export const ROUTES: Record<string, Partial<Record<ApplyStep['method'], APIRoute
     DELETE: scheduleTimeOff.DELETE,
   },
   '/api/admin/staff-preferences': { PATCH: staffPreferences.PATCH },
+  '/api/admin/agent-memories': {
+    POST: agentMemories.POST,
+    PATCH: agentMemories.PATCH,
+    DELETE: agentMemories.DELETE,
+  },
   // Not a step a proposal can hold: run after a partly applied opening hours change.
   [SHIFT_SYNC_API]: { POST: syncShifts.POST },
 };

@@ -43,6 +43,8 @@ export interface FoundPhoto {
   /** The page it lives on. */
   url: string;
   embed: string;
+  /** The file's own id: look_at_media takes it to see what is in the photo. */
+  mediaId: string;
 }
 
 interface Candidate extends Omit<FoundPhoto, 'added' | 'embed'> {
@@ -140,6 +142,7 @@ async function sopPhotos(db: SupabaseClient, search: Search): Promise<Candidate[
     (data ?? []) as { id: string; title: string; file_name: string; created_at: string }[]
   ).map((row) => ({
     source: 'sops',
+    mediaId: row.id,
     title: row.title,
     createdAt: row.created_at,
     url: SOPS_HREF,
@@ -173,6 +176,7 @@ async function notePhotos(
     const excerpt = scrub(note.body.replace(/\s+/g, ' '), 80);
     return {
       source: 'shift_notes' as const,
+      mediaId: file.id,
       title: `Shift note, ${note.note_date}${excerpt ? `: ${excerpt}` : ''}`,
       createdAt: file.created_at,
       url: `${SHIFT_NOTES_HREF}#note-${note.id}`,
@@ -200,6 +204,7 @@ async function lostFoundPhotos(db: SupabaseClient, search: Search): Promise<Cand
     if (!item) return [];
     return {
       source: 'lost_found' as const,
+      mediaId: file.id,
       title: `${scrub(item.title, 100) ?? 'Item'} (${item.reference})`,
       createdAt: file.created_at,
       url: lostFoundItemUrl(item.id),
@@ -233,6 +238,7 @@ async function taskPhotos(
     if (!card || !board || !canViewBoard(reader.access, board.slug)) return [];
     return {
       source: 'tasks' as const,
+      mediaId: file.id,
       title: `${scrub(card.title, 100) ?? 'Task'} (${board.name})`,
       createdAt: file.created_at,
       url: cardHref(board.slug, card.id),
@@ -297,6 +303,7 @@ export async function photosForAgent(
     added: easternStamp(photo.createdAt),
     url: photo.url,
     embed: photoEmbed(photo.title, photo.src),
+    mediaId: photo.mediaId,
   }));
   return {
     searched: sources,

@@ -54,6 +54,8 @@ import { defineDynamic, defineTool } from 'eve/tools';
 import { webFetch } from 'eve/tools/web_fetch';
 import { z } from 'zod';
 import { readArea } from '../lib/knowledge/area-reads';
+import { lookModelOutput } from '../lib/media/look';
+import { lookAtMediaAsPerson, lookAtNoteAttachment, MEDIA_SOURCES } from '../lib/media/open';
 import { auditModelCall } from '../lib/knowledge/audit';
 import {
   ARTIFACT_AUTHORING,
@@ -169,10 +171,28 @@ export default defineDynamic({
         return {
           get_suggestion_context: defineTool({
             description:
-              'The record you are suggesting follow-up work for (a shift note: its text, date, author and status, plus the replies in its thread, oldest first, each with its replyId, author and whether they are an admin), what the classifier found in it, the suggestions already made for it and what the admins did with each, the default board, every board you can file work on with its open columns and fields, and the inventory: every active item with its itemId, category, location and stock on record (unless the list is too long, when it says to use find_inventory_items). Call this first.',
+              'The record you are suggesting follow-up work for (a shift note: its text, date, author and status, the photos, videos and documents attached to it (attachments, each with an attachmentId to open with look_at_attachment), plus the replies in its thread, oldest first, each with its replyId, author and whether they are an admin), what the classifier found in it, the suggestions already made for it and what the admins did with each, the default board, every board you can file work on with its open columns and fields, and the inventory: every active item with its itemId, category, location and stock on record (unless the list is too long, when it says to use find_inventory_items). Call this first.',
             inputSchema: z.object({}),
             execute(_input, ctx) {
               return getSuggestionContext(suggestTargetOf(ctx).source);
+            },
+          }),
+          look_at_attachment: defineTool({
+            description:
+              "Look at one file attached to the shift note (its attachments in get_suggestion_context): a photo comes to you as the image itself, a video or a phone photo you cannot open as a description written by a vision model that watched it (what is seen, said and heard), a PDF as its text. Look at every attachment before deciding what to suggest: the photo of the leak, the error code on the display, the empty shelf can be the whole point of the note.",
+            inputSchema: z.object({
+              attachmentId: z.string().uuid().describe('An attachmentId from get_suggestion_context.'),
+              question: z
+                .string()
+                .max(300)
+                .optional()
+                .describe('For a video: what to pay attention to, e.g. "what does the heater display say?".'),
+            }),
+            execute(input, ctx) {
+              return lookAtNoteAttachment(suggestTargetOf(ctx).source.id, input, ctx.abortSignal);
+            },
+            toModelOutput(output) {
+              return lookModelOutput(output);
             },
           }),
           search_open_cards: defineTool({
@@ -331,7 +351,7 @@ export default defineDynamic({
         }),
         get_shift_notes: defineTool({
           description:
-            'Shift notes (/admin/shift-notes) in a date window, newest shift first: the running log staff add to as things come up on shift — feedback, issues, handoffs, and anything worth passing along. Admins read every note; everyone else reads the notes shared with the team plus their own admin-only ones.',
+            'Shift notes (/admin/shift-notes) in a date window, newest shift first: the running log staff add to as things come up on shift — feedback, issues, handoffs, and anything worth passing along. Admins read every note; everyone else reads the notes shared with the team plus their own admin-only ones. A note with photos, video or documents lists them in attachments, each with a mediaId to open with look_at_media (source shift_notes).',
           inputSchema: z.object({
             from: dateString.optional().describe('Earliest shift date, inclusive.'),
             to: dateString.optional().describe('Latest shift date, inclusive.'),
@@ -654,7 +674,7 @@ export default defineDynamic({
         }),
         find_photos: defineTool({
           description:
-            "Find photos in Pyre's own records to show in an answer: the SOP library's images, photos on shift notes, on lost and found items, and on tasks (a card's files and its comments'). Newest first. Each comes with embed, finished markdown: copy it exactly into the answer or a comment and the photo is shown there. You cannot see the photos, only what they are attached to. For \"show me a photo of the breaker panel\", \"what does that bottle look like\", \"the pictures from last night's notes\". Incident report photos are never returned.",
+            "Find photos in Pyre's own records to show in an answer: the SOP library's images, photos on shift notes, on lost and found items, and on tasks (a card's files and its comments'). Newest first. Each comes with embed, finished markdown: copy it exactly into the answer or a comment and the photo is shown there, and a mediaId: to see what is in a photo, open it with look_at_media. For \"show me a photo of the breaker panel\", \"what does that bottle look like\", \"the pictures from last night's notes\". Incident report photos are never returned.",
           inputSchema: z.object({
             source: z
               .enum(['sops', 'shift_notes', 'lost_found', 'tasks'])
@@ -676,6 +696,25 @@ export default defineDynamic({
           }),
           execute(input, ctx) {
             return readArea(scopeOf(ctx), 'photos', input, ctx.abortSignal);
+          },
+        }),
+        look_at_media: defineTool({
+          description:
+            "See what is in one of Pyre's stored files: a photo, video or document on a shift note, a task, a lost and found item, or in the SOP library. Give its mediaId and source, from find_photos (photos) or a shift note's attachments (get_shift_notes, source shift_notes). A photo comes to you as the image itself; a video, or a phone photo you cannot open, comes as a description a vision model wrote while watching it (what is seen, said and heard); a PDF comes as its text. Only files this person may see. For \"what's wrong with the heater in last night's note?\", \"what does the lost bottle look like?\", \"what does the video on the task show?\". Look only when the file matters to the question.",
+          inputSchema: z.object({
+            source: z.enum(MEDIA_SOURCES).describe('Where the file is: shift_notes, tasks, lost_found or sops.'),
+            mediaId: z.string().uuid().describe('The mediaId from find_photos or a shift note\'s attachments.'),
+            question: z
+              .string()
+              .max(300)
+              .optional()
+              .describe('For a video: what to pay attention to, e.g. "is water coming from the valve?".'),
+          }),
+          execute(input, ctx) {
+            return lookAtMediaAsPerson(scopeOf(ctx), input, ctx.abortSignal);
+          },
+          toModelOutput(output) {
+            return lookModelOutput(output);
           },
         }),
         get_suggestions: defineTool({
@@ -1613,6 +1652,44 @@ export default defineDynamic({
           }),
           execute(input, ctx) {
             return propose(scopeOf(ctx), ctx.session?.id ?? null, 'board_section.change', input);
+          },
+        }),
+        propose_memory: defineTool({
+          description:
+            'Propose remembering something about the person you are talking with: how they like answers, their role and usual shifts, what they look after, or anything they ask you to remember. One fact per memory, as a plain sentence about them. Check "What you remember about this person" first: to change one that is there, use propose_memory_update. Never passwords, codes, health or contact details. Kept only when they press Apply (or at once with their auto-approve); from then on it is in your instructions on every message they send.',
+          inputSchema: z.object({
+            content: z
+              .string()
+              .min(1)
+              .max(500)
+              .describe('The memory, e.g. "Prefers answers as short bullet lists".'),
+            rationale: z.string().max(600),
+          }),
+          execute(input, ctx) {
+            return propose(scopeOf(ctx), ctx.session?.id ?? null, 'memory.create', input);
+          },
+        }),
+        propose_memory_update: defineTool({
+          description:
+            'Propose rewriting one of the memories listed under "What you remember about this person", when something they say refines or contradicts it. Give the whole new text. Applied only when they press Apply (or at once with their auto-approve).',
+          inputSchema: z.object({
+            id: z.string().uuid().describe('The memory id from your instructions.'),
+            content: z.string().min(1).max(500).describe('The whole memory as it should read.'),
+            rationale: z.string().max(600),
+          }),
+          execute(input, ctx) {
+            return propose(scopeOf(ctx), ctx.session?.id ?? null, 'memory.update', input);
+          },
+        }),
+        propose_forget_memory: defineTool({
+          description:
+            'Propose forgetting one of the memories listed under "What you remember about this person": when they ask you to forget it, or say it is no longer true. Applied only when they press Apply (or at once with their auto-approve).',
+          inputSchema: z.object({
+            id: z.string().uuid().describe('The memory id from your instructions.'),
+            rationale: z.string().max(600),
+          }),
+          execute(input, ctx) {
+            return propose(scopeOf(ctx), ctx.session?.id ?? null, 'memory.delete', input);
           },
         }),
         get_messages: defineTool({

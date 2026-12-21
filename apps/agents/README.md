@@ -60,6 +60,23 @@ never gets a shell. The assistant's reach onto the web is its own pair of
 tools (see "Web access" below), not eve's: a static `agent/tools/web_search.ts`
 would hand the web to the scheduler and the suggester too.
 
+### Looking at photos, video and files
+
+Staff attach photos, video and documents to shift notes, tasks and lost and
+found items, and the SOP library holds images and video. The assistant opens
+one with `look_at_media` (a `mediaId` from `find_photos` or a shift note's
+`attachments`); the integrations app's `media` read checks the person may see
+it and hands back a two-minute signed link. The suggester opens the files on
+its own note with `look_at_attachment` and is told to look at each before
+suggesting. Both go through `agent/lib/media/look.ts`:
+
+- JPEG, PNG, WebP and GIF up to 3 MB reach the model as the image itself (a
+  tool-result content part, via `toModelOutput`);
+- a PDF reaches it as its text, or as the PDF itself when it is a small scan;
+- video, HEIC phone photos and larger images are watched by `VISION_MODEL`
+  (a Gemini model with video input, through AI Gateway), and the model reads
+  its description of what is seen, said and heard.
+
 ### Knowledge assistant
 
 ```
@@ -295,6 +312,19 @@ would hand the web to the scheduler and the suggester too.
   `POST /api/agent/routines` (`agent/lib/knowledge/routines.ts`), which closes
   the run and notifies the owner. Tables: `pyre_agent_routines`,
   `pyre_agent_routine_runs` (migration `20261016170216_pyre_agent_routines`).
+- **Memories.** Short notes the agent keeps about each person
+  (`pyre_agent_memories`, migration `20261221191514_pyre_agent_memories`).
+  The instructions resolver reads the asker's memories straight from the
+  database at the start of every knowledge turn and lists them, with their
+  ids, at the end of the prompt (`agent/lib/knowledge/memories.ts`). The
+  agent never writes them: `propose_memory`, `propose_memory_update` and
+  `propose_forget_memory` are proposals like the board ones (kinds
+  `memory.create`, `memory.update`, `memory.delete`), applied when the
+  person presses Apply, or at once when their auto-approve covers the kind.
+  They need only the Pyre Agent page. The person browses, adds, edits and
+  deletes them on `/admin/ask/settings` (`/api/admin/agent-memories` in the
+  integrations app, the route Apply replays through too). Pages
+  (`pyre.write`) cannot change them.
 - **Task comments.** Naming the agent in a comment on a card (`@pyre`, or
   the name set by `pyre_agent.mentionHandle` on `/admin/settings`) opens a
   knowledge session as the person who wrote the comment, with the card and
