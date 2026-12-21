@@ -194,7 +194,10 @@ const chipWindow = nextShift
 ---
 
 <AdminLayout>
-  <div class="space-y-8">
+  <!-- A flex gap, not space-y: the islands below (the sign-in nudge, pinned
+       artifacts, the tool directory) sit in display: contents wrappers that
+       take no margin, so space-y left them touching the next section. -->
+  <div class="flex flex-col gap-8">
     {showSignInNudge && <SignInNudge client:load />}
     {
       (onCallNow.length > 0 || nextShift) && (
