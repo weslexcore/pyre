@@ -30,11 +30,8 @@ describe('PinnedArtifacts', () => {
     expect(html).not.toContain('Unpin');
   });
 
-  it('offers reordering only when there is something to reorder', () => {
-    expect(renderToStaticMarkup(<PinnedArtifacts initial={[mine, theirs]} />)).toContain(
-      'Press and hold to reorder'
-    );
-    expect(renderToStaticMarkup(<PinnedArtifacts initial={[mine]} />)).not.toContain(
+  it('draws nothing when nothing is pinned, and no reorder label', () => {
+    expect(renderToStaticMarkup(<PinnedArtifacts initial={[mine, theirs]} />)).not.toContain(
       'Press and hold'
     );
     expect(renderToStaticMarkup(<PinnedArtifacts initial={[]} />)).toBe('');

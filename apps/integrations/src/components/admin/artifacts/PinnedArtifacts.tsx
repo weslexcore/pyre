@@ -100,9 +100,6 @@ export function PinnedArtifacts({ initial }: { initial: PinnedArtifact[] }) {
         >
           Pinned artifacts
         </h2>
-        {items.length > 1 && (
-          <p className="font-mono text-[10px] text-white/40">Press and hold to reorder</p>
-        )}
       </div>
       <DndContext
         sensors={sensors}
