@@ -76,6 +76,8 @@ export interface EveSessionView {
   role: EveRole;
   state: EveState;
   scope: Record<string, unknown> | null;
+  /** The knowledge scope the latest message carried, as pyre-agents answers it. */
+  lastScope: Record<string, unknown> | null;
   routineRunId: string | null;
   /** The task-comment mention the session was opened for (x-pyre-card-mention). */
   cardMentionId: string | null;
@@ -411,6 +413,14 @@ async function runKnowledgeTurn(
   // sleep: under load it can finish the run before its conversation exists.
 }
 
+function parseScope(raw: string | undefined | null): Record<string, unknown> | null {
+  try {
+    return JSON.parse(raw ?? 'null') as Record<string, unknown> | null;
+  } catch {
+    return null;
+  }
+}
+
 function sessionIdOf(path: string): string {
   return decodeURIComponent(path.slice(SESSION_BASE.length + 1).split('/')[0] ?? '');
 }
@@ -419,12 +429,7 @@ async function openSession(request: MockRequest): Promise<MockResponse> {
   if (!authorized(request)) return unauthorized;
   const message = String((request.body as { message?: unknown })?.message ?? '');
   const role = (header(request, 'x-pyre-agent') ?? 'scheduler') as EveRole;
-  let scope: Record<string, unknown> | null = null;
-  try {
-    scope = JSON.parse(header(request, 'x-pyre-knowledge-scope') ?? 'null');
-  } catch {
-    scope = null;
-  }
+  const scope = parseScope(header(request, 'x-pyre-knowledge-scope'));
   const id = `e2e-eve-${role}-${Date.now().toString(36)}-${++sequence}`;
   const script = role === 'knowledge' ? scripts.find((s) => message.includes(s.match)) : undefined;
   const session: Session = {
@@ -432,6 +437,7 @@ async function openSession(request: MockRequest): Promise<MockResponse> {
     role,
     state: 'waiting',
     scope,
+    lastScope: scope,
     routineRunId: header(request, 'x-pyre-routine-run') ?? null,
     cardMentionId: header(request, 'x-pyre-card-mention') ?? null,
     intelligence: header(request, 'x-pyre-intelligence') ?? null,
@@ -494,6 +500,7 @@ async function followUp(request: MockRequest): Promise<MockResponse> {
   // As pyre-agents reads it: the mention is the message's, not the session's.
   session.cardMentionId = header(request, 'x-pyre-card-mention') ?? null;
   session.intelligence = header(request, 'x-pyre-intelligence') ?? null;
+  session.lastScope = parseScope(header(request, 'x-pyre-knowledge-scope')) ?? session.lastScope;
   if (session.role === 'knowledge') {
     await startKnowledgeTurn(session, message);
   } else {
@@ -587,6 +594,7 @@ function view(session: Session): EveSessionView {
     role,
     state,
     scope,
+    lastScope,
     routineRunId,
     cardMentionId,
     intelligence,
@@ -602,6 +610,7 @@ function view(session: Session): EveSessionView {
     role,
     state,
     scope,
+    lastScope,
     routineRunId,
     cardMentionId,
     intelligence,

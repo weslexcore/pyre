@@ -156,10 +156,10 @@ test.describe('voice chat with Pyre Agent', () => {
     // One press. Everything after it happens without another.
     await mic.click();
     await expect(bar).toBeVisible();
-    // The panel takes the text box's place: files, the microphone, spoken replies, the way out.
+    // The panel takes the text box's place: chat options (files), the microphone, spoken replies, the way out.
     await expect(dock.getByLabel('Your question')).toBeHidden();
     await expect(dock.getByRole('button', { name: 'Send', exact: true })).toHaveCount(0);
-    for (const name of ['Attach files', 'Mute microphone', 'Spoken replies', 'End voice chat']) {
+    for (const name of ['Chat options', 'Mute microphone', 'Spoken replies', 'End voice chat']) {
       await expect(bar.getByRole('button', { name })).toBeVisible();
     }
 

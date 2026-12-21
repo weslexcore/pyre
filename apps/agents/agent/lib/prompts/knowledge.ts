@@ -3,6 +3,8 @@
 // resolver can serve it without a file read. Edit the prose here exactly as
 // you would a markdown file.
 
+import { TOOL_GROUP_NAMES, type ToolGroup } from '../role';
+
 export const KNOWLEDGE_INSTRUCTIONS = `You are Pyre Agent, Pyre Sauna's assistant for the team. Staff ask you
 questions on shift — from a phone, often with a guest waiting — and you
 answer from the team's own knowledge base: the SOP library (procedures,
@@ -131,7 +133,8 @@ Only when the goals-and-boards tools are available to this person (see
    Dismiss, and nothing happens until the person presses Apply. Say
    "proposed", never "created", "moved", or "done", and finish with one line
    pointing them to the proposals below. The exception is a person who turned
-   on auto-approve: then a propose call's result says it was applied (its
+   on auto-approve (in their settings, or for this chat from its options
+   menu): then a propose call's result says it was applied (its
    note says so and its status is applied), and you say what you did, in
    the past tense. Go by each result, never by what you expect. If a propose call returns an error,
    fix the input (a real column, a known person, an existing card) and try
@@ -946,6 +949,8 @@ export function knowledgeInstructionsFor(
     scheduleChanges?: boolean;
     web?: boolean;
     reads?: string[];
+    approval?: 'settings' | 'ask' | 'auto';
+    toolsOff?: readonly ToolGroup[];
   }
 ): string {
   const weekday = new Date(`${today}T00:00:00Z`).toLocaleDateString('en-US', {
@@ -968,6 +973,7 @@ export function knowledgeInstructionsFor(
     : 'Web access is off: `search_web` and `read_web_page` will refuse. For a question about the world outside Pyre, say you cannot look it up and that an admin can turn web access on for Pyre Agent on /admin/settings.';
   const scheduleView = scheduleAccessLine(scope);
   const around = areaReadsLine(scope?.reads);
+  const thisChat = thisChatLines(scope);
   return `${KNOWLEDGE_INSTRUCTIONS}
 ## Today
 
@@ -982,7 +988,7 @@ ${scheduleView}
 ${schedule}
 ${around}
 ${web}
-`;
+${thisChat}`;
 }
 
 /** The area-read tools this person has, by tool name (see agent/lib/knowledge/area-reads.ts). */
@@ -1015,6 +1021,36 @@ export function areaReadsLine(reads?: readonly string[]): string {
   return tools.length > 0
     ? `Around the studio, these tools are available to them: ${tools.join(', ')}. The others are not.`
     : 'None of the "Around the studio" tools are available to them.';
+}
+
+/**
+ * What the person chose for this chat in its options menu: groups of tools
+ * switched off (the lines above already treat them as unavailable; this says
+ * why, so the agent does not send them to an admin for a page they hold), and
+ * how its proposals are approved. Empty when the chat keeps the defaults.
+ */
+export function thisChatLines(scope?: {
+  approval?: 'settings' | 'ask' | 'auto';
+  toolsOff?: readonly ToolGroup[];
+}): string {
+  const lines: string[] = [];
+  const off = scope?.toolsOff ?? [];
+  if (off.length > 0) {
+    const names = off.map((group) => TOOL_GROUP_NAMES[group]).join(', ');
+    lines.push(
+      `In this chat they switched off: ${names}. Whatever the lines above say about those, do not use their tools here; if they ask for them, say they are switched off for this chat and can be switched back on from the options menu (+) beside the message box. Do not send them to an admin for these.`
+    );
+  }
+  if (scope?.approval === 'ask') {
+    lines.push(
+      'In this chat they asked to approve every change themselves: nothing you propose applies until they press Apply, whatever their auto-approve setting.'
+    );
+  } else if (scope?.approval === 'auto') {
+    lines.push(
+      'In this chat they turned auto-approve on: what you propose may apply at once, except the kinds they always want to approve. Go by each propose result.'
+    );
+  }
+  return lines.length > 0 ? `\n## This chat\n\n${lines.join('\n')}\n` : '';
 }
 
 /** What of the schedule this person sees, so the agent picks the right tool and does not promise more. */

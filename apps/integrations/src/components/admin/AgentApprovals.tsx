@@ -91,7 +91,8 @@ export function AgentApprovals() {
         Pyre Agent proposes changes and waits for you to press Apply. With auto-approve on, it
         applies them as soon as it proposes them, as you, with the same rules and notifications as
         pressing Apply. That includes scheduled requests and cards assigned to it. Changes made from
-        an artifact follow the same choice: the ones that always ask are confirmed first.
+        an artifact follow the same choice: the ones that always ask are confirmed first. One chat
+        can set its own from the + menu beside the message box: ask first, or auto-approve.
       </p>
       {error && (
         <div className="mt-3">

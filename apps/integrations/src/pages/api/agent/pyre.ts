@@ -20,8 +20,11 @@
 //                      scroll to and mark → { open: { url, title } } | 4xx { error }
 //                      (checked here, opened by the chat the person is in; lib/pyre-agent/pages)
 //     op 'propose'   → { kind, ...the change, rationale } → { proposal } | 422 { error }
+//                      (the body may carry approval: 'settings' | 'ask' | 'auto',
+//                      the chat's own approval mode; lib/pyre-agent/chat-capabilities)
 //                      When the person has auto-approve on for that kind
-//                      (lib/pyre-agent/preferences) it is applied at once, as
+//                      (lib/pyre-agent/preferences), or the chat turned it on,
+//                      and the chat did not say ask first, it is applied at once, as
 //                      them, through the routes Apply replays (lib/auth/act-as):
 //                      → { proposal (status applied, or pending with the
 //                      route's error), autoApprove: true }
@@ -123,6 +126,7 @@ import {
   updateArtifact,
 } from '@/lib/pyre-agent/artifacts';
 import { describeCadence } from '@/lib/pyre-agent/cadence';
+import { appliesWithoutAskingIn, parseApprovalMode } from '@/lib/pyre-agent/chat-capabilities';
 import { parseEmailInput, resolveRecipients, sendAgentEmail } from '@/lib/pyre-agent/email';
 import { pagesForAgent, resolvePage } from '@/lib/pyre-agent/pages';
 import { loadPreferences } from '@/lib/pyre-agent/preferences';
@@ -142,7 +146,6 @@ import {
 import {
   ACTION_KINDS,
   type ActionKind,
-  appliesWithoutAsking,
   INVENTORY_ACTION_KINDS,
   PYRE_AGENT_HREF,
   SCHEDULE_ACTION_KINDS,
@@ -374,8 +377,11 @@ export const POST: APIRoute = async (context) => {
         // Auto-approve (lib/pyre-agent/preferences): applied now, as the
         // person, through the routes Apply would replay; a refusal leaves it
         // pending with the route's reason, as a failed Apply does.
+        // The chat may say otherwise for itself (lib/pyre-agent/chat-capabilities):
+        // ask first, or auto-approve, still holding back what always asks.
         const prefs = await loadPreferences(db, email);
-        if (appliesWithoutAsking(prefs, kind as ActionKind)) {
+        const mode = parseApprovalMode(body.approval);
+        if (appliesWithoutAskingIn(prefs, mode, kind as ActionKind)) {
           const user = await sessionUserFor(email);
           if (user) {
             const applied = await actAs(user, () =>

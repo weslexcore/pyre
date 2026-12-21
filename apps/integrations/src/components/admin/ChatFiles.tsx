@@ -1,14 +1,14 @@
-// Files attached to a Pyre Agent message, in the composer: the picker, the
-// chips for what is waiting to go, and the reading that turns a picked file
-// into what the Ask route takes (lib/knowledge/files). Photos are shrunk
+// Files attached to a Pyre Agent message, in the composer (picked from its
+// options menu, ./ChatCapabilities): the chips for what is waiting to go, and
+// the reading that turns a picked file into what the Ask route takes
+// (lib/knowledge/files). Photos are shrunk
 // first, like every other upload here; images and PDFs become data URLs and
 // text files their text. Nothing is uploaded until the message is sent.
 
-import { type ChangeEvent, useCallback, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import {
   type ChatFile,
   cleanFileName,
-  FILE_ACCEPT,
   isBinaryFileType,
   isImageName,
   isTextFile,
@@ -130,46 +130,6 @@ export function useChatFiles() {
   }, []);
 
   return { files, error, reading, add, remove, take, clear };
-}
-
-/** The paperclip beside the composer; picking files hands them to `onPick`. */
-export function AttachButton({
-  disabled,
-  onPick,
-}: {
-  disabled?: boolean;
-  onPick: (files: File[]) => void;
-}) {
-  const inputRef = useRef<HTMLInputElement>(null);
-  const onChange = (event: ChangeEvent<HTMLInputElement>) => {
-    onPick(Array.from(event.target.files ?? []));
-    // The same file can be picked again after it was removed.
-    event.target.value = '';
-  };
-  return (
-    <>
-      <input
-        ref={inputRef}
-        type="file"
-        multiple
-        accept={FILE_ACCEPT}
-        className="hidden"
-        tabIndex={-1}
-        aria-hidden="true"
-        onChange={onChange}
-      />
-      <button
-        type="button"
-        aria-label="Attach files"
-        title="Attach files"
-        className="shrink-0 rounded-lg p-1.5 text-white/50 transition-colors hover:text-white disabled:opacity-40"
-        disabled={disabled}
-        onClick={() => inputRef.current?.click()}
-      >
-        <PaperclipIcon />
-      </button>
-    </>
-  );
 }
 
 /** The files waiting above the composer, each removable. */

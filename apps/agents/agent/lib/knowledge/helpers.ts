@@ -26,7 +26,7 @@ import { getShiftNotes, getWaterLog, readIncident } from './logs';
 import { getShifts } from './schedule';
 import { KNOWLEDGE_SOURCES, searchKnowledge } from './search';
 import { readSop, sopTableOfContents } from './sops';
-import { type FetchedPage, type KnownUrls, queryProblem, readWebPage, searchWeb, WEB_OFF_ERROR } from './web';
+import { type FetchedPage, type KnownUrls, queryProblem, readWebPage, searchWeb, webOffError } from './web';
 import { readPublicPdf } from './web-pdf';
 
 export const MAX_HELPERS = 5;
@@ -305,7 +305,7 @@ export async function delegate(
       const intelligence = helperLevel(task.intelligence, ctx.ceiling);
       const about = { title: task.title, intelligence };
       if (task.where === 'web') {
-        if (!ctx.scope.web) return { ...about, error: WEB_OFF_ERROR };
+        if (!ctx.scope.web) return { ...about, error: webOffError(ctx.scope) };
         // The task is what a web helper writes its searches from.
         const problem = queryProblem(task.task);
         if (problem) return { ...about, error: problem };

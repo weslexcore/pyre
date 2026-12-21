@@ -127,7 +127,8 @@ import { ArtifactBeside } from './artifacts/ArtifactBeside';
 import { AgentArtifacts } from './artifacts/ArtifactCard';
 import { claimArtifactSplit } from './artifacts/artifactEvents';
 import { useArtifactChanges } from './artifacts/useArtifact';
-import { AttachButton, PendingFiles, SentFiles, type ShownFile, useChatFiles } from './ChatFiles';
+import { ChatOptionsMenu, useChatCapabilities } from './ChatCapabilities';
+import { PendingFiles, SentFiles, type ShownFile, useChatFiles } from './ChatFiles';
 import {
   CheckIcon,
   CloseIcon,
@@ -1277,6 +1278,14 @@ export function SopAsk({
   const [intelligence, setIntelligence] = useIntelligence();
   const intelligenceRef = useRef(intelligence);
   intelligenceRef.current = intelligence;
+  // What this conversation may do (./ChatCapabilities): approvals and tools.
+  const {
+    caps: chatCaps,
+    setCaps: setChatCaps,
+    adopt: adoptChatCaps,
+  } = useChatCapabilities(activeSessionId);
+  const chatCapsRef = useRef(chatCaps);
+  chatCapsRef.current = chatCaps;
 
   const ask = useCallback(
     async (raw: string, heard?: HeardAudio): Promise<TurnOutcome | null> => {
@@ -1353,6 +1362,7 @@ export function SopAsk({
             // The answer will be said aloud: it is asked for short and spoken.
             ...(speaksRepliesRef.current ? { voice: true } : {}),
             intelligence: intelligenceRef.current,
+            capabilities: chatCapsRef.current,
             ...(prior
               ? {
                   session: {
@@ -1384,6 +1394,8 @@ export function SopAsk({
         // conversation: same sidebar row, same proposals, same routine.
         const conversationId = body.conversationId ?? body.sessionId;
         const sameConversation = conversationRef.current === conversationId;
+        // A new chat's options go with the conversation its question made.
+        if (!sameConversation) adoptChatCaps(conversationId);
         conversationRef.current = conversationId;
         setActiveSessionId(conversationId);
         if (!sameConversation) {
@@ -1440,6 +1452,7 @@ export function SopAsk({
       storeQueued,
       takeFiles,
       noteTyping,
+      adoptChatCaps,
     ]
   );
 
@@ -1551,6 +1564,7 @@ export function SopAsk({
             question: message.text,
             session: { id: turn.session.id, token: turn.session.token },
             turnPolicy: 'steer',
+            capabilities: chatCapsRef.current,
           }),
         });
         if (res.status === 409) {
@@ -3052,9 +3066,11 @@ export function SopAsk({
               notice={voice.notice}
               attach={
                 <>
-                  <AttachButton
-                    disabled={openingSessionId !== null || readingFiles}
-                    onPick={(picked) => void addFiles(picked)}
+                  <ChatOptionsMenu
+                    caps={chatCaps}
+                    onChange={setChatCaps}
+                    filesDisabled={openingSessionId !== null || readingFiles}
+                    onPickFiles={(picked) => void addFiles(picked)}
                   />
                   <IntelligencePicker intelligence={intelligence} onChange={setIntelligence} />
                 </>
@@ -3099,9 +3115,12 @@ export function SopAsk({
                       }}
                     />
                   )}
-                  <AttachButton
-                    disabled={openingSessionId !== null || readingFiles}
-                    onPick={(picked) => void addFiles(picked)}
+                  <ChatOptionsMenu
+                    caps={chatCaps}
+                    onChange={setChatCaps}
+                    disabled={openingSessionId !== null}
+                    filesDisabled={readingFiles}
+                    onPickFiles={(picked) => void addFiles(picked)}
                   />
                   <textarea
                     id={docked ? 'ask-question-dock' : 'ask-question'}

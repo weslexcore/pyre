@@ -111,7 +111,7 @@ import {
   type FetchedPage,
   readWebPage,
   searchWeb,
-  WEB_OFF_ERROR,
+  webOffError,
 } from '../lib/knowledge/web';
 import { readPublicPdf } from '../lib/knowledge/web-pdf';
 import { askedUrls, sessionKnownUrls } from '../lib/knowledge/web-state';
@@ -1341,7 +1341,7 @@ export default defineDynamic({
               .describe('Only pages published in the last this many days.'),
           }),
           execute(input, ctx) {
-            if (!scopeOf(ctx).web) return { error: WEB_OFF_ERROR };
+            if (!scopeOf(ctx).web) return { error: webOffError(scopeOf(ctx)) };
             return searchWeb(
               input,
               sessionKnownUrls(ctx.session?.id ?? null),
@@ -1364,7 +1364,7 @@ export default defineDynamic({
               .describe('PDFs only: the page to start from (the nextPage of the previous part).'),
           }),
           execute(input, ctx) {
-            if (!scopeOf(ctx).web) return { error: WEB_OFF_ERROR };
+            if (!scopeOf(ctx).web) return { error: webOffError(scopeOf(ctx)) };
             const sessionId = ctx.session?.id ?? null;
             return readWebPage(input, {
               known: sessionKnownUrls(sessionId),
