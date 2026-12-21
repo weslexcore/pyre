@@ -24,7 +24,7 @@ import {
   StopIcon,
   WorkingSpinner,
 } from './ChatIcons';
-import type { VoiceStatus } from './useVoiceChat';
+import { PUSH_HOLD_MS, type VoiceStatus } from './useVoiceChat';
 
 /** A spoken question's recording, as the chat keeps it for this visit. */
 export interface HeardAudio {
@@ -298,8 +298,10 @@ export function useLinger(on: boolean, ms = MODE_SWITCH_MS): boolean {
 /**
  * Voice chat, in the composer's place while it is on: the text box folds
  * away and this opens where it was (and the other way round on leaving).
- * The microphone is the large button in the middle, pressed to mute and
- * unmute; adding files and the choice of model sit bottom left;
+ * The microphone is the large button in the middle: a tap mutes and
+ * unmutes, and held down (or Space held on it) it is push to talk — what is
+ * said until it is let go is one turn, whatever the pauses, sent on letting
+ * go, muted or not. Adding files and the choice of model sit bottom left;
  * bottom right, whether answers are said aloud, and the way out. Above the
  * microphone: what it hears, as a drawing and then as words while they are
  * said, or what the assistant is doing while it works.
@@ -311,9 +313,11 @@ export function VoicePanel({
   notice,
   spoken,
   muted,
+  pushing = false,
   attach,
   onSpokenChange,
   onMutedChange,
+  onPushToTalk,
   onStopSpeaking,
   onStopAnswer,
   onExit,
@@ -327,10 +331,14 @@ export function VoicePanel({
   notice: string;
   spoken: boolean;
   muted: boolean;
+  /** The microphone is held down: push to talk. */
+  pushing?: boolean;
   /** The composer's own buttons: adding files, and the choice of model. */
   attach: ReactNode;
   onSpokenChange: (spoken: boolean) => void;
   onMutedChange: (muted: boolean) => void;
+  /** Push to talk: down, then up (sent) or up with `cancel` (a tap, dropped). */
+  onPushToTalk?: (down: boolean, cancel?: boolean) => void;
   onStopSpeaking: () => void;
   /** Stop the answer being written, when it can be stopped. */
   onStopAnswer?: (() => void) | null;
@@ -343,6 +351,35 @@ export function VoicePanel({
   if (status !== 'off') last.current = status;
   const shown = last.current;
   const microphone = useRef<HTMLButtonElement | null>(null);
+  /** When the microphone went down, while it is down; and that the click after a hold is not a tap. */
+  const pressedAt = useRef<number | null>(null);
+  const skipClick = useRef(false);
+  const pressDown = () => {
+    if (pressedAt.current !== null || !onPushToTalk) return;
+    pressedAt.current = Date.now();
+    skipClick.current = false;
+    onPushToTalk(true);
+  };
+  /** Let go: a hold is sent (or dropped, `lost`), and the click that follows ignored; a tap is left to the click. */
+  const pressUp = (lost = false) => {
+    if (pressedAt.current === null || !onPushToTalk) return;
+    const held = Date.now() - pressedAt.current >= PUSH_HOLD_MS;
+    pressedAt.current = null;
+    onPushToTalk(false, !held || lost);
+    if (!held) return;
+    // The click that ends a hold is not a tap; one that never comes is not waited for.
+    skipClick.current = true;
+    window.setTimeout(() => {
+      skipClick.current = false;
+    }, 500);
+  };
+  useEffect(() => {
+    // Folding away with the button held: let go for them.
+    if (!on && pressedAt.current !== null) {
+      pressedAt.current = null;
+      onPushToTalk?.(false, true);
+    }
+  }, [on, onPushToTalk]);
   useEffect(() => {
     // The button that was pressed to get here has folded away with the text box.
     if (on) microphone.current?.focus({ preventScroll: true });
@@ -440,7 +477,7 @@ export function VoicePanel({
             )}
           </div>
           <span className="relative flex">
-            {hearing && (
+            {(hearing || pushing) && (
               <span
                 aria-hidden="true"
                 className="absolute inset-0 rounded-full bg-sky-400/40 motion-safe:animate-ping"
@@ -451,19 +488,56 @@ export function VoicePanel({
               type="button"
               aria-label="Mute microphone"
               aria-pressed={muted}
-              title={muted ? 'Microphone muted. Press to unmute.' : 'Mute the microphone'}
-              className={`relative flex h-16 w-16 items-center justify-center rounded-full border-2 transition-[transform,background-color,border-color,color] duration-300 ease-out hover:scale-105 active:scale-95 motion-reduce:transition-none ${
+              aria-description={onPushToTalk ? 'Hold to talk' : undefined}
+              data-pushing={pushing || undefined}
+              title={
+                pushing
+                  ? 'Talking. Let go to send.'
+                  : muted
+                    ? 'Microphone muted. Press to unmute, or hold to talk.'
+                    : 'Mute the microphone, or hold to talk.'
+              }
+              className={`relative flex h-16 w-16 touch-none select-none items-center justify-center rounded-full border-2 transition-[transform,background-color,border-color,color] duration-300 ease-out [-webkit-touch-callout:none] hover:scale-105 active:scale-95 motion-reduce:transition-none ${
                 on ? 'scale-100 starting:scale-50' : 'scale-50'
               } ${
-                muted
-                  ? 'border-[var(--pyre-red)]/60 bg-[var(--pyre-red)]/15 text-[var(--pyre-red)]'
-                  : hearing
-                    ? 'border-sky-300 bg-sky-400 text-[var(--pyre-black)]'
-                    : 'border-sky-400/60 bg-sky-400/20 text-sky-200 hover:border-sky-300'
+                pushing
+                  ? 'scale-110 border-sky-300 bg-sky-400 text-[var(--pyre-black)]'
+                  : muted
+                    ? 'border-[var(--pyre-red)]/60 bg-[var(--pyre-red)]/15 text-[var(--pyre-red)]'
+                    : hearing
+                      ? 'border-sky-300 bg-sky-400 text-[var(--pyre-black)]'
+                      : 'border-sky-400/60 bg-sky-400/20 text-sky-200 hover:border-sky-300'
               }`}
-              onClick={() => onMutedChange(!muted)}
+              onPointerDown={(event) => {
+                if (event.button !== 0) return;
+                // Let go anywhere, it is still this button's.
+                event.currentTarget.setPointerCapture?.(event.pointerId);
+                pressDown();
+              }}
+              onPointerUp={() => pressUp()}
+              onPointerCancel={() => pressUp(true)}
+              onContextMenu={(event) => event.preventDefault()}
+              onKeyDown={(event) => {
+                if (event.key !== ' ' || event.repeat) return;
+                pressDown();
+              }}
+              onKeyUp={(event) => {
+                if (event.key === ' ') pressUp();
+              }}
+              onBlur={() => pressUp()}
+              onClick={() => {
+                if (skipClick.current) {
+                  skipClick.current = false;
+                  return;
+                }
+                onMutedChange(!muted);
+              }}
             >
-              {muted ? <MicOffIcon className="h-7 w-7" /> : <MicIcon className="h-7 w-7" />}
+              {muted && !pushing ? (
+                <MicOffIcon className="h-7 w-7" />
+              ) : (
+                <MicIcon className="h-7 w-7" />
+              )}
             </button>
           </span>
           <div className="absolute bottom-2 left-2 flex items-center">{attach}</div>

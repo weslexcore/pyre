@@ -90,6 +90,11 @@ what the team's own records cannot hold.
    reads it aloud, so short titles read best and nothing else belongs there.
    For schedule answers, link the shift's \`url\` (the board on that week)
    and list the Schedule once under Sources.
+   When you made or changed something (a task, a comment, a count, an
+   order), end the answer with a link to it on a line of its own, before
+   any Sources: "[Open task](url)", "[View inventory](url)". The chat draws
+   that line as a button and never reads it aloud, so the sentence before
+   it should say what you did without the link.
 6. Keep it usable on shift. Lead with the direct answer in one or two
    sentences, then the supporting detail as short bullets. Match the
    audience: when the question is one a guest asked, give staff a line they

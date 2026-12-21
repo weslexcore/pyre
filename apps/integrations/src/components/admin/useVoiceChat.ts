@@ -42,13 +42,21 @@
 // (people talking nearby while it answers) the microphone can be muted:
 // nothing is heard, or sent, until it is unmuted.
 //
+// Or the person can take the floor by hand (`pushToTalk`): held down, the
+// microphone is open whether muted or not, everything said is one turn
+// however long they pause, and letting go sends it. Nothing listens for
+// the end of a turn meanwhile, so they are never cut off, and whatever the
+// assistant was saying stops as they press, so they are never talked over.
+// Let go, the microphone goes back to how it was, muted or listening.
+//
 // Voice chat goes on with the tab out of sight: on a phone the person can
 // switch to another app and keep talking, and hear the answer, as on a call.
 // The browser's audio session is set to play and record (navigator.
 // audioSession, where there is one: Safari), which is what keeps a phone
-// from silencing the page in the background. Only a voice chat left idle out
-// of sight for long ends by itself. A page the agent opens for them does not
-// end it either (SopAsk, PyreAgentDock).
+// from silencing the page in the background. A button held as the page goes
+// out of sight is let go for them. Only a voice chat left idle out of sight
+// for long ends by itself. A page the agent opens for them does not end it
+// either (SopAsk, PyreAgentDock).
 //
 // Audio is read as raw samples through an AudioWorklet rather than recorded
 // with MediaRecorder: the detector needs the levels anyway, and keeping the
@@ -89,6 +97,12 @@ const IDLE_AWAY_MS = 30_000;
 const IDLE_CHECK_MS = 5_000;
 /** "Didn't catch that" stays up this long, unless the person talks again first. */
 const NOTICE_MS = 6_000;
+/**
+ * A press of the microphone this long is push to talk; shorter, it is a tap
+ * (mute and unmute). The turn is collected from the moment it goes down, but
+ * the assistant is only stopped, and the turn only shown, once it is a hold.
+ */
+export const PUSH_HOLD_MS = 250;
 /** A transcript with none of these has no words in it. */
 const WORDS = /[\p{L}\p{N}]/u;
 
@@ -288,6 +302,13 @@ function keepAwake(rig: Rig, current: () => boolean): void {
     .catch(() => undefined);
 }
 
+/** The held-down turn, as the open microphone handles it. */
+interface PushControls {
+  press(): void;
+  /** `send`: the turn is sent; otherwise it is dropped. */
+  release(send: boolean): void;
+}
+
 interface Options {
   /** The assistant is answering: nothing is listened for until it has. */
   hold: boolean;
@@ -326,6 +347,14 @@ export interface VoiceChat {
   muted: boolean;
   setMuted: (muted: boolean) => void;
   /**
+   * Push to talk. `true` opens the microphone (muted or not) and starts a
+   * turn that only ends when this is called with `false`, which sends it;
+   * `cancel` drops it instead. Whatever was being said stops on press.
+   */
+  pushToTalk: (down: boolean, cancel?: boolean) => void;
+  /** The microphone is held open by pushToTalk. */
+  pushing: boolean;
+  /**
    * A few words said while the assistant works ("Searching the web"). Dropped
    * when something is already being said, when the last was a moment ago, or
    * when the wait is over by the time the audio is ready.
@@ -346,6 +375,12 @@ export function useVoiceChat({ hold, cue, speed, voice, onHeard, onError }: Opti
   const mutedRef = useRef(false);
   /** When something was last heard or said, for ending a voice chat left on out of sight. */
   const activeAt = useRef(0);
+  const [pushing, setPushing] = useState(false);
+  const pushingRef = useRef(false);
+  /** Set by the open microphone: how a press reaches the turn it is collecting. */
+  const push = useRef<PushControls | null>(null);
+  /** Goes up with each turn sent, so only the latest one's end says writing down is over. */
+  const sends = useRef(0);
   const [heard, setHeard] = useState('');
   /** The request for the words so far, while one is out, and when the last went. */
   const draft = useRef<AbortController | null>(null);
@@ -452,6 +487,9 @@ export function useVoiceChat({ hold, cue, speed, voice, onHeard, onError }: Opti
       setAudioSession('auto');
     }
     phrases.current.clear();
+    push.current = null;
+    pushingRef.current = false;
+    setPushing(false);
     mutedRef.current = false;
     setMutedState(false);
     transcribingRef.current = false;
@@ -473,6 +511,7 @@ export function useVoiceChat({ hold, cue, speed, voice, onHeard, onError }: Opti
       interrupted: boolean,
       early: EarlyWords | null
     ) => {
+      const mine = ++sends.current;
       transcribingRef.current = true;
       setTranscribing(true);
       // The words so far stay up until the finished ones take their place in the chat.
@@ -511,10 +550,11 @@ export function useVoiceChat({ hold, cue, speed, voice, onHeard, onError }: Opti
           );
         }
       } finally {
-        if (run.current === started) {
+        if (run.current === started && sends.current === mine) {
           transcribingRef.current = false;
           setTranscribing(false);
-          setHeard('');
+          // A turn being held down shows its own words.
+          if (!pushingRef.current) setHeard('');
         }
       }
     },
@@ -625,6 +665,24 @@ export function useVoiceChat({ hold, cue, speed, voice, onHeard, onError }: Opti
       node.port.onmessage = (event: MessageEvent<Float32Array>) => {
         if (run.current !== started) return;
         const frame = event.data;
+        if (pushingRef.current) {
+          // Held down: all of it is the turn, pauses included, until let go.
+          turn.push(frame);
+          if (turn.length * frameMs >= MAX_UTTERANCE_MS) {
+            // As long as one turn can be: sent, and the next one begins.
+            void send(turn, context.sampleRate, started, interrupting, null);
+            turn = [];
+            interrupting = false;
+          }
+          if (
+            !draft.current &&
+            Date.now() - draftedAt.current >=
+              Math.max(DRAFT_EVERY_MS, turn.length * frameMs * DRAFT_SHARE)
+          ) {
+            void draftWords([...turn], context.sampleRate);
+          }
+          return;
+        }
         const level = frameLevel(frame);
         const ignored =
           mutedRef.current || transcribingRef.current || Date.now() < quietUntil.current;
@@ -700,6 +758,54 @@ export function useVoiceChat({ hold, cue, speed, voice, onHeard, onError }: Opti
         }
       };
 
+      /** Until the press is a hold, it may yet be a tap. */
+      let holding: number | undefined;
+      /** The press became a hold: the assistant was stopped and the turn shown. */
+      let held = false;
+      push.current = {
+        press() {
+          if (pushingRef.current) return;
+          // Over the assistant, the turn is an interruption, as when talked over.
+          if (holdRef.current || speakingRef.current || aside.current !== null) interrupting = true;
+          quietUntil.current = 0;
+          dropEarly();
+          endDraft();
+          // A turn already being said carries on; otherwise the moment before the press starts it.
+          if (!detector.talking) turn = preroll;
+          preroll = [];
+          detector.reset();
+          interrupt.reset();
+          pushingRef.current = true;
+          draftedAt.current = Date.now();
+          held = false;
+          holding = window.setTimeout(() => {
+            if (run.current !== started || !pushingRef.current) return;
+            held = true;
+            stopSpeaking();
+            setPushing(true);
+            setNotice('');
+            setHearing(true);
+          }, PUSH_HOLD_MS);
+        },
+        release(keep) {
+          if (!pushingRef.current) return;
+          window.clearTimeout(holding);
+          pushingRef.current = false;
+          setPushing(false);
+          const said = turn;
+          turn = [];
+          if (keep && held && said.length > 0) {
+            void send(said, context.sampleRate, started, interrupting, null);
+          } else {
+            endDraft();
+            setHeard('');
+          }
+          interrupting = false;
+          detector.reset();
+          setHearing(false);
+        },
+      };
+
       keepAwake(current, () => run.current === started);
       setPhase('on');
     } catch (error) {
@@ -714,7 +820,21 @@ export function useVoiceChat({ hold, cue, speed, voice, onHeard, onError }: Opti
     setMutedState(next);
     // Closed at the source too, so the browser's own indicator agrees.
     for (const track of rig.current?.stream?.getAudioTracks() ?? []) {
-      track.enabled = !next;
+      track.enabled = !next || pushingRef.current;
+    }
+  }, []);
+
+  const pushToTalk = useCallback((down: boolean, cancel = false) => {
+    const controls = push.current;
+    if (!controls) return;
+    if (down) {
+      controls.press();
+      for (const track of rig.current?.stream?.getAudioTracks() ?? []) track.enabled = true;
+      return;
+    }
+    controls.release(!cancel);
+    for (const track of rig.current?.stream?.getAudioTracks() ?? []) {
+      track.enabled = !mutedRef.current;
     }
   }, []);
 
@@ -908,6 +1028,8 @@ export function useVoiceChat({ hold, cue, speed, voice, onHeard, onError }: Opti
       const current = rig.current;
       if (!current) return;
       if (document.visibilityState === 'hidden') {
+        // Out of sight with the button held: let go for them, and what they said goes.
+        push.current?.release(true);
         activeAt.current = Date.now();
         idle = window.setInterval(() => {
           const busy = holdRef.current || speakingRef.current || transcribingRef.current;
@@ -961,6 +1083,8 @@ export function useVoiceChat({ hold, cue, speed, voice, onHeard, onError }: Opti
     stopSpeaking,
     muted,
     setMuted,
+    pushToTalk,
+    pushing,
     say,
     heard,
     notice,
