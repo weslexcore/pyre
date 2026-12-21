@@ -20,9 +20,11 @@ import { generateText, isStepCount, type ToolSet, tool } from 'ai';
 import { z } from 'zod';
 import { KNOWLEDGE_MODELS } from '../models';
 import { INTELLIGENCES, type Intelligence, type KnowledgeScope } from '../role';
+import { canRead } from './area-reads';
 import { findCards, getGoalsAndBoards, readBoard } from './boards';
 import { getInventory } from './inventory';
 import { getShiftNotes, getWaterLog, readIncident } from './logs';
+import { momenceInputSchema, momenceToolDescription, queryMomence } from './momence';
 import { getShifts } from './schedule';
 import { KNOWLEDGE_SOURCES, searchKnowledge } from './search';
 import { readSop, sopTableOfContents } from './sops';
@@ -241,6 +243,17 @@ export function recordTools(scope: KnowledgeScope, signal: AbortSignal): ToolSet
       }),
       execute: (input) => getInventory(scope, input, signal),
     }),
+    // Admins only: a helper reads Momence the way the agent does, so a sweep
+    // of many sessions' bookings can be split between helpers.
+    ...(canRead(scope, 'momence')
+      ? {
+          query_momence: tool({
+            description: momenceToolDescription(),
+            inputSchema: momenceInputSchema,
+            execute: (input) => queryMomence(scope, input, signal),
+          }),
+        }
+      : {}),
   };
 }
 

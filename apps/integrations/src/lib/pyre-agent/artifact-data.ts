@@ -24,9 +24,12 @@ import { type AgentReader, isReadError } from './reads/types';
 
 /**
  * Reads an artifact cannot use: photos come back as addresses the frame is
- * not allowed to load, and finished markdown it has no use for.
+ * not allowed to load, and finished markdown it has no use for. momence is a
+ * live Momence call per read with the owner's admin reach, which a shared
+ * page would make on every view; a page reads business_overview or the
+ * guest reads instead.
  */
-const NOT_FOR_ARTIFACTS = new Set(['photos']);
+const NOT_FOR_ARTIFACTS = new Set(['photos', 'momence']);
 
 /** Every source a page may read, by name. */
 export function artifactSources(): string[] {

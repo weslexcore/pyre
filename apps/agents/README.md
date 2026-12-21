@@ -153,6 +153,23 @@ would hand the web to the scheduler and the suggester too.
   refuses the rest before the network; the integrations app checks the live
   grant again on every call. `tests/area-reads.test.ts` here and the
   `*.test.ts` beside each read there pin the rules.
+- **Momence, directly (admins).** `query_momence`
+  (`agent/lib/knowledge/momence.ts`) answers what the shaped reads do not:
+  bookings and attendance per class, appointments, guests, memberships,
+  sales, payments and report runs. Its description carries the endpoint
+  overview and `reference: true` returns each endpoint's parameters, item
+  fields and recipes without a network call. This app still holds no
+  Momence credentials: the call is op `momence` on `POST /api/agent/pyre`
+  (`lib/pyre-agent/reads/momence.ts` in the integrations app), which is for
+  admins only, allows GET on a fixed list of `/host/*` paths (plus the
+  member search, `POST /host/members/list`), makes the call with the host
+  token, withholds contact details, addresses, birthdays and secrets, and
+  cuts long results. Nothing it can reach books, cancels, checks in, tags
+  or charges. `report` starts a total-sales report run, at most 10 a day
+  (Momence allows 100 creations a day and the nightly sync needs its
+  share). It is not an artifact source: a shared page would call Momence
+  on every view. Admins' delegate helpers get it too, for sweeps over many
+  sessions. Both apps' `momence.test.ts` pin the same endpoint list.
 - **Showing a page.** `open_page` puts a page of the dashboard on the
   person's screen, with the chat beside it ("show me next week's schedule",
   "take me to the inventory"), and `list_pages` is the directory of pages
