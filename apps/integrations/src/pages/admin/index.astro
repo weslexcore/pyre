@@ -8,8 +8,8 @@
 // on the schedule sees each of their set shifts in a row that scrolls
 // sideways, this week first and later weeks after a divider (tentative
 // shifts, past the commitment horizon and unconfirmed, are left out since
-// they may still move), and admins also see the next shift on the schedule
-// overall. Under the chips come the SOPs for the duties this
+// they may still move). Admins also see the next shift on the schedule
+// overall, as a chip beside the on-call one. Under the chips come the SOPs for the duties this
 // person holds on their own current-or-next shift, then every checklist run
 // still open on an SOP they may view, their own first, so what they are on
 // the hook to finish is the first thing they see. Anyone who can reach goals
@@ -186,12 +186,14 @@ const chipWindow = nextShift
   <div class="space-y-8">
     {showSignInNudge && <SignInNudge client:load />}
     {
-      onCallNow.length > 0 && (
+      (onCallNow.length > 0 || nextShift) && (
         <section>
-          <h2 class="mb-2 font-mono text-xs uppercase tracking-wide text-[var(--pyre-sage)]">
-            {onCallNow[0].isInSession ? 'On call now' : 'On call next'}
-          </h2>
-          <div class="flex flex-wrap gap-2">
+          {onCallNow.length > 0 && (
+            <h2 class="mb-2 font-mono text-xs uppercase tracking-wide text-[var(--pyre-sage)]">
+              {onCallNow[0].isInSession ? 'On call now' : 'On call next'}
+            </h2>
+          )}
+          <div class="flex flex-wrap items-center gap-2">
             {onCallNow.map((entry) => {
               const href = shiftHref(entry.shift);
               const Tag = href ? 'a' : 'span';
@@ -220,10 +222,39 @@ const chipWindow = nextShift
                 </Tag>
               );
             })}
+            {nextShift && (
+              <ChipTag
+                href={chipHref ?? undefined}
+                class={`inline-flex flex-wrap items-center gap-x-2 gap-y-1 rounded-full border border-[var(--chip-accent)]/60 bg-[var(--chip-accent)]/10 px-4 py-2 font-mono text-xs ${
+                  chipHref
+                    ? 'transition-colors hover:border-[var(--chip-accent)] hover:bg-[var(--chip-accent)]/20'
+                    : ''
+                }`}
+                style={`--chip-accent: ${chipAccent}`}
+              >
+                <span class="font-bold uppercase tracking-wide text-[var(--chip-accent)]">
+                  {inSession && (
+                    <span
+                      aria-hidden="true"
+                      class="mr-1.5 inline-block h-2 w-2 rounded-full bg-[var(--chip-accent)] align-middle"
+                    />
+                  )}
+                  {chipLabel}
+                </span>
+                <span class="text-[var(--pyre-creme)]">
+                  {chipWhen} · {chipWindow}
+                </span>
+                {assignedNames.length > 0 && (
+                  <span class="text-white/60">· {assignedNames.join(', ')}</span>
+                )}
+              </ChipTag>
+            )}
           </div>
-          <p class="mt-1.5 font-mono text-[10px] text-white/40">
-            Reach out to them with any questions during the shift.
-          </p>
+          {onCallNow.length > 0 && (
+            <p class="mt-1.5 font-mono text-[10px] text-white/40">
+              Reach out to them with any questions during the shift.
+            </p>
+          )}
         </section>
       )
     }
@@ -293,37 +324,6 @@ const chipWindow = nextShift
             </ul>
           </div>
         </section>
-      )
-    }
-    {
-      nextShift && (
-        <div>
-          <ChipTag
-            href={chipHref ?? undefined}
-            class={`inline-flex flex-wrap items-center gap-x-2 gap-y-1 rounded-full border border-[var(--chip-accent)]/60 bg-[var(--chip-accent)]/10 px-4 py-2 font-mono text-xs ${
-              chipHref
-                ? 'transition-colors hover:border-[var(--chip-accent)] hover:bg-[var(--chip-accent)]/20'
-                : ''
-            }`}
-            style={`--chip-accent: ${chipAccent}`}
-          >
-            <span class="font-bold uppercase tracking-wide text-[var(--chip-accent)]">
-              {inSession && (
-                <span
-                  aria-hidden="true"
-                  class="mr-1.5 inline-block h-2 w-2 rounded-full bg-[var(--chip-accent)] align-middle"
-                />
-              )}
-              {chipLabel}
-            </span>
-            <span class="text-[var(--pyre-creme)]">
-              {chipWhen} · {chipWindow}
-            </span>
-            {assignedNames.length > 0 && (
-              <span class="text-white/60">· {assignedNames.join(', ')}</span>
-            )}
-          </ChipTag>
-        </div>
       )
     }
     {
