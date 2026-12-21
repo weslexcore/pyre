@@ -25,12 +25,8 @@ import {
 } from '@dnd-kit/sortable';
 import { type MouseEvent, useEffect, useRef, useState } from 'react';
 import type { PinnedArtifact } from '@/lib/pyre-agent/artifact-pin-list';
-import {
-  ARTIFACT_KIND_LABELS,
-  type ArtifactKind,
-  artifactHref,
-} from '@/lib/pyre-agent/artifact-types';
-import { ArtifactIcon } from '../ChatIcons';
+import { artifactHref } from '@/lib/pyre-agent/artifact-types';
+import { ArtifactKindIcon } from './ArtifactKindIcon';
 import { saveArtifactPins, useArtifactPins } from './useArtifactPins';
 
 /** How long a press is held before the card lifts. */
@@ -154,7 +150,6 @@ function PinnedCard({
   const { role: _buttonRole, ...dragAttributes } = attributes;
   /** A long press on a phone opens the link menu; the hold is ours instead. */
   const touchRef = useRef(false);
-  const label = ARTIFACT_KIND_LABELS[item.kind as ArtifactKind] ?? 'Artifact';
   return (
     <li
       ref={setNodeRef}
@@ -187,13 +182,16 @@ function PinnedCard({
             : 'border-white/15 hover:border-[var(--pyre-gold)]/60'
         }`}
       >
-        <span className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wide text-[var(--pyre-gold)]">
-          <ArtifactIcon className="h-3.5 w-3.5" />
-          {label}
+        <span className="flex items-start gap-2">
+          <span className="mt-0.5 text-[var(--pyre-gold)]">
+            <ArtifactKindIcon kind={item.kind} />
+          </span>
+          <span className="line-clamp-2 min-w-0 text-sm text-[var(--pyre-creme)]">
+            {item.title}
+          </span>
         </span>
-        <span className="line-clamp-2 text-sm text-[var(--pyre-creme)]">{item.title}</span>
         {item.ownerName && (
-          <span className="truncate text-[11px] text-white/40">by {item.ownerName}</span>
+          <span className="truncate pl-6 text-[11px] text-white/40">by {item.ownerName}</span>
         )}
       </a>
     </li>

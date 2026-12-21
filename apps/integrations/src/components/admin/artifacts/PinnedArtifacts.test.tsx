@@ -26,6 +26,9 @@ describe('PinnedArtifacts', () => {
     );
     expect(html).toContain('Weekly business overview');
     expect(html).toContain('by Sam');
+    // The kind is an icon, named for screen readers, not a word on the card.
+    expect(html).toContain('aria-label="Dashboard"');
+    expect(html).not.toMatch(/>Dashboard</);
     expect(html).not.toContain('role="button"');
     expect(html).not.toContain('Unpin');
   });

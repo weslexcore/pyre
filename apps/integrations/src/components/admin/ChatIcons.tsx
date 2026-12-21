@@ -444,6 +444,26 @@ export function ArtifactIcon({ className = 'h-4 w-4' }: IconProps) {
   );
 }
 
+/** A frame with rising bars: a dashboard artifact. */
+export function DashboardIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <rect x="2" y="2.5" width="12" height="11" rx="1" />
+      <path d="M5 11V8.5M8 11V6M11 11V7.5" />
+    </svg>
+  );
+}
+
+/** A browser window: a page artifact (neither a dashboard nor a document). */
+export function WindowIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <rect x="2" y="2.5" width="12" height="11" rx="1" />
+      <path d="M2 5.5h12M4 4h.01M5.75 4h.01" />
+    </svg>
+  );
+}
+
 /** A list with a mark beside each line: the log of everyone's questions. */
 export function LogIcon({ className = 'h-4 w-4' }: IconProps) {
   return (
