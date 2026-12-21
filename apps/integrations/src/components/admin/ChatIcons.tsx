@@ -525,6 +525,15 @@ export function BookmarkIcon({ className = 'h-4 w-4' }: IconProps) {
   );
 }
 
+/** A pushpin: keep it on the home page. */
+export function PinIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <path d="M5.5 2h5M6.5 2v4L4 8.5h8L9.5 6V2M8 8.5V14" />
+    </svg>
+  );
+}
+
 /** Two arrows chasing round a circle: read it again. */
 export function RefreshIcon({ className = 'h-4 w-4' }: IconProps) {
   return (

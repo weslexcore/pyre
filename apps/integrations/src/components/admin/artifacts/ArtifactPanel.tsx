@@ -16,6 +16,7 @@ import {
   artifactButtonClass,
   ChatAboutArtifact,
   KeepButton,
+  PinArtifact,
   ShareArtifact,
 } from './ArtifactControls';
 import { ArtifactFrame } from './ArtifactFrame';
@@ -172,6 +173,7 @@ export function ArtifactPanel({ state, titleId, end, large }: Props) {
           <KeepButton artifact={artifact} onChange={patch} />
           <ShareArtifact artifact={artifact} onChange={patch} />
           <ChatAboutArtifact artifact={artifact} />
+          <PinArtifact artifact={artifact} />
           {end?.(artifact)}
         </div>
       </header>

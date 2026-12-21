@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { speechPieces, toSpeech } from '@/lib/voice/speakable';
-import { splitSources } from './answer-sources';
+import { shortSourceLabel, splitSources } from './answer-sources';
 
 const ANSWER = `The sauna runs at 190°F on weekdays.
 
@@ -38,6 +38,15 @@ describe('splitSources', () => {
       body: 'Answer.',
       sources: [{ label: 'A', href: '/admin/sops/a' }],
     });
+  });
+});
+
+describe('shortSourceLabel', () => {
+  it('keeps short titles and cuts long ones near 20 characters', () => {
+    expect(shortSourceLabel('Opening checklist')).toBe('Opening checklist');
+    expect(shortSourceLabel('Opening checklist for the front desk')).toBe('Opening checklist…');
+    expect(shortSourceLabel('Supercalifragilisticexpialidocious')).toBe('Supercalifragilistic…');
+    expect(shortSourceLabel('Heater manual, section 4: water')).toBe('Heater manual…');
   });
 });
 

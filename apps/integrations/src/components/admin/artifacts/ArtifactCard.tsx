@@ -9,6 +9,7 @@ import {
   artifactButtonClass,
   ChatAboutArtifact,
   KeepButton,
+  PinArtifact,
   ShareArtifact,
 } from './ArtifactControls';
 import { ArtifactFrame } from './ArtifactFrame';
@@ -51,6 +52,7 @@ function ArtifactCard({ id }: { id: string }) {
           <KeepButton artifact={artifact} onChange={patch} />
           <ShareArtifact artifact={artifact} onChange={patch} />
           <ChatAboutArtifact artifact={artifact} />
+          <PinArtifact artifact={artifact} />
           <button
             type="button"
             className={artifactButtonClass}

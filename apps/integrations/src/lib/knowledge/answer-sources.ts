@@ -19,6 +19,16 @@ const ITEM_RE = /^[ \t]*(?:[-*+]|\d+[.)])?[ \t]*\[[^\]]+\]\([^)]+\)/;
 /** The last line of an answer still being written: a list item or a link begun. */
 const PARTIAL_RE = /^[ \t]*(?:(?:[-*+]|\d+[.)])(?:[ \t].*)?|\[.*)$/;
 
+/** A chip's words: about the first 20 characters, cut at a word when one ends near there. */
+export const SOURCE_LABEL_CHARS = 20;
+export function shortSourceLabel(label: string): string {
+  const text = label.replace(/\s+/g, ' ').trim();
+  if (text.length <= SOURCE_LABEL_CHARS + 2) return text;
+  const cut = text.lastIndexOf(' ', SOURCE_LABEL_CHARS);
+  const end = cut >= SOURCE_LABEL_CHARS - 6 ? cut : SOURCE_LABEL_CHARS;
+  return `${text.slice(0, end).replace(/[\s,.;:–—-]+$/, '')}…`;
+}
+
 export function splitSources(markdown: string): { body: string; sources: AnswerSource[] } {
   let heading: RegExpExecArray | null = null;
   for (const match of markdown.matchAll(HEADING_RE)) heading = match as RegExpExecArray;

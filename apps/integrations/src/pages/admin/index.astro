@@ -15,7 +15,9 @@
 // the hook to finish is the first thing they see. Anyone who can reach goals
 // and boards (the page grant or any single-board grant) also gets the "Up
 // next for you" strip from the boards index: their own next dated cards on
-// the boards they may open, soonest first.
+// the boards they may open, soonest first. Anyone with Pyre Agent sees the
+// artifacts they pinned (PinnedArtifacts), above their shifts, in a row they
+// reorder by pressing and holding.
 import {
   addDays,
   formatChipDate,
@@ -25,6 +27,7 @@ import {
 } from '@pyre/schedule-core';
 import { AdminToolsIndex } from '@/components/admin/AdminToolsIndex';
 import { canViewPage, toolsForAccess, visibleTools } from '@/components/admin/adminTools';
+import { PinnedArtifacts } from '@/components/admin/artifacts/PinnedArtifacts';
 import { UpNext } from '@/components/admin/boards/UpNext';
 import { ShiftSopsPanel } from '@/components/admin/ShiftSops';
 import { NUDGE_DISMISSED_COOKIE, SignInNudge } from '@/components/admin/SignInNudge';
@@ -36,6 +39,9 @@ import { canViewBoardsTool, visibleBoards } from '@/lib/boards/access';
 import { loadBoards, loadUpNext, type UpNext as UpNextData } from '@/lib/boards/store';
 import { etStamp } from '@/lib/client/format';
 import { getDb } from '@/lib/db';
+import type { PinnedArtifact } from '@/lib/pyre-agent/artifact-pin-list';
+import { loadPinnedArtifacts } from '@/lib/pyre-agent/artifact-pins';
+import { PYRE_AGENT_HREF } from '@/lib/pyre-agent/types';
 import { normalizeEmail } from '@/lib/email/address';
 import {
   getNextUpcomingShift,
@@ -60,6 +66,7 @@ const email = (Astro.locals.adminUser?.email ?? '').toLowerCase();
 const db = getDb();
 const canSeeSops = !!db && !!access && canViewPage(access, '/admin/sops');
 const canSeeBoards = !!db && !!access && !!email && canViewBoardsTool(access);
+const canSeeArtifacts = !!db && !!access && !!email && canViewPage(access, PYRE_AGENT_HREF);
 
 // Every read this page makes is independent of the others, so they all go
 // out together: the settings row, the pins, the roster, the on-call and
@@ -105,6 +112,8 @@ let shiftSops: ShiftSops | null = null;
 // The viewer's next dated cards, the same strip the boards index opens with.
 // An outage drops the strip, not the page.
 let upNext: UpNextData | null = null;
+// The artifacts this person pinned, in their order; none read as no strip.
+let pinnedArtifacts: PinnedArtifact[] = [];
 
 if (db && access) {
   const roster = staff ?? [];
@@ -121,7 +130,7 @@ if (db && access) {
   // the SOP blocks (which need the viewer's role), again all at once.
   const viewer: SopViewer | null =
     canSeeSops && sopRole ? { role: sopRole, email: normalizeEmail(email) } : null;
-  const [week, adminNext, runsResult, shift, next] = await Promise.all([
+  const [week, adminNext, runsResult, shift, next, pinned] = await Promise.all([
     selfStaffId ? getSetShifts(db, selfStaffId, horizonDays) : Promise.resolve(null),
     access.isAdmin ? getNextUpcomingShift(db) : Promise.resolve(null),
     viewer ? loadActiveRuns(db, viewer) : Promise.resolve(null),
@@ -134,8 +143,10 @@ if (db && access) {
             return null;
           })
       : Promise.resolve(null),
+    canSeeArtifacts ? loadPinnedArtifacts(db, email) : Promise.resolve([]),
   ]);
   upNext = next;
+  pinnedArtifacts = pinned;
   weekShifts = week ?? [];
   if (access.isAdmin) {
     nextShift = adminNext;
@@ -258,6 +269,7 @@ const chipWindow = nextShift
         </section>
       )
     }
+    {pinnedArtifacts.length > 0 && <PinnedArtifacts client:load initial={pinnedArtifacts} />}
     {
       weekShifts.length > 0 && (
         <section>

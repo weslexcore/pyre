@@ -9,10 +9,11 @@ import { sendJson } from '@/lib/client/api';
 import { useDismiss } from '@/lib/client/useDismiss';
 import type { ArtifactSummary, ArtifactView } from '@/lib/pyre-agent/artifact-types';
 import { openAgentChat, useAgentChatAvailable } from '@/lib/pyre-agent/open-chat';
-import { BookmarkIcon, CheckIcon, PeopleIcon, SpeechIcon } from '../ChatIcons';
+import { BookmarkIcon, CheckIcon, PeopleIcon, PinIcon, SpeechIcon } from '../ChatIcons';
 import { useChatPeople } from '../ShareConversation';
 import { announceArtifactsChanged } from './artifactEvents';
 import { ARTIFACTS_API } from './useArtifact';
+import { setArtifactPinned, useArtifactPins } from './useArtifactPins';
 
 /** A square button holding one icon; the button carries the name (aria-label, title). */
 export const artifactButtonClass =
@@ -68,6 +69,53 @@ export function ChatAboutArtifact({
       }
     >
       <SpeechIcon className="h-4 w-4" />
+    </button>
+  );
+}
+
+/**
+ * Pin it to the dashboard's home page, or take it off. Only for an artifact
+ * that is kept (its owner keeps it first) and not archived.
+ */
+export function PinArtifact({
+  artifact,
+}: {
+  artifact: Pick<ArtifactSummary, 'id' | 'title' | 'saved' | 'archived'>;
+}) {
+  const pins = useArtifactPins();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (!artifact.saved || artifact.archived || pins === null) return null;
+  const pinned = pins.includes(artifact.id);
+  return (
+    <button
+      type="button"
+      data-testid="artifact-pin"
+      aria-pressed={pinned}
+      aria-label={pinned ? 'Unpin from home' : 'Pin to home'}
+      title={
+        error ??
+        (pinned ? 'Pinned to the home page: press to take it off' : 'Pin it to the home page')
+      }
+      disabled={saving}
+      className={`${artifactButtonClass} ${
+        pinned
+          ? 'border-[var(--pyre-gold)]/40 bg-[var(--pyre-gold)]/10 text-[var(--pyre-gold)]'
+          : ''
+      }`}
+      onClick={async () => {
+        setSaving(true);
+        setError(null);
+        try {
+          await setArtifactPinned(artifact.id, !pinned);
+        } catch (e) {
+          setError(e instanceof Error ? e.message : 'Could not change the pin');
+        } finally {
+          setSaving(false);
+        }
+      }}
+    >
+      <PinIcon className="h-4 w-4" />
     </button>
   );
 }

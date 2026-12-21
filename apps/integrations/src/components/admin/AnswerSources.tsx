@@ -1,13 +1,14 @@
 // The sources an answer used, as chips under it (lib/knowledge/answer-sources
-// takes them off the end of the answer's markdown). A library document opens
+// takes them off the end of the answer's markdown), each cut to about 20
+// characters with the whole title on hover and for screen readers. A library document opens
 // in the SOP panel, as its link in the answer would; anything off the
 // dashboard opens in a new tab.
 
-import type { AnswerSource } from '@/lib/knowledge/answer-sources';
+import { type AnswerSource, shortSourceLabel } from '@/lib/knowledge/answer-sources';
 import { sopSlugFromHref } from '@/lib/sops/links';
 
 const chipClass =
-  'inline-flex max-w-full items-center truncate rounded-full border border-white/15 bg-white/5 px-2.5 py-0.5 text-xs text-white/75 transition-colors hover:border-[var(--pyre-gold)]/60 hover:text-[var(--pyre-gold)]';
+  'inline-flex max-w-[14rem] items-center truncate rounded-full border border-white/15 bg-white/5 px-2.5 py-0.5 text-xs text-white/75 transition-colors hover:border-[var(--pyre-gold)]/60 hover:text-[var(--pyre-gold)]';
 
 export function AnswerSources({
   sources,
@@ -32,7 +33,7 @@ export function AnswerSources({
               className={chipClass}
               onClick={() => onSopLink(slug, source.href)}
             >
-              {source.label}
+              {shortSourceLabel(source.label)}
             </button>
           );
         }
@@ -46,7 +47,7 @@ export function AnswerSources({
             rel="noopener noreferrer"
             target={external ? '_blank' : undefined}
           >
-            {source.label}
+            {shortSourceLabel(source.label)}
           </a>
         );
       })}
