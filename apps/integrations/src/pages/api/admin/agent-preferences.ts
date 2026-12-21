@@ -22,6 +22,7 @@ import {
   type ActionKind,
   BOARD_ACTION_KINDS,
   INVENTORY_ACTION_KINDS,
+  MEMORY_ACTION_KINDS,
   PYRE_AGENT_HREF,
   SCHEDULE_ACTION_KINDS,
   SCHEDULE_SELF_ACTION_KINDS,
@@ -41,6 +42,7 @@ export const GET: APIRoute = async ({ cookies }) => {
     ...(canViewPage(access, INVENTORY_HREF) ? INVENTORY_ACTION_KINDS : []),
     ...(canViewPage(access, '/admin/schedule') ? SCHEDULE_SELF_ACTION_KINDS : []),
     ...(hasScheduleManage(access) ? SCHEDULE_ACTION_KINDS : []),
+    ...MEMORY_ACTION_KINDS,
   ];
   return json({ preferences: await loadPreferences(db, email), kinds });
 };

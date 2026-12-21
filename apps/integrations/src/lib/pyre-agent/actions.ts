@@ -52,6 +52,13 @@ import { OPENING_HOURS_API } from '@/lib/schedule/core-hours';
 import { cardHref } from '@/lib/suggestions/types';
 import { checkSectionChange, replaySectionChange, SECTION_STEPS } from './board-sections';
 import {
+  checkMemoryCreate,
+  checkMemoryDelete,
+  checkMemoryUpdate,
+  MEMORY_STEPS,
+  memoryHref,
+} from './memories';
+import {
   checkOpeningHoursChange,
   checkShiftCreate,
   replayAll,
@@ -793,7 +800,46 @@ const PROPOSERS: Record<
   'schedule_crew.change': proposeCrewChange,
   'schedule_request.decide': proposeRequestDecisions,
   'schedule_availability.change': proposeAvailabilityChange,
+  'memory.create': proposeMemoryCreate,
+  'memory.update': proposeMemoryUpdate,
+  'memory.delete': proposeMemoryDelete,
 };
+
+/** Something new to remember about the asker (./memories); theirs alone, so no page beyond Pyre Agent. */
+async function proposeMemoryCreate(
+  db: SupabaseClient,
+  _access: PageAccess,
+  input: Record<string, unknown>,
+  email: string
+): Promise<Checked> {
+  const checked = await checkMemoryCreate(db, email, input);
+  if (!checked.ok) return checked;
+  return { ok: true, proposal: { kind: 'memory.create', ...checked.proposal } };
+}
+
+/** One of the asker's memories, rewritten (./memories). */
+async function proposeMemoryUpdate(
+  db: SupabaseClient,
+  _access: PageAccess,
+  input: Record<string, unknown>,
+  email: string
+): Promise<Checked> {
+  const checked = await checkMemoryUpdate(db, email, input);
+  if (!checked.ok) return checked;
+  return { ok: true, proposal: { kind: 'memory.update', ...checked.proposal } };
+}
+
+/** One of the asker's memories, forgotten (./memories). */
+async function proposeMemoryDelete(
+  db: SupabaseClient,
+  _access: PageAccess,
+  input: Record<string, unknown>,
+  email: string
+): Promise<Checked> {
+  const checked = await checkMemoryDelete(db, email, input);
+  if (!checked.ok) return checked;
+  return { ok: true, proposal: { kind: 'memory.delete', ...checked.proposal } };
+}
 
 /** New sections on the boards index, renamed ones, boards moved between them (./board-sections). */
 async function proposeSectionChange(
@@ -992,6 +1038,7 @@ export const ALLOWED_STEPS: ReadonlySet<string> = new Set([
   ...CREW_STEPS,
   ...REQUEST_STEPS,
   ...AVAILABILITY_STEPS,
+  ...MEMORY_STEPS,
 ]);
 
 /**
@@ -1186,7 +1233,10 @@ export async function replayAction(
   const board = head.body.board as { slug?: string; name?: string } | undefined;
   const card = head.body.card as { id?: string; title?: string } | undefined;
   const item = head.body.item as { id?: string; name?: string } | undefined;
-  if (row.kind === 'board.create' && board?.slug) {
+  const memory = head.body.memory as { id?: string } | undefined;
+  if (row.kind === 'memory.create' && memory?.id) {
+    href = memoryHref(memory.id);
+  } else if (row.kind === 'board.create' && board?.slug) {
     label = board.name ?? board.slug;
     href = boardHref(board.slug);
   } else if (row.kind === 'board_card.create' && card?.id) {

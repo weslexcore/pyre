@@ -1,5 +1,6 @@
 // What a Pyre Agent action is, as the server stores it and the chat shows it:
-// a change to the boards, the inventory (its items and orders), or a schedule draft the agent proposed in a
+// a change to the boards, the inventory (its items and orders), a schedule
+// draft, or what the agent remembers about the person, proposed in a
 // conversation, applied only when the person in the conversation presses
 // Apply. Pure and client-bundle-safe; the checks against live data are in
 // ./actions.
@@ -24,6 +25,9 @@ export const ACTION_KINDS = [
   'schedule_crew.change',
   'schedule_request.decide',
   'schedule_availability.change',
+  'memory.create',
+  'memory.update',
+  'memory.delete',
 ] as const;
 export type ActionKind = (typeof ACTION_KINDS)[number];
 
@@ -59,6 +63,16 @@ export const SCHEDULE_ACTION_KINDS: readonly ActionKind[] = [
 export const SCHEDULE_SELF_ACTION_KINDS: readonly ActionKind[] = [
   'schedule_request.decide',
   'schedule_availability.change',
+];
+
+/**
+ * What Pyre Agent remembers about the person (lib/pyre-agent/memories): their
+ * own, so the Pyre Agent page is all it takes to propose one.
+ */
+export const MEMORY_ACTION_KINDS: readonly ActionKind[] = [
+  'memory.create',
+  'memory.update',
+  'memory.delete',
 ];
 
 export type ActionStatus = 'pending' | 'applying' | 'applied' | 'dismissed';
@@ -121,6 +135,9 @@ export const ACTION_KIND_DESCRIPTIONS: Record<ActionKind, string> = {
   'schedule_crew.change': 'Change who is on a live shift; they are told',
   'schedule_request.decide': 'Approve, deny, claim or withdraw schedule requests',
   'schedule_availability.change': 'Enter time off and shift preferences',
+  'memory.create': 'Remember something new about you',
+  'memory.update': 'Rewrite something it remembers about you',
+  'memory.delete': 'Forget something it remembers about you',
 };
 
 export const ACTION_KIND_LABELS: Record<ActionKind, string> = {
@@ -141,6 +158,9 @@ export const ACTION_KIND_LABELS: Record<ActionKind, string> = {
   'schedule_crew.change': 'Shift crew',
   'schedule_request.decide': 'Schedule requests',
   'schedule_availability.change': 'Time off and preferences',
+  'memory.create': 'New memory',
+  'memory.update': 'Memory change',
+  'memory.delete': 'Forget a memory',
 };
 
 /**

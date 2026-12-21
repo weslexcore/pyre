@@ -74,6 +74,7 @@ import {
   appliesWithoutAsking,
   INVENTORY_ACTION_KINDS,
   isActionKind,
+  MEMORY_ACTION_KINDS,
   PYRE_AGENT_HREF,
   SCHEDULE_ACTION_KINDS,
   SCHEDULE_SELF_ACTION_KINDS,
@@ -87,6 +88,8 @@ const NOT_FOUND = 'Artifact not found';
 
 /** Why the person looking may not make this kind of change at all; null when the page they need is theirs. */
 function writeRefusal(access: PageAccess, kind: ActionKind): string | null {
+  // Memories are about the person looking, and changed from the chat or settings only.
+  if (MEMORY_ACTION_KINDS.includes(kind)) return 'A page cannot change what Pyre Agent remembers';
   if (INVENTORY_ACTION_KINDS.includes(kind)) {
     return canViewPage(access, INVENTORY_HREF) ? null : 'You do not hold the Inventory page';
   }

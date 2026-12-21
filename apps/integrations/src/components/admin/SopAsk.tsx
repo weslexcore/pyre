@@ -2783,7 +2783,11 @@ export function SopAsk({
                                     onSopLink={openPeek}
                                     remoteImages={false}
                                   />
-                                  <AnswerSources sources={split.sources} onSopLink={openPeek} />
+                                  <AnswerSources
+                                    sources={split.sources}
+                                    links={split.links}
+                                    onSopLink={openPeek}
+                                  />
                                 </>
                               );
                             })()}
@@ -2800,7 +2804,11 @@ export function SopAsk({
                                     remoteImages={false}
                                     streaming
                                   />
-                                  <AnswerSources sources={split.sources} onSopLink={openPeek} />
+                                  <AnswerSources
+                                    sources={split.sources}
+                                    links={split.links}
+                                    onSopLink={openPeek}
+                                  />
                                 </>
                               );
                             })()}
@@ -3049,6 +3057,8 @@ export function SopAsk({
               spoken={spokenReplies}
               muted={voice.muted}
               onMutedChange={voice.setMuted}
+              pushing={voice.pushing}
+              onPushToTalk={voice.pushToTalk}
               notice={voice.notice}
               attach={
                 <>
