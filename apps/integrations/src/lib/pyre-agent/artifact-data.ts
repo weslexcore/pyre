@@ -24,9 +24,10 @@ import { type AgentReader, isReadError } from './reads/types';
 
 /**
  * Reads an artifact cannot use: photos come back as addresses the frame is
- * not allowed to load, and finished markdown it has no use for.
+ * not allowed to load, and finished markdown it has no use for; media hands
+ * out a signed link to a private file, which is for pyre-agents alone.
  */
-const NOT_FOR_ARTIFACTS = new Set(['photos']);
+const NOT_FOR_ARTIFACTS = new Set(['photos', 'media']);
 
 /** Every source a page may read, by name. */
 export function artifactSources(): string[] {

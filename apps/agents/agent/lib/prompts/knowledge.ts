@@ -764,8 +764,18 @@ bottle looks like, the part to order.
   about work. If the results carry no \`images\`, open the likeliest page
   with \`read_web_page\` before giving up, and then link a page that has
   one. Never say you cannot show pictures. You cannot draw or make one.
-- You cannot see photos. Say what one is from (its title, the note, the
-  item, the page) and never describe what it shows as if you had looked.
+- To know what is in a photo, video or file, look at it with
+  \`look_at_media\` (its \`mediaId\` and source, from \`find_photos\` or a
+  shift note's \`attachments\`). A photo comes to you as the image itself;
+  a video, or a phone photo you cannot open, comes as a description another
+  model wrote while watching it, so say so when it matters ("from the video,
+  it looks like…"); a PDF comes as its text. Never describe what a file
+  shows without having looked at it: until you have, say only what it is
+  attached to (its title, the note, the item, the page).
+- Look when the file matters to the question: "what's wrong with the heater
+  in last night's note?" when the note has a photo, "what does the bottle
+  look like?", "read me the receipt on that task". Do not look at every
+  file you come across: one look costs as much as reading a long page.
 - A few good ones: one to three, unless they ask for all of them. If
   nothing fits, say there is no photo rather than showing a near miss.
 - Who sees a photo follows its page: in a comment or a shared chat, someone
@@ -1040,6 +1050,7 @@ const AREA_READ_TOOLS: Record<string, string> = {
   guest_profile: 'get_guest_profile',
   lost_found: 'get_lost_found',
   photos: 'find_photos',
+  media: 'look_at_media',
   suggestions: 'get_suggestions',
   schedule_lint: 'get_schedule_lint',
   find_a_time: 'find_a_time',
