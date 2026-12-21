@@ -100,7 +100,7 @@ export function PinArtifact({
       disabled={saving}
       className={`${artifactButtonClass} ${
         pinned
-          ? 'border-[var(--pyre-gold)]/40 bg-[var(--pyre-gold)]/10 text-[var(--pyre-gold)]'
+          ? 'border-[var(--pyre-gold)] bg-[var(--pyre-gold)]/20 text-[var(--pyre-gold)] hover:border-[var(--pyre-gold)] hover:text-[var(--pyre-gold)]'
           : ''
       }`}
       onClick={async () => {
@@ -115,7 +115,7 @@ export function PinArtifact({
         }
       }}
     >
-      <PinIcon className="h-4 w-4" />
+      <PinIcon className="h-4 w-4" filled={pinned} />
     </button>
   );
 }

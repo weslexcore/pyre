@@ -16,8 +16,8 @@
 // and boards (the page grant or any single-board grant) also gets the "Up
 // next for you" strip from the boards index: their own next dated cards on
 // the boards they may open, soonest first. Anyone with Pyre Agent sees the
-// artifacts they pinned (PinnedArtifacts), above their shifts, in a row they
-// reorder by pressing and holding.
+// artifacts they pinned (PinnedArtifacts), under the shift SOPs, in a row
+// they reorder by pressing and holding.
 import {
   addDays,
   formatChipDate,
@@ -269,7 +269,6 @@ const chipWindow = nextShift
         </section>
       )
     }
-    {pinnedArtifacts.length > 0 && <PinnedArtifacts client:load initial={pinnedArtifacts} />}
     {
       weekShifts.length > 0 && (
         <section>
@@ -344,6 +343,7 @@ const chipWindow = nextShift
       )
     }
     {shiftSops && <ShiftSopsPanel shift={shiftSops} />}
+    {pinnedArtifacts.length > 0 && <PinnedArtifacts client:load initial={pinnedArtifacts} />}
     {
       activeRuns.length > 0 && (
         <section>

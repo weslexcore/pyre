@@ -526,10 +526,14 @@ export function BookmarkIcon({ className = 'h-4 w-4' }: IconProps) {
 }
 
 /** A pushpin: keep it on the home page. */
-export function PinIcon({ className = 'h-4 w-4' }: IconProps) {
+export function PinIcon({
+  className = 'h-4 w-4',
+  filled = false,
+}: IconProps & { filled?: boolean }) {
   return (
     <svg {...base} aria-hidden="true" className={className}>
       <path d="M5.5 2h5M6.5 2v4L4 8.5h8L9.5 6V2M8 8.5V14" />
+      {filled && <path d="M6.5 2.5h3V6l2 2h-7l2-2z" fill="currentColor" />}
     </svg>
   );
 }

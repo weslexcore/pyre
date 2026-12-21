@@ -27,7 +27,7 @@ describe('PinnedArtifacts', () => {
     expect(html).toContain('Weekly business overview');
     expect(html).toContain('by Sam');
     expect(html).not.toContain('role="button"');
-    expect(html).toContain('Unpin Open tasks');
+    expect(html).not.toContain('Unpin');
   });
 
   it('offers reordering only when there is something to reorder', () => {

@@ -3,8 +3,8 @@
 // slide it to a new place (a finger or a mouse alike, so a tap or a click
 // still opens it and a swipe still scrolls the row); with a keyboard, focus a
 // card, press Space, move it with the arrow keys and press Space again. The
-// new order is saved at once (/api/admin/artifact-pins). Pins change from
-// any artifact's Pin button; this row follows them on the page it is on.
+// new order is saved at once (/api/admin/artifact-pins). Pins (and unpins)
+// come from any artifact's Pin button; this row follows them on the page.
 
 import {
   closestCenter,
@@ -30,7 +30,7 @@ import {
   type ArtifactKind,
   artifactHref,
 } from '@/lib/pyre-agent/artifact-types';
-import { ArtifactIcon, CloseIcon } from '../ChatIcons';
+import { ArtifactIcon } from '../ChatIcons';
 import { saveArtifactPins, useArtifactPins } from './useArtifactPins';
 
 /** How long a press is held before the card lifts. */
@@ -91,12 +91,6 @@ export function PinnedArtifacts({ initial }: { initial: PinnedArtifact[] }) {
     void save(next, items);
   };
 
-  const unpin = (id: string) =>
-    void save(
-      items.filter((item) => item.id !== id),
-      items
-    );
-
   return (
     <section aria-labelledby="pinned-artifacts-heading" data-testid="pinned-artifacts">
       <div className="mb-2 flex items-baseline justify-between gap-3">
@@ -130,12 +124,7 @@ export function PinnedArtifacts({ initial }: { initial: PinnedArtifact[] }) {
           <div className="-mx-4 overflow-x-auto overscroll-x-contain sm:mx-0">
             <ul className="flex w-max items-stretch gap-2 px-4 pb-2 sm:px-0">
               {items.map((item) => (
-                <PinnedCard
-                  key={item.id}
-                  item={item}
-                  draggedRef={draggedRef}
-                  onUnpin={() => unpin(item.id)}
-                />
+                <PinnedCard key={item.id} item={item} draggedRef={draggedRef} />
               ))}
             </ul>
           </div>
@@ -156,11 +145,9 @@ export function PinnedArtifacts({ initial }: { initial: PinnedArtifact[] }) {
 function PinnedCard({
   item,
   draggedRef,
-  onUnpin,
 }: {
   item: PinnedArtifact;
   draggedRef: { current: boolean };
-  onUnpin: () => void;
 }) {
   const { setNodeRef, listeners, attributes, transform, transition, isDragging } = useSortable({
     id: item.id,
@@ -197,7 +184,7 @@ function PinnedCard({
           if (draggedRef.current) event.preventDefault();
         }}
         style={{ WebkitTouchCallout: 'none' }}
-        className={`flex w-full select-none flex-col gap-1 rounded-lg border bg-white/[0.03] py-3 pr-9 pl-3 transition-colors focus-visible:outline-2 focus-visible:outline-[var(--pyre-gold)] ${
+        className={`flex w-full select-none flex-col gap-1 rounded-lg border bg-white/[0.03] py-3 px-3 transition-colors focus-visible:outline-2 focus-visible:outline-[var(--pyre-gold)] ${
           isDragging
             ? 'scale-[1.03] cursor-grabbing border-[var(--pyre-gold)] bg-[var(--pyre-black)] shadow-xl shadow-black/60'
             : 'border-white/15 hover:border-[var(--pyre-gold)]/60'
@@ -212,15 +199,6 @@ function PinnedCard({
           <span className="truncate text-[11px] text-white/40">by {item.ownerName}</span>
         )}
       </a>
-      <button
-        type="button"
-        aria-label={`Unpin ${item.title}`}
-        title="Take it off the home page"
-        onClick={onUnpin}
-        className="absolute top-1.5 right-1.5 inline-flex h-7 w-7 items-center justify-center rounded text-white/35 transition-colors hover:bg-white/10 hover:text-white"
-      >
-        <CloseIcon className="h-3.5 w-3.5" />
-      </button>
     </li>
   );
 }
