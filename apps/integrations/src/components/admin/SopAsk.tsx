@@ -3049,6 +3049,8 @@ export function SopAsk({
               spoken={spokenReplies}
               muted={voice.muted}
               onMutedChange={voice.setMuted}
+              pushing={voice.pushing}
+              onPushToTalk={voice.pushToTalk}
               notice={voice.notice}
               attach={
                 <>
