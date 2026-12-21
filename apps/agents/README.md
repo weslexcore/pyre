@@ -295,6 +295,19 @@ would hand the web to the scheduler and the suggester too.
   `POST /api/agent/routines` (`agent/lib/knowledge/routines.ts`), which closes
   the run and notifies the owner. Tables: `pyre_agent_routines`,
   `pyre_agent_routine_runs` (migration `20261016170216_pyre_agent_routines`).
+- **Memories.** Short notes the agent keeps about each person
+  (`pyre_agent_memories`, migration `20261221191514_pyre_agent_memories`).
+  The instructions resolver reads the asker's memories straight from the
+  database at the start of every knowledge turn and lists them, with their
+  ids, at the end of the prompt (`agent/lib/knowledge/memories.ts`). The
+  agent never writes them: `propose_memory`, `propose_memory_update` and
+  `propose_forget_memory` are proposals like the board ones (kinds
+  `memory.create`, `memory.update`, `memory.delete`), applied when the
+  person presses Apply, or at once when their auto-approve covers the kind.
+  They need only the Pyre Agent page. The person browses, adds, edits and
+  deletes them on `/admin/ask/settings` (`/api/admin/agent-memories` in the
+  integrations app, the route Apply replays through too). Pages
+  (`pyre.write`) cannot change them.
 - **Task comments.** Naming the agent in a comment on a card (`@pyre`, or
   the name set by `pyre_agent.mentionHandle` on `/admin/settings`) opens a
   knowledge session as the person who wrote the comment, with the card and

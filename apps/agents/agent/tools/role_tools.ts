@@ -1615,6 +1615,44 @@ export default defineDynamic({
             return propose(scopeOf(ctx), ctx.session?.id ?? null, 'board_section.change', input);
           },
         }),
+        propose_memory: defineTool({
+          description:
+            'Propose remembering something about the person you are talking with: how they like answers, their role and usual shifts, what they look after, or anything they ask you to remember. One fact per memory, as a plain sentence about them. Check "What you remember about this person" first: to change one that is there, use propose_memory_update. Never passwords, codes, health or contact details. Kept only when they press Apply (or at once with their auto-approve); from then on it is in your instructions on every message they send.',
+          inputSchema: z.object({
+            content: z
+              .string()
+              .min(1)
+              .max(500)
+              .describe('The memory, e.g. "Prefers answers as short bullet lists".'),
+            rationale: z.string().max(600),
+          }),
+          execute(input, ctx) {
+            return propose(scopeOf(ctx), ctx.session?.id ?? null, 'memory.create', input);
+          },
+        }),
+        propose_memory_update: defineTool({
+          description:
+            'Propose rewriting one of the memories listed under "What you remember about this person", when something they say refines or contradicts it. Give the whole new text. Applied only when they press Apply (or at once with their auto-approve).',
+          inputSchema: z.object({
+            id: z.string().uuid().describe('The memory id from your instructions.'),
+            content: z.string().min(1).max(500).describe('The whole memory as it should read.'),
+            rationale: z.string().max(600),
+          }),
+          execute(input, ctx) {
+            return propose(scopeOf(ctx), ctx.session?.id ?? null, 'memory.update', input);
+          },
+        }),
+        propose_forget_memory: defineTool({
+          description:
+            'Propose forgetting one of the memories listed under "What you remember about this person": when they ask you to forget it, or say it is no longer true. Applied only when they press Apply (or at once with their auto-approve).',
+          inputSchema: z.object({
+            id: z.string().uuid().describe('The memory id from your instructions.'),
+            rationale: z.string().max(600),
+          }),
+          execute(input, ctx) {
+            return propose(scopeOf(ctx), ctx.session?.id ?? null, 'memory.delete', input);
+          },
+        }),
         get_messages: defineTool({
           description:
             'Admin messages (/admin/messages) the person can open — team updates and announcements, pinned first then newest — each with its id, title, whether it is a draft, when it was sent, its audience, whether it asks for acknowledgment, a preview, and its url. Words narrow it to messages containing all of them. Use it to answer "what did the last update say", or to find a message before suggesting an edit to it. canWriteMessages says whether the person is an admin.',

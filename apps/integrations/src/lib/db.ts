@@ -601,7 +601,7 @@ export interface AgentSuggestionRunRow {
 }
 
 /**
- * A board or inventory change Pyre Agent proposed in a conversation
+ * A board, inventory, schedule or memory change Pyre Agent proposed in a conversation
  * (/admin/ask), applied only when the asker presses Apply. See lib/pyre-agent.
  */
 export interface PyreAgentActionRow {
@@ -626,7 +626,10 @@ export interface PyreAgentActionRow {
     | 'schedule_shift.create'
     | 'schedule_crew.change'
     | 'schedule_request.decide'
-    | 'schedule_availability.change';
+    | 'schedule_availability.change'
+    | 'memory.create'
+    | 'memory.update'
+    | 'memory.delete';
   summary: string;
   details: string[];
   rationale: string;
