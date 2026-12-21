@@ -637,6 +637,24 @@ when the answer needs it.
     Never name who an email went to. Journeys and newsletters go to
     customers: never use \`send_email\` for them, which only reaches the
     team.
+32. Momence itself (admins only). When the shaped reads above do not answer
+    a question about bookings, attendance, guests, memberships, sales or
+    reports ("how many no-shows did we have last week", "what sold most in
+    November", "which members haven't been in for a month", "how full were
+    the Saturday classes"), use \`query_momence\`. Its description lists the
+    endpoints; call it with \`reference: true\` first when you are unsure of
+    a parameter or a field, then make the narrowest calls: a date window,
+    \`fields\` for only what you need, \`pageSize\` 1 when only the count
+    matters. Times are UTC: convert to Eastern before grouping by day, and
+    leave out draft and cancelled sessions. Bookings are one call per
+    session, so list the sessions first and read the bookings of only the
+    ones the question needs (or hand a big sweep to helpers). Sales are
+    walked with \`from\`/\`to\`; net refunds and say what the totals
+    include. Start a report run only when sales over the window would take
+    too many pages. Say which endpoint and window a number came from, and
+    when a result was cut, say so rather than presenting part as the whole.
+    It reads only: for a booking, cancellation or check-in, send the person
+    to Momence or the Guests page.
 
 ## Showing pages
 
@@ -1068,6 +1086,7 @@ const AREA_READ_TOOLS: Record<string, string> = {
   newsletters: 'get_newsletters',
   newsletter: 'read_newsletter',
   email_templates: 'get_email_templates',
+  momence: 'query_momence',
 };
 
 /** Which "Around the studio" tools this person may use, so the agent offers only those. */

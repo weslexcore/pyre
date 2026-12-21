@@ -26,8 +26,11 @@ import { type AgentReader, isReadError } from './reads/types';
  * Reads an artifact cannot use: photos come back as addresses the frame is
  * not allowed to load, and finished markdown it has no use for; media hands
  * out a signed link to a private file, which is for pyre-agents alone.
+ * momence is a live Momence call per read with the owner's admin reach,
+ * which a shared page would make on every view; a page reads
+ * business_overview or the guest reads instead.
  */
-const NOT_FOR_ARTIFACTS = new Set(['photos', 'media']);
+const NOT_FOR_ARTIFACTS = new Set(['photos', 'media', 'momence']);
 
 /** Every source a page may read, by name. */
 export function artifactSources(): string[] {

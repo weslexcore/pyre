@@ -15,6 +15,7 @@ import { guestCheckinsRead, guestProfileRead, guestSessionsRead } from './guests
 import { journeyRead, journeysRead } from './journeys';
 import { LOST_FOUND_READ } from './lost-found';
 import { mediaRead } from './media';
+import { momenceRead } from './momence';
 import { newsletterRead, newslettersRead } from './newsletters';
 import { myNotificationsRead } from './notifications';
 import { photosRead } from './photos';
@@ -43,6 +44,7 @@ export const AGENT_READS: Record<string, AgentRead> = {
   newsletter: newsletterRead,
   email_templates: emailTemplatesRead,
   business_overview: businessOverviewRead,
+  momence: momenceRead,
 };
 
 const READ_OPS = new Set(Object.keys(AGENT_READS));

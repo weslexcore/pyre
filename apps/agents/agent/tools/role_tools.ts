@@ -78,6 +78,7 @@ import { delegate, delegateInput, webHelperTools } from '../lib/knowledge/helper
 import { getInventory, getInventoryOrders } from '../lib/knowledge/inventory';
 import { getShiftNotes, getWaterLog, readIncident } from '../lib/knowledge/logs';
 import { listPages, openPage } from '../lib/knowledge/pages';
+import { momenceInputSchema, momenceToolDescription, queryMomence } from '../lib/knowledge/momence';
 import { getShifts } from '../lib/knowledge/schedule';
 import {
   getAvailability,
@@ -991,6 +992,13 @@ export default defineDynamic({
           }),
           execute(input, ctx) {
             return readArea(scopeOf(ctx), 'email_templates', input, ctx.abortSignal);
+          },
+        }),
+        query_momence: defineTool({
+          description: momenceToolDescription(),
+          inputSchema: momenceInputSchema,
+          execute(input, ctx) {
+            return queryMomence(scopeOf(ctx), input, ctx.abortSignal);
           },
         }),
         get_schedule_draft: defineTool({
