@@ -49,10 +49,14 @@
 // assistant was saying stops as they press, so they are never talked over.
 // Let go, the microphone goes back to how it was, muted or listening.
 //
-// The microphone is live only while the chat is in front of the person. With
-// the tab out of sight it is closed, and opens again when they are back;
-// away for long, voice chat ends, as it does when the window is closed. A
-// page the agent opens for them does not end it (SopAsk, PyreAgentDock).
+// Voice chat goes on with the tab out of sight: on a phone the person can
+// switch to another app and keep talking, and hear the answer, as on a call.
+// The browser's audio session is set to play and record (navigator.
+// audioSession, where there is one: Safari), which is what keeps a phone
+// from silencing the page in the background. A button held as the page goes
+// out of sight is let go for them. Only a voice chat left idle out of sight
+// for long ends by itself. A page the agent opens for them does not end it
+// either (SopAsk, PyreAgentDock).
 //
 // Audio is read as raw samples through an AudioWorklet rather than recorded
 // with MediaRecorder: the detector needs the levels anyway, and keeping the
@@ -87,8 +91,10 @@ const DRAFT_EVERY_MS = 900;
 const DRAFT_SHARE = 0.1;
 /** Quiet this long, a turn is sent to be written down in case the pause is its end. */
 const EARLY_AFTER_MS = 250;
-/** Out of sight this long, voice chat ends rather than waiting for the person to come back. */
-const AWAY_MS = 5 * 60_000;
+/** Out of sight with nothing said either way for this long, voice chat ends: it was left on. */
+const IDLE_AWAY_MS = 30_000;
+/** How often that is checked while out of sight. */
+const IDLE_CHECK_MS = 5_000;
 /** "Didn't catch that" stays up this long, unless the person talks again first. */
 const NOTICE_MS = 6_000;
 /**
@@ -265,6 +271,24 @@ export function microphoneError(error: unknown): string {
   return 'Voice chat could not start the microphone.';
 }
 
+type AudioSessionType = 'auto' | 'playback' | 'play-and-record';
+
+/**
+ * What the page's sound is to the phone (Safari's Audio Session API; a no-op
+ * elsewhere). 'play-and-record' while voice chat is on and 'playback' while
+ * an answer is read aloud keep it going with the browser in the background;
+ * the default, 'auto', lets it be silenced there.
+ */
+function setAudioSession(type: AudioSessionType): void {
+  const session = (navigator as { audioSession?: { type: AudioSessionType } }).audioSession;
+  if (!session) return;
+  try {
+    session.type = type;
+  } catch {
+    // Not one this browser takes.
+  }
+}
+
 /** Hands-free on a phone: the screen stays on while voice is. The browser lets go of this whenever the tab is hidden. */
 function keepAwake(rig: Rig, current: () => boolean): void {
   const locks = (navigator as { wakeLock?: { request(type: 'screen'): Promise<Rig['wakeLock']> } })
@@ -349,14 +373,14 @@ export function useVoiceChat({ hold, cue, speed, voice, onHeard, onError }: Opti
   const [speaking, setSpeaking] = useState(false);
   const [muted, setMutedState] = useState(false);
   const mutedRef = useRef(false);
+  /** When something was last heard or said, for ending a voice chat left on out of sight. */
+  const activeAt = useRef(0);
   const [pushing, setPushing] = useState(false);
   const pushingRef = useRef(false);
   /** Set by the open microphone: how a press reaches the turn it is collecting. */
   const push = useRef<PushControls | null>(null);
   /** Goes up with each turn sent, so only the latest one's end says writing down is over. */
   const sends = useRef(0);
-  /** The tab is out of sight: the microphone is closed until it is back. */
-  const hiddenRef = useRef(false);
   const [heard, setHeard] = useState('');
   /** The request for the words so far, while one is out, and when the last went. */
   const draft = useRef<AbortController | null>(null);
@@ -415,6 +439,7 @@ export function useVoiceChat({ hold, cue, speed, voice, onHeard, onError }: Opti
     if (speakingRef.current) quietUntil.current = Date.now() + AFTER_SPEECH_MS;
     speakingRef.current = false;
     setSpeaking(false);
+    if (!rig.current) setAudioSession('auto');
   }, []);
 
   /** No more words for the open turn: a request still out is dropped. */
@@ -459,6 +484,7 @@ export function useVoiceChat({ hold, cue, speed, voice, onHeard, onError }: Opti
       for (const track of current.stream?.getTracks() ?? []) track.stop();
       void current.wakeLock?.release().catch(() => undefined);
       void current.context.close().catch(() => undefined);
+      setAudioSession('auto');
     }
     phrases.current.clear();
     push.current = null;
@@ -548,11 +574,20 @@ export function useVoiceChat({ hold, cue, speed, voice, onHeard, onError }: Opti
     }
     const started = ++run.current;
     setPhase('starting');
+    activeAt.current = Date.now();
+    // Set before the context is made: it is what lets it go on in the background.
+    setAudioSession('play-and-record');
     // Made and resumed inside the tap, so it may play the answer later.
     const context = new Context();
     const current: Rig = { context, stream: null, node: null, wakeLock: null };
     rig.current = current;
     void context.resume().catch(() => undefined);
+    // A phone call or another app's sound can stop it: it takes up again when it may.
+    context.onstatechange = () => {
+      if (rig.current !== current || context.state === 'running' || context.state === 'closed')
+        return;
+      void context.resume().catch(() => undefined);
+    };
     const letGo = () => {
       for (const track of current.stream?.getTracks() ?? []) track.stop();
       void context.close().catch(() => undefined);
@@ -650,10 +685,7 @@ export function useVoiceChat({ hold, cue, speed, voice, onHeard, onError }: Opti
         }
         const level = frameLevel(frame);
         const ignored =
-          mutedRef.current ||
-          hiddenRef.current ||
-          transcribingRef.current ||
-          Date.now() < quietUntil.current;
+          mutedRef.current || transcribingRef.current || Date.now() < quietUntil.current;
         if (ignored) {
           if (detector.talking || turn.length > 0) dropTurn();
           interrupt.reset();
@@ -674,6 +706,7 @@ export function useVoiceChat({ hold, cue, speed, voice, onHeard, onError }: Opti
           if (interrupt.push(level, frameMs) !== 'start') return;
           interrupt.reset();
           interrupting = true;
+          activeAt.current = Date.now();
           stopSpeaking();
           quietUntil.current = 0;
           detector.open(INTERRUPT_DETECTOR.startMs ?? 0);
@@ -687,6 +720,7 @@ export function useVoiceChat({ hold, cue, speed, voice, onHeard, onError }: Opti
         const wasTalking = detector.talking;
         const happened = detector.push(level, frameMs);
         if (happened === 'start') {
+          activeAt.current = Date.now();
           turn = [...preroll, frame];
           draftedAt.current = Date.now();
           preroll = [];
@@ -786,7 +820,7 @@ export function useVoiceChat({ hold, cue, speed, voice, onHeard, onError }: Opti
     setMutedState(next);
     // Closed at the source too, so the browser's own indicator agrees.
     for (const track of rig.current?.stream?.getAudioTracks() ?? []) {
-      track.enabled = (!next || pushingRef.current) && !hiddenRef.current;
+      track.enabled = !next || pushingRef.current;
     }
   }, []);
 
@@ -794,14 +828,13 @@ export function useVoiceChat({ hold, cue, speed, voice, onHeard, onError }: Opti
     const controls = push.current;
     if (!controls) return;
     if (down) {
-      if (hiddenRef.current) return;
       controls.press();
       for (const track of rig.current?.stream?.getAudioTracks() ?? []) track.enabled = true;
       return;
     }
     controls.release(!cancel);
     for (const track of rig.current?.stream?.getAudioTracks() ?? []) {
-      track.enabled = !mutedRef.current && !hiddenRef.current;
+      track.enabled = !mutedRef.current;
     }
   }, []);
 
@@ -810,8 +843,10 @@ export function useVoiceChat({ hold, cue, speed, voice, onHeard, onError }: Opti
     if (!rig.current && !player.current && Context) player.current = new Context();
     const context = rig.current?.context ?? player.current;
     if (!context) return null;
-    void context.resume().catch(() => undefined);
     stopSpeaking();
+    // Read aloud with voice off: it goes on if the person switches app meanwhile.
+    if (!rig.current) setAudioSession('playback');
+    void context.resume().catch(() => undefined);
     const mine = ++speech.current;
     const current = () => speech.current === mine;
 
@@ -830,6 +865,7 @@ export function useVoiceChat({ hold, cue, speed, voice, onHeard, onError }: Opti
     const mark = (talking: boolean) => {
       if (!current() || speakingRef.current === talking) return;
       if (!talking) quietUntil.current = Date.now() + AFTER_SPEECH_MS;
+      activeAt.current = Date.now();
       speakingRef.current = talking;
       setSpeaking(talking);
     };
@@ -894,6 +930,7 @@ export function useVoiceChat({ hold, cue, speed, voice, onHeard, onError }: Opti
           playing.current = null;
           openSpeech.current = null;
           mark(false);
+          if (!rig.current) setAudioSession('auto');
         }
       }
     })();
@@ -981,23 +1018,28 @@ export function useVoiceChat({ hold, cue, speed, voice, onHeard, onError }: Opti
     };
   }, [phase, hold, cue, hearing]);
 
-  // Closed while the tab is out of sight, and off with the island.
+  // Out of sight it goes on: only one left idle there ends. Back in sight,
+  // the screen is kept on again, and a microphone the phone took away for
+  // good meanwhile is asked for again. Off with the island.
   useEffect(() => {
-    let away: number | undefined;
+    let idle: number | undefined;
     const onVisibility = () => {
-      const hidden = document.visibilityState === 'hidden';
-      hiddenRef.current = hidden;
-      window.clearTimeout(away);
+      window.clearInterval(idle);
       const current = rig.current;
       if (!current) return;
-      // Out of sight with the button held: let go for them, and what they said goes.
-      if (hidden) push.current?.release(true);
+      if (document.visibilityState === 'hidden') {
+        // Out of sight with the button held: let go for them, and what they said goes.
+        push.current?.release(true);
+        activeAt.current = Date.now();
+        idle = window.setInterval(() => {
+          const busy = holdRef.current || speakingRef.current || transcribingRef.current;
+          if (busy) activeAt.current = Date.now();
+          else if (Date.now() - activeAt.current >= IDLE_AWAY_MS) stop();
+        }, IDLE_CHECK_MS);
+        return;
+      }
       const tracks = current.stream?.getAudioTracks() ?? [];
-      for (const track of tracks) track.enabled = !hidden && !mutedRef.current;
-      if (hidden) {
-        away = window.setTimeout(stop, AWAY_MS);
-      } else if (tracks.some((track) => track.readyState === 'ended')) {
-        // A phone may take the microphone away for good meanwhile: ask for it again.
+      if (tracks.some((track) => track.readyState === 'ended')) {
         const wasMuted = mutedRef.current;
         stop();
         void start().then(() => setMuted(wasMuted));
@@ -1009,7 +1051,7 @@ export function useVoiceChat({ hold, cue, speed, voice, onHeard, onError }: Opti
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
       document.removeEventListener('visibilitychange', onVisibility);
-      window.clearTimeout(away);
+      window.clearInterval(idle);
       stop();
       void player.current?.close().catch(() => undefined);
       player.current = null;
