@@ -8,7 +8,8 @@ import { useRef, useState } from 'react';
 import { sendJson } from '@/lib/client/api';
 import { useDismiss } from '@/lib/client/useDismiss';
 import type { ArtifactSummary, ArtifactView } from '@/lib/pyre-agent/artifact-types';
-import { BookmarkIcon, CheckIcon, PeopleIcon } from '../ChatIcons';
+import { openAgentChat, useAgentChatAvailable } from '@/lib/pyre-agent/open-chat';
+import { BookmarkIcon, CheckIcon, PeopleIcon, SpeechIcon } from '../ChatIcons';
 import { useChatPeople } from '../ShareConversation';
 import { announceArtifactsChanged } from './artifactEvents';
 import { ARTIFACTS_API } from './useArtifact';
@@ -34,6 +35,41 @@ async function change(
   });
   announceArtifactsChanged();
   return result.artifact;
+}
+
+/**
+ * Open a conversation with Pyre Agent about this artifact: to ask about it,
+ * or (its owner) to have it changed. For people it is shared with, the agent
+ * offers a version of their own. Shown wherever there is a chat to open.
+ */
+export function ChatAboutArtifact({
+  artifact,
+}: {
+  artifact: Pick<ArtifactSummary, 'id' | 'title' | 'role'>;
+}) {
+  const available = useAgentChatAvailable();
+  if (!available) return null;
+  return (
+    <button
+      type="button"
+      className={artifactButtonClass}
+      aria-label="Chat"
+      title={
+        artifact.role === 'owner'
+          ? 'Chat with Pyre Agent about it, or have it changed'
+          : 'Chat with Pyre Agent about it'
+      }
+      onClick={() =>
+        openAgentChat({
+          suggestionIds: [],
+          artifactId: artifact.id,
+          label: `Artifact: ${artifact.title}`,
+        })
+      }
+    >
+      <SpeechIcon className="h-4 w-4" />
+    </button>
+  );
 }
 
 /** Keep it in the library; says so once it is. Owner only. */

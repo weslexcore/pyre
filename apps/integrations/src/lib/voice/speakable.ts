@@ -9,6 +9,7 @@
 // whatever has gathered by the time it wants more (speechGroup).
 // Pure; client-bundle-safe.
 
+import { splitSources } from '@/lib/knowledge/answer-sources';
 import { MAX_SPEECH_TEXT } from './limits';
 
 /** The first piece is short so the voice starts soon; the others are a few sentences. */
@@ -20,8 +21,10 @@ const REST_ON_SCREEN = 'The rest is on screen.';
 
 /** Markdown as plain sentences. */
 export function toSpeech(markdown: string): string {
+  // The Sources list at the end is shown as chips, never said.
+  const { body } = splitSources(markdown);
   return (
-    markdown
+    body
       // Code and tables are for the eye.
       .replace(/```[\s\S]*?(```|$)/g, ' ')
       .replace(/^\s*\|.*\|\s*$/gm, ' ')

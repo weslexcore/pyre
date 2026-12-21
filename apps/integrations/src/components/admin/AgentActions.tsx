@@ -1,5 +1,6 @@
 // The board changes Pyre Agent proposed in one answer, drawn under it: what
-// each would do, why, and Apply / Dismiss. Applying runs the change through
+// each would do, why, and Apply / Dismiss. Ones the person's auto-approve
+// applied as soon as they were proposed say so. Applying runs the change through
 // the board's own API as the person (/api/admin/agent-actions), so a refused
 // one comes back with the board's reason and stays here to try again. On
 // touch a card also swipes, as a suggestion does: right applies, left
@@ -22,12 +23,15 @@ const buttonClass =
 export function AgentActions({ actions, workingId, onApply, onDismiss }: Props) {
   if (actions.length === 0) return null;
   const pending = actions.filter((a) => a.status === 'pending').length;
+  const allAuto = actions.every((a) => a.autoApplied);
   return (
     <section className="mt-3 space-y-2" aria-label="Proposed changes">
       <h3 className="font-mono text-[10px] uppercase tracking-wide text-white/40">
         {pending > 0
           ? `Proposed — nothing changes until you apply (${pending} waiting)`
-          : 'Proposed changes'}
+          : allAuto
+            ? 'Applied for you — auto-approve is on'
+            : 'Proposed changes'}
       </h3>
       <ul className="space-y-2">
         {actions.map((action) => {
@@ -96,7 +100,7 @@ export function AgentActions({ actions, workingId, onApply, onDismiss }: Props) 
                   )}
                   {action.status === 'applied' && (
                     <span className="text-xs text-emerald-300/90">
-                      Applied
+                      {action.autoApplied ? 'Applied automatically' : 'Applied'}
                       {action.resultHref ? (
                         <>
                           {' — '}

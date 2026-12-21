@@ -74,12 +74,36 @@ export interface InventoryHit {
   due: boolean;
 }
 
+/** One Pyre Agent artifact the person may open, matched by its title. */
+export interface ArtifactHit {
+  id: string;
+  title: string;
+  /** 'Dashboard', 'Document', 'Page'. */
+  kind: string;
+  /** Whose it is, for one shared with them; '' for their own. */
+  owner: string;
+  archived: boolean;
+}
+
+/** One of the person's own Pyre Agent routines, matched by its name or its request. */
+export interface RoutineHit {
+  id: string;
+  title: string;
+  /** "Mondays at 8am", "Not scheduled: …". */
+  cadence: string;
+  /** The matched line of the request, when the name did not match. */
+  snippet: string | null;
+}
+
 export interface SearchResponse {
   q: string;
   sops: SopHit[];
   notes: NoteHit[];
   tasks: TaskHit[];
   inventory: InventoryHit[];
+  /** Absent from a server older than these groups. */
+  artifacts?: ArtifactHit[];
+  routines?: RoutineHit[];
 }
 
 export type SearchGroup =
@@ -87,6 +111,8 @@ export type SearchGroup =
   | 'boards'
   | 'tasks'
   | 'inventory'
+  | 'artifacts'
+  | 'routines'
   | 'sops'
   | 'entries'
   | 'notes'
@@ -98,6 +124,8 @@ export const GROUP_LABELS: Record<SearchGroup, string> = {
   boards: 'Boards',
   tasks: 'Tasks',
   inventory: 'Inventory',
+  artifacts: 'Artifacts',
+  routines: 'Routines',
   sops: 'SOPs',
   entries: 'In SOPs',
   notes: 'Shift notes',
@@ -170,6 +198,16 @@ export function taskHref(boardSlug: string, cardId: string): string {
 /** Link to one inventory item: the list, scrolled to its row (the island reads ?item=). */
 export function inventoryHref(itemId: string): string {
   return `${INVENTORY_HREF}?${new URLSearchParams({ item: itemId })}`;
+}
+
+/** Link to one artifact's own page. */
+export function artifactSearchHref(id: string): string {
+  return `/admin/ask/artifacts/${id}`;
+}
+
+/** Link to one routine on the routines page, scrolled to and ringed (AgentRoutines reads the hash). */
+export function routineHref(id: string): string {
+  return `/admin/ask/routines#routine-${id}`;
 }
 
 /** Link to the Ask page that asks `term` on arrival (SopAsk reads ?q=). */
@@ -282,6 +320,28 @@ export function buildItems(
       meta: [`${formatQuantity(item.inStock)} in stock`, item.low && 'low', item.due && 'count due']
         .filter(Boolean)
         .join(' · '),
+    });
+  }
+  for (const artifact of server.artifacts ?? []) {
+    items.push({
+      key: `artifact:${artifact.id}`,
+      group: 'artifacts',
+      href: artifactSearchHref(artifact.id),
+      title: artifact.title,
+      hint: [artifact.kind, artifact.owner ? `by ${artifact.owner}` : '']
+        .filter(Boolean)
+        .join(' · '),
+      meta: artifact.archived ? 'archived' : undefined,
+    });
+  }
+  for (const routine of server.routines ?? []) {
+    items.push({
+      key: `routine:${routine.id}`,
+      group: 'routines',
+      href: routineHref(routine.id),
+      title: routine.title,
+      hint: routine.cadence,
+      snippet: routine.snippet ?? undefined,
     });
   }
   for (const sop of server.sops) {

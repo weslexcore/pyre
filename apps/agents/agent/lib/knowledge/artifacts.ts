@@ -14,7 +14,7 @@
 // against what it will really get.
 
 import type { KnowledgeScope } from '../role';
-import { callPyre } from './boards';
+import { callPyre, type ProposalKind } from './boards';
 
 /**
  * The reads a page may make, each with the tool that makes the same read in
@@ -65,6 +65,36 @@ export const ARTIFACT_SOURCES: Record<string, string> = {
   sops: 'the SOP library as list_sops returns it, or { slug } for one document with its markdown',
 };
 
+/**
+ * The changes a page may make (pyre.write), each with the propose tool that
+ * takes the same input. The integrations app replays them through the
+ * dashboard's routes as the person LOOKING at the page, under their own
+ * grants, confirmed by them unless their auto-approve covers the kind.
+ */
+export const ARTIFACT_WRITES: Record<ProposalKind, string> = {
+  'board_card.create': 'propose_card',
+  'board_card.update': 'propose_card_update',
+  'board_card.comment': 'propose_comment',
+  'board.create': 'propose_board',
+  'goal_kpi.measure': 'propose_kpi_measurement',
+  'board_section.change': 'propose_board_sections',
+  'inventory.update': 'propose_inventory_update',
+  'inventory.create': 'propose_inventory_item',
+  'inventory_order.create': 'propose_inventory_order',
+  'inventory_order.update': 'propose_inventory_order_update',
+  'inventory_order.receive': 'propose_inventory_order_receipt',
+  'schedule.review': 'propose_schedule_review',
+  'opening_hours.change': 'propose_opening_hours',
+  'schedule_shift.create': 'propose_shifts',
+  'schedule_crew.change': 'propose_shift_crew',
+  'schedule_request.decide': 'propose_request_decisions',
+  'schedule_availability.change': 'propose_availability',
+};
+
+const WRITE_LIST = Object.entries(ARTIFACT_WRITES)
+  .map(([kind, tool]) => `${kind} (${tool})`)
+  .join('; ');
+
 const SOURCE_LIST = Object.entries(ARTIFACT_SOURCES)
   .map(([source, about]) => `${source} (${about})`)
   .join('; ');
@@ -77,6 +107,7 @@ export const ARTIFACT_AUTHORING = [
   `Sources for pyre.read, each returning what the named tool returns for the same input: ${SOURCE_LIST}.`,
   'Reads are made with the access of the person you are building it for (its owner), whoever looks at it later: everyone they share it with sees everything it shows. A page may read only the sources its own text names, so write each source name out as a plain string in the script, never built from parts. Read data live where it can change, so the page is current each time it is opened; what has no source (the web, a file they attached) is written into the page as of today, with the date on the page.',
   'Markdown: a document is easiest written as markdown. Put it in <script type="text/markdown">...</script> anywhere in html and it is drawn in place: headings (# to ####), paragraphs, bold, italic, strikethrough, inline code and fenced code, links, quotes, tables, bullet and numbered lists (nest with two spaces), and task lists. Start its lines at the left margin, and never write </script> inside it. A task list ("- [ ] Order towels", "- [x] Book the plumber") draws real checkboxes: the owner ticks them on the page and each tick is saved into the artifact itself as [x], for everyone it is shared with (who see the boxes but cannot tick them) and for you: read_artifact shows what is ticked, and update_artifact edits can add, reword, tick or clear tasks. Use it for checklists, plans with steps, agendas and trackers. Markup and markdown mix: several markdown blocks can sit between cards and charts. pyre.markdown(elementOrSelector, text) draws markdown a script built (from a read, say); checkboxes drawn that way are not saved.',
+  `Changing data from the page: pyre.write(kind, input) makes one change and returns a promise of { label, href, warning } once it is made, or rejects with a plain message (refused, or "Cancelled" when the viewer said no): show that message next to what they pressed. Kinds, each taking the same input as the propose tool named (without rationale): ${WRITE_LIST}. Use it for a view people work from: a task list whose cards can be moved, re-dated, assigned or commented on (ids from the cards or board source), a count sheet for the inventory. It runs as the person looking at the page, with their own access, not the owner's, so a change they could not make on the dashboard is refused; and unless their auto-approve covers that kind they confirm each change in a box under the page first. Call it only from something the viewer presses, never on load or on a timer. Like the sources, a page may make only the kinds its own text names, so write each kind out as a plain string ("board_card.update"). After a change goes, live() renders run again, so read data inside live().`,
   'Links to dashboard pages (/admin/...) open them; other links ask the viewer first.',
 ].join('\n');
 

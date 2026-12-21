@@ -12,7 +12,12 @@ import {
   expiryLabel,
 } from '@/lib/pyre-agent/artifact-types';
 import { RefreshIcon } from '../ChatIcons';
-import { artifactButtonClass, KeepButton, ShareArtifact } from './ArtifactControls';
+import {
+  artifactButtonClass,
+  ChatAboutArtifact,
+  KeepButton,
+  ShareArtifact,
+} from './ArtifactControls';
 import { ArtifactFrame } from './ArtifactFrame';
 import { announceArtifactsChanged } from './artifactEvents';
 import { ARTIFACTS_API, type ArtifactState } from './useArtifact';
@@ -166,6 +171,7 @@ export function ArtifactPanel({ state, titleId, end, large }: Props) {
           </button>
           <KeepButton artifact={artifact} onChange={patch} />
           <ShareArtifact artifact={artifact} onChange={patch} />
+          <ChatAboutArtifact artifact={artifact} />
           {end?.(artifact)}
         </div>
       </header>

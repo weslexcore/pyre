@@ -1,6 +1,6 @@
 // Bringing something from a page into a chat with Pyre Agent: "Chat about
-// this" on a suggestion card opens the chat window on a new conversation with
-// that suggestion attached, so the person can say what should change without
+// this" on a suggestion card (or Chat on an artifact) opens the chat window
+// on a new conversation with that suggestion (or artifact) attached, so the person can say what should change without
 // leaving the page the card is on.
 //
 // The page and the chat are separate islands, so they meet here. The card
@@ -34,6 +34,8 @@ import { useSyncExternalStore } from 'react';
 /** What a chat is opened about. */
 export interface ChatSeed {
   suggestionIds: string[];
+  /** An artifact the conversation is about ("Chat" on an artifact): the agent reads it first. */
+  artifactId?: string;
   /** One line naming it, shown over the composer ("New task: Replace the filter"). */
   label: string;
 }

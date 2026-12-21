@@ -12,6 +12,7 @@ export const ACTION_KINDS = [
   'board_card.update',
   'board_card.comment',
   'goal_kpi.measure',
+  'board_section.change',
   'inventory.update',
   'inventory.create',
   'inventory_order.create',
@@ -33,6 +34,7 @@ export const BOARD_ACTION_KINDS: readonly ActionKind[] = [
   'board_card.update',
   'board_card.comment',
   'goal_kpi.measure',
+  'board_section.change',
 ];
 export const INVENTORY_ACTION_KINDS: readonly ActionKind[] = [
   'inventory.update',
@@ -61,12 +63,73 @@ export const SCHEDULE_SELF_ACTION_KINDS: readonly ActionKind[] = [
 
 export type ActionStatus = 'pending' | 'applying' | 'applied' | 'dismissed';
 
+export function isActionKind(value: unknown): value is ActionKind {
+  return typeof value === 'string' && (ACTION_KINDS as readonly string[]).includes(value);
+}
+
+/**
+ * A person's Pyre Agent approvals (public.pyre_agent_preferences): whether a
+ * change the agent proposes is applied at once (autoApprove), and the kinds
+ * that always wait for Apply anyway. The same rule decides whether a change
+ * made from an artifact's page asks first.
+ */
+export interface AgentPreferences {
+  autoApprove: boolean;
+  alwaysAsk: ActionKind[];
+}
+
+/**
+ * What always asks until the person says otherwise: the changes that reach
+ * other people or reshape a whole board or week (the table's default too).
+ */
+export const DEFAULT_ALWAYS_ASK: readonly ActionKind[] = [
+  'board.create',
+  'board_section.change',
+  'schedule.review',
+  'opening_hours.change',
+  'schedule_shift.create',
+  'schedule_crew.change',
+  'schedule_request.decide',
+];
+
+export const DEFAULT_AGENT_PREFERENCES: AgentPreferences = {
+  autoApprove: false,
+  alwaysAsk: [...DEFAULT_ALWAYS_ASK],
+};
+
+/** Whether a change of this kind goes through without the person pressing Apply. */
+export function appliesWithoutAsking(prefs: AgentPreferences, kind: ActionKind): boolean {
+  return prefs.autoApprove && !prefs.alwaysAsk.includes(kind);
+}
+
+/** What each kind does, in a line, for the settings page. */
+export const ACTION_KIND_DESCRIPTIONS: Record<ActionKind, string> = {
+  'board.create': 'Make a new board, with its goal and first tasks',
+  'board_card.create': 'Add a task to a board',
+  'board_card.update': 'Move, re-date, re-assign, rename or re-note a task',
+  'board_card.comment': 'Comment on a task as you',
+  'goal_kpi.measure': "Record a goal's KPI value",
+  'board_section.change': 'Add or rename sections, and move boards between them',
+  'inventory.update': 'Record a count or change an inventory item',
+  'inventory.create': 'Add an item to the inventory list',
+  'inventory_order.create': 'Record a new order with a vendor',
+  'inventory_order.update': 'Change or cancel an order',
+  'inventory_order.receive': 'Mark a delivery in, adding to stock',
+  'schedule.review': "Confirm or drop parts of a week's schedule draft",
+  'opening_hours.change': 'Change the opening hours, which re-plans the shifts',
+  'schedule_shift.create': 'Add one-off shifts',
+  'schedule_crew.change': 'Change who is on a live shift; they are told',
+  'schedule_request.decide': 'Approve, deny, claim or withdraw schedule requests',
+  'schedule_availability.change': 'Enter time off and shift preferences',
+};
+
 export const ACTION_KIND_LABELS: Record<ActionKind, string> = {
   'board.create': 'New board',
   'board_card.create': 'New task',
   'board_card.update': 'Task change',
   'board_card.comment': 'Comment',
   'goal_kpi.measure': 'KPI measurement',
+  'board_section.change': 'Board sections',
   'inventory.update': 'Inventory change',
   'inventory.create': 'New inventory item',
   'inventory_order.create': 'New order',
@@ -90,11 +153,13 @@ export const ACTION_KIND_LABELS: Record<ActionKind, string> = {
  * only once their replacement is on).
  */
 export interface ApplyStep {
-  method: 'POST' | 'PATCH' | 'DELETE';
+  method: 'POST' | 'PATCH' | 'PUT' | 'DELETE';
   path: string;
   query?: Record<string, string>;
   body: Record<string, unknown>;
   resolveColumn?: { board: string; key: string };
+  /** A board filed into a section by name: its board-order call is worked out at apply time (./board-sections). */
+  resolveSectionMove?: { board: string; section: string | null };
   after?: number;
 }
 
@@ -114,6 +179,8 @@ export interface ActionView {
   resultLabel: string | null;
   resultHref: string | null;
   error: string | null;
+  /** Applied as soon as it was proposed: the person has auto-approve on for this kind. */
+  autoApplied: boolean;
   createdAt: string;
 }
 

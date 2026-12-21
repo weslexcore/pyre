@@ -46,6 +46,8 @@ const GROUP_ORDER: SearchGroup[] = [
   'boards',
   'tasks',
   'inventory',
+  'artifacts',
+  'routines',
   'sops',
   'entries',
   'notes',
@@ -74,6 +76,14 @@ const GROUP_STYLE: Record<SearchGroup, { heading: string; badge: string }> = {
   inventory: {
     heading: 'text-[var(--pyre-creme)]/80 border-[var(--pyre-creme)]/30',
     badge: 'bg-[var(--pyre-creme)]/70',
+  },
+  artifacts: {
+    heading: 'text-sky-300 border-sky-300/40',
+    badge: 'bg-sky-300',
+  },
+  routines: {
+    heading: 'text-sky-300/80 border-sky-300/30',
+    badge: 'bg-sky-300/60',
   },
   sops: {
     heading: 'text-[var(--pyre-gold)] border-[var(--pyre-gold)]/40',
@@ -428,7 +438,7 @@ export function GlobalSearch({ pages }: { pages: SearchPage[] }) {
   const matched = items.filter((item) => item.group !== 'ask' && item.group !== 'create').length;
   const status = !contentSearch
     ? term
-      ? `Keep typing — ${MIN_QUERY_LENGTH} characters searches tasks, inventory, SOPs, and shift notes too.`
+      ? `Keep typing — ${MIN_QUERY_LENGTH} characters searches tasks, inventory, artifacts, routines, SOPs, and shift notes too.`
       : null
     : error
       ? error
@@ -513,7 +523,7 @@ export function GlobalSearch({ pages }: { pages: SearchPage[] }) {
                     autoComplete="off"
                     autoCorrect="off"
                     spellCheck={false}
-                    placeholder="Search pages, boards, tasks, inventory, SOPs, and shift notes…"
+                    placeholder="Search pages, boards, tasks, artifacts, routines, SOPs, and notes…"
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     onKeyDown={onInputKeyDown}

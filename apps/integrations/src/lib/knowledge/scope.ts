@@ -406,6 +406,26 @@ export function buildVoiceBlock(): string {
   );
 }
 
+/**
+ * The block that tells the assistant which artifact a conversation was opened
+ * from (Chat on an artifact): its id and title, and whether this person may
+ * change it. The assistant reads the page itself with read_artifact.
+ */
+export function buildArtifactAboutBlock(artifact: {
+  id: string;
+  title: string;
+  canChange: boolean;
+}): string {
+  return (
+    'The staff member opened this conversation from an artifact, to talk about it or have it changed. ' +
+    'Before answering, read it with read_artifact. ' +
+    (artifact.canChange
+      ? 'It is theirs: when they ask for a change, make it with update_artifact on this same artifact; do not create a new one. '
+      : 'Someone else owns it, so you cannot change it: when they want changes, offer to build them their own version with create_artifact. ') +
+    `\n<about-artifact>\n- ${artifact.title.replace(/[<>]/g, '')}, id ${artifact.id}\n</about-artifact>`
+  );
+}
+
 export interface AboutSuggestion {
   id: string;
   /** Its kind as the dashboard names it ("New task", "SOP edit"). */

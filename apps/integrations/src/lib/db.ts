@@ -615,6 +615,7 @@ export interface PyreAgentActionRow {
     | 'board_card.update'
     | 'board_card.comment'
     | 'goal_kpi.measure'
+    | 'board_section.change'
     | 'inventory.update'
     | 'inventory.create'
     | 'inventory_order.create'
@@ -635,6 +636,8 @@ export interface PyreAgentActionRow {
   result_label: string | null;
   result_href: string | null;
   error: string | null;
+  /** Applied as soon as it was proposed (the person's auto-approve). */
+  auto_applied?: boolean;
   decided_at: string | null;
   created_at: string;
   updated_at: string;

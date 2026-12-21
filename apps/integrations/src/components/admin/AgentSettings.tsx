@@ -1,5 +1,6 @@
-// A person's own Pyre Agent settings (/admin/ask/settings). For now, the
-// voice it speaks in: each can be tried before it is chosen, and the choice
+// A person's own Pyre Agent settings (/admin/ask/settings): approvals
+// (./AgentApprovals: auto-approve, and what always asks), and the voice it
+// speaks in: each can be tried before it is chosen, and the choice
 // is used from the next thing said, in voice chat and when an answer is read
 // aloud. Kept in this browser (./speechVoice).
 
@@ -13,6 +14,7 @@ import {
   SPEECH_VOICES,
   type SpeechVoice,
 } from '@/lib/voice/voices';
+import { AgentApprovals } from './AgentApprovals';
 import { WorkingSpinner } from './ChatIcons';
 import { useSpeechVoice } from './speechVoice';
 import { buttonClass } from './ui';
@@ -79,6 +81,7 @@ export function AgentSettings() {
 
   return (
     <div className="space-y-6">
+      <AgentApprovals />
       {error && <ErrorBanner>{error}</ErrorBanner>}
       <section className="rounded border border-white/10 bg-white/[0.03] p-4">
         <h2 className="font-mono text-xs uppercase tracking-wide text-[var(--pyre-gold)]">Voice</h2>

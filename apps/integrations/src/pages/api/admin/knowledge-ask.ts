@@ -60,7 +60,9 @@
 // A question may say which suggestions it is about — { about: { suggestionIds } },
 // from "Chat about this" on a suggestion card. The pending ones the asker
 // decides are named to the assistant ahead of the question (scope.ts
-// buildAboutBlock); the rest are dropped.
+// buildAboutBlock); the rest are dropped. Or which artifact — { about:
+// { artifactId } }, from Chat on an artifact — named the same way when the
+// asker may open it (buildArtifactAboutBlock).
 //
 // The session runs as the asker: their SOP role, email, and page grants ride
 // in as the knowledge scope (lib/knowledge/scope.ts) and the agent's tools
@@ -85,6 +87,7 @@ import { INTELLIGENCE_HEADER, parseIntelligence } from '@/lib/knowledge/intellig
 import {
   type AboutSuggestion,
   buildAboutBlock,
+  buildArtifactAboutBlock,
   buildAskMessage,
   buildQuoteBlock,
   buildSteerMessage,
@@ -104,6 +107,7 @@ import {
   reduceStreamEvent,
   type UpstreamEvent,
 } from '@/lib/knowledge/stream';
+import { loadArtifact } from '@/lib/pyre-agent/artifacts';
 import { canDecideSuggestion } from '@/lib/pyre-agent/suggestions';
 import type { EveConfig } from '@/lib/schedule/eve-session';
 import {
@@ -127,6 +131,34 @@ const MAX_ABOUT = MAX_INVENTORY_PER_RUN;
  * without a word, so an id that isn't theirs tells the assistant nothing.
  */
 async function aboutBlock(
+  db: SupabaseClient,
+  access: PageAccess,
+  email: string,
+  raw: unknown
+): Promise<string | undefined> {
+  const artifact = await aboutArtifact(db, email, raw);
+  const suggestions = await aboutSuggestions(db, access, raw);
+  return [artifact, suggestions].filter(Boolean).join('\n') || undefined;
+}
+
+/** The artifact a question says it is about, when this person may open it. */
+async function aboutArtifact(
+  db: SupabaseClient,
+  email: string,
+  raw: unknown
+): Promise<string | undefined> {
+  const id = (raw as { artifactId?: unknown } | null | undefined)?.artifactId;
+  if (!isUuid(id)) return undefined;
+  const found = await loadArtifact(db, email, id);
+  if (!found) return undefined;
+  return buildArtifactAboutBlock({
+    id: found.row.id,
+    title: found.row.title,
+    canChange: found.role === 'owner',
+  });
+}
+
+async function aboutSuggestions(
   db: SupabaseClient,
   access: PageAccess,
   raw: unknown
@@ -286,7 +318,7 @@ export const POST: APIRoute = async ({ cookies, request }) => {
   const files = await storeChatFiles(db, checked.files);
   const about =
     [
-      steer ? undefined : await aboutBlock(db, gate.access, body.about),
+      steer ? undefined : await aboutBlock(db, gate.access, email, body.about),
       quotes.length > 0 ? buildQuoteBlock(quotes) : undefined,
       files.length > 0 ? buildFilesBlock(files) : undefined,
       // Asked by voice, to be answered aloud: short and spoken (not for a steer,

@@ -17,6 +17,7 @@ export type ProposalKind =
   | 'board_card.update'
   | 'board_card.comment'
   | 'goal_kpi.measure'
+  | 'board_section.change'
   | 'inventory.update'
   | 'inventory.create'
   | 'inventory_order.create'
@@ -57,7 +58,8 @@ export type PyreOp =
   | 'artifact_update'
   | 'artifact_get'
   | 'artifacts'
-  | 'artifact_data';
+  | 'artifact_data'
+  | 'routines';
 
 /** The schedule reads: anyone with the Schedule page, each showing what the board would show them. */
 export const SCHEDULE_READ_OPS: readonly PyreOp[] = [
@@ -88,6 +90,8 @@ export function areaOf(
   // Artifacts are the person's own pages; each read one makes is checked by
   // the integrations app against the page that read needs.
   if (op.startsWith('artifact')) return 'any';
+  // Their own routines: nothing beyond Pyre Agent itself.
+  if (op === 'routines') return 'any';
   if (op === 'schedule_changes') return 'schedule_changes';
   if (SCHEDULE_READ_OPS.includes(op)) return 'schedule_read';
   // Deciding requests and entering time off or preferences need only the
@@ -193,8 +197,21 @@ export async function propose(
   if (!sessionId) return { error: 'No session to attach the proposal to.' };
   const result = await callPyre(scope, sessionId, 'propose', { ...input, kind });
   if ('error' in result) return result;
-  return {
-    ...result,
-    note: 'Proposed, not applied: it shows in the chat with Apply and Dismiss, and nothing changes until the person presses Apply.',
-  };
+  return { ...result, note: proposalNote(result) };
+}
+
+/**
+ * What the model is told a propose call did. With auto-approve on (the
+ * person's own setting, for that kind) it was applied at once, or it tried
+ * and the route refused it, leaving it pending with the reason.
+ */
+export function proposalNote(result: Record<string, unknown>): string {
+  const proposal = (result.proposal ?? {}) as { status?: unknown; error?: unknown };
+  if (result.autoApprove === true && proposal.status === 'applied') {
+    return 'Applied: this person has auto-approve on for this kind of change, so it is done, not waiting for them. Say what you changed in the past tense, and link resultHref when there is one.';
+  }
+  if (result.autoApprove === true) {
+    return `Auto-approve tried to apply it and it was refused: ${String(proposal.error ?? 'no reason given')}. It waits in the chat with Apply and Dismiss; say why, and fix and propose again if you can.`;
+  }
+  return 'Proposed, not applied: it shows in the chat with Apply and Dismiss, and nothing changes until the person presses Apply.';
 }

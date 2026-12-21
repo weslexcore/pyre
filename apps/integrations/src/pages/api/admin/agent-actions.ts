@@ -4,7 +4,8 @@
 // page grant (/admin/ask).
 //
 // Applying replays the stored request through the routes themselves
-// (board-cards, board-events, boards, goal-kpis, inventory, inventory orders
+// (board-cards, board-events, boards, board-sections and board-order for the
+// sections on the boards index, goal-kpis, inventory, inventory orders
 // and their deliveries, schedule-proposals for a schedule draft review,
 // opening-hours for the core hours, slots and one-off days, and shifts for
 // new shifts; shift-assignments for who is on a live shift; shift-requests,
@@ -34,6 +35,7 @@
 //   POST { id, action: 'apply' }   → { action }   (409 when it is no longer pending)
 //   POST { id, action: 'dismiss' } → { action }
 
+import type { SupabaseClient } from '@supabase/supabase-js';
 import type { APIContext, APIRoute } from 'astro';
 import { assertSameOrigin, requirePage } from '@/lib/auth/admin';
 import { type AgentSuggestionRow, getDb, type PyreAgentActionRow } from '@/lib/db';
@@ -47,12 +49,14 @@ import {
   canDecideSuggestions,
   decidableKinds,
 } from '@/lib/pyre-agent/suggestions';
-import { type ApplyStep, PYRE_AGENT_HREF } from '@/lib/pyre-agent/types';
+import { type ActionView, type ApplyStep, PYRE_AGENT_HREF } from '@/lib/pyre-agent/types';
 import { getPeopleNames } from '@/lib/sops/people';
 import { resolveLinks } from '@/lib/suggestions/store';
 import { currentPayload, isUuid, type SuggestionView } from '@/lib/suggestions/types';
 import * as boardCards from './board-cards';
 import * as boardEvents from './board-events';
+import * as boardOrder from './board-order';
+import * as boardSections from './board-sections';
 import * as boards from './boards';
 import * as goalKpis from './goal-kpis';
 import * as hoursChangeRequests from './hours-change-requests';
@@ -78,6 +82,8 @@ export const ROUTES: Record<string, Partial<Record<ApplyStep['method'], APIRoute
   '/api/admin/board-events': { POST: boardEvents.POST },
   '/api/admin/boards': { POST: boards.POST },
   '/api/admin/goal-kpis': { PATCH: goalKpis.PATCH },
+  '/api/admin/board-sections': { POST: boardSections.POST, PATCH: boardSections.PATCH },
+  '/api/admin/board-order': { PUT: boardOrder.PUT },
   '/api/admin/inventory': { POST: inventory.POST, PATCH: inventory.PATCH },
   '/api/admin/inventory-orders': { POST: inventoryOrders.POST, PATCH: inventoryOrders.PATCH },
   '/api/admin/inventory-order-receipts': { POST: inventoryOrderReceipts.POST },
@@ -212,8 +218,14 @@ export const GET: APIRoute = async ({ cookies, url }) => {
   });
 };
 
-/** One stored call, run through its route as the person making this request. */
-function runAsCaller(context: APIContext) {
+/**
+ * One stored call, run through its route as the person making this request
+ * (their own cookies), or — with `forwardHeaders` false — as whoever an
+ * enclosing actAs names (lib/auth/act-as: Pyre Agent applying a change on its
+ * own for someone with auto-approve on), with nothing of the request it came
+ * in on passed along.
+ */
+export function runAsCaller(context: APIContext, forwardHeaders = true) {
   return async (step: ApplyStep): Promise<StepResponse> => {
     const handler = ROUTES[step.path]?.[step.method];
     if (!handler) return { status: 400, body: { error: 'Not a change Pyre Agent can apply' } };
@@ -222,9 +234,11 @@ function runAsCaller(context: APIContext) {
       target.searchParams.set(key, value);
     }
     const headers = new Headers({ 'content-type': 'application/json' });
-    for (const name of ['cookie', 'origin', 'referer', 'host']) {
-      const value = context.request.headers.get(name);
-      if (value) headers.set(name, value);
+    if (forwardHeaders) {
+      for (const name of ['cookie', 'origin', 'referer', 'host']) {
+        const value = context.request.headers.get(name);
+        if (value) headers.set(name, value);
+      }
     }
     const response = await handler({
       ...context,
@@ -288,22 +302,43 @@ export const POST: APIRoute = async (context) => {
 
   if (body.action !== 'apply') return json({ error: "action must be 'apply' or 'dismiss'" }, 400);
 
+  const applied = await applyAction(db, row.id, runAsCaller(context));
+  if ('dbError' in applied) return dbError(applied.dbError);
+  if (applied.conflict) return json({ error: 'That proposal was already decided' }, 409);
+  return json({ action: applied.action }, applied.ok ? 200 : 422);
+};
+
+/**
+ * Claim a pending proposal, replay it through `run`, and close it: applied
+ * with a link to what it made, or back to pending with the route's error.
+ * Pressing Apply and auto-approve (/api/agent/pyre) both come through here.
+ */
+export async function applyAction(
+  db: SupabaseClient,
+  id: string,
+  run: (step: ApplyStep) => Promise<StepResponse>,
+  options: { auto?: boolean } = {}
+): Promise<
+  | { ok: boolean; conflict?: false; action: ActionView }
+  | { ok: false; conflict: true }
+  | { dbError: { message: string } }
+> {
   // Claim it, so a double click or a second tab cannot apply it twice. A
   // claim left behind by a function that died mid-apply lapses after a while.
   const stale = new Date(Date.now() - CLAIM_LAPSE_MS).toISOString();
   const { data: claimed, error: claimError } = await db
     .from('pyre_agent_actions')
     .update({ status: 'applying', error: null })
-    .eq('id', row.id)
+    .eq('id', id)
     .or(`status.eq.pending,and(status.eq.applying,updated_at.lt.${stale})`)
     .select('*')
     .maybeSingle();
-  if (claimError) return dbError(claimError);
-  if (!claimed) return json({ error: 'That proposal was already decided' }, 409);
+  if (claimError) return { dbError: claimError };
+  if (!claimed) return { ok: false, conflict: true };
 
   let outcome: Awaited<ReturnType<typeof replayAction>>;
   try {
-    outcome = await replayAction(db, claimed as PyreAgentActionRow, runAsCaller(context));
+    outcome = await replayAction(db, claimed as PyreAgentActionRow, run);
   } catch (error) {
     outcome = { ok: false, error: error instanceof Error ? error.message : 'The change failed' };
   }
@@ -315,15 +350,15 @@ export const POST: APIRoute = async (context) => {
         result_label: outcome.label.slice(0, 300),
         result_href: outcome.href,
         error: outcome.warning,
+        ...(options.auto ? { auto_applied: true } : {}),
       }
     : { status: 'pending', error: outcome.error.slice(0, 1000) };
   const { data, error } = await db
     .from('pyre_agent_actions')
     .update(update)
-    .eq('id', row.id)
+    .eq('id', id)
     .select('*')
     .single();
-  if (error) return dbError(error);
-  const action = actionView(data as PyreAgentActionRow);
-  return json({ action }, outcome.ok ? 200 : 422);
-};
+  if (error) return { dbError: error };
+  return { ok: outcome.ok, action: actionView(data as PyreAgentActionRow) };
+}

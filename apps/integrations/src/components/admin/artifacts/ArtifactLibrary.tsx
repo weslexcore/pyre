@@ -23,7 +23,7 @@ import {
   SidebarIcon,
   TrashIcon,
 } from '../ChatIcons';
-import { artifactButtonClass } from './ArtifactControls';
+import { artifactButtonClass, ChatAboutArtifact } from './ArtifactControls';
 import {
   ARTIFACTS_CHANGED_EVENT,
   announceArtifactsChanged,
@@ -146,6 +146,7 @@ function Row({
             <TrashIcon className="h-4 w-4" />
           </button>
         )}
+        <ChatAboutArtifact artifact={artifact} />
         <button
           type="button"
           className={artifactButtonClass}

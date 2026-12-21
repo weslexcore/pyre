@@ -62,6 +62,7 @@ import { readError, sendJson } from '@/lib/client/api';
 import { useCachedJson } from '@/lib/client/cachedJson';
 import { marksOf } from '@/lib/client/markText';
 import { useChannel, useRealtimeSession } from '@/lib/client/realtime';
+import { splitSources } from '@/lib/knowledge/answer-sources';
 import type {
   ConversationAction,
   ConversationSharing,
@@ -119,6 +120,7 @@ import { isStopPhrase } from '@/lib/voice/commands';
 import { type SpeechFeed, speechFeed } from '@/lib/voice/speakable';
 import { AgentActions } from './AgentActions';
 import { AgentSuggestions, type ConversationSuggestions, NO_SUGGESTIONS } from './AgentSuggestions';
+import { AnswerSources } from './AnswerSources';
 import { AskHistory } from './AskHistory';
 import { AskTrail, liveActivityLabel } from './AskTrail';
 import { ArtifactBeside } from './artifacts/ArtifactBeside';
@@ -1338,7 +1340,14 @@ export function SopAsk({
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             question: text,
-            ...(sentAbout ? { about: { suggestionIds: sentAbout.suggestionIds } } : {}),
+            ...(sentAbout
+              ? {
+                  about: {
+                    suggestionIds: sentAbout.suggestionIds,
+                    ...(sentAbout.artifactId ? { artifactId: sentAbout.artifactId } : {}),
+                  },
+                }
+              : {}),
             ...(sentQuotes.length > 0 ? { quotes: sentQuotes } : {}),
             ...(sentFiles.length > 0 ? { files: sentFiles } : {}),
             // The answer will be said aloud: it is asked for short and spoken.
@@ -2765,20 +2774,36 @@ export function SopAsk({
                           </p>
                         ) : turn.answer ? (
                           <div className="text-sm">
-                            <SopMarkdown
-                              content={relativizeDashboardLinks(turn.answer)}
-                              onSopLink={openPeek}
-                              remoteImages={false}
-                            />
+                            {(() => {
+                              const split = splitSources(relativizeDashboardLinks(turn.answer));
+                              return (
+                                <>
+                                  <SopMarkdown
+                                    content={split.body}
+                                    onSopLink={openPeek}
+                                    remoteImages={false}
+                                  />
+                                  <AnswerSources sources={split.sources} onSopLink={openPeek} />
+                                </>
+                              );
+                            })()}
                           </div>
                         ) : turn.live ? (
                           <div className="text-sm">
-                            <SopMarkdown
-                              content={relativizeDashboardLinks(turn.live)}
-                              onSopLink={openPeek}
-                              remoteImages={false}
-                              streaming
-                            />
+                            {(() => {
+                              const split = splitSources(relativizeDashboardLinks(turn.live));
+                              return (
+                                <>
+                                  <SopMarkdown
+                                    content={split.body}
+                                    onSopLink={openPeek}
+                                    remoteImages={false}
+                                    streaming
+                                  />
+                                  <AnswerSources sources={split.sources} onSopLink={openPeek} />
+                                </>
+                              );
+                            })()}
                           </div>
                         ) : // Still working: the trail line above says what it is doing.
                         null}
@@ -3005,8 +3030,12 @@ export function SopAsk({
                 <button
                   type="button"
                   className="shrink-0 text-white/40 hover:text-white"
-                  aria-label="Remove the suggestion from this message"
-                  title="Remove the suggestion"
+                  aria-label={
+                    about.artifactId
+                      ? 'Remove the artifact from this message'
+                      : 'Remove the suggestion from this message'
+                  }
+                  title={about.artifactId ? 'Remove the artifact' : 'Remove the suggestion'}
                   onClick={() => setAbout(null)}
                 >
                   <CloseIcon className="h-3.5 w-3.5" />

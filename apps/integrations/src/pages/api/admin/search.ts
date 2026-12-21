@@ -12,13 +12,19 @@
 // page grant. A snippet can therefore never show text from something the
 // caller could not open on its own page.
 //
-//   GET ?q=<term> → { q, sops, notes, tasks, inventory }
+// Pyre Agent's artifacts (the ones the caller may open, by title) and their
+// own routines (by name or request) come back too, for whoever holds the
+// Pyre Agent page.
+//
+//   GET ?q=<term> → { q, sops, notes, tasks, inventory, artifacts, routines }
 
 import type { APIRoute } from 'astro';
 import { canViewPage, type PageAccess, SHIFT_NOTES_HREF } from '@/components/admin/adminTools';
 import type {
+  ArtifactHit,
   InventoryHit,
   NoteHit,
+  RoutineHit,
   SearchResponse,
   SopHit,
   TaskHit,
@@ -38,6 +44,11 @@ import { normalizeEmail } from '@/lib/email/address';
 import { json } from '@/lib/http/route';
 import { searchInventory } from '@/lib/inventory/search';
 import { INVENTORY_HREF, type InventoryRow } from '@/lib/inventory/types';
+import { ARTIFACT_KIND_LABELS } from '@/lib/pyre-agent/artifact-types';
+import { listArtifacts } from '@/lib/pyre-agent/artifacts';
+import { describeCadence } from '@/lib/pyre-agent/cadence';
+import { cadenceOf, type RoutineRow } from '@/lib/pyre-agent/routines';
+import { PYRE_AGENT_HREF } from '@/lib/pyre-agent/types';
 import { canSeeNote, visibleNotesFilter } from '@/lib/shift-notes/access';
 import { matchNote } from '@/lib/shift-notes/search';
 import { canViewSop, type SopViewer } from '@/lib/sops/levels';
@@ -72,6 +83,70 @@ const MAX_TASKS = 10;
 // outranks a finished one and the cap only ever trims the oldest done pile.
 const CARD_SCAN_LIMIT = 1500;
 const MAX_INVENTORY = 8;
+const MAX_ARTIFACTS = 8;
+const MAX_ROUTINES = 6;
+
+/**
+ * Pyre Agent artifacts the caller may open, by title: their own (kept, not
+ * kept yet, archived) and the ones shared with them — the library's lists.
+ */
+async function searchArtifacts(db: Db, email: string, q: string): Promise<ArtifactHit[]> {
+  try {
+    const { mine, unsaved, archived, shared } = await listArtifacts(db, email);
+    const own = [...mine, ...unsaved].filter((row) => matchesTerm(row.title, q));
+    const theirs = shared.filter((row) => matchesTerm(row.title, q));
+    const put = archived.filter((row) => matchesTerm(row.title, q));
+    const names = await getPeopleNames([...new Set(theirs.map((row) => row.owner_email))]);
+    return [
+      ...own.map((row) => ({ row, owner: '' })),
+      ...theirs.map((row) => ({ row, owner: personName(row.owner_email, names) })),
+      ...put.map((row) => ({ row, owner: '' })),
+    ]
+      .slice(0, MAX_ARTIFACTS)
+      .map(({ row, owner }) => ({
+        id: row.id,
+        title: row.title,
+        kind: ARTIFACT_KIND_LABELS[row.kind] ?? 'Page',
+        owner,
+        archived: row.archived_at !== null,
+      }));
+  } catch (error) {
+    // One extra group: a failed read drops it rather than the whole search.
+    console.error('[search] artifacts read failed:', error);
+    return [];
+  }
+}
+
+/** The caller's own routines (nobody sees anyone else's), by name, then by their request. */
+async function searchRoutines(db: Db, email: string, q: string): Promise<RoutineHit[]> {
+  const { data, error } = await db
+    .from('pyre_agent_routines')
+    .select('*')
+    .eq('owner_email', email)
+    .order('created_at', { ascending: true })
+    .limit(50);
+  if (error) {
+    console.error('[search] routines read failed:', error.message);
+    return [];
+  }
+  const rows = (data ?? []) as RoutineRow[];
+  const byName = rows.filter((row) => matchesTerm(row.title, q));
+  const byPrompt = rows
+    .filter((row) => !byName.includes(row))
+    .map((row) => ({ row, entry: searchEntries(row.prompt, q, 1).entries[0] }))
+    .filter((hit) => hit.entry);
+  return [
+    ...byName.map((row) => ({ row, snippet: null })),
+    ...byPrompt.map(({ row, entry }) => ({ row, snippet: entry?.text ?? null })),
+  ]
+    .slice(0, MAX_ROUTINES)
+    .map(({ row, snippet }) => ({
+      id: row.id,
+      title: row.title,
+      cadence: describeCadence(cadenceOf(row)),
+      snippet,
+    }));
+}
 
 type Db = NonNullable<ReturnType<typeof getDb>>;
 
@@ -288,6 +363,7 @@ export const GET: APIRoute = async ({ cookies, url }) => {
   const canNotes = canViewPage(gate.access, SHIFT_NOTES_HREF);
   const canTasks = canViewBoardsTool(gate.access);
   const canInventory = canViewPage(gate.access, INVENTORY_HREF);
+  const canAgent = canViewPage(gate.access, PYRE_AGENT_HREF);
 
   const none = {
     sops: [] as SopHit[],
@@ -296,17 +372,24 @@ export const GET: APIRoute = async ({ cookies, url }) => {
     inventory: [] as InventoryHit[],
     error: undefined,
   };
-  const [sopResult, noteResult, taskResult, inventoryResult] = await Promise.all([
-    canSops
-      ? getSopRole(email, gate.access).then((role) => searchSops(db, { role, email }, q))
-      : Promise.resolve(none),
-    canNotes
-      ? searchNotes(db, { email: normalizeEmail(gate.user.email), isAdmin: gate.access.isAdmin }, q)
-      : Promise.resolve(none),
-    canTasks ? searchTasks(db, gate.access, q) : Promise.resolve(none),
-    // Editing items is admin-only, so only admins' hits link to the edit form.
-    canInventory ? searchInventoryItems(db, q) : Promise.resolve(none),
-  ]);
+  const [sopResult, noteResult, taskResult, inventoryResult, artifacts, routines] =
+    await Promise.all([
+      canSops
+        ? getSopRole(email, gate.access).then((role) => searchSops(db, { role, email }, q))
+        : Promise.resolve(none),
+      canNotes
+        ? searchNotes(
+            db,
+            { email: normalizeEmail(gate.user.email), isAdmin: gate.access.isAdmin },
+            q
+          )
+        : Promise.resolve(none),
+      canTasks ? searchTasks(db, gate.access, q) : Promise.resolve(none),
+      // Editing items is admin-only, so only admins' hits link to the edit form.
+      canInventory ? searchInventoryItems(db, q) : Promise.resolve(none),
+      canAgent ? searchArtifacts(db, email, q) : Promise.resolve([]),
+      canAgent ? searchRoutines(db, email, q) : Promise.resolve([]),
+    ]);
   if (sopResult.error) return json({ error: sopResult.error }, 500);
   if (noteResult.error) return json({ error: noteResult.error }, 500);
   if (taskResult.error) return json({ error: taskResult.error }, 500);
@@ -318,6 +401,8 @@ export const GET: APIRoute = async ({ cookies, url }) => {
     notes: noteResult.notes,
     tasks: taskResult.tasks,
     inventory: inventoryResult.inventory,
+    artifacts,
+    routines,
   };
   return json(body);
 };

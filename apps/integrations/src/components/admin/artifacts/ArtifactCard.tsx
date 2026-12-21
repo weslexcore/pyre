@@ -5,7 +5,12 @@
 
 import { ARTIFACT_KIND_LABELS, artifactHref, expiryLabel } from '@/lib/pyre-agent/artifact-types';
 import { ExpandIcon, SidebarIcon } from '../ChatIcons';
-import { artifactButtonClass, KeepButton, ShareArtifact } from './ArtifactControls';
+import {
+  artifactButtonClass,
+  ChatAboutArtifact,
+  KeepButton,
+  ShareArtifact,
+} from './ArtifactControls';
 import { ArtifactFrame } from './ArtifactFrame';
 import { FULL_PAGE_ATTR, openArtifactBeside } from './artifactEvents';
 import { useArtifact } from './useArtifact';
@@ -45,6 +50,7 @@ function ArtifactCard({ id }: { id: string }) {
         <div className="flex flex-wrap items-center gap-1.5">
           <KeepButton artifact={artifact} onChange={patch} />
           <ShareArtifact artifact={artifact} onChange={patch} />
+          <ChatAboutArtifact artifact={artifact} />
           <button
             type="button"
             className={artifactButtonClass}

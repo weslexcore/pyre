@@ -71,7 +71,7 @@ const QUESTION_RE = /<staff-question>\s*([\s\S]*?)\s*<\/staff-question>/i;
 /** The question a staff member typed, out of the message the dashboard wrapped it in. */
 export function extractQuestion(message: string): string {
   const match = QUESTION_RE.exec(message);
-  return (match ? match[1] : message).trim().slice(0, 2000);
+  return (match ? match[1] : message).trim().slice(0, 20000);
 }
 
 const QUOTE_RE = /<quoted-passage>\s*([\s\S]*?)\s*<\/quoted-passage>/gi;

@@ -1,16 +1,17 @@
 ---
 // Pyre Agent settings: a person's own choices about how the assistant behaves
-// for them. For now, the voice it speaks in. Kept in the browser, so there is
-// nothing to save to: the island only calls /api/admin/voice-speak to play a
-// sample, which checks the Ask page grant on every request (the grant reaches
-// this path through AdminLayout's prefix rule).
+// for them. Approvals (auto-approve, and the kinds of change that always ask)
+// are saved through /api/admin/agent-preferences; the voice it speaks in is
+// kept in the browser, and /api/admin/voice-speak plays a sample. Both check
+// the Ask page grant on every request (the grant reaches this path through
+// AdminLayout's prefix rule).
 import { AgentSettings } from '@/components/admin/AgentSettings';
 import AdminLayout from '@/layouts/AdminLayout.astro';
 ---
 
 <AdminLayout
   title="Pyre Agent Settings"
-  subtitle="How Pyre Agent sounds when it talks to you"
+  subtitle="What Pyre Agent may do without asking, and how it sounds"
 >
   <AgentSettings client:load />
 </AdminLayout>

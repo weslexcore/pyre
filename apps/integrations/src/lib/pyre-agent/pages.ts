@@ -76,6 +76,12 @@ function viewsOf(access: PageAccess, href: string): string | undefined {
     return '/admin/lost-found/<itemId> is one item. Tabs on the list: ?filter=on_hand (in the bin, the default), ?filter=due_for_donation, ?filter=claims, ?filter=closed (picked up or donated), ?filter=all; &q=<words> searches within the tab.';
   }
   if (href === NOTIFICATIONS_HREF) return '?unread=1 shows only what is unread.';
+  if (href === '/admin/ask/artifacts') {
+    return '/admin/ask/artifacts/<artifactId> opens one artifact as a full page (the url list_artifacts gives each).';
+  }
+  if (href === '/admin/ask/routines') {
+    return '#routine-<routineId> scrolls to one of their routines and rings it (the url list_routines gives each).';
+  }
   return undefined;
 }
 

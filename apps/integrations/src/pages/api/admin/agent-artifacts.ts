@@ -14,6 +14,17 @@
 //                        script, made with its owner's access whoever is
 //                        looking, and only from a source the page names
 //                        (lib/pyre-agent/artifact-data)
+//   POST { action: 'write', id, kind, input, confirmed? }
+//                      → { confirm: { kind, label, summary, details } } when the
+//                        change must be confirmed first, then { done: { label,
+//                        href, warning } } | 4xx { error }: one change the
+//                        artifact's script makes (pyre.write), as the person
+//                        LOOKING under their own grants (never the owner's),
+//                        of a kind the page names, replayed through the
+//                        dashboard routes as a proposal's Apply is. It is
+//                        confirmed unless their auto-approve covers the kind
+//                        (lib/pyre-agent/preferences); the dashboard page asks,
+//                        outside the frame, so the page cannot confirm itself.
 //   POST { action: 'save', id }                       → { artifact }  (owner)
 //   POST { action: 'rename', id, title }              → { artifact }  (owner)
 //   POST { action: 'share' | 'unshare', id, email }   → { artifact }  (owner)
@@ -27,14 +38,19 @@
 // Sharing keeps the artifact: a shared one is in its owner's library.
 
 import type { APIRoute } from 'astro';
+import { canViewPage, hasScheduleManage, type PageAccess } from '@/components/admin/adminTools';
 import { getAccess, listStaff } from '@/lib/auth/access';
 import { requirePage } from '@/lib/auth/admin';
-import { getDb } from '@/lib/db';
+import { canViewBoardsTool } from '@/lib/boards/access';
+import { getDb, type PyreAgentActionRow } from '@/lib/db';
 import { normalizeEmail } from '@/lib/email/address';
 import { beginMutation, dbError, isUuid, json } from '@/lib/http/route';
+import { INVENTORY_HREF } from '@/lib/inventory/types';
 import { pageMentionCandidates } from '@/lib/mentions';
+import { checkAction, replayAction } from '@/lib/pyre-agent/actions';
 import {
   artifactNamesSource,
+  artifactNamesWrite,
   isArtifactSource,
   runArtifactRead,
 } from '@/lib/pyre-agent/artifact-data';
@@ -51,12 +67,37 @@ import {
   shareTarget,
   updateArtifact,
 } from '@/lib/pyre-agent/artifacts';
-import { PYRE_AGENT_HREF } from '@/lib/pyre-agent/types';
+import { loadPreferences } from '@/lib/pyre-agent/preferences';
+import {
+  ACTION_KIND_LABELS,
+  type ActionKind,
+  appliesWithoutAsking,
+  INVENTORY_ACTION_KINDS,
+  isActionKind,
+  PYRE_AGENT_HREF,
+  SCHEDULE_ACTION_KINDS,
+  SCHEDULE_SELF_ACTION_KINDS,
+} from '@/lib/pyre-agent/types';
 import { getPeopleNames } from '@/lib/sops/people';
+import { runAsCaller } from './agent-actions';
 
 export const prerender = false;
 
 const NOT_FOUND = 'Artifact not found';
+
+/** Why the person looking may not make this kind of change at all; null when the page they need is theirs. */
+function writeRefusal(access: PageAccess, kind: ActionKind): string | null {
+  if (INVENTORY_ACTION_KINDS.includes(kind)) {
+    return canViewPage(access, INVENTORY_HREF) ? null : 'You do not hold the Inventory page';
+  }
+  if (SCHEDULE_ACTION_KINDS.includes(kind)) {
+    return hasScheduleManage(access) ? null : 'Only schedule managers can make this change';
+  }
+  if (SCHEDULE_SELF_ACTION_KINDS.includes(kind)) {
+    return canViewPage(access, '/admin/schedule') ? null : 'You do not hold the Schedule page';
+  }
+  return canViewBoardsTool(access) ? null : 'You have no boards';
+}
 const OWNER_ACTIONS = [
   'save',
   'rename',
@@ -98,7 +139,8 @@ export const GET: APIRoute = async ({ cookies, url }) => {
   });
 };
 
-export const POST: APIRoute = async ({ cookies, request }) => {
+export const POST: APIRoute = async (context) => {
+  const { cookies, request } = context;
   const ready = await beginMutation(cookies, request, PYRE_AGENT_HREF);
   if (ready instanceof Response) return ready;
   const { db, email, body, gate } = ready;
@@ -133,8 +175,68 @@ export const POST: APIRoute = async ({ cookies, request }) => {
     return json({ data: result.body });
   }
 
+  // The artifact's script making a change (pyre.write): as the person
+  // looking, never its owner, under their own grants, and only a kind the
+  // page names. Unless their auto-approve covers the kind, the first call
+  // only says what would happen ({ confirm }); the dashboard page asks them,
+  // outside the frame, and calls again with confirmed: true.
+  if (body.action === 'write') {
+    const kind = body.kind;
+    if (!isActionKind(kind) || !artifactNamesWrite(found.row.html, kind)) {
+      return json({ error: 'This artifact does not make that change' }, 403);
+    }
+    const refused = writeRefusal(gate.access, kind);
+    if (refused) return json({ error: refused }, 403);
+    const input =
+      body.input && typeof body.input === 'object' && !Array.isArray(body.input)
+        ? (body.input as Record<string, unknown>)
+        : {};
+    const checked = await checkAction(db, gate.access, email, kind, input);
+    if (!checked.ok) return json({ error: checked.error }, 422);
+    const prefs = await loadPreferences(db, email);
+    if (!appliesWithoutAsking(prefs, kind) && body.confirmed !== true) {
+      return json({
+        confirm: {
+          kind,
+          label: ACTION_KIND_LABELS[kind],
+          summary: checked.summary,
+          details: checked.details,
+        },
+      });
+    }
+    const now = new Date().toISOString();
+    const row: PyreAgentActionRow = {
+      id: '',
+      session_id: '',
+      turn_id: null,
+      asked_by: email,
+      kind,
+      summary: checked.summary,
+      details: checked.details,
+      rationale: '',
+      request: checked.request as unknown as Record<string, unknown>,
+      status: 'applying',
+      result_label: null,
+      result_href: null,
+      error: null,
+      decided_at: null,
+      created_at: now,
+      updated_at: now,
+    };
+    let outcome: Awaited<ReturnType<typeof replayAction>>;
+    try {
+      outcome = await replayAction(db, row, runAsCaller(context), false);
+    } catch (error) {
+      outcome = { ok: false, error: error instanceof Error ? error.message : 'The change failed' };
+    }
+    if (!outcome.ok) return json({ error: outcome.error }, 422);
+    return json({
+      done: { label: outcome.label, href: outcome.href, warning: outcome.warning },
+    });
+  }
+
   if (typeof body.action !== 'string' || !OWNER_ACTIONS.includes(body.action)) {
-    return json({ error: `action must be read, ${OWNER_ACTIONS.join(', ')}` }, 400);
+    return json({ error: `action must be read, write, ${OWNER_ACTIONS.join(', ')}` }, 400);
   }
   if (found.role !== 'owner') return json({ error: 'Only its owner can change an artifact' }, 403);
 

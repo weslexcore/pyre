@@ -4,9 +4,9 @@
 // conversation. Their access is resolved here, fresh, from their email (the
 // same lookup the dashboard's own gate makes), so a read never shows a board
 // or a list they could not open and a proposal they could never apply is
-// refused while the agent can still fix it. Nothing here changes a board or
-// the inventory: proposals are stored pending (lib/pyre-agent/actions) and
-// the person applies them from the chat.
+// refused while the agent can still fix it. Proposals are stored pending
+// (lib/pyre-agent/actions) and the person applies them from the chat, unless
+// they turned on auto-approve for that kind of change.
 //
 //   POST { email, sessionId, turnId?, op, input }
 //     op 'goals'     → every goal they can see, where it stands, and their boards
@@ -20,6 +20,11 @@
 //                      scroll to and mark → { open: { url, title } } | 4xx { error }
 //                      (checked here, opened by the chat the person is in; lib/pyre-agent/pages)
 //     op 'propose'   → { kind, ...the change, rationale } → { proposal } | 422 { error }
+//                      When the person has auto-approve on for that kind
+//                      (lib/pyre-agent/preferences) it is applied at once, as
+//                      them, through the routes Apply replays (lib/auth/act-as):
+//                      → { proposal (status applied, or pending with the
+//                      route's error), autoApprove: true }
 //     op 'messages'  → { query?, limit?, includeArchived? } the admin messages they can open
 //     op 'message'   → { id } one message in full
 //     op 'suggest'   → { kind: sop.edit | sop.create | message.create | message.edit,
@@ -60,6 +65,8 @@
 //                            → { artifact } (their own only)
 //     op 'artifact_get'    → { id } → { artifact: { …, html, canChange } }
 //     op 'artifacts'       → the ones they own, and the ones shared with them
+//   op 'routines' → their own routines: { id, title, schedule, paused, nextRunAt, url },
+//                   the url opening that routine on /admin/ask/routines
 //     op 'artifact_data'   → { source, input? } one of the reads a page may make
 //                            (pyre.read), as this person: what the page will get
 //
@@ -100,6 +107,7 @@ import type { APIRoute } from 'astro';
 import { canViewPage, hasScheduleManage } from '@/components/admin/adminTools';
 import { agentUnauthorizedResponse, isAgentAuthorized } from '@/lib/agent/auth';
 import { getAccess, listStaff } from '@/lib/auth/access';
+import { actAs, sessionUserFor } from '@/lib/auth/act-as';
 import { canViewBoardsTool } from '@/lib/boards/access';
 import { getDb } from '@/lib/db';
 import { normalizeEmail } from '@/lib/email/address';
@@ -114,11 +122,14 @@ import {
   loadArtifact,
   updateArtifact,
 } from '@/lib/pyre-agent/artifacts';
+import { describeCadence } from '@/lib/pyre-agent/cadence';
 import { parseEmailInput, resolveRecipients, sendAgentEmail } from '@/lib/pyre-agent/email';
 import { pagesForAgent, resolvePage } from '@/lib/pyre-agent/pages';
+import { loadPreferences } from '@/lib/pyre-agent/preferences';
 import { parsePushInput, sendAgentPush } from '@/lib/pyre-agent/push';
 import { isPyreReadOp, runPyreRead } from '@/lib/pyre-agent/read-ops';
 import { isAgentReadOp, runAgentRead } from '@/lib/pyre-agent/reads';
+import { cadenceOf, type RoutineRow } from '@/lib/pyre-agent/routines';
 import { loadScheduleDraft } from '@/lib/pyre-agent/schedule';
 import {
   isPyreAgentSuggestionKind,
@@ -131,6 +142,7 @@ import {
 import {
   ACTION_KINDS,
   type ActionKind,
+  appliesWithoutAsking,
   INVENTORY_ACTION_KINDS,
   PYRE_AGENT_HREF,
   SCHEDULE_ACTION_KINDS,
@@ -147,6 +159,7 @@ import type { SopViewer } from '@/lib/sops/levels';
 import { getPeopleNames } from '@/lib/sops/people';
 import { getSopRole } from '@/lib/sops/role';
 import { isUuid } from '@/lib/suggestions/types';
+import { applyAction, runAsCaller } from '../admin/agent-actions';
 
 const NO_BOARDS = 'This person has no boards; there are no goals or tasks to show them';
 const NO_INVENTORY = 'This person does not hold the Inventory page; the list is not theirs to see';
@@ -186,7 +199,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
-export const POST: APIRoute = async ({ request }) => {
+export const POST: APIRoute = async (context) => {
+  const { request } = context;
   if (!isAgentAuthorized(request)) return agentUnauthorizedResponse();
 
   const db = getDb();
@@ -289,6 +303,26 @@ export const POST: APIRoute = async ({ request }) => {
       }
       case 'artifacts':
         return json(await artifactsForAgent(db, email, sessionId, new URL(request.url).origin));
+      case 'routines': {
+        const { data, error } = await db
+          .from('pyre_agent_routines')
+          .select('*')
+          .eq('owner_email', email)
+          .order('created_at', { ascending: true })
+          .limit(50);
+        if (error) return json({ error: error.message }, 500);
+        return json({
+          routines: ((data ?? []) as RoutineRow[]).map((row) => ({
+            id: row.id,
+            title: row.title,
+            schedule: describeCadence(cadenceOf(row)),
+            paused: !row.enabled,
+            nextRunAt: row.next_run_at,
+            url: `/admin/ask/routines#routine-${row.id}`,
+          })),
+          note: 'Their own routines, oldest first. Open one for them with open_page and its url; they run it or change it there.',
+        });
+      }
       case 'artifact_data': {
         const result = await runArtifactRead(
           db,
@@ -337,6 +371,22 @@ export const POST: APIRoute = async ({ request }) => {
           input
         );
         if (!result.ok) return json({ error: result.error }, 422);
+        // Auto-approve (lib/pyre-agent/preferences): applied now, as the
+        // person, through the routes Apply would replay; a refusal leaves it
+        // pending with the route's reason, as a failed Apply does.
+        const prefs = await loadPreferences(db, email);
+        if (appliesWithoutAsking(prefs, kind as ActionKind)) {
+          const user = await sessionUserFor(email);
+          if (user) {
+            const applied = await actAs(user, () =>
+              applyAction(db, result.action.id, runAsCaller(context, false), { auto: true })
+            );
+            if ('action' in applied) return json({ proposal: applied.action, autoApprove: true });
+            if ('dbError' in applied) {
+              console.error('[pyre-agent] auto-apply failed:', applied.dbError.message);
+            }
+          }
+        }
         return json({ proposal: result.action });
       }
       case 'suggest': {
@@ -477,7 +527,7 @@ export const POST: APIRoute = async ({ request }) => {
         return json(
           {
             error:
-              'op must be goals, board, cards, pages, open_page, inventory, inventory_orders, propose, messages, message, suggest, suggest_inventory, revise_suggestion, email, push, schedule_draft, schedule_start, schedule_revise, schedule_opening_hours, schedule_requests, schedule_availability, schedule_duties, schedule_timesheet, schedule_changes, artifact_create, artifact_update, artifact_get, artifacts, or artifact_data',
+              'op must be goals, board, cards, pages, open_page, inventory, inventory_orders, propose, messages, message, suggest, suggest_inventory, revise_suggestion, email, push, schedule_draft, schedule_start, schedule_revise, schedule_opening_hours, schedule_requests, schedule_availability, schedule_duties, schedule_timesheet, schedule_changes, artifact_create, artifact_update, artifact_get, artifacts, artifact_data, or routines',
           },
           400
         );

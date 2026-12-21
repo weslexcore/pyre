@@ -65,6 +65,7 @@ export const TOOL_LABELS: Record<string, string> = {
   update_artifact: 'Changed',
   read_artifact: 'Read an artifact',
   list_artifacts: 'Looked up the artifacts',
+  list_routines: 'Looked up the routines',
   read_artifact_data: 'Tried a data read',
 };
 
@@ -105,6 +106,7 @@ export const TOOL_ACTIVITY_LABELS: Record<string, string> = {
   update_artifact: 'Changing an artifact',
   read_artifact: 'Reading an artifact',
   list_artifacts: 'Looking up the artifacts',
+  list_routines: 'Looking up the routines',
   read_artifact_data: 'Trying a data read',
 };
 

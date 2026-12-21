@@ -20,7 +20,7 @@ describe('extractQuestion', () => {
 
   it('falls back to the whole message, trimmed and capped', () => {
     expect(extractQuestion('  plain text  ')).toBe('plain text');
-    expect(extractQuestion('x'.repeat(5000))).toHaveLength(2000);
+    expect(extractQuestion('x'.repeat(25000))).toHaveLength(20000);
   });
 });
 

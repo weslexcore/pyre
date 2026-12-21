@@ -50,6 +50,7 @@ import {
 } from '@/lib/inventory/types';
 import { OPENING_HOURS_API } from '@/lib/schedule/core-hours';
 import { cardHref } from '@/lib/suggestions/types';
+import { checkSectionChange, replaySectionChange, SECTION_STEPS } from './board-sections';
 import {
   checkOpeningHoursChange,
   checkShiftCreate,
@@ -780,6 +781,7 @@ const PROPOSERS: Record<
   'board_card.update': proposeCardUpdate,
   'board_card.comment': proposeCardComment,
   'goal_kpi.measure': proposeKpiMeasure,
+  'board_section.change': proposeSectionChange,
   'inventory.update': proposeInventoryUpdate,
   'inventory.create': proposeInventoryCreate,
   'inventory_order.create': proposeOrderCreate,
@@ -792,6 +794,17 @@ const PROPOSERS: Record<
   'schedule_request.decide': proposeRequestDecisions,
   'schedule_availability.change': proposeAvailabilityChange,
 };
+
+/** New sections on the boards index, renamed ones, boards moved between them (./board-sections). */
+async function proposeSectionChange(
+  db: SupabaseClient,
+  access: PageAccess,
+  input: Record<string, unknown>
+): Promise<Checked> {
+  const checked = await checkSectionChange(db, access, input);
+  if (!checked.ok) return checked;
+  return { ok: true, proposal: { kind: 'board_section.change', ...checked.proposal } };
+}
 
 /** Change who is on live shifts, their hours and duties (lib/pyre-agent/schedule-edits). */
 async function proposeCrewChange(
@@ -882,7 +895,39 @@ export function actionView(row: PyreAgentActionRow): ActionView {
     resultLabel: row.result_label,
     resultHref: row.result_href,
     error: row.error,
+    autoApplied: row.auto_applied === true,
     createdAt: row.created_at,
+  };
+}
+
+/**
+ * A change checked as `email` would make it, without storing anything: what
+ * it would do (summary, details) and the calls applying it replays. For a
+ * change made from an artifact's page, by the person looking at it.
+ */
+export async function checkAction(
+  db: SupabaseClient,
+  access: PageAccess,
+  email: string,
+  kind: ActionKind,
+  input: Record<string, unknown>
+): Promise<
+  | {
+      ok: true;
+      summary: string;
+      details: string[];
+      request: ActionRequest & { target?: { label: string; href: string } };
+    }
+  | { ok: false; error: string }
+> {
+  const checked = await PROPOSERS[kind](db, access, input, email);
+  if (!checked.ok) return checked;
+  const { proposal } = checked;
+  return {
+    ok: true,
+    summary: proposal.summary,
+    details: proposal.details,
+    request: { steps: proposal.steps, ...(proposal.target ? { target: proposal.target } : {}) },
   };
 }
 
@@ -935,6 +980,7 @@ export const ALLOWED_STEPS: ReadonlySet<string> = new Set([
   'POST /api/admin/board-events',
   'POST /api/admin/boards',
   'PATCH /api/admin/goal-kpis',
+  ...SECTION_STEPS,
   `POST ${INVENTORY_API}`,
   `PATCH ${INVENTORY_API}`,
   `POST ${INVENTORY_ORDERS_API}`,
@@ -1030,7 +1076,9 @@ async function saveDoneSteps(db: SupabaseClient, row: PyreAgentActionRow, done: 
 export async function replayAction(
   db: SupabaseClient,
   row: PyreAgentActionRow,
-  run: (step: ApplyStep) => Promise<StepResponse>
+  run: (step: ApplyStep) => Promise<StepResponse>,
+  /** False for a change that has no row (one made from an artifact): nothing is recorded. */
+  record = true
 ): Promise<
   | { ok: true; label: string; href: string | null; warning: string | null }
   | { ok: false; error: string }
@@ -1057,6 +1105,25 @@ export async function replayAction(
     };
   }
 
+  // Sections on the boards index: every call runs, each move worked out
+  // against the index as it is now.
+  if (row.kind === 'board_section.change') {
+    if (!request.steps.every((s) => SECTION_STEPS.has(`${s.method} ${s.path}`))) {
+      return fail('This proposal is malformed and cannot be applied');
+    }
+    const outcome = await replaySectionChange(db, request.steps, run);
+    if (!outcome.ok) return outcome;
+    return {
+      ok: true,
+      label: 'Goals and boards',
+      href: '/admin/boards',
+      warning:
+        outcome.failed.length > 0
+          ? `These could not be applied: ${outcome.failed.join(', ')}`
+          : null,
+    };
+  }
+
   // Opening hours, new shifts, and the changes to the live schedule (crews,
   // request decisions, time off): every call runs, and the result says how
   // many did not go. Each kind may only replay its own routes.
@@ -1072,7 +1139,7 @@ export async function replayAction(
       done,
       onDone: async (index) => {
         done.add(index);
-        await saveDoneSteps(db, row, [...done]);
+        if (record) await saveDoneSteps(db, row, [...done]);
       },
     });
     if (!outcome.ok) return outcome;

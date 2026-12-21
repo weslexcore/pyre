@@ -51,6 +51,16 @@ export function artifactNamesSource(html: string, source: string): boolean {
   return new RegExp(`(^|[^a-z_])${source}([^a-z_]|$)`).test(html);
 }
 
+/**
+ * Whether a page's markup names a kind of change (pyre.write), as a whole
+ * word: like its reads, a page makes only the changes it was written to make.
+ */
+export function artifactNamesWrite(html: string, kind: string): boolean {
+  if (!/^[a-z_]+\.[a-z_]+$/.test(kind)) return false;
+  const escaped = kind.replace('.', '\\.');
+  return new RegExp(`(^|[^a-z_.])${escaped}([^a-z_.]|$)`).test(html);
+}
+
 /** One read for an artifact, as `reader` (its owner). */
 export async function runArtifactRead(
   db: SupabaseClient,

@@ -63,7 +63,13 @@ import {
   readArtifactData,
   updateArtifact,
 } from '../lib/knowledge/artifacts';
-import { findCards, getGoalsAndBoards, propose, readBoard } from '../lib/knowledge/boards';
+import {
+  callPyre,
+  findCards,
+  getGoalsAndBoards,
+  propose,
+  readBoard,
+} from '../lib/knowledge/boards';
 import { sendEmail } from '../lib/knowledge/email';
 import { sendPush } from '../lib/knowledge/push';
 import { delegate, delegateInput, webHelperTools } from '../lib/knowledge/helpers';
@@ -363,7 +369,7 @@ export default defineDynamic({
         }),
         open_page: defineTool({
           description:
-            'Open a page of the dashboard on the person\'s screen, with the chat beside it: for "show me ...", "take me to ...", "open ...", "pull up ...". Pass the url another tool returned for the thing itself (a shift, a shift note, a task, a goal, a board, an SOP section, an inventory item or order: each opens on that very thing) or one from list_pages, with a view when the page takes one (the schedule on next week: /admin/schedule?view=week&date=<that Monday>). To point at something on the page that has no url of its own (a step of an SOP, a person\'s row on the timesheet, a section heading), pass highlight: the page scrolls to those words and highlights them, and the url that comes back carries them, so link that. Only pages they hold open; anything else comes back as an error to pass on. It opens the page and nothing more: you cannot see it, so read what they asked about with the other tools and say it in the chat too. One page per answer, and only when the person asked to see something.',
+            'Open a page of the dashboard on the person\'s screen, with the chat beside it: for "show me ...", "take me to ...", "open ...", "pull up ...". Pass the url another tool returned for the thing itself (a shift, a shift note, a task, a goal, a board, an SOP section, an inventory item or order, an artifact from list_artifacts, a routine from list_routines: each opens on that very thing) or one from list_pages, with a view when the page takes one (the schedule on next week: /admin/schedule?view=week&date=<that Monday>). To point at something on the page that has no url of its own (a step of an SOP, a person\'s row on the timesheet, a section heading), pass highlight: the page scrolls to those words and highlights them, and the url that comes back carries them, so link that. Only pages they hold open; anything else comes back as an error to pass on. It opens the page and nothing more: you cannot see it, so read what they asked about with the other tools and say it in the chat too. One page per answer, and only when the person asked to see something.',
           inputSchema: z.object({
             url: z
               .string()
@@ -445,6 +451,14 @@ export default defineDynamic({
           inputSchema: z.object({}),
           execute(_input, ctx) {
             return listArtifacts(scopeOf(ctx), ctx.session?.id ?? null, ctx.abortSignal);
+          },
+        }),
+        list_routines: defineTool({
+          description:
+            'This person\'s own routines (requests saved for Pyre Agent to run on a schedule, or only when they press Run now), each with its id, title, schedule, whether it is paused, its next run and url. For "open my Monday summary routine", "what routines do I have". Open one for them with open_page and its url.',
+          inputSchema: z.object({}),
+          execute(_input, ctx) {
+            return callPyre(scopeOf(ctx), null, 'routines', {}, ctx.abortSignal);
           },
         }),
         read_artifact_data: defineTool({
@@ -1561,6 +1575,44 @@ export default defineDynamic({
           }),
           execute(input, ctx) {
             return propose(scopeOf(ctx), ctx.session?.id ?? null, 'goal_kpi.measure', input);
+          },
+        }),
+        propose_board_sections: defineTool({
+          description:
+            'Propose changes to the sections on the goals and boards index (/admin/boards): new sections, renamed sections, and boards moved into a section or out of every section. Moves name the section by name, so a move can go into a section created in the same proposal. get_goals_and_boards lists the sections and each board\'s section. Only for people whose get_goals_and_boards says canManageBoards. Applied only when the person presses Apply (or at once with their auto-approve).',
+          inputSchema: z.object({
+            createSections: z
+              .array(z.string().min(1).max(60))
+              .max(20)
+              .optional()
+              .describe('Names of new sections, added after the existing ones.'),
+            renameSections: z
+              .array(
+                z.object({
+                  section: z.string().min(1).max(60).describe('The section as it is named now.'),
+                  name: z.string().min(1).max(60).describe('Its new name.'),
+                })
+              )
+              .max(20)
+              .optional(),
+            moves: z
+              .array(
+                z.object({
+                  board: z.string().min(1).max(60).describe('The board slug.'),
+                  section: z
+                    .string()
+                    .min(1)
+                    .max(60)
+                    .nullable()
+                    .describe('The section to file it under, by name; null takes it out of every section.'),
+                })
+              )
+              .max(40)
+              .optional(),
+            rationale: z.string().max(600),
+          }),
+          execute(input, ctx) {
+            return propose(scopeOf(ctx), ctx.session?.id ?? null, 'board_section.change', input);
           },
         }),
         get_messages: defineTool({
