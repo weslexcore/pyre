@@ -154,12 +154,25 @@ export function parseArtifactMessage(data: unknown): ArtifactMessage | null {
  * asked is not trusted, and an address can carry what the page read);
  * anything else is dropped.
  */
+/**
+ * Pyre Agent asks a `?q=` it is opened with as soon as the page loads, as
+ * whoever is viewing. A link inside an artifact (whose markup may come from
+ * someone else, or from a page the agent read) must never do that, so the
+ * question is dropped from any link to the Pyre Agent pages.
+ */
+function withoutAutoAsk(url: string): string {
+  const parsed = new URL(url, 'https://dashboard.invalid');
+  if (!/^\/admin\/ask(\/|$)/.test(parsed.pathname) || !parsed.searchParams.has('q')) return url;
+  parsed.searchParams.delete('q');
+  return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+}
+
 export function artifactLinkTarget(
   href: string
 ): { kind: 'dashboard'; url: string } | { kind: 'external'; url: string } | null {
   const url = href.trim();
   if ((url === '/admin' || /^\/admin[/?#]/.test(url)) && !/[\s\\]/.test(url)) {
-    return { kind: 'dashboard', url };
+    return { kind: 'dashboard', url: withoutAutoAsk(url) };
   }
   if (/^https?:\/\/[^\s]+$/i.test(url)) return { kind: 'external', url };
   return null;

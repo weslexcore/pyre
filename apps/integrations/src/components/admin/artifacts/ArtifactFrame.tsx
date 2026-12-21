@@ -88,7 +88,14 @@ export function ArtifactFrame({
           break;
         case 'pyre:open': {
           const target = artifactLinkTarget(message.href);
-          if (target?.kind === 'dashboard') {
+          // A page opened with a query can act on it (a search, a view, a
+          // form), so a link that carries one is confirmed first, like an
+          // outside link: the artifact's markup is not necessarily the viewer's.
+          if (
+            target?.kind === 'dashboard' &&
+            (!target.url.includes('?') ||
+              window.confirm(`Open this dashboard page?\n\n${target.url}`))
+          ) {
             goToPage(target.url);
           } else if (
             target?.kind === 'external' &&

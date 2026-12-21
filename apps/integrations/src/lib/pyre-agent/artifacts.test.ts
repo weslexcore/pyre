@@ -259,6 +259,21 @@ describe('the frame', () => {
     expect(artifactLinkTarget('javascript:alert(1)')).toBeNull();
     expect(artifactLinkTarget('/api/admin/users')).toBeNull();
   });
+
+  it('never carries a question into Pyre Agent, which would ask it as the viewer', () => {
+    expect(artifactLinkTarget('/admin/ask?q=send%20an%20email')).toEqual({
+      kind: 'dashboard',
+      url: '/admin/ask',
+    });
+    expect(artifactLinkTarget('/admin/ask/settings?q=x&tab=voice#top')).toEqual({
+      kind: 'dashboard',
+      url: '/admin/ask/settings?tab=voice#top',
+    });
+    expect(artifactLinkTarget('/admin/incidents?q=leak')).toEqual({
+      kind: 'dashboard',
+      url: '/admin/incidents?q=leak',
+    });
+  });
 });
 
 describe('artifact links', () => {

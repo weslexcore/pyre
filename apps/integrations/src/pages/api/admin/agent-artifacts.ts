@@ -33,7 +33,11 @@ import { getDb } from '@/lib/db';
 import { normalizeEmail } from '@/lib/email/address';
 import { beginMutation, dbError, isUuid, json } from '@/lib/http/route';
 import { pageMentionCandidates } from '@/lib/mentions';
-import { artifactNamesSource, runArtifactRead } from '@/lib/pyre-agent/artifact-data';
+import {
+  artifactNamesSource,
+  isArtifactSource,
+  runArtifactRead,
+} from '@/lib/pyre-agent/artifact-data';
 import { ARTIFACT_MAX_SHARED_WITH, toggleArtifactTask } from '@/lib/pyre-agent/artifact-types';
 import {
   ARTIFACT_SHARES,
@@ -107,7 +111,7 @@ export const POST: APIRoute = async ({ cookies, request }) => {
   // The artifact's script asking for data: answered as its owner, for anyone
   // who may open it, and only from the sources the page itself names.
   if (body.action === 'read') {
-    if (typeof body.source !== 'string' || !artifactNamesSource(found.row.html, body.source)) {
+    if (!isArtifactSource(body.source) || !artifactNamesSource(found.row.html, body.source)) {
       return json({ error: 'This artifact does not read that source' }, 403);
     }
     const owner = found.row.owner_email;

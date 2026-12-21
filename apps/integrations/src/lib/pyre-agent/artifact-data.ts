@@ -47,6 +47,7 @@ export function isArtifactSource(source: unknown): source is string {
 
 /** Whether a page's markup names the source, as a whole word. */
 export function artifactNamesSource(html: string, source: string): boolean {
+  if (!/^[a-z_]+$/.test(source)) return false;
   return new RegExp(`(^|[^a-z_])${source}([^a-z_]|$)`).test(html);
 }
 
