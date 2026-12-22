@@ -142,6 +142,27 @@ export const EMAIL_EDITOR: Role = {
   storageState: state('email-editor'),
 };
 
+/**
+ * Holds every page and no manage grant, and is not an admin: what the manage
+ * side of each tool has to refuse (api-access.spec.ts).
+ */
+export const EVERY_PAGE: Role = {
+  email: 'e2e-every-page@e2e.test',
+  displayName: 'Paige Pages',
+  isAdmin: false,
+  pages: ADMIN_TOOLS.map((tool) => tool.href),
+  storageState: state('every-page'),
+};
+
+/** Given one board and nothing else: works its cards, but cannot reshape boards or goals. */
+export const ONE_BOARD: Role = {
+  email: 'e2e-one-board@e2e.test',
+  displayName: 'Bailey Board',
+  isAdmin: false,
+  pages: ['board:rentals'],
+  storageState: state('one-board'),
+};
+
 /** On the roster (scheduled) but with no dashboard access. */
 export const ROSTER_ONLY: Role = {
   email: 'e2e-roster@e2e.test',
@@ -204,6 +225,8 @@ export const ROLES: Role[] = [
   SCHEDULE_VIEWER,
   NEWSLETTER_EDITOR,
   EMAIL_EDITOR,
+  EVERY_PAGE,
+  ONE_BOARD,
   ROSTER_ONLY,
   LOST_FOUND_LEAD,
   LOST_FOUND_MANAGER,

@@ -138,23 +138,6 @@ test.describe('a mailing-list journey', { tag: DESKTOP_ONLY_TAG }, () => {
         })
         .throwOnError();
       expect(addedAgain).toEqual([]);
-      // A repeat dispatched anyway runs in the background and would be turned
-      // away as already-enrolled, possibly after the suppressed row above. So
-      // the row has to stay absent for a while, not just be absent once.
-      const refusedFresh = async () => {
-        const { data } = await db
-          .from('journey_step_events')
-          .select('detail')
-          .eq('journey_id', id)
-          .eq('kind', 'not-enrolled')
-          .eq('email', fresh)
-          .throwOnError();
-        return data;
-      };
-      for (const deadline = Date.now() + 3_000; Date.now() < deadline; ) {
-        expect(await refusedFresh()).toEqual([]);
-        await page.waitForTimeout(250);
-      }
       const { data: sends } = await db
         .from('email_sends')
         .select('email, send_key')

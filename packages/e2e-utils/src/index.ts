@@ -1,4 +1,5 @@
 export {
+  astroServer,
   definePyreConfig,
   DESKTOP_ONLY_TAG,
   defaultProjects,

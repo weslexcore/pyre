@@ -73,9 +73,10 @@
     "type-check": {
       "dependsOn": ["^build"]
     },
+    "test": {},
     "test:e2e": {
       "cache": false,
-      "passThroughEnv": ["CI", "E2E_SERVER_LOGS", "MOCK_LOG", "PLAYWRIGHT_*"]
+      "passThroughEnv": ["CI", "E2E_DEV", "E2E_SERVER_LOGS", "MOCK_LOG", "PLAYWRIGHT_*"]
     }
   }
 }

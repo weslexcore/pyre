@@ -1,12 +1,10 @@
-import { definePyreConfig } from '@pyre/e2e-utils';
+import { astroServer, definePyreConfig } from '@pyre/e2e-utils';
 import { APP_ENV, APP_PORT, MOCK_PORT } from './e2e/env';
 
 // Loading e2e/env starts (or reuses) the e2e Supabase stack and migrates it,
 // so it has to be up before the app's webServer gets its keys. Needs Docker.
 //
-// The app runs under `astro dev`: the Vercel adapter has no `astro preview`.
-// `--ignore-lock` keeps it in the foreground (Astro backgrounds itself when it
-// detects an AI agent) and lets it run beside a developer's own dev server.
+// The app runs as its production build (astroServer); E2E_DEV=1 uses `astro dev`.
 // auth.setup.ts runs first: it seeds the staff roster and signs each role in.
 export default definePyreConfig({
   port: APP_PORT,
@@ -40,7 +38,7 @@ export default definePyreConfig({
     },
     {
       name: 'integrations',
-      command: `yarn astro dev --ignore-lock --port ${APP_PORT} --host localhost`,
+      command: astroServer(APP_PORT),
       url: `http://localhost:${APP_PORT}`,
       env: APP_ENV,
     },

@@ -128,7 +128,7 @@ test.describe('an admin', { tag: DESKTOP_ONLY_TAG }, () => {
 test.describe('a newsletter draft', { tag: DESKTOP_ONLY_TAG }, () => {
   test.use({
     storageState: ADMIN.storageState as string,
-    consoleAllowlist: allowConsole(/status of 403 .*\/email\//, /status of 400/),
+    consoleAllowlist: allowConsole(/status of 400/),
   });
 
   test('is still there after leaving the page', async ({ page, db }, testInfo) => {

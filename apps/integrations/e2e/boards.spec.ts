@@ -1,0 +1,56 @@
+// Working a board: a task is added, moved along and commented on, and is
+// where it was left when the page is opened again.
+
+import { uniqueTag } from '@pyre/e2e-utils';
+import { ADMIN } from './roles';
+import { expect, open, test } from './test';
+
+test.use({ storageState: ADMIN.storageState as string });
+
+test('a task is added, finished and commented on, and stays that way', async ({
+  page,
+  db,
+}, testInfo) => {
+  const title = uniqueTag(testInfo, 'Order towels');
+  const slug = `e2e-${title.split(' ').pop()}`;
+  const { data: board } = await db
+    .from('boards')
+    .insert({ slug, name: title, card_noun: 'task', include_in_all_tasks: false })
+    .select('id')
+    .single()
+    .throwOnError();
+
+  try {
+    await db
+      .from('board_columns')
+      .insert([
+        { board_id: board.id, key: 'todo', label: 'To do', kind: 'open', sort_order: 0 },
+        { board_id: board.id, key: 'done', label: 'Done', kind: 'done', sort_order: 1 },
+      ])
+      .throwOnError();
+
+    await open(page, `/admin/boards/${slug}`);
+    await page.getByRole('textbox', { name: 'Add a task', exact: true }).fill(title);
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    // Opened the moment it shows, which may be before it has been saved.
+    await page.getByRole('button', { name: `To do ${title}` }).click();
+
+    const card = page.getByRole('dialog', { name: title });
+    await card.getByRole('button', { name: 'Status: To do' }).click();
+    await page
+      .getByRole('dialog', { name: 'Status: To do' })
+      .getByRole('button', { name: /Done/ })
+      .click();
+    await expect(card.getByRole('button', { name: 'Status: Done' })).toBeVisible();
+    await card.getByRole('textbox', { name: 'Add a comment' }).fill('Came in blue.');
+    await card.getByRole('button', { name: 'Comment', exact: true }).click();
+    await expect(card.getByText('Came in blue.')).toBeVisible();
+    await expect(card.getByText('All changes saved')).toBeVisible();
+
+    await open(page, `/admin/boards/${slug}`);
+    await page.getByRole('button', { name: `Done ${title}` }).click();
+    await expect(card.getByText('Came in blue.')).toBeVisible();
+  } finally {
+    await db.from('boards').delete().eq('id', board.id).throwOnError();
+  }
+});

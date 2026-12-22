@@ -189,9 +189,13 @@ test.describe('reading a thread', () => {
 
     // A new reply stays on screen once the live re-read of the log has come back.
     await note.getByRole('textbox', { name: /^Reply to/ }).fill(`fixed it ${tag}`);
+    const reread = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'GET' &&
+        new URL(response.url()).pathname === '/api/admin/shift-notes'
+    );
     await note.getByRole('button', { name: 'Reply', exact: true }).click();
-    await expect(note.getByText(`fixed it ${tag}`)).toBeVisible();
-    await page.waitForTimeout(2_000);
+    await (await reread).finished();
     await expect(note.getByText(`fixed it ${tag}`)).toBeVisible();
 
     await note.getByRole('button', { name: /^History \(\d+\)$/ }).click();

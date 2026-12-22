@@ -1300,10 +1300,17 @@ export function SopAsk({
   const chatCapsRef = useRef(chatCaps);
   chatCapsRef.current = chatCaps;
 
+  // Set the moment a question goes out and cleared when its answer ends.
+  // `busy` says the same a render later, and in that gap the queue sent its
+  // next message too: both streamed from the same place in the log, so the
+  // second question showed the first one's answer.
+  const asking = useRef(false);
+
   const ask = useCallback(
     async (raw: string, heard?: HeardAudio): Promise<TurnOutcome | null> => {
       const text = raw.trim();
-      if (!text || busy || openingSessionId) return null;
+      if (!text || busy || asking.current || openingSessionId) return null;
+      asking.current = true;
       setBusy(true);
       setNotice(null);
       setQuestion('');
@@ -1447,6 +1454,7 @@ export function SopAsk({
         setQueuePaused('failed');
         return 'failed';
       } finally {
+        asking.current = false;
         setBusy(false);
         // The agent writes the log row as the turn runs; give it a beat, then
         // refresh the sidebar so this conversation shows up (or moves up).
@@ -1546,6 +1554,27 @@ export function SopAsk({
     if (!busy) setStopping(false);
   }, [busy]);
 
+  /** Return a message already taken off the queue to its front. */
+  const putBack = useCallback(
+    (message: QueuedMessage) => {
+      const back: QueuedMessage = { id: `local-${nextId.current++}`, text: message.text };
+      queueRef.current = [back, ...queueRef.current];
+      setQueue(queueRef.current);
+      if (conversationRef.current) void storeQueued(back, conversationRef.current, true);
+    },
+    [storeQueued]
+  );
+
+  /** Take a message off the queue and ask it, unless another question went out meanwhile. */
+  const sendQueued = useCallback(
+    async (message: QueuedMessage) => {
+      if (!(await claimQueued(message))) return;
+      if (asking.current) putBack(message);
+      else void ask(message.text);
+    },
+    [ask, claimQueued, putBack]
+  );
+
   /**
    * "Send now": steer a queued message into the answer being written, so the
    * agent takes it into account straight away. It shows inside that turn.
@@ -1559,16 +1588,10 @@ export function SopAsk({
       if (!busy || !turn) {
         // Nothing to steer into: send it now as the next turn.
         if (busy || openingSessionId) return;
-        if (await claimQueued(message)) void ask(message.text);
+        await sendQueued(message);
         return;
       }
       if (!(await claimQueued(message))) return;
-      const putBack = () => {
-        const back: QueuedMessage = { id: `local-${nextId.current++}`, text: message.text };
-        queueRef.current = [back, ...queueRef.current];
-        setQueue(queueRef.current);
-        if (conversationRef.current) void storeQueued(back, conversationRef.current, true);
-      };
       try {
         const res = await fetch(ASK_URL, {
           method: 'POST',
@@ -1581,37 +1604,37 @@ export function SopAsk({
           }),
         });
         if (res.status === 409) {
-          putBack();
+          putBack(message);
           return;
         }
         if (!res.ok) throw new Error(await readError(res));
         patchTurn(turn.localId, (t) => ({ steers: [...(t.steers ?? []), message.text] }));
       } catch (error) {
-        putBack();
+        putBack(message);
         setNotice(
           `Could not send it into the answer: ${error instanceof Error ? error.message : 'unknown error'}`
         );
       }
     },
-    [ask, busy, claimQueued, openingSessionId, patchTurn, storeQueued]
+    [busy, claimQueued, openingSessionId, patchTurn, putBack, sendQueued]
   );
 
   // Send the queue, one message per turn, oldest first, whenever no answer is
   // being written — unless it is paused after Stop or a failure.
   const draining = useRef(false);
   useEffect(() => {
-    if (busy || openingSessionId || queuePaused || draining.current) return;
+    if (busy || asking.current || openingSessionId || queuePaused || draining.current) return;
     const next = queue[0];
     if (!next || storing.current.has(next.id)) return;
     draining.current = true;
     void (async () => {
       try {
-        if (await claimQueued(next)) void ask(next.text);
+        await sendQueued(next);
       } finally {
         draining.current = false;
       }
     })();
-  }, [ask, busy, claimQueued, openingSessionId, queue, queuePaused]);
+  }, [busy, openingSessionId, queue, queuePaused, sendQueued]);
 
   /** Whether leaving this conversation would drop queued messages not stored yet. */
   // -- Voice chat -------------------------------------------------------------

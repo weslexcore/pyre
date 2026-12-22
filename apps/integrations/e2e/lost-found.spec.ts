@@ -29,8 +29,6 @@ test('logging an item saves it and lists it', async ({ page, db, isMobile }, tes
   expect(error).toBeNull();
   expect(data?.logged_by).toBe(ADMIN.email);
 
-  // Logging navigates to the item page; let that finish before leaving it.
-  await page.waitForLoadState('networkidle');
   await open(page, '/admin/lost-found');
   await expect(page.getByRole('link', { name: new RegExp(title) })).toBeVisible();
   if (isMobile) await expectNoSidewaysScroll(page);

@@ -8,7 +8,7 @@
 // tool calls carried out through the app's real /api/agent/pyre. So what
 // page a model would write is not tested here; what the app does with one is.
 
-import type { Browser, Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { allowConsole } from '@pyre/e2e-utils';
 import { ask, eve, expect, openChat, pyreOp, test } from './pyre-agent-helpers';
 import { ADMIN, EMAIL_EDITOR, SCHEDULER } from './roles';
@@ -53,15 +53,6 @@ function dashboard(marker: string): string {
 </script>`;
 }
 
-async function viewerPage(browser: Browser, baseURL: string | undefined): Promise<Page> {
-  const context = await browser.newContext({
-    // Holds Pyre Agent, but neither the Schedule nor the Business page.
-    storageState: EMAIL_EDITOR.storageState as string,
-    baseURL,
-  });
-  return context.newPage();
-}
-
 test.describe('artifacts', () => {
   test.use({ storageState: SCHEDULER.storageState as string });
   // The browser saying it refused the page's fetch and its navigation is the
@@ -72,8 +63,7 @@ test.describe('artifacts', () => {
 
   test('drawn in the chat with live data, kept, shared, and opened beside a page', async ({
     page,
-    browser,
-    baseURL,
+    pageAs,
     marker,
   }) => {
     const title = `Hours ${marker}`;
@@ -114,7 +104,8 @@ test.describe('artifacts', () => {
     const href = await card.getByRole('link', { name: 'Full page' }).getAttribute('href');
     const id = href?.split('/').pop() ?? '';
     expect(id).toMatch(/^[0-9a-f-]{36}$/);
-    const viewer = await viewerPage(browser, baseURL);
+    // Holds Pyre Agent, but neither the Schedule nor the Business page.
+    const viewer = await pageAs(EMAIL_EDITOR);
     expect((await viewer.request.get(`${API}?id=${id}`)).status()).toBe(404);
 
     // Keep it, and share it with everyone on Pyre Agent.
@@ -196,7 +187,8 @@ test.describe('artifacts', () => {
       await expect(beside.getByRole('heading', { name: title })).toBeVisible();
       await expect(pageOf(beside).getByText('beside the page')).toBeVisible();
       await expect(peek).toHaveCount(0);
-      await ask(page, `Anything else ${marker}`, `Still talking ${marker}.`);      await expect(pageOf(beside).getByText('beside the page')).toBeVisible();
+      await ask(page, `Anything else ${marker}`, `Still talking ${marker}.`);
+      await expect(pageOf(beside).getByText('beside the page')).toBeVisible();
       await beside.getByRole('button', { name: 'Close artifact' }).click();
       await expect(beside).toHaveCount(0);
     } else {
@@ -230,8 +222,7 @@ test.describe('artifacts', () => {
 
   test('a change reaches an artifact that is open, on its page and in the side panel', async ({
     page,
-    browser,
-    baseURL,
+    pageAs,
     request,
     marker,
   }) => {
@@ -274,7 +265,8 @@ test.describe('artifacts', () => {
     // Someone it is shared with, looking at it on its page.
     const shared = await page.request.post(API, { data: { id, action: 'share_staff', on: true } });
     expect(shared.status()).toBe(200);
-    const viewer = await viewerPage(browser, baseURL);
+    // Holds Pyre Agent, but neither the Schedule nor the Business page.
+    const viewer = await pageAs(EMAIL_EDITOR);
     await open(viewer, `/admin/ask/artifacts/${id}`);
     await expect(pageOf(viewer).getByText('changed twice')).toBeVisible();
     await change('changed twice', 'changed for everyone');
@@ -357,8 +349,7 @@ test.describe('artifacts', () => {
   test('a markdown checklist: its owner ticks a task, and the tick is saved into the page', async ({
     page,
     request,
-    browser,
-    baseURL,
+    pageAs,
     marker,
   }) => {
     const made = await pyreOp(request, SCHEDULER.email, 'artifact_create', {
@@ -397,7 +388,8 @@ test.describe('artifacts', () => {
       data: { action: 'share_staff', id, on: true },
     });
     expect(shared.ok()).toBe(true);
-    const viewer = await viewerPage(browser, baseURL);
+    // Holds Pyre Agent, but neither the Schedule nor the Business page.
+    const viewer = await pageAs(EMAIL_EDITOR);
     await open(viewer, `/admin/ask/artifacts/${id}`);
     const theirs = pageOf(viewer).getByRole('checkbox', { name: 'Order towels' });
     await expect(theirs).toBeChecked();

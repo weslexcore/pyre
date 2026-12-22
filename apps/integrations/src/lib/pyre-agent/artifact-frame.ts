@@ -61,7 +61,7 @@ export const ARTIFACT_RUNTIME =
   'window.pyre={read:read,write:write,live:live,refresh:runAll,format:format,chart:chart,markdown:markdown};\n})();';
 
 const SHELL_SCRIPT =
-  "(function(){\nvar inner=null;\naddEventListener('message',function(e){\n  if(e.source===parent){\n    if(e.origin!==location.origin)return;var m=e.data||{};\n    if(m.type==='pyre:render'){\n      if(inner)inner.remove();\n      inner=document.createElement('iframe');\n      inner.setAttribute('sandbox','allow-scripts');\n      inner.setAttribute('title','Artifact');\n      inner.srcdoc=String(m.doc||'');\n      document.body.appendChild(inner);\n    }else if(inner&&inner.contentWindow){inner.contentWindow.postMessage(m,'*')}\n  }else if(inner&&e.source===inner.contentWindow){parent.postMessage(e.data,location.origin)}\n});\nparent.postMessage({type:'pyre:shell-ready'},location.origin);\n})();";
+  "(function(){\nvar inner=null;\naddEventListener('message',function(e){\n  if(e.source===parent){\n    if(e.origin!==location.origin)return;var m=e.data||{};\n    if(m.type==='pyre:render'){\n      if(inner)inner.remove();\n      inner=document.createElement('iframe');\n      inner.setAttribute('sandbox','allow-scripts');\n      inner.setAttribute('title','Artifact');\n      inner.srcdoc=String(m.doc||'');\n      document.body.appendChild(inner);\n    }else if(inner&&inner.contentWindow){inner.contentWindow.postMessage(m,'*')}\n  }else if(inner&&e.source===inner.contentWindow){parent.postMessage(e.data,location.origin)}\n});\n})();";
 
 /** The shell page: relays messages between the dashboard page and the artifact, and nothing else. */
 export const ARTIFACT_SHELL_HTML = `<!doctype html>
@@ -99,7 +99,6 @@ ${html}
 
 /** Messages the artifact sends up (through the shell). */
 export type ArtifactMessage =
-  | { type: 'pyre:shell-ready' }
   | { type: 'pyre:ready' }
   | { type: 'pyre:read'; id: number; source: string; input: Record<string, unknown> }
   | { type: 'pyre:write'; id: number; kind: string; input: Record<string, unknown> }
@@ -113,7 +112,6 @@ export function parseArtifactMessage(data: unknown): ArtifactMessage | null {
   if (!data || typeof data !== 'object') return null;
   const m = data as Record<string, unknown>;
   switch (m.type) {
-    case 'pyre:shell-ready':
     case 'pyre:ready':
       return { type: m.type };
     case 'pyre:read':

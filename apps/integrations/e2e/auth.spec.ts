@@ -127,8 +127,7 @@ test('someone on the roster without dashboard access cannot sign in', {
   });
   expect(link.status()).toBe(200);
   expect(await link.json()).toEqual({ ok: true });
-  // Give a real send the time to land, then check none did.
-  await new Promise((resolve) => setTimeout(resolve, 1_500));
+  // The route answers once the send is done, so one would be there by now.
   const sent = (await mailpit.messagesTo(ROSTER_ONLY.email)).filter(
     (message) => new Date(message.Created).getTime() >= since.getTime() - 1_000
   );
