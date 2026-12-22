@@ -36,7 +36,14 @@ Before working in a workspace, read its guide from the table.
 
 ## Tests
 
-Read `docs/e2e-testing.md` before adding or changing a test: which kind to write (unit, property or e2e), the rules that keep e2e tests from flaking, and what to do before merging one. A flaky test fails CI.
+Read `docs/e2e-testing.md` when you:
+
+- add or change behaviour and are deciding what to test: it says which kind of test to write (unit, property or e2e) and when none is needed
+- add an endpoint that saves something: CI fails if no e2e test uses it and it isn't on the exceptions list
+- add, change or review an e2e spec: the rules that keep it from flaking, and what to run before merging
+- see an e2e test flake: a flaky test fails CI, and a retry, a skip or a longer wait is not the fix
+
+How the suites work (fixtures, mock servers, the test database): `packages/e2e-utils/README.md`.
 
 ## Git
 
