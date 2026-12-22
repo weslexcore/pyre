@@ -1,5 +1,112 @@
 import { describe, expect, it } from 'vitest';
-import { conversationTitle, groupConversations, steersFromJson, TITLE_MAX_LENGTH } from './history';
+import {
+  applyConversationStates,
+  applyConversationTitles,
+  cleanGeneratedTitle,
+  cleanTypedTitle,
+  conversationTitle,
+  GENERATED_TITLE_MAX_LENGTH,
+  groupConversations,
+  quotesFromJson,
+  steersFromJson,
+  TITLE_MAX_LENGTH,
+} from './history';
+
+describe('cleanGeneratedTitle', () => {
+  it('strips the quotes, markdown and full stop a model adds', () => {
+    expect(cleanGeneratedTitle('"Left tub shock schedule."')).toBe('Left tub shock schedule');
+    expect(cleanGeneratedTitle('**Title: Closing checklist**\n\nHope that helps')).toBe(
+      'Closing checklist'
+    );
+    expect(cleanGeneratedTitle('# Next   shift')).toBe('Next shift');
+  });
+
+  it('cuts a title that runs on, and gives nothing for nothing', () => {
+    const long = cleanGeneratedTitle('word '.repeat(40));
+    expect(long.endsWith('…')).toBe(true);
+    expect(long.length).toBeLessThanOrEqual(GENERATED_TITLE_MAX_LENGTH);
+    expect(cleanGeneratedTitle('  \n ""')).toBe('');
+  });
+});
+
+describe('quotesFromJson', () => {
+  it('keeps the strings, in order, and nothing else', () => {
+    expect(quotesFromJson(['  shock weekly ', 3, '', 'test pH'])).toEqual([
+      'shock weekly',
+      'test pH',
+    ]);
+    expect(quotesFromJson(null)).toEqual([]);
+    expect(quotesFromJson('shock weekly')).toEqual([]);
+  });
+});
+
+describe('cleanTypedTitle', () => {
+  it('keeps one single-spaced line', () => {
+    expect(cleanTypedTitle('  Tub   shock\nnotes ')).toBe('Tub shock notes');
+  });
+
+  it('refuses nothing, too much, and what is not text', () => {
+    expect(cleanTypedTitle('   ')).toBeNull();
+    expect(cleanTypedTitle('x'.repeat(81))).toBeNull();
+    expect(cleanTypedTitle(42)).toBeNull();
+  });
+});
+
+describe('applyConversationTitles', () => {
+  it('calls a conversation by its written title and leaves the rest alone', () => {
+    const at = '2026-12-10T10:00:00Z';
+    const list = [
+      {
+        sessionId: 'a',
+        title: 'When was the left tub last shocked?',
+        startedAt: at,
+        lastAt: at,
+        turnCount: 1,
+      },
+      { sessionId: 'b', title: 'When is my next shift?', startedAt: at, lastAt: at, turnCount: 1 },
+    ];
+    const result = applyConversationTitles(list, [
+      { conversation_id: 'a', title: 'Left tub shock history' },
+    ]);
+    expect(result[0]).toMatchObject({ title: 'Left tub shock history', titled: true });
+    expect(result[1]).toEqual(list[1]);
+  });
+});
+
+describe('applyConversationStates', () => {
+  const conversation = (sessionId: string, lastAt: string) => ({
+    sessionId,
+    title: sessionId,
+    startedAt: lastAt,
+    lastAt,
+    turnCount: 1,
+  });
+  const list = [
+    conversation('kept', '2026-12-10T10:00:00Z'),
+    conversation('archived', '2026-12-10T10:00:00Z'),
+    conversation('revived', '2026-12-12T10:00:00Z'),
+    conversation('deleted', '2026-12-10T10:00:00Z'),
+  ];
+  const at = '2026-12-11T00:00:00Z';
+  const result = applyConversationStates(list, [
+    { conversation_id: 'archived', state: 'archived', updated_at: at },
+    { conversation_id: 'revived', state: 'archived', updated_at: at },
+    { conversation_id: 'deleted', state: 'deleted', updated_at: at },
+  ]);
+
+  it('drops a deleted conversation and keeps the order of the rest', () => {
+    expect(result.map((c) => c.sessionId)).toEqual(['kept', 'archived', 'revived']);
+  });
+
+  it('marks an archived conversation', () => {
+    expect(result.find((c) => c.sessionId === 'archived')?.archived).toBe(true);
+    expect(result.find((c) => c.sessionId === 'kept')?.archived).toBeUndefined();
+  });
+
+  it('lists a conversation written into after it was archived as usual', () => {
+    expect(result.find((c) => c.sessionId === 'revived')?.archived).toBeUndefined();
+  });
+});
 
 describe('conversationTitle', () => {
   it('keeps a short one-line question as is', () => {

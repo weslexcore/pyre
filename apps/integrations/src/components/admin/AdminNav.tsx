@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { normalizePins, TOOL_PINS_EVENT } from '@/lib/admin/pinOrder';
+import { useStaffEntry } from '@/lib/client/staffDirectory';
 import { useDismiss } from '@/lib/client/useDismiss';
-import { DROPDOWN_CLOSED, DROPDOWN_MOTION, usePresence } from '@/lib/client/usePresence';
+import { HEADER_PANEL_EXIT_MS, usePresence } from '@/lib/client/usePresence';
 import { ACCOUNT_HREF, ADMIN_TOOL_SECTIONS, type AdminTool, STAFF_PAGES } from './adminTools';
+import { ChevronRightIcon } from './ChatIcons';
 import { StaffAvatar } from './StaffAvatar';
+import { ToolIcon } from './ToolIcon';
 
 interface AdminNavProps {
   currentPath: string;
@@ -57,11 +60,12 @@ export function AdminNav({
   badges = {},
 }: AdminNavProps) {
   const [open, setOpen] = useState(false);
-  const { mounted, closing } = usePresence(open);
+  const { mounted, closing } = usePresence(open, HEADER_PANEL_EXIT_MS);
   // Server-rendered pins, kept live by the dashboard island's CustomEvent so
   // pinning a card updates the open page's menu without a navigation.
   const [pins, setPins] = useState(pinnedHrefs);
   const navRef = useRef<HTMLElement>(null);
+  const userName = useStaffEntry(userEmail)?.name || userEmail.split('@')[0] || 'Account';
 
   useEffect(() => {
     const handlePins = (event: Event) => {
@@ -155,13 +159,14 @@ export function AdminNav({
         <div
           id="admin-menu"
           inert={closing}
+          data-closing={closing || undefined}
           // The panel hangs off a sticky header, so anything past the bottom
           // of the viewport can never be scrolled to — the header (and the
           // panel with it) stays put as the page scrolls. Cap the panel at
           // the space below the header and scroll the list inside it instead,
           // keeping the account row pinned to the bottom. overscroll-contain
           // stops that scroll from chaining to the page behind the menu.
-          className={`absolute inset-x-0 top-full z-50 flex max-h-[calc(100dvh-4.25rem)] flex-col border-t border-white/10 bg-[var(--pyre-black)] shadow-lg md:inset-x-auto md:right-4 md:mt-2 md:max-h-[calc(100dvh-5rem)] md:w-64 md:rounded-md md:border md:border-white/10 ${DROPDOWN_MOTION} ${closing ? DROPDOWN_CLOSED : ''}`}
+          className="header-panel absolute inset-x-0 top-full flex max-h-[calc(100dvh-4.25rem)] flex-col border-t border-white/10 bg-[var(--pyre-black)] shadow-lg md:inset-x-auto md:right-4 md:mt-2 md:max-h-[calc(100dvh-5rem)] md:w-80 md:rounded-md md:border md:border-white/10"
         >
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-2 md:px-2">
             {groups.map((group) => (
@@ -187,15 +192,21 @@ export function AdminNav({
                         // before the click completes.
                         data-astro-prefetch="tap"
                         aria-current={isActive(currentPath, item.href) ? 'page' : undefined}
-                        className={`block rounded py-3 font-mono text-sm font-bold uppercase tracking-wide transition-colors md:px-2 md:py-2 md:text-xs md:hover:bg-white/10 ${
+                        className={`flex items-center gap-3 rounded py-3 font-mono text-sm font-bold uppercase tracking-wide transition-colors md:px-2 md:py-2 md:text-xs md:hover:bg-white/10 ${
                           isActive(currentPath, item.href)
                             ? 'text-[var(--pyre-red)]'
                             : 'text-[var(--pyre-creme)] hover:text-white'
                         }`}
                       >
-                        {item.label}
+                        <ToolIcon
+                          href={item.href}
+                          className={`h-5 w-5 shrink-0 md:h-4 md:w-4 ${
+                            isActive(currentPath, item.href) ? '' : 'text-[var(--pyre-gold)]'
+                          }`}
+                        />
+                        <span className="min-w-0">{item.label}</span>
                         {(badges[item.href] ?? 0) > 0 && (
-                          <span className="ml-2 rounded-full bg-[var(--pyre-gold)]/20 px-1.5 py-0.5 text-[10px] text-[var(--pyre-gold)]">
+                          <span className="rounded-full bg-[var(--pyre-gold)]/20 px-1.5 py-0.5 text-[10px] text-[var(--pyre-gold)]">
                             {badges[item.href]}
                           </span>
                         )}
@@ -209,11 +220,25 @@ export function AdminNav({
           <div className="flex shrink-0 items-center justify-between gap-3 border-t border-white/10 px-4 py-3 md:px-3">
             <a
               href={ACCOUNT_HREF}
-              title="Your account: photo and sign-in methods"
-              className="flex min-w-0 items-center gap-2 font-mono text-xs text-white/40 hover:text-white"
+              title="Your account: name, email, photo and sign-in methods"
+              data-astro-prefetch="tap"
+              aria-current={isActive(currentPath, ACCOUNT_HREF) ? 'page' : undefined}
+              className="group -my-1 -ml-2 flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 font-mono transition-colors hover:bg-white/10"
             >
               <StaffAvatar email={userEmail} size="md" />
-              <span className="truncate">{userEmail}</span>
+              <span className="min-w-0 flex-1">
+                <span
+                  className={`block truncate text-xs font-bold ${
+                    isActive(currentPath, ACCOUNT_HREF)
+                      ? 'text-[var(--pyre-red)]'
+                      : 'text-[var(--pyre-creme)]'
+                  }`}
+                >
+                  {userName}
+                </span>
+                <span className="block truncate text-[10px] text-white/50">{userEmail}</span>
+              </span>
+              <ChevronRightIcon className="h-4 w-4 shrink-0 text-white/50 transition-colors group-hover:text-white" />
             </a>
             {/* A POST, so nothing can sign someone out by fetching a URL.
                 data-astro-reload forces a full navigation rather than a

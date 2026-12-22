@@ -3,6 +3,8 @@
 // every SOP response ships a name directory built from the staff roster (see
 // people.ts, server-only) and the islands render through personName().
 
+import { isAgentActor, PYRE_AGENT_NAME } from '@/lib/pyre-agent/mention';
+
 /** Lowercased email → display name, for everyone on the staff roster. */
 export type PeopleNames = Record<string, string>;
 
@@ -12,6 +14,8 @@ export type PeopleNames = Record<string, string>;
  * before they were added.
  */
 export function personName(email: string, people?: PeopleNames): string {
+  // A comment Pyre Agent wrote carries its actor key where a person's has an email.
+  if (isAgentActor(email)) return PYRE_AGENT_NAME;
   const name = people?.[email.trim().toLowerCase()];
   if (name) return name;
   return email.includes('@') ? email.slice(0, email.indexOf('@')) : email;

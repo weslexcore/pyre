@@ -21,6 +21,20 @@ export const SUGGEST_RUN_HEADER = 'x-pyre-suggest-run';
 export const SUGGEST_SOURCE_HEADER = 'x-pyre-suggest-source';
 /** Knowledge sessions a saved routine opened: the run to report back on when the turn ends. */
 export const ROUTINE_RUN_HEADER = 'x-pyre-routine-run';
+/** Knowledge sessions a task comment naming the agent opened: the mention to report back on. */
+export const CARD_MENTION_HEADER = 'x-pyre-card-mention';
+
+/** Knowledge messages: which model answers this one (the chat's Intelligence choice). */
+export const INTELLIGENCE_HEADER = 'x-pyre-intelligence';
+
+/** The levels a person can choose, as the integrations app names them (lib/models.ts). */
+export const INTELLIGENCES = ['low', 'medium', 'high'] as const;
+export type Intelligence = (typeof INTELLIGENCES)[number];
+
+/** A level from a header or attribute; high when it is not one. */
+export function parseIntelligence(raw: unknown): Intelligence {
+  return INTELLIGENCES.find((intelligence) => intelligence === raw) ?? 'high';
+}
 
 /** The record types a suggester session can be about (the integrations app's sources). */
 export const SUGGEST_SOURCE_TYPES = ['shift_note'] as const;
@@ -126,7 +140,36 @@ export interface KnowledgeScope {
    * on every call. See agent/lib/knowledge/area-reads.ts.
    */
   reads: string[];
+  /**
+   * How this chat's proposals are approved, the chat's own choice (the
+   * integrations app's lib/pyre-agent/chat-capabilities): 'settings' follows
+   * the person's preferences, 'ask' never applies without Apply, 'auto'
+   * applies at once except what they always ask for. Sent back on each
+   * propose call, which decides; the agent only passes it on.
+   */
+  approval: ApprovalMode;
+  /**
+   * The groups of tools the person switched off for this chat. The flags
+   * above are already off for them; this only says why, so the agent does
+   * not tell them they lack a page they hold.
+   */
+  toolsOff: ToolGroup[];
 }
+
+export const APPROVAL_MODES = ['settings', 'ask', 'auto'] as const;
+export type ApprovalMode = (typeof APPROVAL_MODES)[number];
+
+/** The groups of tools a chat can switch off, as the integrations app names them. */
+export const TOOL_GROUPS = ['web', 'boards', 'inventory', 'schedule'] as const;
+export type ToolGroup = (typeof TOOL_GROUPS)[number];
+
+/** Each group as the person reads it in the chat's options menu. */
+export const TOOL_GROUP_NAMES: Record<ToolGroup, string> = {
+  web: 'Web search',
+  boards: 'Goals & boards',
+  inventory: 'Inventory',
+  schedule: 'Schedule',
+};
 
 /** The scope a knowledge session gets when the caller sends none: staff-level SOPs only. */
 export const DEFAULT_KNOWLEDGE_SCOPE: KnowledgeScope = {
@@ -143,6 +186,8 @@ export const DEFAULT_KNOWLEDGE_SCOPE: KnowledgeScope = {
   inventory: false,
   web: false,
   reads: [],
+  approval: 'settings',
+  toolsOff: [],
 };
 
 function logScope(value: unknown): LogScope {
@@ -179,6 +224,10 @@ export function parseKnowledgeScope(raw: unknown): KnowledgeScope {
     inventory: v.inventory === true,
     web: v.web === true,
     reads: parseReads(v.reads),
+    approval: APPROVAL_MODES.find((mode) => mode === v.approval) ?? 'settings',
+    toolsOff: Array.isArray(v.toolsOff)
+      ? TOOL_GROUPS.filter((group) => (v.toolsOff as unknown[]).includes(group))
+      : [],
   };
 }
 
@@ -197,25 +246,41 @@ function attribute(auth: SessionAuthContext | null, key: string): string | undef
 }
 
 /**
- * The role and scope of a session. The initiator decides: a follow-up in the
- * same conversation must not flip an agent mid-session, so `current` is only
- * consulted when there is no initiator (which should not happen, but the
- * scheduler default keeps a stray session harmless — its tools cannot read
- * the knowledge base).
+ * The role and scope of a session. The initiator decides the role: a
+ * follow-up in the same conversation must not flip an agent mid-session, so
+ * `current` is only consulted for it when there is no initiator (which
+ * should not happen, but the scheduler default keeps a stray session harmless
+ * — its tools cannot read the knowledge base).
+ *
+ * In a knowledge session the scope is the person asking this turn. A
+ * conversation can be shared (the dashboard's pyre_agent_conversation_shares),
+ * and each person in it asks with their own access: a follow-up that carries
+ * a knowledge scope of its own is answered within that scope, not the
+ * scope of whoever opened the session. `owner` is the opener's email, whose
+ * conversation it stays in the audit log.
  */
 export function resolveRole(auth: SessionAuth | undefined): {
   role: AgentRole;
   scope: KnowledgeScope;
   suggest: SuggestTarget | null;
+  /** Knowledge sessions: the email of the person who opened the session. */
+  owner?: string;
 } {
   const principal = auth?.initiator ?? auth?.current ?? null;
   switch (attribute(principal, 'agent')) {
-    case 'knowledge':
+    case 'knowledge': {
+      const current = auth?.current ?? null;
+      const asker =
+        attribute(current, 'agent') === 'knowledge' && attribute(current, 'scope')
+          ? current
+          : principal;
       return {
         role: 'knowledge',
-        scope: parseKnowledgeScope(attribute(principal, 'scope')),
+        scope: parseKnowledgeScope(attribute(asker, 'scope')),
         suggest: null,
+        owner: parseKnowledgeScope(attribute(principal, 'scope')).email,
       };
+    }
     case 'suggester':
       return {
         role: 'suggester',
@@ -238,6 +303,33 @@ export function routineRunOf(auth: SessionAuth | undefined): string | null {
   const principal = auth?.initiator ?? auth?.current ?? null;
   if (attribute(principal, 'agent') !== 'knowledge') return null;
   return parseSuggestRun(attribute(principal, 'routine'));
+}
+
+/**
+ * The task-comment mention this turn answers (someone named the agent in a
+ * comment on a card), or null for any other turn. A task's mentions all
+ * continue one session, each message carrying its own mention id, and a
+ * message sent into it from the Pyre Agent page carries none: so this is
+ * read from the message being answered, like the scope, in a session whose
+ * role (from the initiator) is knowledge.
+ */
+export function cardMentionOf(auth: SessionAuth | undefined): string | null {
+  const principal = auth?.initiator ?? auth?.current ?? null;
+  if (attribute(principal, 'agent') !== 'knowledge') return null;
+  const current = auth?.current ?? null;
+  const message = attribute(current, 'agent') === 'knowledge' ? current : principal;
+  return parseSuggestRun(attribute(message, 'cardMention'));
+}
+
+/**
+ * The level this turn is answered at. Read from the message being answered,
+ * like the scope: each message carries its sender's choice, and one that
+ * carries none (a task comment) is answered at high.
+ */
+export function intelligenceOf(auth: SessionAuth | undefined): Intelligence {
+  const current = auth?.current ?? null;
+  const message = attribute(current, 'agent') === 'knowledge' ? current : (auth?.initiator ?? null);
+  return parseIntelligence(attribute(message, 'intelligence'));
 }
 
 /**

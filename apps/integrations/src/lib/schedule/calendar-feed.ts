@@ -18,6 +18,7 @@ import type { AllDayCalendarEvent, LocalCalendarEvent } from '@/lib/calendar/ics
 import { VENUE_ADDRESS } from '@/lib/calendar/links';
 import type { ShiftAssignmentRow, ShiftRow, StaffRow } from '@/lib/db';
 import { formatWindowLabel } from '@/lib/schedule/sub';
+import { shortNameOf } from '@/lib/staff/name';
 
 export type ShiftWithAssignments = ShiftRow & { assignments: ShiftAssignmentRow[] };
 
@@ -36,7 +37,7 @@ function statusOf(shift: ShiftRow): LocalCalendarEvent['status'] {
 }
 
 function nameOf(staffById: Map<string, StaffRow>, id: string): string {
-  return staffById.get(id)?.display_name ?? 'Someone';
+  return shortNameOf(staffById.get(id)) ?? 'Someone';
 }
 
 /** "On call today: Wes" for a shift's description, or null when nobody is. */

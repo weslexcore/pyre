@@ -20,10 +20,6 @@ const isAdmin = access?.isAdmin ?? false;
 const hasBoards = access ? canViewBoardsTool(access) : false;
 ---
 
-<AdminLayout
-  title="Pyre Agent"
-  subtitle="Answers from the SOPs, shift notes, water log, incident reports, schedule, and boards you can see — with links to where they come from"
-  fill
->
+<AdminLayout title="Pyre Agent" fill full hideHeading>
   <SopAsk client:load isAdmin={isAdmin} hasBoards={hasBoards} />
 </AdminLayout>

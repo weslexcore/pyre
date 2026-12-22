@@ -1,0 +1,16 @@
+---
+// One Pyre Agent artifact as a full page. The island reads it through
+// /api/admin/agent-artifacts, which decides whether this person may open it;
+// one they may not open reads as gone.
+import { ArtifactPage } from '@/components/admin/artifacts/ArtifactPage';
+import AdminLayout from '@/layouts/AdminLayout.astro';
+
+const { id = '' } = Astro.params;
+if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+  return Astro.redirect('/admin/ask/artifacts');
+}
+---
+
+<AdminLayout title="Artifact" fill full hideHeading>
+  <ArtifactPage client:load id={id.toLowerCase()} />
+</AdminLayout>

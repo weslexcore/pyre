@@ -16,6 +16,12 @@
 // with an emoji (lib/shift-notes/reactions); admins also manage the
 // composer's templates here (ShiftNoteTemplates).
 //
+// The log is read a page at a time, newest first (lib/shift-notes/paging):
+// older notes load as the reader scrolls toward them, each note arrives with
+// its latest comments and a count of the rest, and a note's history is read
+// when it is opened. The filters and the search are answered by the server,
+// so they cover the whole log and not only the pages that are loaded.
+//
 // Each note also carries a triage status — open, to do, resolved — that only
 // admins flip, so a request or piece of feedback gets tracked to completion,
 // and an activity thread: comments, which anyone who can see the note may
@@ -55,11 +61,18 @@ import { readStoredSignals, type SignalType } from '@pyre/signals-core';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { confirmAction } from '@/components/admin/ConfirmDialog';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
-import { compactInputClass, compactSelectClass, goldButtonClass } from '@/components/admin/ui';
+import { IconTip } from '@/components/admin/IconTip';
+import {
+  compactInputClass,
+  compactSelectClass,
+  goldButtonClass,
+  iconButtonClass,
+} from '@/components/admin/ui';
 import type { ClassificationView } from '@/lib/classify/view';
 import { readError } from '@/lib/client/api';
 import { primeJson, useCachedJson } from '@/lib/client/cachedJson';
 import { etStamp, etTime } from '@/lib/client/format';
+import { listParam, matchPeople } from '@/lib/client/linkFilters';
 import { isTempId, optimistic, tempId } from '@/lib/client/optimistic';
 import { useBroadcastTopic } from '@/lib/client/realtime';
 import type {
@@ -74,6 +87,7 @@ import {
   canReply,
   canSetStatus,
   canTouchReply,
+  isShiftNoteStatus,
   SHIFT_NOTE_STATUSES,
   statusLabel,
 } from '@/lib/shift-notes/access';
@@ -86,6 +100,15 @@ import {
 } from '@/lib/shift-notes/media';
 import { noteMentionPeople, SHIFT_NOTE_MENTION_PEOPLE_URL } from '@/lib/shift-notes/mentions';
 import {
+  foldPage,
+  LOG_PAGE,
+  LOG_PAGE_MAX,
+  type LogFilters,
+  type LogSlice,
+  logUrl,
+  type ThreadInfo,
+} from '@/lib/shift-notes/paging';
+import {
   canReact,
   groupReactions,
   REACTION_EMOJI,
@@ -97,6 +120,18 @@ import { threadMatches } from '@/lib/shift-notes/search';
 import { NOTE_BODY_MAX, REPLY_BODY_MAX } from '@/lib/shift-notes/validate';
 import { type PeopleNames, personName } from '@/lib/sops/names';
 import { BulkClassify } from './BulkClassify';
+import {
+  CircleCheckIcon,
+  CircleDotIcon,
+  CircleIcon,
+  EditIcon,
+  ImageIcon,
+  LockIcon,
+  TrashIcon,
+  UnlockIcon,
+  WorkingSpinner,
+} from './ChatIcons';
+import { ComposerField, composerToolClass } from './ComposerField';
 import { FilterMultiSelect } from './FilterMultiSelect';
 import { MentionTextarea } from './MentionTextarea';
 import {
@@ -121,10 +156,14 @@ import {
 } from './Signals';
 import { SopMarkdown } from './SopMarkdown';
 import { StaffAvatar } from './StaffAvatar';
+import { SwipeRow } from './SwipeRow';
 import { SuggestionPanel } from './suggestions/SuggestionPanel';
 import { useSuggestions } from './suggestions/useSuggestions';
 
 const replyTextareaClass = `${compactInputClass} min-h-[60px] w-full`;
+// The reply composer, drawn like Pyre Agent's: it grows with the text (where
+// the browser can size a field to its content) and leaves room at the right
+// for the send button that sits inside it.
 
 // Notes and replies are written as markdown (links, lists, checklists) but
 // sit in a card, so the renderer's paragraph margins are trimmed at the edges
@@ -199,6 +238,12 @@ function describeEvent(entry: ShiftNoteReplyRow): string {
   }
 }
 
+/** The status button's face: the note's status as a circle, empty, dotted or ticked. */
+function StatusIcon({ status }: { status: ShiftNoteStatus }) {
+  if (status === 'resolved') return <CircleCheckIcon />;
+  return status === 'todo' ? <CircleDotIcon /> : <CircleIcon />;
+}
+
 function StatusBadge({ status }: { status: ShiftNoteStatus }) {
   return <span className={`${CHIP_CLASS} ${statusBadgeClass[status]}`}>{statusLabel(status)}</span>;
 }
@@ -230,13 +275,53 @@ interface LogResponse {
   notes: ShiftNoteRow[];
   attachments?: Record<string, ShiftNoteAttachmentRow[]>;
   replies?: Record<string, ShiftNoteReplyRow[]>;
+  /** What of each thread did not come with the page (history, earlier comments). */
+  threads?: Record<string, ThreadInfo>;
   reactions?: Record<string, ShiftNoteReactionRow[]>;
   people?: PeopleNames;
+  /** Where the next page starts; null (or absent) at the end of the log. */
+  nextCursor?: string | null;
+  /** Everyone who has written a note the viewer can read (first page only). */
+  authors?: string[];
   viewer?: Viewer;
   scope?: Scope;
   classifications?: Record<string, ClassificationView>;
   suggestionsEnabled?: boolean;
 }
+
+/** What the bulk panel chooses from: every note in brief (admins; read when the panel opens). */
+const INDEX_URL = `${LOG_URL}?view=index`;
+
+interface IndexResponse {
+  notes: Pick<ShiftNoteRow, 'id' | 'author_email' | 'status' | 'note_date'>[];
+  classifications: Record<string, ClassificationView>;
+}
+
+type Slice = LogSlice<
+  ShiftNoteRow,
+  ShiftNoteAttachmentRow,
+  ShiftNoteReplyRow,
+  ShiftNoteReactionRow
+>;
+
+const EMPTY_SLICE: Slice = {
+  notes: [],
+  attachments: {},
+  replies: {},
+  reactions: {},
+  threads: {},
+  nextCursor: null,
+};
+
+const NO_FILTERS: LogFilters = { statuses: [], authors: [], signals: [], term: '' };
+
+/** How long the filters rest before the server is asked (the list narrows at once meanwhile). */
+const FILTER_SETTLE_MS = 250;
+
+const NOTE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const quietLinkClass =
+  'font-mono text-[10px] uppercase tracking-wide text-white/40 hover:text-white';
 
 async function requestJson<T>(url: string, init: RequestInit): Promise<T> {
   const res = await fetch(url, init);
@@ -259,7 +344,24 @@ export function ShiftNotes() {
   // because the mutations below touch them one at a time; the response is
   // folded into that state when it lands, and the state is mirrored back
   // into the cache so what was changed here is what shows on return.
-  const log = useCachedJson<LogResponse>(LOG_URL);
+  //
+  // The log comes a page at a time (lib/shift-notes/paging): the hook reads
+  // the first page for the filters in force, scrolling reads the next ones,
+  // and a live change re-reads what is loaded. Filters go to the server,
+  // once they have rested a moment, so they cover the whole log.
+  const [serverFilters, setServerFilters] = useState<LogFilters>(() => {
+    if (typeof window === 'undefined') return NO_FILTERS;
+    const q = new URLSearchParams(window.location.search).get('q')?.trim();
+    return q ? { ...NO_FILTERS, term: q } : NO_FILTERS;
+  });
+  // A link to one note (#note-<id>) asks for it with the first page, wherever it sits.
+  const [include] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const id = window.location.hash.replace(/^#note-/, '');
+    return NOTE_ID.test(id) ? id : null;
+  });
+  const url = useMemo(() => logUrl(LOG_URL, serverFilters, { include }), [serverFilters, include]);
+  const log = useCachedJson<LogResponse>(url);
   // Who a note or a reply may @-mention: the page's holders, narrowed per
   // note by who can read it (lib/shift-notes/mentions). Their names also
   // draw the mentions in text the server hasn't named yet.
@@ -269,6 +371,19 @@ export function ShiftNotes() {
   const [attachments, setAttachments] = useState<Record<string, ShiftNoteAttachmentRow[]>>({});
   // Each note's thread, in writing order (only the replies this viewer may see).
   const [replies, setReplies] = useState<Record<string, ShiftNoteReplyRow[]>>({});
+  // What of each thread is still on the server: its history and its earlier
+  // comments, as counts. A note with no entry here has its thread whole.
+  const [threadInfo, setThreadInfo] = useState<Record<string, ThreadInfo>>({});
+  // Where the next page of notes starts; null once the log is loaded to its end.
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreFailed, setMoreFailed] = useState(false);
+  // Everyone who has written a note, for the Person filter (not only the loaded pages' authors).
+  const [allAuthors, setAllAuthors] = useState<string[]>([]);
+  // The URL the notes on screen were read from; behind `url` while new filters load.
+  const [shownUrl, setShownUrl] = useState<string | null>(null);
+  // The bulk panel's own read of the whole log, in brief, once it has been opened.
+  const [bulkOpened, setBulkOpened] = useState(false);
   // Emoji reactions per note: the note's own (reply_id null) and its comments'.
   const [reactions, setReactions] = useState<Record<string, ShiftNoteReactionRow[]>>({});
   const [names, setNames] = useState<PeopleNames>({});
@@ -281,9 +396,9 @@ export function ShiftNotes() {
   // the log. Shared notes arrive on one channel; admin-only notes on the
   // admins' channel or the author's own, so nobody hears about a note they
   // cannot read (lib/shift-notes/realtime).
-  const { reload: reloadLog } = log;
-  useBroadcastTopic(SHIFT_NOTES_TOPIC, () => void reloadLog());
-  useBroadcastTopic(shiftNotesViewerTopic(viewer), () => void reloadLog());
+  const refreshLoadedRef = useRef<() => void>(() => {});
+  useBroadcastTopic(SHIFT_NOTES_TOPIC, () => refreshLoadedRef.current());
+  useBroadcastTopic(shiftNotesViewerTopic(viewer), () => refreshLoadedRef.current());
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -318,7 +433,11 @@ export function ShiftNotes() {
    * has answered, its reading is in the thread and the note may have moved
    * to To do or Resolved.
    */
-  const refreshThread = useCallback(async (noteId: string) => {
+  // Notes whose whole thread someone asked for (history opened, earlier
+  // replies shown): a re-read of the log leaves those threads whole.
+  const wholeThreadsRef = useRef(new Set<string>());
+  const refreshThread = useCallback(async (noteId: string, options?: { keepWhole?: boolean }) => {
+    if (options?.keepWhole) wholeThreadsRef.current.add(noteId);
     try {
       const res = await fetch(`/api/admin/shift-note-replies?noteId=${encodeURIComponent(noteId)}`);
       if (!res.ok) return;
@@ -330,6 +449,12 @@ export function ShiftNotes() {
       setNames((prev) => ({ ...prev, ...data.people }));
       setNotes((prev) => prev.map((n) => (n.id === noteId ? data.note : n)));
       setReplies((prev) => ({ ...prev, [noteId]: data.replies }));
+      // The thread is whole now: nothing of it is left to count.
+      setThreadInfo((prev) => {
+        if (!prev[noteId]) return prev;
+        const { [noteId]: _whole, ...rest } = prev;
+        return rest;
+      });
     } catch {
       // The entry is saved; it shows on the next load.
     }
@@ -364,42 +489,203 @@ export function ShiftNotes() {
   // Arriving from the global search: ?q= seeds the filter and #note-<id>
   // names the note to scroll to once the log has rendered.
   const landOnRef = useRef<string | null>(null);
+  /** People a link named for the Person filter, until the log says who they are. */
+  const linkedAuthors = useRef<string[]>([]);
   useEffect(() => {
-    const q = new URLSearchParams(window.location.search).get('q');
+    const params = new URLSearchParams(window.location.search);
+    const q = params.get('q')?.trim();
     if (q) setQuery(q);
     const hash = window.location.hash;
     if (hash.startsWith('#note-')) landOnRef.current = hash.slice(1);
+    // A link can also set the filters: ?status=open,todo and ?author=Sam,Casey
+    // (names; who they are is worked out once the log says who has written).
+    const statuses = listParam(params, 'status').filter(isShiftNoteStatus);
+    if (statuses.length > 0) setStatusFilter(new Set(statuses));
+    linkedAuthors.current = listParam(params, 'author');
   }, []);
+  useEffect(() => {
+    if (linkedAuthors.current.length === 0 || allAuthors.length === 0) return;
+    const found = matchPeople(
+      linkedAuthors.current,
+      allAuthors,
+      (email) => email,
+      (email) => names[email]
+    );
+    // Names arrive with the first page; wait for them rather than match on emails alone.
+    if (found.length === 0 && Object.keys(names).length === 0) return;
+    linkedAuthors.current = [];
+    if (found.length > 0) setPersonFilter(new Set(found));
+  }, [allAuthors, names]);
 
-  // Each response — the cached one on mount, then every revalidation —
-  // becomes the working state. The ref keeps the same response from being
-  // folded in twice (the mirror below never changes `log.data`, so a
-  // response is only ever seen here once).
+  // What is loaded, as one value, for folding a page into it (the pieces
+  // live in their own state because the mutations touch them one at a time).
+  const sliceRef = useRef<Slice>(EMPTY_SLICE);
+  sliceRef.current = { notes, attachments, replies, reactions, threads: threadInfo, nextCursor };
+  const urlRef = useRef(url);
+  urlRef.current = url;
+  const filtersRef = useRef(serverFilters);
+  filtersRef.current = serverFilters;
+
+  /**
+   * Fold a piece of the log into the working state: the first page for the
+   * filters in force ('replace'), the top read again ('refresh'), or the
+   * next page down ('append'). See foldPage.
+   */
+  const applyPage = useCallback(
+    (data: LogResponse, mode: 'replace' | 'refresh' | 'append') => {
+      const whole = wholeThreadsRef.current;
+      const next = foldPage(
+        sliceRef.current,
+        {
+          notes: data.notes,
+          attachments: data.attachments ?? {},
+          replies: data.replies ?? {},
+          reactions: data.reactions ?? {},
+          threads: data.threads ?? {},
+          nextCursor: data.nextCursor ?? null,
+        },
+        mode,
+        whole
+      );
+      // Two pages folded back to back build on each other, not on the last render.
+      sliceRef.current = next;
+      setNotes(next.notes);
+      setAttachments(next.attachments);
+      setReplies(next.replies);
+      setReactions(next.reactions);
+      setThreadInfo(next.threads);
+      setNextCursor(next.nextCursor);
+      if (mode === 'replace') {
+        setNames(data.people ?? {});
+        resetSignals(data.classifications);
+      } else {
+        setNames((prev) => ({ ...prev, ...data.people }));
+        for (const [id, view] of Object.entries(data.classifications ?? {})) mergeSignals(id, view);
+      }
+      if (data.authors) setAllAuthors(data.authors);
+      if (data.viewer) setViewer(data.viewer);
+      if (data.scope) setScope(data.scope);
+      if (data.suggestionsEnabled !== undefined) setCanSuggest(data.suggestionsEnabled === true);
+      if (data.viewer?.isAdmin) void refreshSuggestions(data.notes.map((n) => n.id));
+      // A thread that is open whole kept its entries; read it again in full.
+      for (const note of data.notes) {
+        if (whole.has(note.id)) void refreshThread(note.id);
+      }
+    },
+    [resetSignals, mergeSignals, refreshSuggestions, refreshThread]
+  );
+
+  // Each response of the hook — the cached one on mount, then every
+  // revalidation, then the first page of new filters — is folded in. The ref
+  // keeps the same response from being folded in twice (the mirror below
+  // never changes `log.data`, so a response is only ever seen here once).
+  // The first response for a URL is the log; a later one refreshes its top.
   const hydratedRef = useRef<LogResponse | null>(null);
+  const hydratedUrlRef = useRef<string | null>(null);
   const { data: logData } = log;
   useEffect(() => {
     if (!logData || logData === hydratedRef.current) return;
     hydratedRef.current = logData;
-    setNotes(logData.notes);
-    resetSignals(logData.classifications);
-    setAttachments(logData.attachments ?? {});
-    setReplies(logData.replies ?? {});
-    setReactions(logData.reactions ?? {});
-    setNames(logData.people ?? {});
-    if (logData.viewer) setViewer(logData.viewer);
-    if (logData.scope) setScope(logData.scope);
-    setCanSuggest(logData.suggestionsEnabled === true);
-    if (logData.viewer?.isAdmin) void refreshSuggestions(logData.notes.map((n) => n.id));
-  }, [logData, resetSignals, refreshSuggestions]);
+    const mode = hydratedUrlRef.current === url ? 'refresh' : 'replace';
+    hydratedUrlRef.current = url;
+    setShownUrl(url);
+    setMoreFailed(false);
+    applyPage(logData, mode);
+  }, [logData, url, applyPage]);
 
   // Mirror what was changed here back into the cache (without touching the
   // hook's own data, which would read as a new response), so leaving and
-  // coming back paints the log as it was left, not as it was first loaded.
+  // coming back paints the log as it was left — every page that was loaded —
+  // not as it was first loaded.
+  const { classifications: signalViews } = signals;
   useEffect(() => {
     const base = hydratedRef.current;
-    if (!base) return;
-    primeJson(LOG_URL, { ...base, notes, attachments, replies, reactions, people: names });
-  }, [notes, attachments, replies, reactions, names]);
+    const key = hydratedUrlRef.current;
+    if (!base || !key) return;
+    primeJson(key, {
+      ...base,
+      notes,
+      attachments,
+      replies,
+      reactions,
+      threads: threadInfo,
+      nextCursor,
+      people: names,
+      ...(base.classifications ? { classifications: signalViews } : {}),
+    });
+  }, [notes, attachments, replies, reactions, threadInfo, nextCursor, names, signalViews]);
+
+  // Live: read what is loaded again, from the top (up to LOG_PAGE_MAX notes),
+  // and fold it in. Only the newest of overlapping reads counts.
+  const refreshSeq = useRef(0);
+  const refreshLoaded = useCallback(async () => {
+    const forUrl = urlRef.current;
+    const seq = ++refreshSeq.current;
+    const limit = Math.min(LOG_PAGE_MAX, Math.max(LOG_PAGE, sliceRef.current.notes.length));
+    try {
+      const res = await fetch(logUrl(LOG_URL, filtersRef.current, { include, limit }));
+      if (!res.ok) return;
+      const data = (await res.json()) as LogResponse;
+      // New filters, or a newer read, superseded this one.
+      if (urlRef.current !== forUrl || hydratedUrlRef.current !== forUrl) return;
+      if (seq !== refreshSeq.current) return;
+      applyPage(data, 'refresh');
+    } catch {
+      // The next change, or the next visit, reads it again.
+    }
+  }, [applyPage, include]);
+  refreshLoadedRef.current = () => void refreshLoaded();
+
+  /** Read the next page of older notes. */
+  const loadingMoreRef = useRef(false);
+  const loadMore = useCallback(async () => {
+    const cursor = sliceRef.current.nextCursor;
+    const forUrl = urlRef.current;
+    if (!cursor || loadingMoreRef.current || hydratedUrlRef.current !== forUrl) return;
+    loadingMoreRef.current = true;
+    setLoadingMore(true);
+    try {
+      const data = await requestJson<LogResponse>(
+        logUrl(LOG_URL, filtersRef.current, { before: cursor }),
+        {}
+      );
+      if (urlRef.current === forUrl) {
+        setMoreFailed(false);
+        applyPage(data, 'append');
+      }
+    } catch {
+      // Stop reading ahead on its own; the button below asks again.
+      setMoreFailed(true);
+    } finally {
+      loadingMoreRef.current = false;
+      setLoadingMore(false);
+    }
+  }, [applyPage]);
+
+  // The next page is read as the end of the loaded notes comes near.
+  const moreRef = useRef<HTMLDivElement | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: shownUrl re-arms the watch once new filters have loaded
+  useEffect(() => {
+    const el = moreRef.current;
+    if (!el || !nextCursor || loadingMore || moreFailed) return;
+    if (typeof IntersectionObserver === 'undefined') return;
+    const watch = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) void loadMore();
+      },
+      { rootMargin: '600px' }
+    );
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [nextCursor, loadingMore, moreFailed, loadMore, shownUrl]);
+
+  const bulkIndex = useCachedJson<IndexResponse>(viewer.isAdmin && bulkOpened ? INDEX_URL : null, {
+    freshMs: 0,
+  });
+  const bulkClassifications = useMemo(
+    () => ({ ...bulkIndex.data?.classifications, ...signalViews }),
+    [bulkIndex.data, signalViews]
+  );
 
   const loading = log.loading;
 
@@ -591,6 +877,10 @@ export function ShiftNotes() {
       return rest;
     });
     setReplies((prev) => {
+      const { [note.id]: _gone, ...rest } = prev;
+      return rest;
+    });
+    setThreadInfo((prev) => {
       const { [note.id]: _gone, ...rest } = prev;
       return rest;
     });
@@ -838,11 +1128,11 @@ export function ShiftNotes() {
 
   // Author options for the filter, ordered by display name.
   const authorOptions = useMemo(() => {
-    const set = new Set(notes.map((n) => n.author_email));
+    const set = new Set([...allAuthors, ...notes.map((n) => n.author_email)]);
     return [...set]
       .map((email) => ({ value: email, label: personName(email, names) }))
       .sort((a, b) => a.label.localeCompare(b.label));
-  }, [notes, names]);
+  }, [allAuthors, notes, names]);
 
   // The trimmed term drives both the filter and the highlight, so what marks
   // is exactly what matched.
@@ -880,6 +1170,26 @@ export function ShiftNotes() {
     signals.classifications,
     term,
   ]);
+
+  // The same filters, sent to the server once they have rested, so they
+  // reach the notes that are not loaded. Until its answer lands the filter
+  // above narrows what is on screen.
+  const filtering =
+    personFilter.size > 0 || statusFilter.size > 0 || signalFilter.size > 0 || term !== '';
+  useEffect(() => {
+    const next: LogFilters = {
+      statuses: [...statusFilter],
+      authors: [...personFilter],
+      signals: [...signalFilter],
+      term,
+    };
+    const timer = window.setTimeout(
+      () => setServerFilters((prev) => (logUrl('', prev) === logUrl('', next) ? prev : next)),
+      FILTER_SETTLE_MS
+    );
+    return () => window.clearTimeout(timer);
+  }, [personFilter, statusFilter, signalFilter, term]);
+  const settling = shownUrl !== url;
 
   // The lightbox browses one note's photos and videos (PDFs open in a tab).
   const viewable = useCallback(
@@ -937,7 +1247,7 @@ export function ShiftNotes() {
         <ErrorBanner>{error ?? signals.error ?? suggestions.error}</ErrorBanner>
       )}
 
-      {notes.length > 0 && (
+      {(notes.length > 0 || filtering) && (
         <div className="flex flex-wrap items-center gap-3">
           <FilterMultiSelect
             placeholder="Person"
@@ -968,9 +1278,9 @@ export function ShiftNotes() {
             onChange={(e) => setQuery(e.target.value)}
             aria-label="Search shift notes"
           />
-          {visible.length !== notes.length && (
-            <span className="font-mono text-[10px] text-white/40">
-              {visible.length} of {notes.length} notes match.
+          {settling && (
+            <span aria-busy className="font-mono text-[10px] text-white/40">
+              Searching…
             </span>
           )}
         </div>
@@ -978,10 +1288,12 @@ export function ShiftNotes() {
 
       {/* Admins can read old notes again — with its own filters, since what
           to reclassify is a different question from what to read. */}
-      {viewer.isAdmin && notes.length > 0 && (
+      {viewer.isAdmin && (notes.length > 0 || filtering) && (
         <BulkClassify
-          notes={notes}
-          classifications={signals.classifications}
+          // The panel chooses from the whole log, read in brief when it opens.
+          notes={bulkIndex.data?.notes ?? notes}
+          classifications={bulkClassifications}
+          onOpen={() => setBulkOpened(true)}
           names={names}
           authors={authorOptions.map((o) => o.value)}
           onRun={(ids, { suggest }) =>
@@ -991,19 +1303,19 @@ export function ShiftNotes() {
         />
       )}
 
-      {/* Whose log this is, so a non-admin isn't left wondering where the
-          rest of the team's notes went. */}
-      <p className="font-mono text-xs text-white/40">
-        {byDay.length === 0 && notes.length > 0
-          ? 'No notes match.'
-          : scope === 'all'
-            ? notes.length === 0
+      {/* Said only when there is nothing to show: no notes yet, or none
+          that match the filters. */}
+      {(notes.length === 0 || byDay.length === 0) && (
+        <p className="font-mono text-xs text-white/40">
+          {byDay.length === 0 && (notes.length > 0 || filtering)
+            ? settling || nextCursor
+              ? 'Looking through the log…'
+              : 'No notes match.'
+            : scope === 'all'
               ? 'No notes yet — feedback, issues, and anything worth passing along land here as the team adds them.'
-              : 'Every note anyone has left, newest first.'
-            : notes.length === 0
-              ? 'No notes yet — add one above whenever something comes up, no need to wait for the end of your shift.'
-              : 'Notes shared with the team, and your own, newest first. Notes marked admins only stay with the admins and their author.'}
-      </p>
+              : 'No notes yet — add one above whenever something comes up, no need to wait for the end of your shift.'}
+        </p>
+      )}
 
       {byDay.map(([date, dayNotes]) => (
         <section key={date} className="space-y-2">
@@ -1011,478 +1323,629 @@ export function ShiftNotes() {
             {formatDay(date)}
           </h2>
           {dayNotes.map((note) => (
-            <article
+            // An admin swipes a note left to resolve it, or to reopen one
+            // already resolved: the same change as the status menu.
+            <SwipeRow
               key={note.id}
-              id={`note-${note.id}`}
-              className="scroll-mt-20 rounded border border-white/10 bg-white/5 p-3 target:border-[var(--pyre-gold)]/60"
+              labelAt="top"
+              // A mouse too: dragging sideways across a note swipes it rather
+              // than selecting its text (double-click or shift-click selects).
+              mouse
+              // The other way has the agent read the note and its replies
+              // again: the same as the AI button.
+              right={
+                !viewer.isAdmin ||
+                !canTouch(note) ||
+                editId === note.id ||
+                signals.rerunning === note.id ||
+                suggestions.runs[note.id]?.status === 'queued' ||
+                suggestions.runs[note.id]?.status === 'running'
+                  ? undefined
+                  : {
+                      label: canSuggest ? 'Run AI' : 'Reclassify',
+                      tone: 'gold',
+                      run: () =>
+                        void signals.rerun(note.id, canSuggest ? { suggest: true } : undefined),
+                    }
+              }
+              left={
+                !canSetStatus(viewer) || editId === note.id
+                  ? undefined
+                  : note.status === 'resolved'
+                    ? { label: 'Reopen', tone: 'gold', run: () => void setStatus(note, 'open') }
+                    : {
+                        label: 'Resolve',
+                        tone: 'sage',
+                        run: () => void setStatus(note, 'resolved'),
+                      }
+              }
             >
-              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                <span className="inline-flex items-center gap-2 self-center text-sm font-semibold">
-                  <StaffAvatar
-                    email={note.author_email}
-                    name={personName(note.author_email, names)}
-                    size="md"
-                  />
-                  {personName(note.author_email, names)}
-                </span>
-                <span className="font-mono text-[10px] text-white/40">
-                  {etTime(note.created_at)}
-                  {note.updated_by && ` · edited by ${personName(note.updated_by, names)}`}
-                </span>
-                {/* Status, then what the classifier found (admins only), on
+              <article
+                id={`note-${note.id}`}
+                className="scroll-mt-20 rounded border border-white/10 bg-white/5 p-3 target:border-[var(--pyre-gold)]/60"
+              >
+                <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                  <span className="inline-flex items-center gap-2 self-center text-sm font-semibold">
+                    <StaffAvatar
+                      email={note.author_email}
+                      name={personName(note.author_email, names)}
+                      size="md"
+                    />
+                    {personName(note.author_email, names)}
+                  </span>
+                  <span className="font-mono text-[10px] text-white/40">
+                    {etTime(note.created_at)}
+                    {note.updated_by && ` · edited by ${personName(note.updated_by, names)}`}
+                  </span>
+                  {/* Status, then what the classifier found (admins only), on
                     one line: the status is often the classifier's call. */}
-                <span className="flex flex-wrap items-center gap-2">
-                  <StatusBadge status={note.status} />
-                  {note.admin_only && <AdminOnlyBadge />}
-                  {viewer.isAdmin && signals.classifications[note.id] && (
-                    <>
-                      <span
-                        aria-hidden="true"
-                        className="font-mono text-[10px] leading-4 text-white/20"
+                  <span className="flex flex-wrap items-center gap-2">
+                    <StatusBadge status={note.status} />
+                    {note.admin_only && <AdminOnlyBadge />}
+                    {viewer.isAdmin && signals.classifications[note.id] && (
+                      <>
+                        <span
+                          aria-hidden="true"
+                          className="font-mono text-[10px] leading-4 text-white/20"
+                        >
+                          |
+                        </span>
+                        <SignalChips classification={signals.classifications[note.id]} />
+                      </>
+                    )}
+                    {viewer.isAdmin && suggestions.pendingCount(note.id) > 0 && (
+                      <a
+                        href={`#note-${note.id}-suggestions`}
+                        className={`${CHIP_CLASS} border-[var(--pyre-gold)]/50 text-[var(--pyre-gold)] hover:bg-[var(--pyre-gold)]/10`}
                       >
-                        |
-                      </span>
-                      <SignalChips classification={signals.classifications[note.id]} />
-                    </>
-                  )}
-                  {viewer.isAdmin && suggestions.pendingCount(note.id) > 0 && (
-                    <a
-                      href={`#note-${note.id}-suggestions`}
-                      className={`${CHIP_CLASS} border-[var(--pyre-gold)]/50 text-[var(--pyre-gold)] hover:bg-[var(--pyre-gold)]/10`}
-                    >
-                      {suggestions.pendingCount(note.id)} suggested
-                    </a>
-                  )}
-                </span>
-                {canTouch(note) && editId !== note.id && (
-                  <span className="ml-auto flex flex-wrap gap-2">
-                    {/* Reads the note and, if no admin has set its status,
+                        {suggestions.pendingCount(note.id)} suggested
+                      </a>
+                    )}
+                  </span>
+                  {canTouch(note) && editId !== note.id && (
+                    <span className="ml-auto flex flex-wrap gap-2">
+                      {/* Reads the note and, if no admin has set its status,
                         sorts it into To do or Resolved; then, when
                         suggestions are on, has the agent draft tasks,
                         comments, or SOP edits from it for review. It sits
                         with the note's other actions rather than the chips. */}
-                    {viewer.isAdmin && (
-                      <button
-                        type="button"
-                        className={`${buttonClass} flex items-center px-2`}
-                        disabled={
-                          signals.rerunning === note.id ||
-                          suggestions.runs[note.id]?.status === 'queued' ||
-                          suggestions.runs[note.id]?.status === 'running'
-                        }
-                        aria-label={
-                          canSuggest
-                            ? 'Read this note and suggest tasks'
-                            : signals.classifications[note.id]
-                              ? 'Reclassify note'
-                              : 'Classify note'
-                        }
-                        title={
-                          canSuggest
-                            ? 'Read this note for anything actionable, mark it To do or Resolved unless an admin has set its status, and have the agent suggest tasks or SOP edits for you to review'
-                            : 'Read this note for anything actionable and, unless an admin has set its status, mark it To do or Resolved'
-                        }
-                        onClick={() =>
-                          void signals.rerun(note.id, canSuggest ? { suggest: true } : undefined)
+                      {viewer.isAdmin && (
+                        <IconTip
+                          label={
+                            canSuggest
+                              ? 'Read this note for anything actionable, mark it To do or Resolved unless an admin has set its status, and have the agent suggest tasks or SOP edits for you to review'
+                              : 'Read this note for anything actionable and, unless an admin has set its status, mark it To do or Resolved'
+                          }
+                        >
+                          <button
+                            type="button"
+                            className={`${buttonClass} flex items-center px-2 disabled:!opacity-100`}
+                            disabled={
+                              signals.rerunning === note.id ||
+                              suggestions.runs[note.id]?.status === 'queued' ||
+                              suggestions.runs[note.id]?.status === 'running'
+                            }
+                            aria-label={
+                              canSuggest
+                                ? 'Read this note and suggest tasks'
+                                : signals.classifications[note.id]
+                                  ? 'Reclassify note'
+                                  : 'Classify note'
+                            }
+                            onClick={() =>
+                              void signals.rerun(
+                                note.id,
+                                canSuggest ? { suggest: true } : undefined
+                              )
+                            }
+                          >
+                            {/* The knot while the note is being read, or the agent is on it. */}
+                            {signals.rerunning === note.id ||
+                            signals.classifications[note.id]?.state === 'pending' ||
+                            suggestions.runs[note.id]?.status === 'queued' ||
+                            suggestions.runs[note.id]?.status === 'running' ? (
+                              <WorkingSpinner className="h-3.5 w-3.5 text-sky-400" />
+                            ) : (
+                              <SparkleIcon />
+                            )}
+                          </button>
+                        </IconTip>
+                      )}
+                      {canSetStatus(viewer) && (
+                        // An icon button whose click opens the browser's own
+                        // picker: the select lies invisibly over the icon.
+                        <IconTip label={`Status: ${statusLabel(note.status)}. Click to change it`}>
+                          <span
+                            className={`${iconButtonClass} relative focus-within:border-white/30 focus-within:text-white`}
+                          >
+                            <StatusIcon status={note.status} />
+                            <select
+                              className="absolute inset-0 h-full w-full cursor-pointer opacity-0 [&>option]:bg-[var(--pyre-black)]"
+                              aria-label="Status"
+                              value={note.status}
+                              onChange={(e) =>
+                                void setStatus(note, e.target.value as ShiftNoteStatus)
+                              }
+                            >
+                              {SHIFT_NOTE_STATUSES.map((status) => (
+                                <option key={status} value={status}>
+                                  {statusLabel(status)}
+                                </option>
+                              ))}
+                            </select>
+                          </span>
+                        </IconTip>
+                      )}
+                      <IconTip
+                        label={
+                          note.admin_only
+                            ? 'Admins only. Share with everyone: let everyone with Shift Notes see this note'
+                            : "Shared. Make admins only: keep this note to the admins and the note's author"
                         }
                       >
-                        {/* Pulses while a read is under way. */}
-                        <SparkleIcon
-                          className={
-                            signals.rerunning === note.id ||
-                            signals.classifications[note.id]?.state === 'pending'
-                              ? 'animate-pulse'
-                              : undefined
-                          }
-                        />
-                      </button>
-                    )}
-                    {canSetStatus(viewer) &&
-                      SHIFT_NOTE_STATUSES.map((status) => (
                         <button
-                          key={status}
                           type="button"
-                          className={`${buttonClass} ${
-                            note.status === status
-                              ? 'border-[var(--pyre-gold)]/60 text-[var(--pyre-gold)]'
+                          className={`${iconButtonClass} ${
+                            note.admin_only
+                              ? '!border-[var(--pyre-gold)]/60 !text-[var(--pyre-gold)]'
                               : ''
                           }`}
-                          aria-pressed={note.status === status}
-                          disabled={note.status === status}
-                          onClick={() => void setStatus(note, status)}
+                          aria-label={note.admin_only ? 'Share with everyone' : 'Make admins only'}
+                          onClick={() => void setAdminOnly(note, !note.admin_only)}
                         >
-                          {statusLabel(status)}
+                          {note.admin_only ? <LockIcon /> : <UnlockIcon />}
                         </button>
-                      ))}
-                    <button
-                      type="button"
-                      className={buttonClass}
-                      title={
-                        note.admin_only
-                          ? 'Let everyone with Shift Notes see this note'
-                          : "Keep this note to the admins and the note's author"
-                      }
-                      onClick={() => void setAdminOnly(note, !note.admin_only)}
-                    >
-                      {note.admin_only ? 'Share with everyone' : 'Make admins only'}
-                    </button>
-                    <button
-                      type="button"
-                      className={buttonClass}
-                      onClick={() => {
-                        setEditId(note.id);
-                        setEditBody(note.body);
-                      }}
-                    >
-                      Edit
-                    </button>
-                    <button
-                      type="button"
-                      className={buttonClass}
-                      onClick={() => void deleteNote(note)}
-                    >
-                      Delete
-                    </button>
-                  </span>
-                )}
-              </div>
-              {editId === note.id ? (
-                <div className="mt-2 space-y-2">
-                  <MentionTextarea
-                    className={textareaClass}
-                    maxLength={NOTE_BODY_MAX}
-                    value={editBody}
-                    onChange={setEditBody}
-                    people={noteMentionPeople(mentionCandidates, note)}
-                    aria-label="Edit note"
-                  />
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      className={goldButtonClass}
-                      disabled={!editBody.trim()}
-                      onClick={() => void saveEdit()}
-                    >
-                      Save
-                    </button>
-                    <button type="button" className={buttonClass} onClick={() => setEditId(null)}>
-                      Cancel
-                    </button>
-                  </div>
+                      </IconTip>
+                      <IconTip label="Edit">
+                        <button
+                          type="button"
+                          className={iconButtonClass}
+                          aria-label="Edit note"
+                          onClick={() => {
+                            setEditId(note.id);
+                            setEditBody(note.body);
+                          }}
+                        >
+                          <EditIcon />
+                        </button>
+                      </IconTip>
+                      <IconTip label="Delete">
+                        <button
+                          type="button"
+                          className={`${iconButtonClass} hover:!border-[var(--pyre-red)]/60 hover:!text-[var(--pyre-red)]`}
+                          aria-label="Delete note"
+                          onClick={() => void deleteNote(note)}
+                        >
+                          <TrashIcon />
+                        </button>
+                      </IconTip>
+                    </span>
+                  )}
                 </div>
-              ) : (
-                <SopMarkdown
-                  content={note.body}
-                  highlight={term}
-                  lineBreaks
-                  className={NOTE_MARKDOWN_CLASS}
-                  mentions={mentionNames}
-                />
-              )}
-              {(attachments[note.id]?.length ?? 0) > 0 && (
-                <ul className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  {(attachments[note.id] ?? []).map((attachment) => {
-                    const src = attachmentSrc(attachment);
-                    const openViewer = () =>
-                      setLightbox({
-                        noteId: note.id,
-                        index: Math.max(
-                          0,
-                          viewable(note.id).findIndex((a) => a.id === attachment.id)
-                        ),
-                      });
-                    return (
-                      <li
-                        key={attachment.id}
-                        className="rounded border border-white/10 bg-white/5 p-1.5"
+                {editId === note.id ? (
+                  <div className="mt-2 space-y-2">
+                    <MentionTextarea
+                      className={textareaClass}
+                      maxLength={NOTE_BODY_MAX}
+                      value={editBody}
+                      onChange={setEditBody}
+                      people={noteMentionPeople(mentionCandidates, note)}
+                      aria-label="Edit note"
+                    />
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        className={goldButtonClass}
+                        disabled={!editBody.trim()}
+                        onClick={() => void saveEdit()}
                       >
-                        {attachment.kind === 'photo' ? (
-                          <button
-                            type="button"
-                            onClick={openViewer}
-                            aria-label={`View ${attachment.file_name}`}
-                            className="block w-full cursor-zoom-in"
-                          >
-                            <img
-                              src={src}
-                              alt={attachment.file_name}
-                              loading="lazy"
-                              className="h-24 w-full rounded object-cover"
-                            />
-                          </button>
-                        ) : attachment.kind === 'video' ? (
-                          <button
-                            type="button"
-                            onClick={openViewer}
-                            aria-label={`Play ${attachment.file_name}`}
-                            className="relative block w-full cursor-zoom-in"
-                          >
-                            <video
-                              src={src}
-                              muted
-                              playsInline
-                              preload="metadata"
-                              tabIndex={-1}
-                              className="pointer-events-none h-24 w-full rounded bg-black object-contain"
-                            />
-                            <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                              <span className="rounded border border-white/40 bg-black/60 px-2 py-1 font-mono text-[10px] uppercase tracking-wide text-white">
-                                Play
-                              </span>
-                            </span>
-                          </button>
-                        ) : (
-                          <a
-                            href={src}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="flex h-24 w-full items-center justify-center rounded bg-white/5 font-mono text-xs uppercase tracking-wide text-white/40"
-                          >
-                            PDF
-                          </a>
-                        )}
-                        <div className="mt-1 flex items-center gap-2 font-mono text-[10px] text-white/30">
-                          <span className="min-w-0 flex-1 truncate" title={attachment.file_name}>
-                            {attachment.file_name}
-                          </span>
-                          <a href={`${src}&download=1`} className="uppercase hover:text-white">
-                            download
-                          </a>
-                          {canTouch(note) && (
+                        Save
+                      </button>
+                      <button type="button" className={buttonClass} onClick={() => setEditId(null)}>
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <SopMarkdown
+                    content={note.body}
+                    highlight={term}
+                    lineBreaks
+                    className={NOTE_MARKDOWN_CLASS}
+                    mentions={mentionNames}
+                  />
+                )}
+                {(attachments[note.id]?.length ?? 0) > 0 && (
+                  <ul className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    {(attachments[note.id] ?? []).map((attachment) => {
+                      const src = attachmentSrc(attachment);
+                      const openViewer = () =>
+                        setLightbox({
+                          noteId: note.id,
+                          index: Math.max(
+                            0,
+                            viewable(note.id).findIndex((a) => a.id === attachment.id)
+                          ),
+                        });
+                      return (
+                        <li
+                          key={attachment.id}
+                          className="rounded border border-white/10 bg-white/5 p-1.5"
+                        >
+                          {attachment.kind === 'photo' ? (
                             <button
                               type="button"
-                              className="hover:text-[var(--pyre-red)]"
-                              aria-label={`Remove ${attachment.file_name}`}
-                              onClick={() => void removeAttachment(attachment)}
+                              onClick={openViewer}
+                              aria-label={`View ${attachment.file_name}`}
+                              className="block w-full cursor-zoom-in"
                             >
-                              ✕
+                              <img
+                                src={src}
+                                alt={attachment.file_name}
+                                loading="lazy"
+                                className="h-24 w-full rounded object-cover"
+                              />
                             </button>
+                          ) : attachment.kind === 'video' ? (
+                            <button
+                              type="button"
+                              onClick={openViewer}
+                              aria-label={`Play ${attachment.file_name}`}
+                              className="relative block w-full cursor-zoom-in"
+                            >
+                              <video
+                                src={src}
+                                muted
+                                playsInline
+                                preload="metadata"
+                                tabIndex={-1}
+                                className="pointer-events-none h-24 w-full rounded bg-black object-contain"
+                              />
+                              <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                                <span className="rounded border border-white/40 bg-black/60 px-2 py-1 font-mono text-[10px] uppercase tracking-wide text-white">
+                                  Play
+                                </span>
+                              </span>
+                            </button>
+                          ) : (
+                            <a
+                              href={src}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="flex h-24 w-full items-center justify-center rounded bg-white/5 font-mono text-xs uppercase tracking-wide text-white/40"
+                            >
+                              PDF
+                            </a>
                           )}
+                          <div className="mt-1 flex items-center gap-2 font-mono text-[10px] text-white/30">
+                            <span className="min-w-0 flex-1 truncate" title={attachment.file_name}>
+                              {attachment.file_name}
+                            </span>
+                            <a href={`${src}&download=1`} className="uppercase hover:text-white">
+                              download
+                            </a>
+                            {canTouch(note) && (
+                              <IconTip label="Remove">
+                                <button
+                                  type="button"
+                                  className="hover:text-[var(--pyre-red)]"
+                                  aria-label={`Remove ${attachment.file_name}`}
+                                  onClick={() => void removeAttachment(attachment)}
+                                >
+                                  ✕
+                                </button>
+                              </IconTip>
+                            )}
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+                {/* Adding photos or video is part of editing the note; an upload
+                  still running after the editor closes keeps its progress line. */}
+                {canTouch(note) &&
+                  ((editId === note.id &&
+                    (attachments[note.id]?.length ?? 0) < MAX_ATTACHMENTS_PER_NOTE) ||
+                    !!noteUpload[note.id]) && (
+                    <div className="mt-2 flex flex-wrap items-center gap-3">
+                      {editId === note.id &&
+                        (attachments[note.id]?.length ?? 0) < MAX_ATTACHMENTS_PER_NOTE && (
+                          <IconTip label="Add photos / video">
+                            <label className={`${iconButtonClass} cursor-pointer`}>
+                              <ImageIcon />
+                              <span className="sr-only">Add photos / video</span>
+                              <input
+                                type="file"
+                                accept={ACCEPT_ATTRIBUTE}
+                                multiple
+                                className="hidden"
+                                onChange={(e) => {
+                                  void attachTo(note.id, e.target.files);
+                                  e.target.value = '';
+                                }}
+                              />
+                            </label>
+                          </IconTip>
+                        )}
+                      {noteUpload[note.id] && (
+                        <span aria-busy className="font-mono text-[10px] text-white/40">
+                          {noteUpload[note.id]}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                <ReactionBar
+                  groups={groupReactions(reactions[note.id] ?? [], null, viewer.email)}
+                  names={names}
+                  canReact={canReact(note, null, viewer)}
+                  label="React to this note"
+                  onToggle={(emoji) => void toggleReactionOn(note.id, null, emoji)}
+                />
+                {viewer.isAdmin && (
+                  <div id={`note-${note.id}-suggestions`} className="scroll-mt-20">
+                    <SuggestionPanel
+                      suggestions={suggestions.suggestions[note.id] ?? []}
+                      run={suggestions.runs[note.id]}
+                      results={suggestions.results}
+                      targets={suggestions.targets}
+                      names={names}
+                      onRetry={() => void suggestions.suggest(note.id)}
+                      onChange={suggestions.replace}
+                      onDecided={(next) => suggestions.decided(next.source_id)}
+                    />
+                  </div>
+                )}
+                {((replies[note.id]?.length ?? 0) > 0 ||
+                  !!threadInfo[note.id] ||
+                  canReply(note, viewer)) && (
+                  <div className="mt-3 space-y-2 border-t border-white/10 pt-3">
+                    <HistoryToggle
+                      // Entries still on the server, plus any already here.
+                      count={
+                        (threadInfo[note.id]?.events ?? 0) +
+                        (replies[note.id] ?? []).filter((r) => r.kind !== 'comment').length
+                      }
+                      open={!!historyOpen[note.id]}
+                      onToggle={() => {
+                        // The history is read when it is first opened.
+                        if (!historyOpen[note.id] && threadInfo[note.id]) {
+                          void refreshThread(note.id, { keepWhole: true });
+                        }
+                        setHistoryOpen((prev) => ({ ...prev, [note.id]: !prev[note.id] }));
+                      }}
+                    />
+                    {(threadInfo[note.id]?.earlier ?? 0) > 0 && (
+                      <button
+                        type="button"
+                        className={`${quietLinkClass} block`}
+                        onClick={() => void refreshThread(note.id, { keepWhole: true })}
+                      >
+                        Show {threadInfo[note.id]?.earlier} earlier{' '}
+                        {threadInfo[note.id]?.earlier === 1 ? 'reply' : 'replies'}
+                      </button>
+                    )}
+                    {(replies[note.id] ?? []).map((reply) =>
+                      reply.kind !== 'comment' ? (
+                        // Events sit in writing order among the comments, shown
+                        // only while the note's history is open.
+                        historyOpen[note.id] ? (
+                          <ActivityEvent key={reply.id} entry={reply} names={names} />
+                        ) : null
+                      ) : (
+                        <div
+                          key={reply.id}
+                          className={`rounded border px-3 py-2 ${
+                            reply.is_private
+                              ? 'border-dashed border-white/20 bg-transparent'
+                              : 'border-white/10 bg-white/5'
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                            <span className="inline-flex items-center gap-1.5 self-center text-xs font-semibold">
+                              {reply.author_email && (
+                                <StaffAvatar
+                                  email={reply.author_email}
+                                  name={personName(reply.author_email, names)}
+                                />
+                              )}
+                              {personName(reply.author_email ?? '', names)}
+                            </span>
+                            <span className="font-mono text-[10px] text-white/40">
+                              {etStamp(reply.created_at)}
+                              {reply.updated_by &&
+                                ` · edited by ${personName(reply.updated_by, names)}`}
+                            </span>
+                            {reply.is_private && (
+                              <span className="rounded border border-white/15 px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wide text-white/40">
+                                admins only
+                              </span>
+                            )}
+                            {canTouchReply(reply, viewer) && replyEditId !== reply.id && (
+                              <span className="ml-auto flex gap-2 font-mono text-[10px] uppercase tracking-wide text-white/40">
+                                <IconTip label="Edit">
+                                  <button
+                                    type="button"
+                                    className="hover:text-white"
+                                    aria-label="Edit reply"
+                                    onClick={() => {
+                                      setReplyEditId(reply.id);
+                                      setReplyEditBody(reply.body);
+                                    }}
+                                  >
+                                    <EditIcon className="h-3.5 w-3.5" />
+                                  </button>
+                                </IconTip>
+                                {viewer.isAdmin && (
+                                  <IconTip
+                                    label={
+                                      reply.is_private
+                                        ? 'Admins only. Share with author'
+                                        : 'Shared. Make private to the admins'
+                                    }
+                                  >
+                                    <button
+                                      type="button"
+                                      className={
+                                        reply.is_private
+                                          ? 'text-[var(--pyre-gold)] hover:text-white'
+                                          : 'hover:text-white'
+                                      }
+                                      aria-label={
+                                        reply.is_private ? 'Share with author' : 'Make private'
+                                      }
+                                      onClick={() => void toggleReplyPrivate(reply)}
+                                    >
+                                      {reply.is_private ? (
+                                        <LockIcon className="h-3.5 w-3.5" />
+                                      ) : (
+                                        <UnlockIcon className="h-3.5 w-3.5" />
+                                      )}
+                                    </button>
+                                  </IconTip>
+                                )}
+                                <IconTip label="Delete">
+                                  <button
+                                    type="button"
+                                    className="hover:text-[var(--pyre-red)]"
+                                    aria-label="Delete reply"
+                                    onClick={() => void deleteReply(reply)}
+                                  >
+                                    <TrashIcon className="h-3.5 w-3.5" />
+                                  </button>
+                                </IconTip>
+                              </span>
+                            )}
+                          </div>
+                          {replyEditId === reply.id ? (
+                            <div className="mt-2 space-y-2">
+                              <MentionTextarea
+                                className={replyTextareaClass}
+                                maxLength={REPLY_BODY_MAX}
+                                value={replyEditBody}
+                                onChange={setReplyEditBody}
+                                people={noteMentionPeople(mentionCandidates, note, {
+                                  privateReply: reply.is_private,
+                                })}
+                                aria-label="Edit reply"
+                              />
+                              <div className="flex gap-2">
+                                <button
+                                  type="button"
+                                  className={goldButtonClass}
+                                  disabled={!replyEditBody.trim()}
+                                  onClick={() => void saveReplyEdit()}
+                                >
+                                  Save
+                                </button>
+                                <button
+                                  type="button"
+                                  className={buttonClass}
+                                  onClick={() => setReplyEditId(null)}
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <SopMarkdown
+                              content={reply.body}
+                              lineBreaks
+                              className={REPLY_MARKDOWN_CLASS}
+                              mentions={mentionNames}
+                            />
+                          )}
+                          <ReactionBar
+                            groups={groupReactions(
+                              reactions[note.id] ?? [],
+                              reply.id,
+                              viewer.email
+                            )}
+                            names={names}
+                            // A comment still being saved has no id the server knows yet.
+                            canReact={!isTempId(reply.id) && canReact(note, reply, viewer)}
+                            label="React to this reply"
+                            onToggle={(emoji) => void toggleReactionOn(note.id, reply.id, emoji)}
+                          />
                         </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-              {canTouch(note) &&
-                editId !== note.id &&
-                (attachments[note.id]?.length ?? 0) < MAX_ATTACHMENTS_PER_NOTE && (
-                  <div className="mt-2 flex flex-wrap items-center gap-3">
-                    <label className="cursor-pointer font-mono text-[10px] uppercase tracking-wide text-white/40 hover:text-white">
-                      add photos / video
-                      <input
-                        type="file"
-                        accept={ACCEPT_ATTRIBUTE}
-                        multiple
-                        className="hidden"
-                        onChange={(e) => {
-                          void attachTo(note.id, e.target.files);
-                          e.target.value = '';
-                        }}
-                      />
-                    </label>
-                    {noteUpload[note.id] && (
-                      <span aria-busy className="font-mono text-[10px] text-white/40">
-                        {noteUpload[note.id]}
-                      </span>
+                      )
+                    )}
+                    {canReply(note, viewer) && (
+                      <div className="space-y-2">
+                        <ComposerField
+                          id={`note-${note.id}-reply`}
+                          size="line"
+                          placeholder={
+                            viewer.isAdmin && replyPrivate[note.id]
+                              ? 'Reply to the admins only… (@ to mention someone)'
+                              : 'Reply to this note… (@ to mention someone)'
+                          }
+                          maxLength={REPLY_BODY_MAX}
+                          value={replyDrafts[note.id] ?? ''}
+                          onChange={(next) =>
+                            setReplyDrafts((prev) => ({ ...prev, [note.id]: next }))
+                          }
+                          people={noteMentionPeople(mentionCandidates, note, {
+                            privateReply: viewer.isAdmin && !!replyPrivate[note.id],
+                          })}
+                          aria-label={`Reply to ${personName(note.author_email, names)}'s note`}
+                          // The lock keeps the reply to the admins.
+                          end={
+                            viewer.isAdmin && (
+                              <IconTip
+                                label={
+                                  replyPrivate[note.id]
+                                    ? 'Only admins will see this reply. Click to share it with the author too'
+                                    : 'Make this reply admins only'
+                                }
+                              >
+                                <button
+                                  type="button"
+                                  aria-pressed={!!replyPrivate[note.id]}
+                                  aria-label="Only admins can see this reply"
+                                  className={composerToolClass(!!replyPrivate[note.id])}
+                                  onClick={() =>
+                                    setReplyPrivate((prev) => ({
+                                      ...prev,
+                                      [note.id]: !prev[note.id],
+                                    }))
+                                  }
+                                >
+                                  {replyPrivate[note.id] ? <LockIcon /> : <UnlockIcon />}
+                                </button>
+                              </IconTip>
+                            )
+                          }
+                          send={{
+                            label: 'Reply',
+                            disabled: !(replyDrafts[note.id] ?? '').trim(),
+                            onClick: () => void addReply(note),
+                          }}
+                        />
+                      </div>
                     )}
                   </div>
                 )}
-              <ReactionBar
-                groups={groupReactions(reactions[note.id] ?? [], null, viewer.email)}
-                names={names}
-                canReact={canReact(note, null, viewer)}
-                label="React to this note"
-                onToggle={(emoji) => void toggleReactionOn(note.id, null, emoji)}
-              />
-              {viewer.isAdmin && (
-                <div id={`note-${note.id}-suggestions`} className="scroll-mt-20">
-                  <SuggestionPanel
-                    suggestions={suggestions.suggestions[note.id] ?? []}
-                    run={suggestions.runs[note.id]}
-                    results={suggestions.results}
-                    targets={suggestions.targets}
-                    names={names}
-                    onRetry={() => void suggestions.suggest(note.id)}
-                    onChange={suggestions.replace}
-                    onDecided={(next) => suggestions.decided(next.source_id)}
-                  />
-                </div>
-              )}
-              {((replies[note.id]?.length ?? 0) > 0 || canReply(note, viewer)) && (
-                <div className="mt-3 space-y-2 border-t border-white/10 pt-3">
-                  <HistoryToggle
-                    count={(replies[note.id] ?? []).filter((r) => r.kind !== 'comment').length}
-                    open={!!historyOpen[note.id]}
-                    onToggle={() =>
-                      setHistoryOpen((prev) => ({ ...prev, [note.id]: !prev[note.id] }))
-                    }
-                  />
-                  {(replies[note.id] ?? []).map((reply) =>
-                    reply.kind !== 'comment' ? (
-                      // Events sit in writing order among the comments, shown
-                      // only while the note's history is open.
-                      historyOpen[note.id] ? (
-                        <ActivityEvent key={reply.id} entry={reply} names={names} />
-                      ) : null
-                    ) : (
-                      <div
-                        key={reply.id}
-                        className={`rounded border px-3 py-2 ${
-                          reply.is_private
-                            ? 'border-dashed border-white/20 bg-transparent'
-                            : 'border-white/10 bg-white/5'
-                        }`}
-                      >
-                        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                          <span className="inline-flex items-center gap-1.5 self-center text-xs font-semibold">
-                            {reply.author_email && (
-                              <StaffAvatar
-                                email={reply.author_email}
-                                name={personName(reply.author_email, names)}
-                              />
-                            )}
-                            {personName(reply.author_email ?? '', names)}
-                          </span>
-                          <span className="font-mono text-[10px] text-white/40">
-                            {etStamp(reply.created_at)}
-                            {reply.updated_by &&
-                              ` · edited by ${personName(reply.updated_by, names)}`}
-                          </span>
-                          {reply.is_private && (
-                            <span className="rounded border border-white/15 px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wide text-white/40">
-                              admins only
-                            </span>
-                          )}
-                          {canTouchReply(reply, viewer) && replyEditId !== reply.id && (
-                            <span className="ml-auto flex gap-2 font-mono text-[10px] uppercase tracking-wide text-white/40">
-                              <button
-                                type="button"
-                                className="hover:text-white"
-                                onClick={() => {
-                                  setReplyEditId(reply.id);
-                                  setReplyEditBody(reply.body);
-                                }}
-                              >
-                                Edit
-                              </button>
-                              {viewer.isAdmin && (
-                                <button
-                                  type="button"
-                                  className="hover:text-white"
-                                  onClick={() => void toggleReplyPrivate(reply)}
-                                >
-                                  {reply.is_private ? 'Share with author' : 'Make private'}
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                className="hover:text-[var(--pyre-red)]"
-                                onClick={() => void deleteReply(reply)}
-                              >
-                                Delete
-                              </button>
-                            </span>
-                          )}
-                        </div>
-                        {replyEditId === reply.id ? (
-                          <div className="mt-2 space-y-2">
-                            <MentionTextarea
-                              className={replyTextareaClass}
-                              maxLength={REPLY_BODY_MAX}
-                              value={replyEditBody}
-                              onChange={setReplyEditBody}
-                              people={noteMentionPeople(mentionCandidates, note, {
-                                privateReply: reply.is_private,
-                              })}
-                              aria-label="Edit reply"
-                            />
-                            <div className="flex gap-2">
-                              <button
-                                type="button"
-                                className={goldButtonClass}
-                                disabled={!replyEditBody.trim()}
-                                onClick={() => void saveReplyEdit()}
-                              >
-                                Save
-                              </button>
-                              <button
-                                type="button"
-                                className={buttonClass}
-                                onClick={() => setReplyEditId(null)}
-                              >
-                                Cancel
-                              </button>
-                            </div>
-                          </div>
-                        ) : (
-                          <SopMarkdown
-                            content={reply.body}
-                            lineBreaks
-                            className={REPLY_MARKDOWN_CLASS}
-                            mentions={mentionNames}
-                          />
-                        )}
-                        <ReactionBar
-                          groups={groupReactions(reactions[note.id] ?? [], reply.id, viewer.email)}
-                          names={names}
-                          // A comment still being saved has no id the server knows yet.
-                          canReact={!isTempId(reply.id) && canReact(note, reply, viewer)}
-                          label="React to this reply"
-                          onToggle={(emoji) => void toggleReactionOn(note.id, reply.id, emoji)}
-                        />
-                      </div>
-                    )
-                  )}
-                  {canReply(note, viewer) && (
-                    <div className="space-y-2">
-                      <MentionTextarea
-                        id={`note-${note.id}-reply`}
-                        className={replyTextareaClass}
-                        placeholder="Reply to this note… (@ to mention someone)"
-                        maxLength={REPLY_BODY_MAX}
-                        value={replyDrafts[note.id] ?? ''}
-                        onChange={(next) =>
-                          setReplyDrafts((prev) => ({ ...prev, [note.id]: next }))
-                        }
-                        people={noteMentionPeople(mentionCandidates, note, {
-                          privateReply: viewer.isAdmin && !!replyPrivate[note.id],
-                        })}
-                        aria-label={`Reply to ${personName(note.author_email, names)}'s note`}
-                      />
-                      <div className="flex flex-wrap items-center gap-3">
-                        <button
-                          type="button"
-                          className={buttonClass}
-                          disabled={!(replyDrafts[note.id] ?? '').trim()}
-                          onClick={() => void addReply(note)}
-                        >
-                          Reply
-                        </button>
-                        {viewer.isAdmin && (
-                          <label className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-wide text-white/40">
-                            <input
-                              type="checkbox"
-                              checked={!!replyPrivate[note.id]}
-                              onChange={(e) =>
-                                setReplyPrivate((prev) => ({
-                                  ...prev,
-                                  [note.id]: e.target.checked,
-                                }))
-                              }
-                            />
-                            only admins can see this
-                          </label>
-                        )}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-            </article>
+              </article>
+            </SwipeRow>
           ))}
         </section>
       ))}
+
+      {/* Older notes: read as this comes into view, or on the button. */}
+      {nextCursor && !settling && (
+        <div ref={moreRef} className="flex justify-center py-2">
+          {loadingMore ? (
+            <span aria-busy className="font-mono text-xs text-white/40">
+              Loading older notes…
+            </span>
+          ) : (
+            <button type="button" className={buttonClass} onClick={() => void loadMore()}>
+              {moreFailed ? 'Could not load older notes — try again' : 'Load older notes'}
+            </button>
+          )}
+        </div>
+      )}
 
       {lightbox && lightboxItems.length > 0 && (
         <ShiftNoteViewer
@@ -1611,37 +2074,38 @@ function ReactionBar({
       {groups.map((group) => {
         const who = group.authors.map((email) => personName(email, names)).join(', ');
         return (
-          <button
-            key={group.emoji}
-            type="button"
-            disabled={!canReact}
-            aria-pressed={group.mine}
-            aria-label={`${group.emoji} ${group.authors.length}: ${who}`}
-            title={who}
-            onClick={() => onToggle(group.emoji)}
-            className={`flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs ${
-              group.mine
-                ? 'border-[var(--pyre-gold)]/60 bg-[var(--pyre-gold)]/10 text-white'
-                : 'border-white/15 bg-white/5 text-white/70 hover:border-white/30'
-            }`}
-          >
-            <span aria-hidden="true">{group.emoji}</span>
-            <span className="font-mono text-[10px]">{group.authors.length}</span>
-          </button>
+          <IconTip key={group.emoji} label={who}>
+            <button
+              type="button"
+              disabled={!canReact}
+              aria-pressed={group.mine}
+              aria-label={`${group.emoji} ${group.authors.length}: ${who}`}
+              onClick={() => onToggle(group.emoji)}
+              className={`flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs ${
+                group.mine
+                  ? 'border-[var(--pyre-gold)]/60 bg-[var(--pyre-gold)]/10 text-white'
+                  : 'border-white/15 bg-white/5 text-white/70 hover:border-white/30'
+              }`}
+            >
+              <span aria-hidden="true">{group.emoji}</span>
+              <span className="font-mono text-[10px]">{group.authors.length}</span>
+            </button>
+          </IconTip>
         );
       })}
       {canReact && (
         <span className="relative">
-          <button
-            type="button"
-            aria-label={label}
-            aria-expanded={picking}
-            title={label}
-            onClick={() => setPicking((p) => !p)}
-            className="flex h-6 items-center rounded-full border border-white/10 px-2 text-xs text-white/40 hover:border-white/30 hover:text-white"
-          >
-            <span aria-hidden="true">☺+</span>
-          </button>
+          <IconTip label={label}>
+            <button
+              type="button"
+              aria-label={label}
+              aria-expanded={picking}
+              onClick={() => setPicking((p) => !p)}
+              className="flex h-6 items-center rounded-full border border-white/10 px-2 text-xs text-white/40 hover:border-white/30 hover:text-white"
+            >
+              <span aria-hidden="true">☺+</span>
+            </button>
+          </IconTip>
           {picking && (
             <fieldset
               aria-label="Pick a reaction"

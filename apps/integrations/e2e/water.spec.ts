@@ -9,6 +9,8 @@ test.use({ storageState: WATER_STAFF.storageState as string });
 test('logging a test saves the readings', async ({ page, db }, testInfo) => {
   const note = uniqueTag(testInfo, 'water');
   await open(page, '/admin/water');
+  // The tubs load after the page does; an entry saved before one is picked is refused.
+  await expect(page.getByRole('button', { name: /^Left.*gal$/, pressed: true })).toBeVisible();
 
   await page.getByPlaceholder('7.2–7.8').fill('7.4');
   await page.getByPlaceholder('1–3').fill('2');

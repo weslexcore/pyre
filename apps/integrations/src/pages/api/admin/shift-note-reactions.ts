@@ -20,7 +20,7 @@ import {
   REACTION_EMOJI,
   type ShiftNoteReactionRow,
 } from '@/lib/shift-notes/reactions';
-import { getPeopleNames } from '@/lib/sops/people';
+import { getPeopleShortNames } from '@/lib/sops/people';
 
 export const POST: APIRoute = async ({ cookies, request }) => {
   const ctx = await beginMutation(cookies, request, SHIFT_NOTES_HREF);
@@ -101,6 +101,6 @@ export const POST: APIRoute = async ({ cookies, request }) => {
   const reactions = (data ?? []) as ShiftNoteReactionRow[];
   return json({
     reactions,
-    people: await getPeopleNames(reactions.map((r) => r.author_email)),
+    people: await getPeopleShortNames(reactions.map((r) => r.author_email)),
   });
 };

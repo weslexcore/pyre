@@ -6,7 +6,8 @@
 // knows how many rentals were booked. Editing the definition or removing the
 // KPI is reshaping the goal, which is the whole tool's (canManage).
 
-import { formButtonClass } from '@/components/admin/ui';
+import { EditIcon, TrashIcon } from '@/components/admin/ChatIcons';
+import { iconButtonClass } from '@/components/admin/ui';
 import type { GoalKpiRow } from '@/lib/db';
 import { formatKpiValue } from '@/lib/goals/kpis';
 import { KPI_DIRECTION_LABELS } from '@/lib/goals/types';
@@ -43,11 +44,25 @@ export function KpiRow({
         </span>
         {canManage && (
           <span className="flex gap-2">
-            <button type="button" className={formButtonClass} disabled={busy} onClick={onEdit}>
-              Edit
+            <button
+              type="button"
+              className={`${iconButtonClass}`}
+              aria-label="Edit"
+              title="Edit"
+              disabled={busy}
+              onClick={onEdit}
+            >
+              <EditIcon />
             </button>
-            <button type="button" className={formButtonClass} disabled={busy} onClick={onRemove}>
-              Remove
+            <button
+              type="button"
+              className={`${iconButtonClass} hover:!border-[var(--pyre-red)]/60 hover:!text-[var(--pyre-red)]`}
+              aria-label="Remove"
+              title="Remove"
+              disabled={busy}
+              onClick={onRemove}
+            >
+              <TrashIcon />
             </button>
           </span>
         )}

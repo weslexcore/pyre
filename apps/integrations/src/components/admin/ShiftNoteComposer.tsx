@@ -20,15 +20,18 @@
 // field is focused, since the header's composer sits on every admin page.
 
 import { type Ref, useCallback, useEffect, useId, useRef, useState } from 'react';
+import {
+  CameraIcon,
+  ImageIcon,
+  LockIcon,
+  PaperclipIcon,
+  UnlockIcon,
+} from '@/components/admin/ChatIcons';
+import { ComposerField, composerToolClass } from '@/components/admin/ComposerField';
 import { confirmAction } from '@/components/admin/ConfirmDialog';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
-import { MentionTextarea } from '@/components/admin/MentionTextarea';
-import {
-  buttonClass,
-  compactInputClass,
-  goldButtonClass,
-  microLabelClass,
-} from '@/components/admin/ui';
+import { IconTip } from '@/components/admin/IconTip';
+import { compactInputClass, microLabelClass } from '@/components/admin/ui';
 import type { ClassificationView } from '@/lib/classify/view';
 import { readError } from '@/lib/client/api';
 import { useCachedJson } from '@/lib/client/cachedJson';
@@ -170,6 +173,25 @@ export function ShiftNoteComposer({
   const [error, setError] = useState<string | null>(null);
   const [draftBody, setDraftBody] = useState('');
   const [adminOnly, setAdminOnly] = useState(false);
+  // The file button's menu (take a photo, add photos or video): closed by a
+  // pick, a click elsewhere or Escape.
+  const [filesOpen, setFilesOpen] = useState(false);
+  const filesRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!filesOpen) return;
+    const onPointer = (e: PointerEvent) => {
+      if (!filesRef.current?.contains(e.target as Node)) setFilesOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setFilesOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointer);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onPointer);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [filesOpen]);
   const [staged, setStaged] = useState<StagedFile[]>([]);
   const [waitingUploads, setWaitingUploads] = useState(false);
 
@@ -408,59 +430,106 @@ export function ShiftNoteComposer({
         </div>
       )}
 
-      <div>
-        <MentionTextarea
-          id={`${fieldId}-body`}
-          ref={textareaRef}
-          aria-label="Shift note"
-          rows={6}
-          className={`${compactInputClass} block min-h-40 w-full px-3.5 py-3 text-base leading-relaxed sm:text-sm`}
-          placeholder="We used 20 towels today // cold plunge is warming up // @ to mention someone"
-          maxLength={NOTE_BODY_MAX}
-          value={draftBody}
-          onChange={setDraftBody}
-          people={mentionPeople}
-          onFocus={() => setWantsPeople(true)}
-        />
-      </div>
+      {/* The file button, the lock and the send button sit inside the field. */}
+      <ComposerField
+        id={`${fieldId}-body`}
+        ref={textareaRef}
+        aria-label="Shift note"
+        placeholder="We used 20 towels today // cold plunge is warming up // @ to mention someone"
+        maxLength={NOTE_BODY_MAX}
+        value={draftBody}
+        onChange={setDraftBody}
+        people={mentionPeople}
+        onFocus={() => setWantsPeople(true)}
+        start={
+          <div ref={filesRef} className="relative">
+            {/* Always in the page, hidden while closed, so a pick still lands
+                after the menu shuts. */}
+            {
+              <div
+                className={`${filesOpen ? '' : 'hidden '}absolute bottom-full left-0 z-10 mb-1 w-max overflow-hidden rounded-lg border border-white/15 bg-[var(--pyre-black)] shadow-lg`}
+              >
+                <label className="flex cursor-pointer items-center gap-2 px-3 py-2 font-mono text-xs uppercase tracking-wide text-white/70 hover:bg-white/10 hover:text-white">
+                  <CameraIcon />
+                  Take a photo
+                  <input
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    className="hidden"
+                    onChange={(e) => {
+                      stageFiles(e.target.files);
+                      e.target.value = '';
+                      setFilesOpen(false);
+                    }}
+                  />
+                </label>
+                <label className="flex cursor-pointer items-center gap-2 px-3 py-2 font-mono text-xs uppercase tracking-wide text-white/70 hover:bg-white/10 hover:text-white">
+                  <ImageIcon />
+                  Add photos / video
+                  <input
+                    type="file"
+                    accept={ACCEPT_ATTRIBUTE}
+                    multiple
+                    className="hidden"
+                    onChange={(e) => {
+                      stageFiles(e.target.files);
+                      e.target.value = '';
+                      setFilesOpen(false);
+                    }}
+                  />
+                </label>
+              </div>
+            }
+            <IconTip label={`Add photos or video (up to ${MAX_ATTACHMENTS_PER_NOTE})`}>
+              <button
+                type="button"
+                aria-label="Add photos / video"
+                aria-expanded={filesOpen}
+                className={composerToolClass()}
+                disabled={staged.length >= MAX_ATTACHMENTS_PER_NOTE}
+                onClick={() => setFilesOpen(!filesOpen)}
+              >
+                <PaperclipIcon />
+              </button>
+            </IconTip>
+          </div>
+        }
+        end={
+          <>
+            {(waitingUploads || adminOnly) && (
+              <span className="mr-1 font-mono text-[10px] uppercase tracking-wide text-[var(--pyre-gold)]">
+                {waitingUploads ? 'Waiting for uploads…' : 'Only admins can see this'}
+              </span>
+            )}
+            <IconTip
+              label={
+                adminOnly
+                  ? 'Only admins will see this note. Click to share it with everyone'
+                  : 'Make this note admins only'
+              }
+            >
+              <button
+                type="button"
+                aria-pressed={adminOnly}
+                aria-label="Only admins can see this"
+                className={composerToolClass(adminOnly)}
+                onClick={() => setAdminOnly(!adminOnly)}
+              >
+                {adminOnly ? <LockIcon /> : <UnlockIcon />}
+              </button>
+            </IconTip>
+          </>
+        }
+        send={{
+          label: 'Add note',
+          disabled: busy || !draftBody.trim(),
+          busy: waitingUploads,
+          onClick: () => void addNote(),
+        }}
+      />
 
       <div className="space-y-2">
-        <p className={microLabelClass}>
-          Photos &amp; video{' '}
-          <span className="normal-case tracking-normal text-white/30">
-            (optional, up to {MAX_ATTACHMENTS_PER_NOTE})
-          </span>
-        </p>
-        <div className="flex flex-wrap gap-2">
-          <label className={`${buttonClass} cursor-pointer py-2`}>
-            Take a photo
-            <input
-              type="file"
-              accept="image/*"
-              capture="environment"
-              className="hidden"
-              disabled={staged.length >= MAX_ATTACHMENTS_PER_NOTE}
-              onChange={(e) => {
-                stageFiles(e.target.files);
-                e.target.value = '';
-              }}
-            />
-          </label>
-          <label className={`${buttonClass} cursor-pointer py-2`}>
-            Add photos / video
-            <input
-              type="file"
-              accept={ACCEPT_ATTRIBUTE}
-              multiple
-              className="hidden"
-              disabled={staged.length >= MAX_ATTACHMENTS_PER_NOTE}
-              onChange={(e) => {
-                stageFiles(e.target.files);
-                e.target.value = '';
-              }}
-            />
-          </label>
-        </div>
         {staged.length > 0 && (
           <ul className="flex flex-wrap gap-2 pt-1">
             {staged.map((entry) => (
@@ -495,14 +564,16 @@ export function ShiftNoteComposer({
                     </button>
                   </>
                 )}
-                <button
-                  type="button"
-                  className="text-white/40 hover:text-[var(--pyre-red)]"
-                  aria-label={`Remove ${entry.file.name}`}
-                  onClick={() => removeStaged(entry)}
-                >
-                  ✕
-                </button>
+                <IconTip label="Remove">
+                  <button
+                    type="button"
+                    className="text-white/40 hover:text-[var(--pyre-red)]"
+                    aria-label={`Remove ${entry.file.name}`}
+                    onClick={() => removeStaged(entry)}
+                  >
+                    ✕
+                  </button>
+                </IconTip>
               </li>
             ))}
           </ul>
@@ -510,25 +581,6 @@ export function ShiftNoteComposer({
       </div>
 
       {error && <ErrorBanner>{error}</ErrorBanner>}
-
-      <div className="flex flex-col gap-3 border-t border-white/10 pt-4 sm:flex-row sm:items-center sm:justify-between">
-        <label className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-wide text-white/50">
-          <input
-            type="checkbox"
-            checked={adminOnly}
-            onChange={(e) => setAdminOnly(e.target.checked)}
-          />
-          Only admins can see this
-        </label>
-        <button
-          type="button"
-          className={`${goldButtonClass} w-full py-2.5 sm:w-auto sm:px-5`}
-          disabled={busy || !draftBody.trim()}
-          onClick={() => void addNote()}
-        >
-          {waitingUploads ? 'Waiting for uploads…' : 'Add note'}
-        </button>
-      </div>
     </div>
   );
 }

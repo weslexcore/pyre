@@ -26,12 +26,12 @@ import type { AllTasksData } from '@/lib/goals/store';
 import type { GroupBy } from '@/lib/goals/types';
 import { GROUP_BY } from '@/lib/goals/types';
 import { CardDrawer } from '../boards/CardDrawer';
-import { CardRow } from '../boards/CardRow';
+import { CardRow, type CardRowSwipe } from '../boards/CardRow';
 import { SearchField } from '../boards/SearchField';
 import { useCardDeepLink } from '../boards/useCardDeepLink';
 import { useOptimisticCardSave } from '../boards/useOptimisticCardSave';
+import { confirmAction } from '../ConfirmDialog';
 import { cardClass, inputBaseClass, selectBaseClass } from '../goalsUi';
-import { filterChipClass } from '../scheduleUi';
 
 type TasksData = AllTasksData & { owners?: Assignable[] };
 
@@ -146,7 +146,6 @@ export function AllTasks({ viewerEmail = '' }: { viewerEmail?: string }) {
 
   const [groupBy, setGroupBy] = useState<GroupBy>('board');
   const [ownerFilter, setOwnerFilter] = useState('all');
-  const [waitingOnly, setWaitingOnly] = useState(false);
   const [query, setQuery] = useState('');
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(readCollapsed);
   const [openCardId, setOpenCardId] = useState<string | null>(null);
@@ -169,7 +168,7 @@ export function AllTasks({ viewerEmail = '' }: { viewerEmail?: string }) {
   };
 
   // The search matches what a board's own search does: title, notes, who
-  // owns it, what it is waiting on, and its area.
+  // owns it and its area.
   const filtered = useMemo(() => {
     if (!data) return [];
     const terms = searchTerms(query);
@@ -179,10 +178,9 @@ export function AllTasks({ viewerEmail = '' }: { viewerEmail?: string }) {
           (ownerFilter === 'none'
             ? card.assignee_emails.length === 0
             : card.assignee_emails.includes(ownerFilter))) &&
-        (!waitingOnly || card.waiting_on !== null) &&
         cardMatches(card, terms, [], data.people)
     );
-  }, [data, ownerFilter, waitingOnly, query]);
+  }, [data, ownerFilter, query]);
 
   const built = useMemo(() => {
     if (!data) return null;
@@ -225,6 +223,32 @@ export function AllTasks({ viewerEmail = '' }: { viewerEmail?: string }) {
   const openCard = data.cards.find((card) => card.id === openCardId) ?? null;
   const boardNames = new Map(boards.map((board) => [board.id, board.name]));
 
+  // Swiping a row finishes or drops its card on its own board, or deletes
+  // it where the board has no dropped column.
+  const swipe: CardRowSwipe = {
+    onMove: (card, column) => {
+      setActionError(null);
+      void saveCard(card.id, { columnId: column.id })
+        .then(() => {
+          invalidateJson('/api/admin/boards');
+          invalidateJson('/api/admin/goals');
+        })
+        .catch((e: unknown) =>
+          setActionError(e instanceof Error ? e.message : 'Could not move that task')
+        );
+    },
+    onDelete: (card) => {
+      void confirmAction({
+        title: `Delete “${card.title}”?`,
+        body: 'The task and its history go with it.',
+        confirmLabel: 'Delete',
+        danger: true,
+      }).then((yes) => {
+        if (yes) void deleteCard(card.id);
+      });
+    },
+  };
+
   const terms = searchTerms(query);
   const rowsFor = (cards: BoardCardRow[], showBoard = true) =>
     cards.map((card) => (
@@ -237,6 +261,7 @@ export function AllTasks({ viewerEmail = '' }: { viewerEmail?: string }) {
         boardName={showBoard && boards.length > 1 ? boardNames.get(card.board_id) : undefined}
         onOpen={(next) => setOpenCardId(next.id)}
         highlight={terms}
+        swipe={swipe}
       />
     ));
 
@@ -280,14 +305,6 @@ export function AllTasks({ viewerEmail = '' }: { viewerEmail?: string }) {
             </option>
           ))}
         </select>
-        <button
-          type="button"
-          className={filterChipClass(waitingOnly)}
-          aria-pressed={waitingOnly}
-          onClick={() => setWaitingOnly((value) => !value)}
-        >
-          Waiting on something
-        </button>
       </div>
 
       {query.trim() && filtered.length === 0 && (

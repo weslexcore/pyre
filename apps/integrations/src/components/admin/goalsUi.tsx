@@ -18,7 +18,6 @@ import type {
 import { formatKpiValue, kpiFreshness, kpiProgress } from '@/lib/goals/kpis';
 import { PACE_LABELS, type PaceState, type TaskProgress } from '@/lib/goals/progress';
 import { GOAL_STATUS_LABELS } from '@/lib/goals/types';
-import { TermsMarked } from './Marked';
 import { StaffAvatar } from './StaffAvatar';
 
 // min-w-0 lets a date or time input, which carries its own intrinsic width,
@@ -106,25 +105,6 @@ export function QuietChip({
   return (
     <span className={`${badgeBase} border-white/10 bg-white/5 text-white/50 ${className}`}>
       {children}
-    </span>
-  );
-}
-
-/** "Waiting on Sarah's availability" — why an in-progress card is stuck. */
-export function WaitingBadge({
-  waitingOn,
-  highlight = [],
-}: {
-  waitingOn: string;
-  /** Search words to mark in the text (lib/boards/search searchTerms). */
-  highlight?: string[];
-}) {
-  return (
-    <span
-      className={`${badgeBase} max-w-full overflow-hidden text-ellipsis border-[var(--pyre-gold)]/40 bg-[var(--pyre-gold)]/10 text-[var(--pyre-gold)]`}
-      title={`Waiting on ${waitingOn}`}
-    >
-      Waiting: <TermsMarked text={waitingOn} terms={highlight} />
     </span>
   );
 }

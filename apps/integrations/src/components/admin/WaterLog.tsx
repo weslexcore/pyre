@@ -134,6 +134,7 @@ function PlungePicker({
           type="button"
           onClick={() => onChange(plunge.id)}
           disabled={disabled}
+          aria-pressed={value === plunge.id}
           className={pillClass(value === plunge.id)}
         >
           {plunge.name}

@@ -1,25 +1,32 @@
 // One person's notification preferences: which kinds of notification reach
-// their inbox. Scoped to the session's own email like the inbox itself —
-// nobody reads or sets anyone else's. Any dashboard user has them.
+// their inbox, and which of those are also pushed to their devices. Scoped
+// to the session's own email like the inbox itself — nobody reads or sets
+// anyone else's. Any dashboard user has them.
 //
-//   GET                         → { muted: kind[], kinds: KindOption[] }
-//   PUT { muted: kind[] }       → { ok, muted }
+//   GET                                   → { muted, pushMuted, kinds, push }
+//   PUT { muted?: kind[], pushMuted?: kind[] } → { ok, muted, pushMuted }
 //
-// Delivery is opt-out: `muted` lists the kinds switched off, and everything
-// else arrives. `kinds` is what the panel offers this person (admin-only
-// kinds only for admins), with the always-on kinds marked `required`. PUT
-// replaces the whole list; it only accepts kinds this person is offered and
-// may switch off. CSRF-guarded in-route like every cookie-authed mutation.
+// Both are opt-out: `muted` lists the kinds switched off for the inbox,
+// `pushMuted` the kinds kept in the inbox but not pushed. `kinds` is what the
+// panel offers this person (admin-only kinds only for admins), with the
+// always-on kinds marked `required` (always on for the inbox; push for them
+// can still be switched off). `push` says whether push is set up on this
+// deployment, its VAPID public key, and the devices this person has it on
+// for. PUT replaces whichever list it is given; it only accepts kinds this
+// person is offered (and, for `muted`, may switch off). CSRF-guarded in-route
+// like every cookie-authed mutation.
 
 import type { APIRoute } from 'astro';
 import { assertSameOrigin, requireStaff } from '@/lib/auth/admin';
 import { getDb, type NotificationKind } from '@/lib/db';
 import { normalizeEmail } from '@/lib/email/address';
 import { json } from '@/lib/http/route';
-import { getMutedKinds, setMutedKinds } from '@/lib/notifications/notify';
+import { getNotificationPrefs, setNotificationPrefs } from '@/lib/notifications/notify';
+import { listDevices, pushConfig } from '@/lib/notifications/push';
 import {
   isNotificationKind,
   normalizeMutedKinds,
+  normalizePushMutedKinds,
   preferenceOptions,
 } from '@/lib/notifications/types';
 
@@ -33,15 +40,39 @@ export const GET: APIRoute = async ({ cookies }) => {
   const email = normalizeEmail(gate.user.email);
   if (!email) return json({ error: 'Session has no email' }, 400);
 
-  const { muted, error } = await getMutedKinds(db, email);
+  const { prefs, error } = await getNotificationPrefs(db, email);
   if (error) return json({ error }, 500);
 
   // A kind switched off while it was still offered (an admin since made
   // staff) isn't drawn, so it isn't reported either — the next PUT drops it.
   const kinds = preferenceOptions(gate.access.isAdmin);
   const offered = new Set(kinds.map((option) => option.kind));
-  return json({ muted: muted.filter((kind) => offered.has(kind)), kinds });
+  const config = pushConfig();
+  return json({
+    muted: prefs.muted.filter((kind) => offered.has(kind)),
+    pushMuted: prefs.pushMuted.filter((kind) => offered.has(kind)),
+    kinds,
+    push: {
+      configured: !!config,
+      publicKey: config?.publicKey ?? null,
+      devices: config ? await listDevices(db, email) : [],
+    },
+  });
 };
+
+function kindList(
+  raw: unknown,
+  allowed: Set<NotificationKind>
+): NotificationKind[] | null | undefined {
+  if (raw === undefined) return undefined;
+  if (
+    !Array.isArray(raw) ||
+    !raw.every((kind): kind is NotificationKind => isNotificationKind(kind) && allowed.has(kind))
+  ) {
+    return null;
+  }
+  return raw;
+}
 
 export const PUT: APIRoute = async ({ cookies, request }) => {
   const gate = await requireStaff(cookies);
@@ -66,22 +97,30 @@ export const PUT: APIRoute = async ({ cookies, request }) => {
     return json({ error: 'Invalid JSON body' }, 400);
   }
 
-  const offered = new Set(
-    preferenceOptions(gate.access.isAdmin)
-      .filter((option) => !option.required)
-      .map((option) => option.kind)
-  );
-  const raw = body.muted;
-  if (
-    !Array.isArray(raw) ||
-    !raw.every((kind): kind is NotificationKind => isNotificationKind(kind) && offered.has(kind))
-  ) {
+  const options = preferenceOptions(gate.access.isAdmin);
+  const switchable = new Set(options.filter((o) => !o.required).map((o) => o.kind));
+  const offered = new Set(options.map((o) => o.kind));
+
+  const muted = kindList(body.muted, switchable);
+  if (muted === null) {
     return json({ error: 'muted must list notification kinds you can switch off' }, 400);
   }
+  const pushMuted = kindList(body.pushMuted, offered);
+  if (pushMuted === null) {
+    return json({ error: 'pushMuted must list notification kinds you receive' }, 400);
+  }
+  if (muted === undefined && pushMuted === undefined) {
+    return json({ error: 'Send muted, pushMuted, or both' }, 400);
+  }
 
-  const muted = normalizeMutedKinds(raw);
-  const error = await setMutedKinds(db, email, muted);
+  const next = {
+    ...(muted ? { muted: normalizeMutedKinds(muted) } : {}),
+    ...(pushMuted ? { pushMuted: normalizePushMutedKinds(pushMuted) } : {}),
+  };
+  const error = await setNotificationPrefs(db, email, next);
   if (error) return json({ error }, 500);
 
-  return json({ ok: true, muted });
+  const saved = await getNotificationPrefs(db, email);
+  if (saved.error) return json({ error: saved.error }, 500);
+  return json({ ok: true, muted: saved.prefs.muted, pushMuted: saved.prefs.pushMuted });
 };

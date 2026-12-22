@@ -26,18 +26,22 @@ const tabs = [
   { href: '/admin/schedule/availability', label: 'Availability' },
   // Finding a day that works for a group ends in creating a shift, so it's
   // only a tab for the people who schedule (the page redirects everyone else).
-  ...(canManage ? [{ href: '/admin/schedule/find-a-time', label: 'Find a Time' }] : []),
+  ...(canManage
+    ? [{ href: '/admin/schedule/find-a-time', label: 'Find a Time', icon: 'find' as const }]
+    : []),
   // Everything that sets the schedule up (opening hours and shift slots,
   // duties, employee actions, locking, payday, the AI drafter) on one page,
   // for the people who schedule.
-  ...(canManage ? [{ href: '/admin/schedule/settings', label: 'Settings' }] : []),
+  ...(canManage
+    ? [{ href: '/admin/schedule/settings', label: 'Settings', icon: 'gear' as const }]
+    : []),
   // Each its own grant: insights aggregates everyone's pay, and the change
   // log names who did what across the whole team.
   ...(access && hasScheduleInsights(access)
-    ? [{ href: '/admin/schedule/insights', label: 'Insights' }]
+    ? [{ href: '/admin/schedule/insights', label: 'Insights', icon: 'chart' as const }]
     : []),
   ...(access && hasScheduleChanges(access)
-    ? [{ href: '/admin/schedule/changes', label: 'Changes' }]
+    ? [{ href: '/admin/schedule/changes', label: 'Changes', icon: 'history' as const }]
     : []),
 ];
 ---

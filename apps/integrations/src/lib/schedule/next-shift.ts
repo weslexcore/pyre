@@ -1,12 +1,20 @@
 // The shift chips on the /admin directory: the soonest shift still ahead of
 // the ET clock — the viewer's own (staffId given), or the next one on the
-// schedule regardless of who's on it (admins) — and the viewer's shifts for
-// the current week. Read-only; drafts and cancelled shifts never count. The
+// schedule regardless of who's on it (admins) — and the viewer's set shifts
+// from the current week onward (tentative ones, past the commitment horizon
+// and not confirmed by hand, are left out). Read-only; drafts and cancelled
+// shifts never count. The
 // chips are decorative, so every failure path returns null rather than
 // surfacing an error on the admin home.
 
 import type { LocalWallClock } from '@pyre/schedule-core';
-import { addDays, timeToMinutes, utcToEastern, weekStartOf } from '@pyre/schedule-core';
+import {
+  CONFIRMED_HORIZON_DAYS,
+  isTentativeShift,
+  timeToMinutes,
+  utcToEastern,
+  weekStartOf,
+} from '@pyre/schedule-core';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { ShiftAssignmentRow, ShiftRow } from '@/lib/db';
 
@@ -129,14 +137,16 @@ export interface WeekShift {
 }
 
 /**
- * The viewer's shifts in a Monday–Sunday week, in date/start order, each
- * with the assignments that put them there. Pure — the query lives in
- * getWeekShifts.
+ * The viewer's set shifts, in date/start order, each with the assignments
+ * that put them there. Tentative shifts (beyond the commitment horizon and
+ * not confirmed by hand) are dropped: they may still move. Pure — the query
+ * lives in getSetShifts.
  */
 export function pickWeekShifts(
   shifts: ShiftRow[],
   assignments: ShiftAssignmentRow[],
-  now: LocalWallClock
+  now: LocalWallClock,
+  horizonDays: number = CONFIRMED_HORIZON_DAYS
 ): WeekShift[] {
   const byShift = new Map<string, ShiftAssignmentRow[]>();
   for (const assignment of assignments) {
@@ -145,7 +155,7 @@ export function pickWeekShifts(
     byShift.set(assignment.shift_id, list);
   }
   return shifts
-    .filter((s) => byShift.has(s.id))
+    .filter((s) => byShift.has(s.id) && !isTentativeShift(s, now.date, horizonDays))
     .sort(
       (a, b) =>
         a.shift_date.localeCompare(b.shift_date) ||
@@ -163,13 +173,15 @@ export function pickWeekShifts(
 }
 
 /**
- * Every non-cancelled, non-draft shift `staffId` is on in the current ET
- * week (Monday–Sunday), past ones included. Null on any failure — like the
- * next-shift chip, this is a convenience on the admin home.
+ * Every non-cancelled, non-draft, set shift `staffId` is on from the start
+ * of the current ET week (Monday) onward, this week's past ones included.
+ * Null on any failure — like the next-shift chip, this is a convenience on
+ * the admin home.
  */
-export async function getWeekShifts(
+export async function getSetShifts(
   db: SupabaseClient,
-  staffId: string
+  staffId: string,
+  horizonDays: number = CONFIRMED_HORIZON_DAYS
 ): Promise<WeekShift[] | null> {
   const now = utcToEastern(new Date().toISOString());
   const weekStart = weekStartOf(now.date);
@@ -180,7 +192,9 @@ export async function getWeekShifts(
     .eq('is_draft', false)
     .eq('status', 'active')
     .gte('shift_date', weekStart)
-    .lte('shift_date', addDays(weekStart, 6));
+    .order('shift_date')
+    .order('starts_at')
+    .limit(CANDIDATE_LIMIT);
   if (error) return null;
   const shifts = (shiftRows ?? []) as ShiftRow[];
   if (shifts.length === 0) return [];
@@ -196,7 +210,7 @@ export async function getWeekShifts(
     );
   if (mError) return null;
 
-  return pickWeekShifts(shifts, (mine ?? []) as ShiftAssignmentRow[], now);
+  return pickWeekShifts(shifts, (mine ?? []) as ShiftAssignmentRow[], now, horizonDays);
 }
 
 export interface OnCallNow {

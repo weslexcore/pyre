@@ -58,7 +58,15 @@ function fakeDb(rows: unknown[] = [{ id: 'row-1' }]) {
     select: async () => ({ data: rows, error: null }),
   };
   update.mockImplementation(() => chain);
-  return { db: { from: () => ({ update }) }, filters };
+  // Reads (who owns the conversation, who sent the running turn) find nothing:
+  // the caller's own conversation, not shared.
+  const read = {
+    eq: () => read,
+    order: () => read,
+    limit: () => read,
+    maybeSingle: async () => ({ data: null, error: null }),
+  };
+  return { db: { from: () => ({ update, select: () => read }) }, filters };
 }
 
 let db: ReturnType<typeof fakeDb>;

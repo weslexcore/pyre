@@ -1,7 +1,7 @@
 // The routines page: requests saved for Pyre Agent to run on a cadence. Each
 // row says what it asks, when it runs next, and how its last run went, with
 // a link to that answer; a form makes or edits one (starting from a preset
-// if wanted), and Run now starts one on the spot and opens its conversation
+// if wanted, or with no schedule, to run only by hand), and Run now starts one on the spot and opens its conversation
 // on the Pyre Agent page, where the answer streams in. Arriving with
 // ?prompt= (the "Save as routine" link on a question) opens the form with it.
 
@@ -9,6 +9,12 @@ import { useEffect, useState } from 'react';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
 import { readError } from '@/lib/client/api';
 import { useCachedJson } from '@/lib/client/cachedJson';
+import {
+  DEFAULT_INTELLIGENCE,
+  INTELLIGENCE_CHOICES,
+  INTELLIGENCES,
+  type Intelligence,
+} from '@/lib/knowledge/intelligence';
 import {
   type Cadence,
   describeCadence,
@@ -21,6 +27,7 @@ import {
   WEEKDAY_NAMES,
 } from '@/lib/pyre-agent/cadence';
 import { writeStored } from '@/lib/pyre-agent/conversation';
+import { WorkingSpinner } from './ChatIcons';
 
 const URL_ROUTINES = '/api/admin/agent-routines';
 
@@ -33,6 +40,7 @@ interface Draft {
   title: string;
   prompt: string;
   cadence: Cadence;
+  intelligence: Intelligence;
 }
 
 const EMPTY_DRAFT: Draft = {
@@ -40,6 +48,7 @@ const EMPTY_DRAFT: Draft = {
   title: '',
   prompt: '',
   cadence: { frequency: 'weekly', weekdays: [1], monthDay: 1, hour: 8 },
+  intelligence: DEFAULT_INTELLIGENCE,
 };
 
 const buttonClass =
@@ -98,6 +107,18 @@ export function AgentRoutines() {
     );
   }, []);
 
+  // Arriving from the search or Pyre Agent (#routine-<id>): scroll to that
+  // routine once the list is in, and ring it.
+  const [highlightId, setHighlightId] = useState<string | null>(null);
+  const loaded = list.length > 0;
+  useEffect(() => {
+    if (!loaded) return;
+    const match = /^#routine-([0-9a-f-]{36})$/i.exec(window.location.hash);
+    if (!match) return;
+    setHighlightId(match[1]);
+    document.getElementById(`routine-${match[1]}`)?.scrollIntoView({ block: 'start' });
+  }, [loaded]);
+
   const replace = (routine: RoutineView) =>
     routines.setData((prev) => ({
       routines: (prev?.routines ?? []).some((r) => r.id === routine.id)
@@ -121,6 +142,7 @@ export function AgentRoutines() {
           weekdays: draft.cadence.weekdays,
           monthDay: draft.cadence.monthDay,
           hour: draft.cadence.hour,
+          intelligence: draft.intelligence,
         }),
       });
       if (!res.ok) throw new Error(await readError(res));
@@ -226,7 +248,7 @@ export function AgentRoutines() {
                     type="button"
                     className={buttonClass}
                     onClick={() =>
-                      setDraft({ id: null, ...preset, cadence: { ...preset.cadence } })
+                      setDraft({ ...draft, ...preset, cadence: { ...preset.cadence } })
                     }
                   >
                     {preset.title}
@@ -280,6 +302,7 @@ export function AgentRoutines() {
                 <option value="daily">Every day</option>
                 <option value="weekly">Weekly</option>
                 <option value="monthly">Monthly</option>
+                <option value="manual">Not scheduled (Run now only)</option>
               </select>
             </div>
             {draft.cadence.frequency === 'monthly' && (
@@ -301,23 +324,25 @@ export function AgentRoutines() {
                 </select>
               </div>
             )}
-            <div>
-              <label htmlFor="routine-hour" className={labelClass}>
-                At (Eastern)
-              </label>
-              <select
-                id="routine-hour"
-                className={inputClass}
-                value={draft.cadence.hour}
-                onChange={(e) => setCadence({ hour: Number(e.target.value) })}
-              >
-                {HOURS.map((hour) => (
-                  <option key={hour} value={hour}>
-                    {formatHour(hour)}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {draft.cadence.frequency !== 'manual' && (
+              <div>
+                <label htmlFor="routine-hour" className={labelClass}>
+                  At (Eastern)
+                </label>
+                <select
+                  id="routine-hour"
+                  className={inputClass}
+                  value={draft.cadence.hour}
+                  onChange={(e) => setCadence({ hour: Number(e.target.value) })}
+                >
+                  {HOURS.map((hour) => (
+                    <option key={hour} value={hour}>
+                      {formatHour(hour)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
           {draft.cadence.frequency === 'weekly' && (
             <fieldset>
@@ -351,6 +376,23 @@ export function AgentRoutines() {
               ? 'Pick at least one day.'
               : `${describeCadence(draft.cadence)}${nextPreview ? ` — next run ${formatWhen(nextPreview)}` : ''}`}
           </p>
+          <div className="sm:max-w-xs">
+            <label htmlFor="routine-model" className={labelClass}>
+              Model
+            </label>
+            <select
+              id="routine-model"
+              className={inputClass}
+              value={draft.intelligence}
+              onChange={(e) => setDraft({ ...draft, intelligence: e.target.value as Intelligence })}
+            >
+              {INTELLIGENCES.map((level) => (
+                <option key={level} value={level}>
+                  {INTELLIGENCE_CHOICES[level].model}: {INTELLIGENCE_CHOICES[level].hint}
+                </option>
+              ))}
+            </select>
+          </div>
           <div className="flex gap-2">
             <button
               type="submit"
@@ -385,14 +427,15 @@ export function AgentRoutines() {
           <div className="rounded border border-white/10 bg-white/[0.03] p-6 text-center">
             <p className="text-sm text-white/60">
               No routines yet. Save a request — like a Monday summary of last week's shift notes for
-              the team update — and Pyre Agent will run it for you on a schedule.
+              the team update — and Pyre Agent will run it for you on a schedule, or whenever you
+              press Run now.
             </p>
             <button
               type="button"
               className={`${goldButtonClass} mt-4`}
               onClick={() =>
                 setDraft({
-                  id: null,
+                  ...EMPTY_DRAFT,
                   ...ROUTINE_PRESETS[0],
                   cadence: { ...ROUTINE_PRESETS[0].cadence },
                 })
@@ -409,18 +452,24 @@ export function AgentRoutines() {
             return (
               <li
                 key={routine.id}
-                className={`rounded border border-white/10 bg-white/[0.03] p-4 ${routine.enabled ? '' : 'opacity-70'}`}
+                id={`routine-${routine.id}`}
+                className={`scroll-mt-24 rounded border bg-white/[0.03] p-4 ${
+                  highlightId === routine.id
+                    ? 'border-[var(--pyre-gold)]/70 ring-1 ring-[var(--pyre-gold)]/50'
+                    : 'border-white/10'
+                } ${routine.enabled || routine.cadence.frequency === 'manual' ? '' : 'opacity-70'}`}
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
                     <h3 className="text-sm text-[var(--pyre-creme)]">{routine.title}</h3>
                     <p className="mt-0.5 font-mono text-[11px] uppercase tracking-wide text-white/45">
                       {describeCadence(routine.cadence)}
-                      {routine.enabled
+                      {routine.enabled || routine.cadence.frequency === 'manual'
                         ? routine.nextRunAt
                           ? ` · next ${formatWhen(routine.nextRunAt)}`
                           : ''
                         : ' · paused'}
+                      {` · ${INTELLIGENCE_CHOICES[routine.intelligence].model}`}
                     </p>
                     <p className="mt-2 line-clamp-3 whitespace-pre-wrap text-xs text-white/60">
                       {routine.prompt}
@@ -437,6 +486,9 @@ export function AgentRoutines() {
                                 : 'text-white/70'
                           }
                         >
+                          {routine.lastRun.status === 'running' && (
+                            <WorkingSpinner className="mr-1 inline h-4 w-4 align-text-bottom text-sky-400" />
+                          )}
                           {RUN_STATUS[routine.lastRun.status]}
                         </span>
                         {routine.lastRun.sessionId && (
@@ -480,19 +532,22 @@ export function AgentRoutines() {
                             ...routine.cadence,
                             monthDay: routine.cadence.monthDay ?? 1,
                           },
+                          intelligence: routine.intelligence,
                         })
                       }
                     >
                       Edit
                     </button>
-                    <button
-                      type="button"
-                      className={buttonClass}
-                      disabled={working}
-                      onClick={() => void setEnabled(routine, !routine.enabled)}
-                    >
-                      {routine.enabled ? 'Pause' : 'Resume'}
-                    </button>
+                    {routine.cadence.frequency !== 'manual' && (
+                      <button
+                        type="button"
+                        className={buttonClass}
+                        disabled={working}
+                        onClick={() => void setEnabled(routine, !routine.enabled)}
+                      >
+                        {routine.enabled ? 'Pause' : 'Resume'}
+                      </button>
+                    )}
                     <button
                       type="button"
                       className={buttonClass}

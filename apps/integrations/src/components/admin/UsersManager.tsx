@@ -16,6 +16,7 @@ import { readError, sendJson } from '@/lib/client/api';
 import { invalidateJson, useCachedJson } from '@/lib/client/cachedJson';
 import { optimistic, tempId } from '@/lib/client/optimistic';
 import type { StaffRow, StaffStipendRow } from '@/lib/db';
+import { joinName, namePartsOf } from '@/lib/staff/name';
 import {
   ADMIN_TOOL_SECTIONS,
   ADMIN_TOOLS,
@@ -66,16 +67,21 @@ const DEFAULT_NEW_PAGES = ['/admin/schedule', SHIFT_NOTES_HREF];
 
 /** A row's typed-but-unsaved text fields, as the inputs hold them. */
 interface PersonDraft {
-  name: string;
+  firstName: string;
+  lastName: string;
   email: string;
   payRate: string;
 }
 
-const draftFor = (s: StaffRow): PersonDraft => ({
-  name: s.display_name,
-  email: s.email ?? '',
-  payRate: String(s.pay_rate ?? ''),
-});
+const draftFor = (s: StaffRow): PersonDraft => {
+  const name = namePartsOf(s);
+  return {
+    firstName: name.first,
+    lastName: name.last,
+    email: s.email ?? '',
+    payRate: String(s.pay_rate ?? ''),
+  };
+};
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -665,7 +671,11 @@ const NO_BOARDS: BoardOption[] = [];
 /** The row as it will read once the API applies `fields` (its camelCase keys). */
 function applyFields(person: StaffRow, fields: Record<string, unknown>): StaffRow {
   const next = { ...person };
-  if (typeof fields.displayName === 'string') next.display_name = fields.displayName;
+  if (typeof fields.firstName === 'string' && typeof fields.lastName === 'string') {
+    next.first_name = fields.firstName;
+    next.last_name = fields.lastName;
+    next.display_name = joinName(fields.firstName, fields.lastName);
+  }
   if ('email' in fields) next.email = (fields.email as string | null) || null;
   if (typeof fields.payRate === 'number') next.pay_rate = fields.payRate;
   if (typeof fields.isAdmin === 'boolean') next.is_admin = fields.isAdmin;
@@ -715,7 +725,8 @@ export function UsersManager() {
   // until the row's Save button goes (a row without one shows its saved row).
   const [drafts, setDrafts] = useState<Record<string, PersonDraft>>({});
 
-  const [newName, setNewName] = useState('');
+  const [newFirstName, setNewFirstName] = useState('');
+  const [newLastName, setNewLastName] = useState('');
   const [newEmail, setNewEmail] = useState('');
   // Blank = let the API default apply (20, or 0 for founders).
   const [newPayRate, setNewPayRate] = useState('');
@@ -840,14 +851,17 @@ export function UsersManager() {
   };
 
   const pendingRow = (fields: {
-    displayName: string;
+    firstName: string;
+    lastName: string;
     email: string | null;
     roles: Roles;
     pages: string[];
     payRate: number | null;
   }): StaffRow => ({
     id: tempId(),
-    display_name: fields.displayName,
+    display_name: joinName(fields.firstName, fields.lastName),
+    first_name: fields.firstName,
+    last_name: fields.lastName,
     email: fields.email,
     is_founder: fields.roles.isFounder,
     is_shift_lead: fields.roles.isShiftLead,
@@ -881,7 +895,8 @@ export function UsersManager() {
         pages: envUser.pages,
       },
       pendingRow({
-        displayName: envUser.email,
+        firstName: envUser.email,
+        lastName: '',
         email: envUser.email,
         roles: {
           isAdmin: envUser.isAdmin,
@@ -898,7 +913,8 @@ export function UsersManager() {
   };
 
   const resetNew = () => {
-    setNewName('');
+    setNewFirstName('');
+    setNewLastName('');
     setNewEmail('');
     setNewPayRate('');
     setNewRoles({
@@ -915,7 +931,8 @@ export function UsersManager() {
     const payRate = newPayRate.trim() !== '' ? Number(newPayRate) : null;
     const person = await create(
       {
-        displayName: newName.trim(),
+        firstName: newFirstName.trim(),
+        lastName: newLastName.trim(),
         email: newEmail.trim(),
         isAdmin: newRoles.isAdmin,
         pages: newPages,
@@ -926,7 +943,8 @@ export function UsersManager() {
         ...(payRate !== null ? { payRate } : {}),
       },
       pendingRow({
-        displayName: newName.trim() || newEmail.trim(),
+        firstName: newFirstName.trim() || newEmail.trim(),
+        lastName: newLastName.trim(),
         email: newEmail.trim() || null,
         roles: newRoles,
         pages: newPages,
@@ -959,7 +977,7 @@ export function UsersManager() {
   const grantsAccess = newRoles.isAdmin || newPages.length > 0;
   const canAdd =
     (trimmedNewEmail ? EMAIL_RE.test(trimmedNewEmail) : !grantsAccess) &&
-    (newName.trim().length > 0 || trimmedNewEmail.length > 0);
+    (newFirstName.trim().length > 0 || trimmedNewEmail.length > 0);
 
   const missingEmails = staff.filter((s) => s.active && !s.email);
 
@@ -1029,11 +1047,18 @@ export function UsersManager() {
           <EditorSection title="Details">
             <div className="flex flex-wrap items-center gap-3">
               <input
-                className={`${inputClass} w-44`}
-                placeholder="name"
-                value={newName}
-                onChange={(e) => setNewName(e.target.value)}
-                aria-label="Name"
+                className={`${inputClass} w-36`}
+                placeholder="first name"
+                value={newFirstName}
+                onChange={(e) => setNewFirstName(e.target.value)}
+                aria-label="First name"
+              />
+              <input
+                className={`${inputClass} w-36`}
+                placeholder="last name"
+                value={newLastName}
+                onChange={(e) => setNewLastName(e.target.value)}
+                aria-label="Last name"
               />
               <input
                 className={`${inputClass} w-64`}
@@ -1150,10 +1175,18 @@ export function UsersManager() {
                   <EditorSection title="Details">
                     <div className="flex flex-wrap items-center gap-3">
                       <input
-                        className={`${inputClass} w-44`}
-                        value={draft.name}
-                        onChange={(e) => setDraft({ name: e.target.value })}
-                        aria-label={`${person.display_name} name`}
+                        className={`${inputClass} w-36`}
+                        placeholder="first name"
+                        value={draft.firstName}
+                        onChange={(e) => setDraft({ firstName: e.target.value })}
+                        aria-label={`${person.display_name} first name`}
+                      />
+                      <input
+                        className={`${inputClass} w-36`}
+                        placeholder="last name"
+                        value={draft.lastName}
+                        onChange={(e) => setDraft({ lastName: e.target.value })}
+                        aria-label={`${person.display_name} last name`}
                       />
                       <input
                         className={`${inputClass} w-64`}
@@ -1182,7 +1215,8 @@ export function UsersManager() {
                           className={buttonClass}
                           onClick={() =>
                             void patch(person.id, {
-                              displayName: draft.name.trim(),
+                              firstName: draft.firstName.trim(),
+                              lastName: draft.lastName.trim(),
                               email: draft.email.trim() || null,
                               // Blank keeps the stored rate — Number('') would be 0.
                               ...(draft.payRate.trim() !== ''

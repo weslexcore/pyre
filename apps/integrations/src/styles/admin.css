@@ -218,12 +218,25 @@ html {
  * corner, clear of the iPhone home indicator. A page with something of its
  * own along the bottom edge marks it with data-dock-lift, and the launcher
  * (and the desktop window) stand above it instead of covering it:
- * "always" for a bar at every width, "below-lg" for one shown only below lg. */
-.pyre-agent-launcher {
-  bottom: calc(1rem + env(safe-area-inset-bottom));
+ * "always" for a bar at every width, "below-lg" for one shown only below lg.
+ * The height is a registered length so that useDockPlacement can read it. */
+@property --pyre-agent-bottom {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 16px;
 }
-body:has([data-dock-lift="always"]) .pyre-agent-launcher {
-  bottom: calc(5rem + env(safe-area-inset-bottom));
+:root {
+  --pyre-agent-bottom: calc(1rem + env(safe-area-inset-bottom));
+}
+:root:has([data-dock-lift="always"]) {
+  --pyre-agent-bottom: calc(5rem + env(safe-area-inset-bottom));
+}
+.pyre-agent-launcher {
+  bottom: var(--pyre-agent-bottom);
+}
+/* Mute and end voice chat, over the launcher while its window is closed. */
+.pyre-agent-voice-controls {
+  bottom: calc(var(--pyre-agent-bottom) + 3rem + 0.5rem);
 }
 @media (min-width: 48rem) {
   .pyre-agent-window {
@@ -234,8 +247,441 @@ body:has([data-dock-lift="always"]) .pyre-agent-launcher {
     max-height: calc(100dvh - 10rem);
   }
 }
-@media (max-width: 63.99rem) {
-  body:has([data-dock-lift="below-lg"]) .pyre-agent-launcher {
-    bottom: calc(4rem + env(safe-area-inset-bottom));
+
+/* The launcher is tapped to open the chat and held for a new one
+ * (PyreAgentDock): holding must not select it or call up the phone's own
+ * long-press menu. */
+.pyre-agent-launcher {
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* Stepping aside for a drawer or a dialog (useDockPlacement), and for a bar
+ * on the bottom edge: the launcher and the window glide to their new place,
+ * and a move overtaken by another turns from where it is. While a dialog is
+ * up (data-lifted) they stand above its backdrop, under the admin's tips and
+ * menus; on the way home they stay above until they arrive. Under a
+ * reduced-motion preference they are simply in the new place. */
+.pyre-agent-launcher {
+  transition:
+    color 150ms,
+    background-color 150ms,
+    border-color 150ms;
+}
+.pyre-agent-launcher[data-lifted],
+.pyre-agent-voice-controls[data-lifted],
+.pyre-agent-window[data-lifted] {
+  z-index: 55;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pyre-agent-launcher {
+    --glide: 360ms cubic-bezier(0.32, 0.72, 0, 1);
+    transition:
+      right var(--glide),
+      bottom var(--glide),
+      width var(--glide),
+      height var(--glide),
+      z-index 0s 360ms,
+      color 150ms,
+      background-color 150ms,
+      border-color 150ms;
   }
+  .pyre-agent-launcher[data-lifted] {
+    transition:
+      right var(--glide),
+      bottom var(--glide),
+      width var(--glide),
+      height var(--glide),
+      color 150ms,
+      background-color 150ms,
+      border-color 150ms;
+  }
+}
+@media (min-width: 48rem) and (prefers-reduced-motion: no-preference) {
+  .pyre-agent-window {
+    --glide: 360ms cubic-bezier(0.32, 0.72, 0, 1);
+    transition:
+      right var(--glide),
+      bottom var(--glide),
+      width var(--glide),
+      z-index 0s 360ms;
+  }
+  .pyre-agent-window[data-lifted] {
+    transition:
+      right var(--glide),
+      bottom var(--glide),
+      width var(--glide);
+  }
+}
+
+/* Opening and closing the window. PyreAgentDock sets data-anim only while
+ * the window is on its way in or out and clears it when the animation ends,
+ * so nothing replays when the router carries the dock to the next page. On a
+ * phone the modal is a sheet rising from the bottom edge; on desktop the
+ * window grows out of the launcher's corner, and the launcher fades back in
+ * as the window leaves. Opacity and transform only; nothing runs under a
+ * reduced-motion preference (the component does not set data-anim then). */
+@media (prefers-reduced-motion: no-preference) {
+  .pyre-agent-window[data-anim="in"] {
+    animation: pyre-agent-sheet-in 280ms cubic-bezier(0.32, 0.72, 0, 1) both;
+  }
+  .pyre-agent-window[data-anim="out"] {
+    animation: pyre-agent-sheet-out 200ms cubic-bezier(0.4, 0, 1, 1) both;
+  }
+  .pyre-agent-launcher[data-anim="in"] {
+    animation: pyre-agent-launcher-in 200ms cubic-bezier(0.25, 0.1, 0.25, 1) both;
+  }
+}
+
+@media (min-width: 48rem) and (prefers-reduced-motion: no-preference) {
+  .pyre-agent-window {
+    transform-origin: bottom right;
+  }
+  .pyre-agent-window[data-anim="in"] {
+    animation: pyre-agent-window-in 200ms cubic-bezier(0.32, 0.72, 0, 1) both;
+  }
+  .pyre-agent-window[data-anim="out"] {
+    animation: pyre-agent-window-out 150ms cubic-bezier(0.4, 0, 1, 1) both;
+  }
+}
+
+/* The header's menu and notifications panels slide down from behind the
+ * header and back up under it, on a phone (a full-width sheet) and on desktop
+ * (a popover under its button) alike. They really are behind it: the panel
+ * sits below the header row in the header's stacking order (z-index -1, with
+ * the row painting its own background in AdminLayout), so nothing needs
+ * clipping and the panel keeps its shadow. The extra half rem covers the gap
+ * the desktop popover hangs by. AdminNav and NotificationBell keep the panel
+ * mounted, marked data-closing, for the length of the exit
+ * (HEADER_PANEL_EXIT_MS in lib/client/usePresence). Under a reduced-motion
+ * preference it simply appears and goes. */
+.header-panel {
+  z-index: -1;
+}
+
+.header-panel[data-closing] {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .header-panel {
+    animation: header-panel-in 280ms cubic-bezier(0.32, 0.72, 0, 1) both;
+  }
+  .header-panel[data-closing] {
+    opacity: 1;
+    animation: header-panel-out 200ms cubic-bezier(0.4, 0, 1, 1) both;
+  }
+}
+
+@keyframes header-panel-in {
+  from {
+    transform: translateY(calc(-100% - 0.5rem));
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+@keyframes header-panel-out {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(calc(-100% - 0.5rem));
+  }
+}
+
+/* Voice chat's icon while an answer is being written: a slow breath, not a
+ * blink. Under a reduced-motion preference it holds still (and stays blue). */
+@media (prefers-reduced-motion: no-preference) {
+  .pyre-agent-thinking {
+    animation: pyre-agent-thinking 2.4s ease-in-out infinite;
+  }
+}
+
+@keyframes pyre-agent-thinking {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@keyframes pyre-agent-sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+@keyframes pyre-agent-sheet-out {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes pyre-agent-window-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes pyre-agent-window-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(12px) scale(0.92);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pyre-agent-voice-controls {
+    transition:
+      right 360ms cubic-bezier(0.32, 0.72, 0, 1),
+      bottom 360ms cubic-bezier(0.32, 0.72, 0, 1);
+    animation: pyre-agent-launcher-in 200ms cubic-bezier(0.25, 0.1, 0.25, 1) both;
+  }
+}
+
+@keyframes pyre-agent-launcher-in {
+  from {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* The chat's history drawer (SopAsk): the list slides in from the left edge
+ * over a dimming backdrop, and back out the same way. As with the window,
+ * data-anim is only there while the drawer is moving, and never under a
+ * reduced-motion preference. */
+@media (prefers-reduced-motion: no-preference) {
+  .ask-history[data-anim="in"] .ask-history-panel {
+    animation: ask-history-panel-in 240ms cubic-bezier(0.32, 0.72, 0, 1) both;
+  }
+  .ask-history[data-anim="out"] .ask-history-panel {
+    animation: ask-history-panel-out 180ms cubic-bezier(0.4, 0, 1, 1) both;
+  }
+  .ask-history[data-anim="in"] .ask-history-backdrop {
+    animation: ask-history-backdrop-in 240ms ease-out both;
+  }
+  .ask-history[data-anim="out"] .ask-history-backdrop {
+    animation: ask-history-backdrop-out 180ms ease-in both;
+  }
+}
+
+/* Changing conversations (SopAsk): the one arriving fades up into place.
+ * The one leaving fades out on the scroller's own opacity transition while
+ * the next is fetched. data-anim is set only for the change itself. */
+@media (prefers-reduced-motion: no-preference) {
+  .ask-conversation[data-anim="in"] {
+    animation: ask-conversation-in 220ms cubic-bezier(0.25, 0.1, 0.25, 1) both;
+  }
+}
+
+@keyframes ask-conversation-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* The assistant working (AskTrail): the "Thinking…" line, each change of its
+ * label and each step it adds fade up into place as they arrive, so the turn
+ * builds the way the answer does instead of jumping. AskTrail puts the class
+ * on only while the answer is live. */
+@media (prefers-reduced-motion: no-preference) {
+  .ask-trail-in {
+    animation: ask-trail-in 240ms cubic-bezier(0.25, 0.1, 0.25, 1) both;
+  }
+  span.ask-trail-in {
+    display: inline-block;
+  }
+}
+
+@keyframes ask-trail-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Pyre Agent at work (WorkingSpinner, ChatIcons): a streak runs round a
+ * three-looped knot (its path is 100 long, so one lap is an offset of 100)
+ * while the knot slowly turns. Under a reduced-motion preference both hold
+ * still. */
+.ask-spinner-streak {
+  stroke-dasharray: 32 68;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ask-spinner {
+    animation: ask-spinner-turn 9s linear infinite;
+  }
+  .ask-spinner-streak {
+    animation: ask-spinner-streak 1.8s linear infinite;
+  }
+}
+
+@keyframes ask-spinner-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes ask-spinner-streak {
+  to {
+    stroke-dashoffset: -100;
+  }
+}
+
+/* The answer as it is written: each word fades in as it arrives instead of
+ * snapping onto the end of the line (SopMarkdown's streaming mode wraps the
+ * words; only the newly added ones are new elements, so only they fade). */
+@media (prefers-reduced-motion: no-preference) {
+  .ask-stream-word {
+    /* STREAM_FADE_MS; a word part-way through carries a negative delay. */
+    animation: ask-stream-word 400ms ease-out both;
+  }
+}
+
+@keyframes ask-stream-word {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* A message being sent (SopAsk): the bubble comes up from the composer and
+ * settles into the conversation, growing from its tail corner with a slight
+ * overshoot, the way a sent message does on a phone. */
+@media (prefers-reduced-motion: no-preference) {
+  .ask-bubble[data-anim="sent"] {
+    transform-origin: bottom right;
+    animation: ask-bubble-sent 380ms cubic-bezier(0.22, 1.15, 0.36, 1) both;
+  }
+}
+
+@keyframes ask-bubble-sent {
+  from {
+    opacity: 0;
+    transform: translateY(72px) scale(0.85);
+  }
+  40% {
+    opacity: 1;
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* The history sidebar beside the full-page chat, shut and reopened from its
+ * Close button and the icon bar it shuts down to: it narrows to the bar's
+ * width and the chat takes the room as it goes. SopAsk swaps the list for
+ * the icons once it has shut, and back before it opens. */
+@media (min-width: 48rem) and (prefers-reduced-motion: no-preference) {
+  .ask-sidebar[data-anim="in"] {
+    animation: ask-sidebar-in 240ms cubic-bezier(0.32, 0.72, 0, 1) both;
+  }
+  .ask-sidebar[data-anim="out"] {
+    animation: ask-sidebar-out 180ms cubic-bezier(0.4, 0, 1, 1) both;
+  }
+}
+
+@keyframes ask-sidebar-in {
+  from {
+    width: 3rem;
+  }
+  to {
+    width: 16rem;
+  }
+}
+
+@keyframes ask-sidebar-out {
+  from {
+    width: 16rem;
+  }
+  to {
+    width: 3rem;
+  }
+}
+
+@keyframes ask-history-panel-in {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes ask-history-panel-out {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-100%);
+  }
+}
+
+@keyframes ask-history-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes ask-history-backdrop-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@media (max-width: 63.99rem) {
+  :root:has([data-dock-lift="below-lg"]) {
+    --pyre-agent-bottom: calc(4rem + env(safe-area-inset-bottom));
+  }
+}
+
+/* Words a link asked to have marked (?mark=, lib/client/markText): painted
+   over the text as a custom highlight, so nothing in the DOM changes. */
+::highlight(pyre-mark) {
+  background-color: var(--pyre-gold);
+  color: var(--pyre-black);
 }

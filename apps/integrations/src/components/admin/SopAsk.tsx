@@ -36,22 +36,44 @@
 // queued message steers it into the answer being written instead (eve's
 // turnPolicy "steer"), and it shows inside that turn.
 //
+// The agent can also take the person to a page of the dashboard (its
+// open_page tool, "show me next week's schedule"). The result names the page
+// and the chat asks the layout to go there (lib/pyre-agent/open-page): the
+// dock rides along beside the new page; from the full page, the dock opens
+// there on this conversation and picks the answer up.
+//
 // History comes from the assistant's own audit log, read back for the
 // caller by /api/admin/knowledge-history. Reopening a conversation loads its
 // questions, answers and trails and a token to continue it; the next
 // question then either lands in the same session or, when the assistant has
 // let it go, starts a fresh one and says so.
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
-import { readError } from '@/lib/client/api';
+import { readError, sendJson } from '@/lib/client/api';
 import { useCachedJson } from '@/lib/client/cachedJson';
+import { marksOf } from '@/lib/client/markText';
+import { useChannel, useRealtimeSession } from '@/lib/client/realtime';
+import { splitSources } from '@/lib/knowledge/answer-sources';
 import type {
+  ConversationAction,
+  ConversationSharing,
   ConversationSummary,
   ConversationTurn,
   RoutineRunOrigin,
+  TaskLink,
 } from '@/lib/knowledge/history';
-import { MAX_QUESTION_LENGTH } from '@/lib/knowledge/question';
+import { cleanTypedTitle } from '@/lib/knowledge/history';
+import { MAX_QUESTION_LENGTH, MAX_QUOTES } from '@/lib/knowledge/question';
+import { chatTopic } from '@/lib/knowledge/sharing';
 import type { AskStreamEvent } from '@/lib/knowledge/stream';
 import {
   type TrailStep,
@@ -59,6 +81,7 @@ import {
   trailWithResult,
   trailWithThought,
 } from '@/lib/knowledge/trail';
+import { artifactsByTurn } from '@/lib/pyre-agent/artifact-types';
 import {
   CONVERSATION_PARAM,
   readStored,
@@ -66,27 +89,92 @@ import {
   writeStored,
 } from '@/lib/pyre-agent/conversation';
 import {
+  announceSuggestionsChanged,
+  type ChatSeed,
+  carryVoice,
+  onChatOpen,
+  peekSeed,
+  takeCarriedVoice,
+  takeNewChatRequest,
+  takeSeed,
+} from '@/lib/pyre-agent/open-chat';
+import { OPEN_PAGE_TOOL, openedPageOf, requestPage } from '@/lib/pyre-agent/open-page';
+import {
   isLocalId,
   pausesQueue,
   type QueuedMessage,
   type TurnOutcome,
 } from '@/lib/pyre-agent/queue';
+import { matchPrompts, type SavedPrompt, slashQuery } from '@/lib/pyre-agent/saved-prompts';
 import {
   type ActionView,
   isProposeTool,
   isSuggestTool,
+  PYRE_AGENT_HREF,
   proposalIdOf,
   suggestionIdOf,
   suggestionIdsIn,
 } from '@/lib/pyre-agent/types';
 import type { SuggestionResultLink, SuggestionView } from '@/lib/suggestions/types';
+import { isStopPhrase } from '@/lib/voice/commands';
+import { type SpeechFeed, speechFeed } from '@/lib/voice/speakable';
 import { AgentActions } from './AgentActions';
 import { AgentSuggestions, type ConversationSuggestions, NO_SUGGESTIONS } from './AgentSuggestions';
+import { AnswerSources } from './AnswerSources';
 import { AskHistory } from './AskHistory';
 import { AskTrail, liveActivityLabel } from './AskTrail';
+import { ArtifactBeside } from './artifacts/ArtifactBeside';
+import { AgentArtifacts } from './artifacts/ArtifactCard';
+import { claimArtifactSplit } from './artifacts/artifactEvents';
+import { useArtifactChanges } from './artifacts/useArtifact';
+import { ChatOptionsMenu, useChatCapabilities } from './ChatCapabilities';
+import { PendingFiles, SentFiles, type ShownFile, useChatFiles } from './ChatFiles';
+import {
+  CheckIcon,
+  CloseIcon,
+  EditIcon,
+  PlusIcon,
+  QueueIcon,
+  QuoteIcon,
+  SearchIcon,
+  SendIcon,
+  SidebarIcon,
+  StopIcon,
+  TaskIcon,
+  TrashIcon,
+} from './ChatIcons';
+import { ConversationMarks } from './ConversationMarks';
+import { ConversationTitle } from './ConversationTitle';
+import {
+  TYPING_IDLE_MS,
+  TYPING_REFRESH_MS,
+  type TypingPresence,
+  typingLabel,
+  useOthersTyping,
+} from './chatTyping';
+import { IntelligencePicker, useIntelligence } from './IntelligencePicker';
+import { PromptActions } from './PromptActions';
+import { QuoteButton } from './QuoteSelection';
+import { SlashMenu, useSavedPrompts } from './SavedPrompts';
 import { ScheduleDraftWatch } from './ScheduleDraftWatch';
+import { personLabel, ShareConversation, useChatPeople } from './ShareConversation';
 import { SopMarkdown } from './SopMarkdown';
 import { SopPeekModal } from './SopPeekModal';
+import { useSpeechVoice } from './speechVoice';
+import { useDrawerSwipe } from './useDrawerSwipe';
+import { type SpeechStream, useVoiceChat } from './useVoiceChat';
+import {
+  type HeardAudio,
+  HeardClipPlayer,
+  ReplyActions,
+  readSpeechSpeed,
+  readSpokenReplies,
+  useLinger,
+  VoiceButton,
+  VoicePanel,
+  writeSpeechSpeed,
+  writeSpokenReplies,
+} from './VoiceChat';
 
 interface Turn {
   id: string;
@@ -96,7 +184,7 @@ interface Turn {
   live: string;
   /** Narration and tool calls so far, in order. */
   trail: TrailStep[];
-  /** Whether the trail's steps are shown; live turns open, reopened ones closed. */
+  /** Whether the trail's steps are shown; closed until the person opens them. */
   trailOpen: boolean;
   /** 'empty' is a logged question the assistant never answered (cancelled, or lost). */
   status: 'pending' | 'streaming' | 'done' | 'error' | 'empty';
@@ -114,6 +202,18 @@ interface Turn {
    * earlier session ended: it was handed everything above and carried on.
    */
   continued?: boolean;
+  /** The suggestion this question was sent about ("Chat about this"), as one line. */
+  about?: string;
+  /** Passages highlighted in the conversation and sent with this question. */
+  quotes?: string[];
+  /** The files sent with this question. */
+  files?: ShownFile[];
+  /** Who sent it into a shared conversation, when it was not its owner. */
+  sentBy?: string;
+  /** Its ids: their cards are drawn under this turn until a later one revises them. */
+  aboutIds?: string[];
+  /** The recording it was written down from, when it was spoken (voice chat); this visit only. */
+  heard?: HeardAudio;
 }
 
 interface AskSession {
@@ -136,6 +236,10 @@ interface ConversationPayload {
   turns: ConversationTurn[];
   /** Set when a saved routine opened this conversation. */
   routine: RoutineRunOrigin | null;
+  /** Set when it is a task's conversation (lib/pyre-agent/task-conversations). */
+  task?: TaskLink | null;
+  /** Who is in it (lib/knowledge/sharing). */
+  sharing?: ConversationSharing;
 }
 
 /** "Mon, Oct 20, 8:00 AM" on the studio's clock. */
@@ -148,6 +252,36 @@ function formatRanAt(iso: string): string {
     hour: 'numeric',
     minute: '2-digit',
   });
+}
+
+/**
+ * The top of a task's conversation: which task, and the way back to it — so
+ * a conversation that comments opened says where its questions come from.
+ */
+export function TaskBanner({ task }: { task: TaskLink }) {
+  return (
+    <div
+      data-testid="task-banner"
+      className="mx-auto mb-5 flex max-w-3xl flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-emerald-300/25 bg-emerald-300/5 px-4 py-3"
+    >
+      <TaskIcon className="h-4 w-4 shrink-0 text-emerald-300/90" />
+      <p className="min-w-0 flex-1 text-sm text-[var(--pyre-creme)]">
+        <span className="font-mono text-[10px] uppercase tracking-wide text-white/45">
+          {task.noun} conversation
+        </span>
+        <span className="block truncate">{task.title}</span>
+        <span className="block text-xs text-white/50">
+          Every comment that names Pyre Agent on this {task.noun} lands here, with its replies.
+        </span>
+      </p>
+      <a
+        href={task.href}
+        className="shrink-0 font-mono text-xs uppercase tracking-wide text-emerald-300 hover:underline"
+      >
+        Open the {task.noun} →
+      </a>
+    </div>
+  );
 }
 
 /**
@@ -234,6 +368,38 @@ export function suggestionIdsOf(trail: TrailStep[]): string[] {
   return ids;
 }
 
+/**
+ * Each suggestion's card goes under the latest turn that had to do with it —
+ * the one that filed it, the one it was brought into ("Chat about this"), or
+ * the one that last revised it — so the conversation shows one live card per
+ * suggestion, next to the newest word on it. `waiting` are attached to a
+ * message not sent yet and are drawn over the composer instead. Any the turns
+ * do not account for (a trail cut short) go under the last finished answer.
+ * Exported for tests.
+ */
+export function suggestionsByTurnOf<T extends { id: string }>(
+  turns: Pick<Turn, 'id' | 'trail' | 'status' | 'aboutIds'>[],
+  items: T[],
+  waiting: readonly string[] = []
+): Map<string, T[]> {
+  const latest = new Map<string, string>();
+  for (const turn of turns) {
+    for (const id of [...(turn.aboutIds ?? []), ...suggestionIdsOf(turn.trail)]) {
+      latest.set(id, turn.id);
+    }
+  }
+  const last = turns[turns.length - 1];
+  const fallback =
+    last && last.status !== 'pending' && last.status !== 'streaming' ? last.id : null;
+  const byTurn = new Map<string, T[]>();
+  for (const item of items) {
+    if (waiting.includes(item.id)) continue;
+    const turnId = latest.get(item.id) ?? fallback;
+    if (turnId) byTurn.set(turnId, [...(byTurn.get(turnId) ?? []), item]);
+  }
+  return byTurn;
+}
+
 /** The tools that start a schedule draft run; the chat watches the week for it. */
 const DRAFT_TOOLS = new Set(['draft_schedule', 'revise_schedule_draft']);
 
@@ -305,14 +471,54 @@ const BOARD_EXAMPLES = [
   'Propose a board for tracking wholesale leads',
 ];
 
+/** Saved prompts offered ahead of the examples in a new conversation. */
+const MAX_OFFERED_PROMPTS = 6;
+
 /** Past this many lines the composer scrolls instead of growing. */
 const COMPOSER_MAX_HEIGHT_PX = 160;
 
 /** Within this many pixels of the bottom counts as "reading the latest". */
 const STICK_THRESHOLD_PX = 80;
 
+// Icon-only: each carries its name as aria-label and a title for the hover.
 const queueButtonClass =
-  'rounded border border-white/10 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wide text-white/55 transition-colors hover:border-white/30 hover:text-white disabled:opacity-40';
+  'rounded border border-white/10 p-1 text-white/55 transition-colors hover:border-white/30 hover:text-white disabled:opacity-40';
+
+/** Where the full page remembers that its history sidebar was shut. */
+const SIDEBAR_SHUT_KEY = 'pyre-agent:sidebar-shut';
+
+/**
+ * The shape of a conversation while the chat finds out what it opens on: a
+ * question on the right, an answer's lines on the left, twice. Decorative;
+ * a screen reader hears only that it is opening.
+ */
+function ConversationSkeleton() {
+  const bar = 'h-3 rounded bg-white/10';
+  return (
+    <div
+      role="status"
+      data-testid="conversation-skeleton"
+      className="mx-auto max-w-3xl space-y-6 motion-safe:animate-pulse"
+    >
+      <span className="sr-only">Opening the conversation</span>
+      {[0, 1].map((n) => (
+        <div key={n} aria-hidden="true" className="space-y-3">
+          <div className="flex justify-end">
+            <div className="h-9 w-2/5 rounded-2xl rounded-br-sm bg-white/10" />
+          </div>
+          <div className="space-y-2">
+            <div className={`${bar} w-11/12`} />
+            <div className={`${bar} w-4/5`} />
+            <div className={`${bar} w-3/5`} />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const railButtonClass =
+  'rounded border border-white/10 bg-white/5 p-2 text-white/70 transition-colors hover:border-white/30 hover:text-white disabled:opacity-40';
 
 const smallButtonClass =
   'rounded border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-mono uppercase tracking-wide text-white/70 hover:border-white/30 hover:text-white transition-colors disabled:opacity-40';
@@ -335,6 +541,9 @@ export function turnFromHistory(turn: ConversationTurn): Turn {
     status: answer ? 'done' : turn.status === 'failed' ? 'error' : 'empty',
     ...(turn.status === 'cancelled' ? { stopped: true } : {}),
     ...(turn.steers && turn.steers.length > 0 ? { steers: turn.steers } : {}),
+    ...(turn.quotes && turn.quotes.length > 0 ? { quotes: turn.quotes } : {}),
+    ...(turn.files && turn.files.length > 0 ? { files: turn.files } : {}),
+    ...(turn.sentBy ? { sentBy: turn.sentBy } : {}),
     ...(turn.continuesConversation ? { continued: true } : {}),
     error:
       !answer && turn.status === 'failed'
@@ -359,6 +568,32 @@ interface Props {
   variant?: 'page' | 'dock';
   /** Told whenever an answer starts or stops being written. */
   onBusyChange?: (busy: boolean) => void;
+  /** Told when voice chat is turned on or off, or muted. */
+  onVoiceChange?: (voice: { on: boolean; muted: boolean }) => void;
+  /**
+   * Controls for the right end of the top bar, beside History: the dock's
+   * Full page and Close. The bar is marked data-chat-toolbar, which is where
+   * the dock lets a phone pull the window down from.
+   */
+  toolbarEnd?: ReactNode;
+  /**
+   * Whether this chat is the one the person has. The dock keeps its chat
+   * mounted while its window is closed, and voice chat goes on behind it;
+   * it goes false on the full page, whose own chat takes over, and voice
+   * chat here ends then.
+   */
+  active?: boolean;
+  /**
+   * Filled with voice chat's mute and hang-up, for the dock's buttons over
+   * its launcher while the window is closed.
+   */
+  voiceControls?: RefObject<VoiceControls | null>;
+}
+
+/** Voice chat's controls, as the dock is handed them. */
+export interface VoiceControls {
+  setMuted: (muted: boolean) => void;
+  stop: () => void;
 }
 
 export function SopAsk({
@@ -366,11 +601,27 @@ export function SopAsk({
   hasBoards = false,
   variant = 'page',
   onBusyChange,
+  onVoiceChange,
+  toolbarEnd,
+  active = true,
+  voiceControls,
 }: Props) {
   const docked = variant === 'dock';
   const [question, setQuestion] = useState('');
   const [turns, setTurns] = useState<Turn[]>([]);
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  busyRef.current = busy;
+  /** Voice chat as it is now, for the answer's stream to carry to the next page. */
+  const voiceNow = useRef({ on: false, muted: false });
+  /**
+   * Voice chat saying an answer while it is written: given each block's text
+   * as it grows, and again whole when the block is finished (`final` for the
+   * answer itself). Set further down, beside the microphone.
+   */
+  const liveSpeech = useRef<
+    ((turnId: string, text: string, block: 'writing' | 'written' | 'final') => void) | null
+  >(null);
   /** The conversation on screen (its first session's id), as the sidebar and ?c= name it. */
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   // The same, for callbacks that must not wait for a render. The live session
@@ -378,15 +629,210 @@ export function SopAsk({
   // first session and carried on in a new one.
   const conversationRef = useRef<string | null>(null);
   const [openingSessionId, setOpeningSessionId] = useState<string | null>(null);
+  // Until the chat knows what it opens on (the conversation this browser had
+  // open, or a new one) there is nothing true to draw, so the title and the
+  // conversation show placeholders. True from the server render until the
+  // restore effect has decided and, if there was one, loaded it.
+  const [settling, setSettling] = useState(true);
+  /** The question whose icons a right click is holding open. */
+  const [promptMenuFor, setPromptMenuFor] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [historyOpen, setHistoryOpen] = useState(false);
+  // Changing conversations: what is on screen fades out while the next one
+  // loads (the scroller's opacity, below), and the new one fades up into
+  // place. As with the drawer, data-anim is only there while it plays —
+  // the docked chat is re-inserted on every navigation.
+  const [swapping, setSwapping] = useState(false);
+  const playSwap = useCallback(() => {
+    if (window.matchMedia('(prefers-reduced-motion: no-preference)').matches) setSwapping(true);
+  }, []);
+  useEffect(() => {
+    if (!swapping) return;
+    const timer = window.setTimeout(() => setSwapping(false), 500);
+    return () => window.clearTimeout(timer);
+  }, [swapping]);
+  // The message just sent rises into the conversation from the composer
+  // (admin.css). Marked only while it plays, like the other animations here.
+  const [sentTurnId, setSentTurnId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!sentTurnId) return;
+    const timer = window.setTimeout(() => setSentTurnId(null), 700);
+    return () => window.clearTimeout(timer);
+  }, [sentTurnId]);
+  // Passages highlighted in the conversation (QuoteButton) and waiting to go
+  // with the next message, as context for it.
+  const [quotes, setQuotes] = useState<string[]>([]);
+  const quotesRef = useRef<string[]>([]);
+  quotesRef.current = quotes;
+  // Files picked for the next message (ChatFiles): like the quotes, they go
+  // with the next message sent and with that one only.
+  const {
+    files: pendingFiles,
+    error: filesError,
+    reading: readingFiles,
+    add: addFiles,
+    remove: removeFile,
+    take: takeFiles,
+    clear: clearFiles,
+  } = useChatFiles();
+  // Who is in the conversation on screen, once the history has said. A
+  // shared one is followed live: the other people's questions and the
+  // answers to them appear as they are written (syncShared, below).
+  const [sharing, setSharing] = useState<ConversationSharing | null>(null);
+  const isShared = sharing !== null && (sharing.role === 'collaborator' || sharing.with.length > 0);
+  const sharingRef = useRef<ConversationSharing | null>(null);
+  sharingRef.current = isShared ? sharing : null;
+  const people = useChatPeople(activeSessionId !== null);
+  // Whether this person is typing, announced to the others in a shared
+  // conversation (the channel, below): a draft that changed in the last few
+  // seconds. Sending or clearing it ends it.
+  // The stamp moves when typing starts, every few seconds while it goes
+  // on, and when it stops: readers drop an announcement that stops moving.
+  const [typing, setTyping] = useState<{ on: boolean; at: number }>({ on: false, at: 0 });
+  const typingTimer = useRef<number | null>(null);
+  const noteTyping = useCallback((text: string) => {
+    if (typingTimer.current !== null) window.clearTimeout(typingTimer.current);
+    typingTimer.current = null;
+    const stop = () => setTyping((was) => (was.on ? { on: false, at: Date.now() } : was));
+    if (!sharingRef.current || !text.trim()) {
+      stop();
+      return;
+    }
+    setTyping((was) =>
+      was.on && Date.now() - was.at < TYPING_REFRESH_MS ? was : { on: true, at: Date.now() }
+    );
+    typingTimer.current = window.setTimeout(stop, TYPING_IDLE_MS);
+  }, []);
+  useEffect(
+    () => () => {
+      if (typingTimer.current !== null) window.clearTimeout(typingTimer.current);
+    },
+    []
+  );
+  const addQuote = useCallback((text: string) => {
+    setQuotes((prev) => (prev.includes(text) ? prev : [...prev, text].slice(-MAX_QUOTES)));
+    composerRef.current?.focus();
+  }, []);
+  const saved = useSavedPrompts();
+  /** The highlighted row of the composer's slash menu. */
+  const [slashIndex, setSlashIndex] = useState(0);
+  const [historyOpen, setHistoryOpenState] = useState(false);
+  // Which way the history drawer is moving, while it is (styles in
+  // admin.css). It stays rendered through 'out' so it can slide away, and the
+  // attribute comes off when the animation ends: the docked chat is
+  // re-inserted on every navigation, and a standing animation would replay.
+  const [historyAnim, setHistoryAnim] = useState<'in' | 'out' | null>(null);
+  const historyOpenRef = useRef(false);
+  historyOpenRef.current = historyOpen;
+  const setHistoryOpen = useCallback((next: boolean) => {
+    if (
+      next !== historyOpenRef.current &&
+      window.matchMedia('(prefers-reduced-motion: no-preference)').matches
+    ) {
+      setHistoryAnim(next ? 'in' : 'out');
+    }
+    setHistoryOpenState(next);
+  }, []);
+  // Under a finger the drawer is pulled out from the left edge and pushed
+  // back (useDrawerSwipe); it has moved by the time the swipe reports in, so
+  // those changes skip the animation. On the full page the drawer only
+  // exists below md; the History button is disabled mid-answer, and so is this.
+  const rootRef = useRef<HTMLDivElement>(null);
+  // On the full page the history sits beside the chat from md up; it can be
+  // shut down to a bar of icons (open it again, new chat, search) to give
+  // the conversation the width, and the choice is kept for next time.
+  const [sidebarShut, setSidebarShutState] = useState(false);
+  useEffect(() => {
+    try {
+      setSidebarShutState(window.localStorage.getItem(SIDEBAR_SHUT_KEY) === '1');
+    } catch {
+      // No storage: the sidebar just starts open.
+    }
+  }, []);
+  const setSidebarShut = useCallback((shut: boolean) => {
+    setSidebarShutState(shut);
+    try {
+      if (shut) window.localStorage.setItem(SIDEBAR_SHUT_KEY, '1');
+      else window.localStorage.removeItem(SIDEBAR_SHUT_KEY);
+    } catch {
+      // Not remembered, then.
+    }
+  }, []);
+  // It slides shut and open (.ask-sidebar, styles/admin.css): data-anim is
+  // set only for the length of the move, and a close waits for it to end.
+  const [sidebarAnim, setSidebarAnim] = useState<'in' | 'out' | null>(null);
+  const sidebarRef = useRef<HTMLElement>(null);
+  const toggleSidebar = useCallback(
+    (shut: boolean) => {
+      const moves = window.matchMedia(
+        '(min-width: 48rem) and (prefers-reduced-motion: no-preference)'
+      ).matches;
+      if (!moves) {
+        setSidebarAnim(null);
+        setSidebarShut(shut);
+      } else if (shut) {
+        setSidebarAnim('out');
+      } else {
+        setSidebarShut(false);
+        setSidebarAnim('in');
+      }
+    },
+    [setSidebarShut]
+  );
+  const endSidebarAnim = useCallback(() => {
+    setSidebarAnim((anim) => {
+      if (anim === 'out') setSidebarShut(true);
+      return null;
+    });
+  }, [setSidebarShut]);
+  useEffect(() => {
+    if (!sidebarAnim) return;
+    // Longer than either animation: lets go of one whose end event never came.
+    const timer = window.setTimeout(endSidebarAnim, 500);
+    return () => window.clearTimeout(timer);
+  }, [sidebarAnim, endSidebarAnim]);
+  const historyPanelRef = useRef<HTMLDivElement>(null);
+  const historyBackdropRef = useRef<HTMLButtonElement>(null);
+  const historyDragging = useDrawerSwipe(rootRef, historyPanelRef, historyBackdropRef, {
+    open: historyOpen,
+    canOpen: () =>
+      !busyRef.current && (docked || window.matchMedia('(max-width: 47.99rem)').matches),
+    onOpenChange: (next) => {
+      setHistoryAnim(null);
+      setHistoryOpenState(next);
+    },
+  });
+  useEffect(() => {
+    if (!historyAnim) return;
+    // Longer than either animation: lets go of one whose end event never came.
+    const timer = window.setTimeout(() => setHistoryAnim(null), 500);
+    return () => window.clearTimeout(timer);
+  }, [historyAnim]);
   const [peekSlug, setPeekSlug] = useState<string | null>(null);
+  // Words the link pointed at in that document (its ?mark=), highlighted in the peek.
+  const [peekMarks, setPeekMarks] = useState<string[]>([]);
+  const openPeek = useCallback((slug: string, href = '') => {
+    setPeekMarks(marksOf(href.split('#')[0]?.split('?')[1] ?? ''));
+    setPeekSlug(slug);
+  }, []);
   const [actions, setActions] = useState<ActionView[]>([]);
   const [suggestions, setSuggestions] = useState<ConversationSuggestions>(NO_SUGGESTIONS);
   const [workingActionId, setWorkingActionId] = useState<string | null>(null);
   /** The routine that opened the conversation on screen, if one did. */
   const [routine, setRoutine] = useState<RoutineRunOrigin | null>(null);
+  /** The task the conversation on screen belongs to, if it is one's. */
+  const [task, setTask] = useState<TaskLink | null>(null);
   const [routineRequestOpen, setRoutineRequestOpen] = useState(false);
+  /** The suggestion the next message is about ("Chat about this" on its card). */
+  const [about, setAbout] = useState<ChatSeed | null>(null);
+  const aboutRef = useRef<ChatSeed | null>(null);
+  aboutRef.current = about;
+  /** This conversation was sent a suggestion, so a turn in it may have revised one. */
+  const mayRevise = useRef(false);
+  /**
+   * Suggestions from elsewhere in the queue that this conversation is about
+   * or revised; their cards are read along with the ones it filed.
+   */
+  const aboutIdsRef = useRef<string[]>([]);
   const session = useRef<AskSession | null>(null);
   /** The turn being streamed: its chat id, its session, and eve's turnId once known. */
   const running = useRef<{ localId: string; session: AskSession; turnId: string | null } | null>(
@@ -425,10 +871,16 @@ export function SopAsk({
   // The open conversation's proposals; a stale reply for a conversation the
   // person has since left is dropped.
   const actionsFor = useRef<string | null>(null);
-  const refreshActions = useCallback(async (sessionId: string) => {
+  const refreshActions = useCallback(async (sessionId: string | null, about?: string[]) => {
     actionsFor.current = sessionId;
+    if (about) aboutIdsRef.current = [...new Set([...aboutIdsRef.current, ...about])];
+    const params = new URLSearchParams();
+    if (sessionId) params.set('sessionId', sessionId);
+    if (aboutIdsRef.current.length > 0) params.set('about', aboutIdsRef.current.join(','));
+    // A chat with no conversation yet and nothing attached has nothing to read.
+    if (!sessionId && aboutIdsRef.current.length === 0) return;
     try {
-      const res = await fetch(`${ACTIONS_URL}?sessionId=${encodeURIComponent(sessionId)}`);
+      const res = await fetch(`${ACTIONS_URL}?${params}`);
       if (!res.ok) return;
       const body = (await res.json()) as {
         actions: ActionView[];
@@ -475,6 +927,8 @@ export function SopAsk({
 
   // A suggestion card saved, decided, or refreshed after a conflict.
   const updateSuggestion = useCallback((next: SuggestionView, result?: SuggestionResultLink) => {
+    // One brought in from the queue is also on the page under the chat.
+    if (aboutIdsRef.current.includes(next.id)) announceSuggestionsChanged();
     setSuggestions((prev) => ({
       ...prev,
       items: prev.items.map((s) => (s.id === next.id ? next : s)),
@@ -553,9 +1007,15 @@ export function SopAsk({
     async (
       turnId: string,
       current: AskSession,
-      options: { resume?: boolean } = {}
+      // openPages: the person sent this turn from here, so a page the agent
+      // opens for them (open_page) is opened in this window. Not on a turn
+      // being replayed or followed: that would take them somewhere twice, or
+      // take someone who only shares the conversation.
+      options: { resume?: boolean; openPages?: boolean } = {}
     ): Promise<TurnOutcome> => {
       running.current = { localId: turnId, session: current, turnId: null };
+      /** Which tool each call was, to know an open_page result when it lands. */
+      const callTools = new Map<string, string>();
       setStoppable(true);
       // The answer as written so far, for saving it if the turn is stopped.
       let answerText = '';
@@ -602,11 +1062,16 @@ export function SopAsk({
                   break;
                 case 'delta':
                   liveText = event.text;
+                  if (options.openPages) liveSpeech.current?.(turnId, event.text, 'writing');
                   patchTurn(turnId, { live: event.text, status: 'streaming' });
                   break;
                 case 'message':
                   liveText = '';
                   // Narration before a tool call joins the trail; the final block is the answer.
+                  if (options.openPages) {
+                    const final = event.finishReason === 'stop' || event.finishReason === 'length';
+                    liveSpeech.current?.(turnId, event.text, final ? 'final' : 'written');
+                  }
                   if (event.finishReason === 'stop' || event.finishReason === 'length') {
                     answerText = event.text;
                     patchTurn(turnId, { answer: event.text, live: '' });
@@ -622,6 +1087,7 @@ export function SopAsk({
                   break;
                 case 'activity':
                   liveText = '';
+                  for (const call of event.calls) callTools.set(call.callId, call.tool);
                   patchTurn(turnId, (t) => ({
                     live: '',
                     trail: trailWithCalls(t.trail, event.calls),
@@ -629,6 +1095,20 @@ export function SopAsk({
                   break;
                 case 'result':
                   patchTurn(turnId, (t) => ({ trail: trailWithResult(t.trail, event) }));
+                  // The agent is showing them a page: go there, the chat beside it.
+                  if (
+                    options.openPages &&
+                    event.status === 'completed' &&
+                    callTools.get(event.callId) === OPEN_PAGE_TOOL
+                  ) {
+                    const opened = openedPageOf(event.output);
+                    if (opened) {
+                      // The full page goes, and the dock takes over: voice chat goes along.
+                      const { on, muted } = voiceNow.current;
+                      if (!docked && on) carryVoice({ muted, answering: true });
+                      if (!requestPage(opened.url)) carryVoice(null);
+                    }
+                  }
                   // A proposal or suggestion just landed: draw its card now, not after the answer.
                   if (proposalIdOf(event.output) || suggestionIdOf(event.output)) {
                     void refreshActions(conversationRef.current ?? current.id);
@@ -696,7 +1176,7 @@ export function SopAsk({
         setStoppable(false);
       }
     },
-    [patchTurn, refreshActions, recordStopped]
+    [patchTurn, refreshActions, recordStopped, docked]
   );
 
   // -- The queue ------------------------------------------------------------
@@ -793,15 +1273,42 @@ export function SopAsk({
     [loadQueue]
   );
 
+  // Which model answers, as chosen when a question goes out: one that waited
+  // in the queue takes the choice at that moment.
+  const [intelligence, setIntelligence] = useIntelligence();
+  const intelligenceRef = useRef(intelligence);
+  intelligenceRef.current = intelligence;
+  // What this conversation may do (./ChatCapabilities): approvals and tools.
+  const {
+    caps: chatCaps,
+    setCaps: setChatCaps,
+    adopt: adoptChatCaps,
+  } = useChatCapabilities(activeSessionId);
+  const chatCapsRef = useRef(chatCaps);
+  chatCapsRef.current = chatCaps;
+
   const ask = useCallback(
-    async (raw: string): Promise<TurnOutcome | null> => {
+    async (raw: string, heard?: HeardAudio): Promise<TurnOutcome | null> => {
       const text = raw.trim();
       if (!text || busy || openingSessionId) return null;
       setBusy(true);
       setNotice(null);
       setQuestion('');
+      noteTyping('');
       requestAnimationFrame(resizeComposer);
       stickToBottom.current = true;
+
+      // The suggestion goes with this message only; the conversation keeps it from there.
+      const sentAbout = aboutRef.current;
+      if (sentAbout) {
+        setAbout(null);
+        mayRevise.current = true;
+      }
+      // So do the passages highlighted for it.
+      const sentQuotes = quotesRef.current;
+      if (sentQuotes.length > 0) setQuotes([]);
+      // And the files attached to it.
+      const sentFiles = takeFiles();
 
       const id = `local-${nextId.current++}`;
       setTurns((prev) => [
@@ -809,21 +1316,53 @@ export function SopAsk({
         {
           id,
           question: text,
+          ...(sentAbout ? { about: sentAbout.label, aboutIds: sentAbout.suggestionIds } : {}),
+          ...(sentQuotes.length > 0 ? { quotes: sentQuotes } : {}),
+          ...(sentFiles.length > 0
+            ? {
+                files: sentFiles.map((f) => ({
+                  name: f.name,
+                  ...('data' in f && f.mediaType.startsWith('image/') ? { preview: f.data } : {}),
+                })),
+              }
+            : {}),
+          ...(sharingRef.current?.role === 'collaborator' ? { sentBy: sharingRef.current.me } : {}),
+          ...(heard ? { heard } : {}),
           answer: '',
           live: '',
           trail: [],
-          trailOpen: true,
+          trailOpen: false,
           status: 'pending',
         },
       ]);
+      if (window.matchMedia('(prefers-reduced-motion: no-preference)').matches) setSentTurnId(id);
 
       try {
-        const prior = session.current;
+        // In a shared conversation somebody else may have written since this
+        // browser last read the stream, so its position is asked for again.
+        const prior =
+          session.current && sharingRef.current
+            ? { ...session.current, nextIndex: null }
+            : session.current;
         const res = await fetch('/api/admin/knowledge-ask', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             question: text,
+            ...(sentAbout
+              ? {
+                  about: {
+                    suggestionIds: sentAbout.suggestionIds,
+                    ...(sentAbout.artifactId ? { artifactId: sentAbout.artifactId } : {}),
+                  },
+                }
+              : {}),
+            ...(sentQuotes.length > 0 ? { quotes: sentQuotes } : {}),
+            ...(sentFiles.length > 0 ? { files: sentFiles } : {}),
+            // The answer will be said aloud: it is asked for short and spoken.
+            ...(speaksRepliesRef.current ? { voice: true } : {}),
+            intelligence: intelligenceRef.current,
+            capabilities: chatCapsRef.current,
             ...(prior
               ? {
                   session: {
@@ -855,13 +1394,20 @@ export function SopAsk({
         // conversation: same sidebar row, same proposals, same routine.
         const conversationId = body.conversationId ?? body.sessionId;
         const sameConversation = conversationRef.current === conversationId;
+        // A new chat's options go with the conversation its question made.
+        if (!sameConversation) adoptChatCaps(conversationId);
         conversationRef.current = conversationId;
         setActiveSessionId(conversationId);
         if (!sameConversation) {
           actionsFor.current = conversationId;
           setActions([]);
-          setSuggestions(NO_SUGGESTIONS);
+          // The cards brought into this chat stay up while its first answer is written.
+          setSuggestions((prev) => ({
+            ...prev,
+            items: prev.items.filter((s) => aboutIdsRef.current.includes(s.id)),
+          }));
           setRoutine(null);
+          setTask(null);
         }
         if (prior && body.fresh) {
           patchTurn(id, body.carried ? { continued: true } : { fresh: true });
@@ -873,9 +1419,11 @@ export function SopAsk({
         // Anything queued before the conversation existed is stored with it now.
         for (const message of queueRef.current) void storeQueued(message, conversationId);
 
-        const outcome = await streamAnswer(id, current);
+        const outcome = await streamAnswer(id, current, { openPages: true });
         writeStored({ sessionId: current.id, conversationId, token: current.token });
         void refreshActions(conversationId);
+        // The cards on the page under the chat read their suggestions again.
+        if (mayRevise.current) announceSuggestionsChanged();
         if (pausesQueue(outcome)) setQueuePaused(outcome === 'stopped' ? 'stopped' : 'failed');
         return outcome;
       } catch (error) {
@@ -902,6 +1450,9 @@ export function SopAsk({
       refreshActions,
       syncParam,
       storeQueued,
+      takeFiles,
+      noteTyping,
+      adoptChatCaps,
     ]
   );
 
@@ -914,10 +1465,11 @@ export function SopAsk({
       queueRef.current = [...queueRef.current, message];
       setQueue(queueRef.current);
       setQuestion('');
+      noteTyping('');
       requestAnimationFrame(resizeComposer);
       if (conversationRef.current) void storeQueued(message, conversationRef.current);
     },
-    [resizeComposer, storeQueued]
+    [resizeComposer, storeQueued, noteTyping]
   );
 
   const removeQueued = useCallback((message: QueuedMessage) => {
@@ -1012,6 +1564,7 @@ export function SopAsk({
             question: message.text,
             session: { id: turn.session.id, token: turn.session.token },
             turnPolicy: 'steer',
+            capabilities: chatCapsRef.current,
           }),
         });
         if (res.status === 409) {
@@ -1048,6 +1601,193 @@ export function SopAsk({
   }, [ask, busy, claimQueued, openingSessionId, queue, queuePaused]);
 
   /** Whether leaving this conversation would drop queued messages not stored yet. */
+  // -- Voice chat -------------------------------------------------------------
+  // The microphone beside Send (useVoiceChat). What it hears is asked as a
+  // typed question would be — queued when an answer is being written — and,
+  // unless the person chose text only, each answer asked for this visit is
+  // said aloud as it is written, a sentence at a time, so the voice starts
+  // on the first while the rest is on its way (a line written before some
+  // work is said too). A draft in the composer is left alone.
+  // A spoken question keeps its recording for the visit, playable under it.
+  // While the assistant works, the voice strip names what it is doing (the
+  // trail's own words) and, with spoken replies on, says each new step.
+  // Talking over the assistant interrupts it: the talking stops at once, and
+  // an answer still being written is stopped so that what was said is asked
+  // next. "Stop" or "never mind" said over it only stops it.
+  const [spokenReplies, setSpokenReplies] = useState(true);
+  useEffect(() => setSpokenReplies(readSpokenReplies()), []);
+  const [speechSpeed, setSpeechSpeedState] = useState(1);
+  useEffect(() => setSpeechSpeedState(readSpeechSpeed()), []);
+  const setSpeechSpeed = (speed: number) => {
+    setSpeechSpeedState(speed);
+    writeSpeechSpeed(speed);
+  };
+  const [speechVoice] = useSpeechVoice();
+  /** The assistant has begun its answer: the wait, and its cue, are over. */
+  const [answerBegun, setAnswerBegun] = useState(false);
+  /** The answer being said aloud, by its turn. */
+  const [readingTurnId, setReadingTurnId] = useState<string | null>(null);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+  const questionRef = useRef(question);
+  questionRef.current = question;
+  /** An answer was stopped by talking over it: the queue Stop paused carries straight on. */
+  const interrupted = useRef(false);
+  useEffect(() => {
+    if (busy || !interrupted.current) return;
+    interrupted.current = false;
+    if (queuePaused === 'stopped') setQueuePaused(null);
+  }, [busy, queuePaused]);
+  const clipUrls = useRef<string[]>([]);
+  useEffect(
+    () => () => {
+      for (const url of clipUrls.current) URL.revokeObjectURL(url);
+    },
+    []
+  );
+  const voice = useVoiceChat({
+    hold: busy || openingSessionId !== null,
+    cue: spokenReplies && !answerBegun,
+    speed: speechSpeed,
+    voice: speechVoice,
+    onError: setVoiceError,
+    onHeard: (heard, clip) => {
+      const text = heard.slice(0, MAX_QUESTION_LENGTH);
+      const draft = questionRef.current;
+      setVoiceError(null);
+      if (clip.interrupted && isStopPhrase(text)) {
+        if (busyRef.current) void stop();
+        return;
+      }
+      if (busyRef.current) {
+        // Said over an answer being written: it goes next, and that answer makes way.
+        enqueue(text);
+        if (clip.interrupted) {
+          interrupted.current = true;
+          void stop();
+        }
+      } else {
+        const url = URL.createObjectURL(clip.audio);
+        clipUrls.current.push(url);
+        void ask(text, { url, seconds: clip.seconds });
+      }
+      // Asking clears the composer, and the draft in it is not what was said.
+      if (draft) setQuestion(draft);
+    },
+  });
+  const voiceOn = voice.status !== 'off';
+  // Clipped only while it folds and unfolds: open, the /command menu rises out of it.
+  const composerFolding = useLinger(voiceOn);
+  const { stop: stopVoice, speak: speakAnswer, speakStream, stopSpeaking, say } = voice;
+  const toggleVoice = () => {
+    setVoiceError(null);
+    if (voiceOn) {
+      stopVoice();
+      // Back to typing: ready to type, except where that would bring up a keyboard.
+      if (window.matchMedia('(hover: hover)').matches) {
+        window.requestAnimationFrame(() => composerRef.current?.focus({ preventScroll: true }));
+      }
+    } else void voice.start();
+  };
+  const voiceMuted = voice.muted;
+  voiceNow.current = { on: voiceOn, muted: voiceMuted };
+  const onVoiceChangeRef = useRef(onVoiceChange);
+  onVoiceChangeRef.current = onVoiceChange;
+  useEffect(() => {
+    onVoiceChangeRef.current?.({ on: voiceOn, muted: voiceMuted });
+  }, [voiceOn, voiceMuted]);
+  /** Voice chat came here from another chat mid-answer: that answer is said here once it is done. */
+  const answerOwed = useRef(false);
+  const { start: startVoice, setMuted: muteVoice } = voice;
+  useEffect(() => {
+    if (!active) {
+      stopVoice();
+      return;
+    }
+    const carried = takeCarriedVoice();
+    if (!carried) return;
+    answerOwed.current = carried.answering;
+    void startVoice().then(() => {
+      if (carried.muted) muteVoice(true);
+    });
+  }, [active, startVoice, stopVoice, muteVoice]);
+  useEffect(() => {
+    if (!voiceControls) return;
+    voiceControls.current = { setMuted: muteVoice, stop: stopVoice };
+    return () => {
+      voiceControls.current = null;
+    };
+  }, [voiceControls, muteVoice, stopVoice]);
+  /** Say one answer, marking it as the one being said until it ends or is stopped. */
+  const readAloud = useCallback(
+    (turnId: string, answer: string) => {
+      setVoiceError(null);
+      setReadingTurnId(turnId);
+      void speakAnswer(answer).finally(() =>
+        setReadingTurnId((current) => (current === turnId ? null : current))
+      );
+    },
+    [speakAnswer]
+  );
+  const turnsRef = useRef(turns);
+  turnsRef.current = turns;
+  const speaksReplies = voiceOn && spokenReplies;
+  const speaksRepliesRef = useRef(speaksReplies);
+  speaksRepliesRef.current = speaksReplies;
+  /** The answer being said as it is written: whose it is, and what of it has gone to the voice. */
+  const saying = useRef<{ turnId: string; feed: SpeechFeed; stream: SpeechStream } | null>(null);
+  liveSpeech.current = (turnId, text, block) => {
+    if (!speaksRepliesRef.current) return;
+    if (saying.current?.turnId !== turnId) {
+      const stream = speakStream();
+      if (!stream) return;
+      saying.current = { turnId, feed: speechFeed(), stream };
+      setVoiceError(null);
+      setReadingTurnId(turnId);
+      void stream.finished.finally(() =>
+        setReadingTurnId((current) => (current === turnId ? null : current))
+      );
+    }
+    const { feed, stream } = saying.current;
+    stream.add(feed.take(text, block !== 'writing'));
+    if (block === 'final') stream.end();
+  };
+  const answering = useRef(false);
+  const lastStatus = turns[turns.length - 1]?.status;
+  useEffect(() => {
+    const finished = answering.current && !busy;
+    answering.current = busy;
+    // However the turn ended, nothing more of it is coming: what was held back of it goes now.
+    if (finished && saying.current) {
+      const { turnId, feed, stream } = saying.current;
+      const ended = turnsRef.current[turnsRef.current.length - 1];
+      if (ended?.id === turnId && ended.answer && !ended.stopped) {
+        stream.add(feed.take(ended.answer, true));
+      }
+      stream.end();
+    }
+    // One owed may have finished before this chat had even loaded it.
+    const owed = answerOwed.current && !busy && !openingSessionId && lastStatus === 'done';
+    if ((!finished && !owed) || !speaksReplies) return;
+    answerOwed.current = false;
+    const last = turnsRef.current[turnsRef.current.length - 1];
+    if (last?.status !== 'done' || last.stopped || !last.answer) return;
+    // Said already, while it was being written.
+    if (!owed && saying.current?.turnId === last.id) return;
+    if (owed || isLocalId(last.id)) readAloud(last.id, last.answer);
+  }, [busy, openingSessionId, lastStatus, speaksReplies, readAloud]);
+
+  // What the assistant is doing right now, in the trail's words, while it works.
+  const lastTurn = turns[turns.length - 1];
+  const working =
+    busy && lastTurn && (lastTurn.status === 'pending' || lastTurn.status === 'streaming');
+  const activity = working ? liveActivityLabel(lastTurn.trail) : null;
+  const begun = !!working && (lastTurn.live !== '' || lastTurn.answer !== '');
+  useEffect(() => setAnswerBegun(begun), [begun]);
+  // Each new step is said once ("Searching the web"); plain thinking has the cue.
+  useEffect(() => {
+    if (activity && activity !== 'Thinking' && speaksRepliesRef.current) say(activity);
+  }, [activity, say]);
+
   const confirmLeavingQueue = useCallback((): boolean => {
     if (!queueRef.current.some((m) => isLocalId(m.id))) return true;
     return window.confirm(
@@ -1078,8 +1818,13 @@ export function SopAsk({
     void ask(q);
   }, [ask, docked]);
 
-  const startNew = () => {
-    if (busy || !confirmLeavingQueue()) return;
+  const startNew = (): boolean => {
+    if (busy || !confirmLeavingQueue()) return false;
+    setAbout(null);
+    setQuotes([]);
+    clearFiles();
+    mayRevise.current = false;
+    aboutIdsRef.current = [];
     // The queue stays stored with the conversation it was typed in.
     setQueue([]);
     setQueuePaused(null);
@@ -1088,10 +1833,13 @@ export function SopAsk({
     conversationRef.current = null;
     setTurns([]);
     setActiveSessionId(null);
+    playSwap();
     actionsFor.current = null;
     setActions([]);
     setSuggestions(NO_SUGGESTIONS);
     setRoutine(null);
+    setTask(null);
+    setSharing(null);
     setNotice(null);
     setQuestion('');
     setHistoryOpen(false);
@@ -1101,7 +1849,57 @@ export function SopAsk({
       resizeComposer();
       composerRef.current?.focus();
     });
+    return true;
   };
+
+  // "Chat about this" on a suggestion card (lib/pyre-agent/open-chat). In the
+  // dock it is its own new conversation, so the feedback doesn't land in the
+  // middle of whatever was open; on the full page the card is one this very
+  // conversation filed, so it is attached where the person already is.
+  // Nothing is sent: the suggestion waits over the composer for their words.
+  const startNewRef = useRef(startNew);
+  startNewRef.current = startNew;
+  const acceptSeed = useCallback((): boolean => {
+    // On the full page the dock's chat (kept only while it finishes an
+    // answer) leaves the seed for the page's.
+    if (docked && window.location.pathname === PYRE_AGENT_HREF) return false;
+    const seed = takeSeed();
+    if (!seed) return false;
+    if (docked) {
+      if (busyRef.current) {
+        setNotice(
+          'Pyre Agent is still writing an answer. Press “Chat about this” again once it has finished.'
+        );
+        return true;
+      }
+      if (!startNewRef.current()) return true;
+    }
+    setAbout(seed);
+    // Its card is drawn in the chat straight away, before anything is sent.
+    void refreshActions(conversationRef.current, seed.suggestionIds);
+    requestAnimationFrame(() => composerRef.current?.focus());
+    return true;
+  }, [docked, refreshActions]);
+  // The launcher held down (PyreAgentDock): a new conversation, the one that
+  // was open left in the history. An answer still being written is not
+  // walked away from; the window opens on it and says so.
+  const acceptNewChat = useCallback((): boolean => {
+    if (docked && window.location.pathname === PYRE_AGENT_HREF) return false;
+    if (!takeNewChatRequest()) return false;
+    if (busyRef.current) {
+      setNotice('Pyre Agent is still writing an answer. Start a new chat once it has finished.');
+    } else {
+      startNewRef.current();
+    }
+    return true;
+  }, [docked]);
+  useEffect(
+    () =>
+      onChatOpen(() => {
+        if (!acceptNewChat()) void acceptSeed();
+      }),
+    [acceptNewChat, acceptSeed]
+  );
 
   /**
    * Show a conversation from the history and, when its last question is
@@ -1146,7 +1944,7 @@ export function SopAsk({
               answer: '',
               live: '',
               trail: [],
-              trailOpen: true,
+              trailOpen: false,
               status: 'pending',
             },
           ]);
@@ -1155,6 +1953,8 @@ export function SopAsk({
           conversationId = stored.conversationId ?? stored.sessionId;
           reattach = { turnId, current: { id: live, token, nextIndex: null } };
           setRoutine(null);
+          setTask(null);
+          setSharing(null);
         } else {
           if (!res.ok) throw new Error(await readError(res));
           const body = (await res.json()) as ConversationPayload;
@@ -1162,10 +1962,14 @@ export function SopAsk({
           conversationId = body.conversationId ?? body.sessionId;
           token = body.token ?? stored?.token ?? null;
           const loaded = body.turns.map(turnFromHistory);
+          // Suggestions from the queue the agent revised here are read back with it.
+          aboutIdsRef.current = loaded.flatMap((t) => suggestionIdsOf(t.trail));
           const last = body.turns[body.turns.length - 1];
           const lastTurn = loaded[loaded.length - 1];
           pause = lastTurn?.stopped ? 'stopped' : lastTurn?.status === 'error' ? 'failed' : null;
           setRoutine(body.routine ?? null);
+          setTask(body.task ?? null);
+          setSharing(body.sharing ?? null);
           setRoutineRequestOpen(false);
           const opening = stored?.pending ?? body.routine?.prompt ?? body.routine?.title;
           if (token && loaded.length === 0 && opening) {
@@ -1178,7 +1982,7 @@ export function SopAsk({
               answer: '',
               live: '',
               trail: [],
-              trailOpen: true,
+              trailOpen: false,
               status: 'pending',
             });
             reattach = { turnId, current: { id: body.sessionId, token, nextIndex: null } };
@@ -1188,7 +1992,7 @@ export function SopAsk({
             loaded[loaded.length - 1] = {
               ...loaded[loaded.length - 1],
               trail: [],
-              trailOpen: true,
+              trailOpen: false,
               status: 'pending',
             };
             reattach = {
@@ -1210,7 +2014,7 @@ export function SopAsk({
               answer: '',
               live: '',
               trail: [],
-              trailOpen: true,
+              trailOpen: false,
               status: 'pending',
             });
             reattach = { turnId, current: { id: body.sessionId, token, nextIndex: null } };
@@ -1221,6 +2025,9 @@ export function SopAsk({
         session.current = token ? { id: live, token, nextIndex: null } : null;
         conversationRef.current = conversationId;
         setActiveSessionId(conversationId);
+        setQuotes([]);
+        clearFiles();
+        playSwap();
         actionsFor.current = conversationId;
         setActions([]);
         setSuggestions(NO_SUGGESTIONS);
@@ -1250,6 +2057,7 @@ export function SopAsk({
         }
       } finally {
         setOpeningSessionId(null);
+        setSettling(false);
       }
 
       if (!reattach) return;
@@ -1275,8 +2083,130 @@ export function SopAsk({
         setTimeout(() => void history.reload(), 800);
       }
     },
-    [patchTurn, refreshActions, streamAnswer, history.reload, syncParam, loadQueue]
+    [
+      patchTurn,
+      refreshActions,
+      streamAnswer,
+      history.reload,
+      syncParam,
+      loadQueue,
+      playSwap,
+      clearFiles,
+    ]
   );
+
+  // -- A shared conversation, live ---------------------------------------------
+  //
+  // The log of a shared conversation broadcasts its changes (the migration's
+  // pyre-chat:<conversation> topic). On one, the conversation is read again;
+  // when its newest question is still being answered — somebody else's — the
+  // chat attaches to that answer and streams it like one of its own. While
+  // this browser is itself sending or streaming, changes are let pass: the
+  // read after the answer catches up.
+  const openingRef = useRef(false);
+  openingRef.current = openingSessionId !== null;
+  const syncSharedRef = useRef<(follow?: boolean) => Promise<void>>(async () => {});
+  const syncShared = useCallback(
+    async (follow = true) => {
+      const conversationId = conversationRef.current;
+      if (!conversationId || busyRef.current || openingRef.current) return;
+      let body: ConversationPayload;
+      try {
+        const res = await fetch(`${HISTORY_URL}?sessionId=${encodeURIComponent(conversationId)}`);
+        if (res.status === 404 && sharingRef.current?.role === 'collaborator') {
+          setSharing(null);
+          session.current = null;
+          setNotice('This conversation is no longer shared with you.');
+          return;
+        }
+        if (!res.ok) return;
+        body = (await res.json()) as ConversationPayload;
+      } catch {
+        return;
+      }
+      if (conversationRef.current !== conversationId || busyRef.current || openingRef.current) {
+        return;
+      }
+      setSharing(body.sharing ?? null);
+      const loaded = body.turns.map(turnFromHistory);
+      const last = body.turns[body.turns.length - 1];
+      const token = body.token ?? session.current?.token ?? null;
+      if (token) session.current = { id: body.sessionId, token, nextIndex: null };
+      if (!(follow && token && last?.status === 'pending' && !last.answer)) {
+        // Nothing new leaves what is on screen (open trails, scroll) alone.
+        setTurns((prev) => {
+          const was = prev[prev.length - 1];
+          const now = loaded[loaded.length - 1];
+          const same =
+            prev.length === loaded.length &&
+            was?.id === now?.id &&
+            was?.status === now?.status &&
+            was?.question === now?.question &&
+            was?.answer === now?.answer;
+          return same ? prev : loaded;
+        });
+        return;
+      }
+      const turnId = loaded[loaded.length - 1].id;
+      loaded[loaded.length - 1] = {
+        ...loaded[loaded.length - 1],
+        trail: [],
+        trailOpen: false,
+        status: 'pending',
+      };
+      setTurns(loaded);
+      stickToBottom.current = true;
+      busyRef.current = true;
+      setBusy(true);
+      try {
+        await streamAnswer(
+          turnId,
+          { id: body.sessionId, token, nextIndex: null },
+          { resume: true }
+        );
+        void refreshActions(conversationId);
+      } catch (error) {
+        patchTurn(turnId, {
+          status: 'error',
+          error: error instanceof Error ? error.message : 'Could not follow the answer',
+        });
+      } finally {
+        busyRef.current = false;
+        setBusy(false);
+        // Once more, without following: the question as it was logged, and
+        // anything that changed while the answer was streaming.
+        setTimeout(() => {
+          void history.reload();
+          void syncSharedRef.current(false);
+        }, 800);
+      }
+    },
+    [streamAnswer, refreshActions, patchTurn, history.reload]
+  );
+  syncSharedRef.current = syncShared;
+  // The same channel carries Presence: each person in the conversation
+  // announces whether they are typing, and the chat says who is. Typing is a
+  // draft that changed in the last few seconds; sending or clearing ends it.
+  const me = sharing?.me ?? '';
+  const announce = useMemo<TypingPresence | null>(
+    () => (isShared && me ? { email: me, typing: typing.on, at: typing.at } : null),
+    [isShared, me, typing]
+  );
+  const realtime = useRealtimeSession();
+  const sharedChannel = useChannel<TypingPresence>(
+    realtime,
+    isShared && activeSessionId ? chatTopic(activeSessionId) : null,
+    { onChange: () => void syncShared(), announce }
+  );
+  const sharedLive = sharedChannel.live;
+  const othersTyping = useOthersTyping(sharedChannel.presence, me);
+  // Until the channel is up (or where Realtime is not configured), look every
+  // few seconds instead.
+  useEffect(() => {
+    if (!isShared || !activeSessionId || sharedLive) return;
+    const timer = window.setInterval(() => void syncSharedRef.current(), 6000);
+    return () => window.clearInterval(timer);
+  }, [isShared, activeSessionId, sharedLive]);
 
   const openConversation = useCallback(
     async (sessionId: string) => {
@@ -1286,7 +2216,7 @@ export function SopAsk({
       if (!confirmLeavingQueue()) return;
       await loadConversation(sessionId);
     },
-    [activeSessionId, busy, openingSessionId, loadConversation, confirmLeavingQueue]
+    [activeSessionId, busy, openingSessionId, loadConversation, confirmLeavingQueue, setHistoryOpen]
   );
 
   // Coming back: reopen the conversation in the URL, else the one this
@@ -1295,15 +2225,157 @@ export function SopAsk({
   useEffect(() => {
     if (restored.current) return;
     restored.current = true;
+    // Opened about a suggestion: that is the conversation, not the last one.
+    if (peekSeed() && acceptSeed()) return setSettling(false);
+    // Opened for a new conversation (the launcher held down): nothing is
+    // restored, and the one that was open is no longer the open one.
+    if (!(docked && window.location.pathname === PYRE_AGENT_HREF) && takeNewChatRequest()) {
+      writeStored(null);
+      return setSettling(false);
+    }
     const params = new URLSearchParams(docked ? '' : initialSearch.current);
-    if (params.get('q')?.trim()) return;
+    if (params.get('q')?.trim()) return setSettling(false);
     const stored = readStored();
     const sessionId =
       params.get(CONVERSATION_PARAM)?.trim() || stored?.conversationId || stored?.sessionId;
-    if (sessionId) void loadConversation(sessionId, { stored, quiet: true });
-  }, [loadConversation, docked]);
+    if (!sessionId) return setSettling(false);
+    // loadConversation settles it once the turns are on screen.
+    void loadConversation(sessionId, { stored, quiet: true });
+  }, [loadConversation, docked, acceptSeed]);
 
-  const historyPanel = (
+  /**
+   * Archive, unarchive or delete a conversation from the history. The list
+   * changes at once and is read again afterwards either way; deleting the
+   * conversation on screen starts a new one.
+   */
+  const changeConversation = async (sessionId: string, action: ConversationAction) => {
+    const onScreen = sessionId === activeSessionId;
+    if (onScreen && busy) return;
+    // One somebody shared with them is not theirs to archive or delete:
+    // deleting it leaves it.
+    if (conversations.find((c) => c.sessionId === sessionId)?.sharedBy) {
+      if (action !== 'delete') {
+        setNotice('Only its owner can archive a shared conversation. Delete it to leave it.');
+        return;
+      }
+      if (!window.confirm('Leave this shared conversation? It goes from your history.')) return;
+      try {
+        await sendJson(HISTORY_URL, 'POST', { sessionId, action: 'leave' });
+        if (onScreen) startNew();
+      } catch (error) {
+        setNotice(
+          `Could not leave the conversation: ${error instanceof Error ? error.message : 'unknown error'}`
+        );
+      } finally {
+        void history.reload();
+      }
+      return;
+    }
+    if (
+      action === 'delete' &&
+      !window.confirm('Delete this conversation? It will be gone from your history for good.')
+    ) {
+      return;
+    }
+    history.setData((prev) =>
+      prev
+        ? {
+            conversations:
+              action === 'delete'
+                ? prev.conversations.filter((c) => c.sessionId !== sessionId)
+                : prev.conversations.map((c) =>
+                    c.sessionId === sessionId ? { ...c, archived: action === 'archive' } : c
+                  ),
+          }
+        : prev
+    );
+    try {
+      await sendJson(HISTORY_URL, 'POST', { sessionId, action });
+      if (action === 'delete' && onScreen) startNew();
+    } catch (error) {
+      setNotice(
+        `Could not ${action} the conversation: ${error instanceof Error ? error.message : 'unknown error'}`
+      );
+    } finally {
+      void history.reload();
+    }
+  };
+
+  // The open conversation's name, for the top bar: the routine's for a
+  // routine, otherwise its title in the history — the written one once it
+  // exists, the first question until then.
+  const activeConversation = activeSessionId
+    ? conversations.find((c) => c.sessionId === activeSessionId)
+    : undefined;
+  const activeTitle = activeConversation
+    ? (activeConversation.routine?.title ?? activeConversation.title)
+    : (routine?.title ?? null);
+  // No title to show yet: the chat has not settled, or the open conversation
+  // is waiting on the history list that names it.
+  const titlePending =
+    settling || (activeSessionId !== null && !activeTitle && history.loading && !history.data);
+
+  // A conversation gets its written title the first time it is open, idle
+  // and listed without one: just after its first answer, or when an older
+  // one is reopened. Asked once per conversation per visit; a failure (no
+  // model reachable) just leaves the first question standing.
+  const titleAsked = useRef(new Set<string>());
+  /** The ones the person named themselves this visit. */
+  const titleTyped = useRef(new Set<string>());
+  const untitled =
+    !busy &&
+    activeConversation &&
+    !activeConversation.titled &&
+    !activeConversation.routine &&
+    !activeConversation.sharedBy
+      ? activeConversation.sessionId
+      : null;
+  const setHistoryData = history.setData;
+  useEffect(() => {
+    if (!untitled || titleAsked.current.has(untitled)) return;
+    titleAsked.current.add(untitled);
+    sendJson<{ title: string }>(HISTORY_URL, 'POST', { sessionId: untitled, action: 'title' })
+      .then(({ title }) => {
+        // Renamed while it was being written: the person's name stands.
+        if (titleTyped.current.has(untitled)) return;
+        setHistoryData((prev) =>
+          prev
+            ? {
+                conversations: prev.conversations.map((c) =>
+                  c.sessionId === untitled ? { ...c, title, titled: true } : c
+                ),
+              }
+            : prev
+        );
+      })
+      .catch(() => undefined);
+  }, [untitled, setHistoryData]);
+
+  /** The person's own name for the open conversation, from the top bar. */
+  const renameConversation = (typed: string) => {
+    const id = activeConversation?.sessionId;
+    const title = cleanTypedTitle(typed);
+    if (!id || !title || title === activeConversation?.title) return;
+    titleAsked.current.add(id);
+    titleTyped.current.add(id);
+    history.setData((prev) =>
+      prev
+        ? {
+            conversations: prev.conversations.map((c) =>
+              c.sessionId === id ? { ...c, title, titled: true } : c
+            ),
+          }
+        : prev
+    );
+    sendJson(HISTORY_URL, 'POST', { sessionId: id, action: 'rename', title }).catch((error) => {
+      setNotice(
+        `Could not rename the conversation: ${error instanceof Error ? error.message : 'unknown error'}`
+      );
+      void history.reload();
+    });
+  };
+
+  const historyPanel = (onClose?: () => void) => (
     <AskHistory
       conversations={conversations}
       activeSessionId={activeSessionId}
@@ -1314,57 +2386,140 @@ export function SopAsk({
       onSelect={(id) => void openConversation(id)}
       onNew={startNew}
       isAdmin={isAdmin}
+      onClose={onClose}
+      onArchive={(id, archived) => void changeConversation(id, archived ? 'archive' : 'unarchive')}
+      onDelete={(id) => void changeConversation(id, 'delete')}
     />
   );
 
-  const canSend = !busy && !openingSessionId && question.trim().length > 0;
+  const canSend = !busy && !openingSessionId && !readingFiles && question.trim().length > 0;
+  /** Whose question it is, when it is somebody else's in a shared conversation. */
+  const senderOf = (turn: Turn): string | null => {
+    const sender = turn.sentBy ?? sharing?.owner;
+    return sharing && sender && sender !== sharing.me ? personLabel(sender, people) : null;
+  };
   const canQueue = busy && question.trim().length > 0;
+  // Saved prompts: typing /name in the composer lists them, and picking one
+  // (or sending its exact name) asks its request, queued like any other
+  // message when an answer is still being written.
+  const slash = slashQuery(question);
+  const slashMatches = slash !== null ? matchPrompts(saved.prompts, slash) : [];
+  const runSaved = (prompt: SavedPrompt) => {
+    if (openingSessionId) return;
+    saved.markUsed(prompt.id);
+    setSlashIndex(0);
+    if (busy) enqueue(prompt.prompt);
+    else void ask(prompt.prompt);
+  };
   const submit = () => {
-    if (busy) enqueue(question);
+    const named = slash ? saved.prompts.find((p) => p.command === slash) : undefined;
+    if (named) runSaved(named);
+    else if (busy) enqueue(question);
     else void ask(question);
   };
 
   // Each proposal and suggestion sits under the answer whose trail made it.
   const actionsByTurn = placeByTurn(turns, actions, proposalIdsOf);
-  const suggestionsByTurn = placeByTurn(turns, suggestions.items, suggestionIdsOf);
+  const artifactIdsByTurn = artifactsByTurn(turns);
+  // On the full page an opened artifact sits beside the chat (from lg up).
+  const [besideId, setBesideId] = useState<string | null>(null);
+  useEffect(() => (docked ? undefined : claimArtifactSplit(setBesideId)), [docked]);
+  // A change the agent just made reaches the artifact wherever it is open.
+  useArtifactChanges(turns);
+  const waitingAbout = about?.suggestionIds ?? [];
+  const suggestionsByTurn = suggestionsByTurnOf(turns, suggestions.items, waitingAbout);
+  const waitingSuggestions = suggestions.items.filter((s) => waitingAbout.includes(s.id));
   const draftsByTurn = draftWeeksByTurn(turns);
   const appliedCount = actions.filter((a) => a.status === 'applied').length;
   const examples = hasBoards ? [...BOARD_EXAMPLES, ...EXAMPLES.slice(0, 2)] : EXAMPLES;
 
   return (
-    <div className={`flex min-h-0 flex-1 ${docked ? 'relative' : 'gap-4'}`}>
+    <div ref={rootRef} className={`flex min-h-0 flex-1 ${docked ? 'relative' : 'gap-4'}`}>
       {!docked && (
-        <aside className="hidden w-64 shrink-0 flex-col rounded border border-white/10 bg-white/[0.03] md:flex">
-          {historyPanel}
+        <aside
+          ref={sidebarRef}
+          data-anim={sidebarAnim ?? undefined}
+          onAnimationEnd={(event) => {
+            if (event.target === event.currentTarget) endSidebarAnim();
+          }}
+          className={`ask-sidebar hidden shrink-0 overflow-hidden rounded border border-white/10 bg-white/[0.03] md:flex ${
+            sidebarShut ? 'w-12' : 'w-64'
+          }`}
+        >
+          {sidebarShut ? (
+            // Shut: a bar of icons, each a way back into what the sidebar holds.
+            <div className="flex w-full flex-col items-center gap-2 py-3">
+              <button
+                type="button"
+                aria-label="Open history"
+                title="Open history"
+                className={railButtonClass}
+                onClick={() => toggleSidebar(false)}
+              >
+                <SidebarIcon />
+              </button>
+              <button
+                type="button"
+                aria-label="New chat"
+                title="New chat"
+                className={railButtonClass}
+                onClick={startNew}
+                disabled={busy}
+              >
+                <PlusIcon />
+              </button>
+              <button
+                type="button"
+                aria-label="Search conversations"
+                title="Search conversations"
+                className={railButtonClass}
+                onClick={() => {
+                  toggleSidebar(false);
+                  // The field exists once the open sidebar has rendered.
+                  window.setTimeout(
+                    () =>
+                      sidebarRef.current
+                        ?.querySelector<HTMLInputElement>('input[type="search"]')
+                        ?.focus(),
+                    0
+                  );
+                }}
+              >
+                <SearchIcon />
+              </button>
+            </div>
+          ) : (
+            // Its own fixed width, so the list does not reflow as the sidebar narrows.
+            <div inert={sidebarAnim === 'out'} className="flex w-64 shrink-0 flex-col">
+              {historyPanel(() => toggleSidebar(true))}
+            </div>
+          )}
         </aside>
       )}
 
-      {historyOpen && (
+      {(historyOpen || historyAnim === 'out' || historyDragging) && (
         <div
-          className={docked ? 'absolute inset-0 z-10' : 'fixed inset-0 z-50 md:hidden'}
+          className={`ask-history ${docked ? 'absolute inset-0 z-10 overflow-hidden' : 'fixed inset-0 z-50 md:hidden'}`}
           role="dialog"
           aria-label="Previous conversations"
+          data-anim={historyAnim ?? undefined}
+          inert={!historyOpen && !historyDragging}
         >
           <button
             type="button"
-            className="absolute inset-0 bg-black/60"
+            ref={historyBackdropRef}
+            className="ask-history-backdrop absolute inset-0 bg-black/60"
             aria-label="Close history"
             onClick={() => setHistoryOpen(false)}
           />
-          <div className="absolute inset-y-0 left-0 flex w-80 max-w-[85%] flex-col border-r border-white/10 bg-[var(--pyre-black)] shadow-lg">
-            <div className="flex shrink-0 items-center justify-between border-b border-white/10 px-3 py-2">
-              <span className="font-mono text-xs uppercase tracking-wide text-white/60">
-                Conversations
-              </span>
-              <button
-                type="button"
-                className={smallButtonClass}
-                onClick={() => setHistoryOpen(false)}
-              >
-                Close
-              </button>
-            </div>
-            <div className="min-h-0 flex-1">{historyPanel}</div>
+          <div
+            ref={historyPanelRef}
+            className="ask-history-panel absolute inset-y-0 left-0 flex w-80 max-w-[85%] flex-col border-r border-white/10 bg-[var(--pyre-black)] shadow-lg"
+            onAnimationEnd={(event) => {
+              if (event.target === event.currentTarget) setHistoryAnim(null);
+            }}
+          >
+            <div className="min-h-0 flex-1">{historyPanel(() => setHistoryOpen(false))}</div>
           </div>
         </div>
       )}
@@ -1375,47 +2530,115 @@ export function SopAsk({
         }`}
       >
         <div
+          data-chat-toolbar
           className={`flex shrink-0 items-center justify-between gap-2 border-b border-white/10 px-3 py-2 ${
-            docked ? '' : 'md:hidden'
+            // On the wide full page the bar is only the conversation's title:
+            // the history is beside the chat, so a new chat has no bar at all.
+            docked
+              ? 'pt-[max(0.5rem,env(safe-area-inset-top))] md:pt-2'
+              : activeTitle || titlePending
+                ? ''
+                : 'md:hidden'
           }`}
         >
           <button
             type="button"
-            className={smallButtonClass}
+            aria-label="History"
+            title="History"
+            className={`rounded border border-white/10 bg-white/5 p-1.5 text-white/70 transition-colors hover:border-white/30 hover:text-white disabled:opacity-40 ${
+              docked ? '' : 'md:hidden'
+            }`}
             onClick={() => setHistoryOpen(true)}
             disabled={busy}
           >
-            History{conversations.length > 0 ? ` (${conversations.length})` : ''}
+            <SidebarIcon />
           </button>
-          <button
-            type="button"
-            className={smallButtonClass}
-            onClick={startNew}
-            disabled={busy || (turns.length === 0 && activeSessionId === null)}
-          >
-            New chat
-          </button>
+          {titlePending ? (
+            <span
+              aria-hidden="true"
+              data-testid="title-skeleton"
+              className="h-4 min-w-0 max-w-56 flex-1 rounded bg-white/10 motion-safe:animate-pulse"
+            />
+          ) : (
+            <>
+              <ConversationMarks
+                routine={!!(activeConversation?.routine ?? routine)}
+                task={activeConversation?.task ?? task}
+                sharedBy={activeConversation?.sharedBy}
+                sharedWith={activeConversation?.sharedWith}
+              />
+              <ConversationTitle
+                key={activeSessionId ?? 'new'}
+                title={activeTitle}
+                editable={
+                  !!activeConversation &&
+                  !activeConversation.routine &&
+                  !activeConversation.sharedBy
+                }
+                onRename={renameConversation}
+              />
+            </>
+          )}
+          {activeSessionId && activeConversation && !settling && (
+            <ShareConversation
+              sessionId={activeSessionId}
+              sharing={sharing ?? { role: 'owner', owner: '', with: [], me: '' }}
+              people={people}
+              onChange={(sharedWith) => {
+                setSharing((prev) => ({
+                  ...(prev ?? { role: 'owner', owner: '', me: '' }),
+                  with: sharedWith,
+                }));
+                void history.reload();
+                // Who is in it, as the route has it (the caller's own email too).
+                void syncSharedRef.current(false);
+              }}
+              onLeft={() => {
+                startNew();
+                void history.reload();
+              }}
+            />
+          )}
+          {toolbarEnd && <div className="flex shrink-0 items-center gap-2">{toolbarEnd}</div>}
         </div>
 
         <div
           ref={scrollRef}
           onScroll={onScroll}
-          className={`min-h-0 flex-1 overflow-y-auto px-3 py-4 ${docked ? '' : 'sm:px-5'}`}
+          data-anim={swapping ? 'in' : undefined}
+          onAnimationEnd={(event) => {
+            if (event.target === event.currentTarget) setSwapping(false);
+          }}
+          className={`ask-conversation min-h-0 flex-1 overflow-y-auto px-3 py-4 motion-safe:transition-opacity motion-safe:duration-150 ${
+            openingSessionId !== null && !settling ? 'motion-safe:opacity-0' : ''
+          } ${docked ? '' : 'sm:px-5'}`}
         >
           {notice && <ErrorBanner className="mb-4">{notice}</ErrorBanner>}
 
-          {turns.length === 0 ? (
+          {settling && turns.length === 0 ? (
+            <ConversationSkeleton />
+          ) : turns.length === 0 && waitingSuggestions.length === 0 ? (
             <div className="flex h-full flex-col justify-center">
               <div className="mx-auto w-full max-w-2xl">
-                <p className="mb-4 text-center text-sm text-white/60">
-                  {hasBoards
-                    ? 'Ask about how we run the sauna, your shifts, or where our goals stand. Pyre Agent answers from what you can see, with links to where it comes from, and proposes board changes for you to apply.'
-                    : 'Ask anything about how we run the sauna, or about your shifts. Answers come only from the SOPs, shift notes, water log, incident reports, and schedule you can see, with links to where they come from.'}
-                </p>
                 <h2 className="mb-2 text-center font-mono text-xs uppercase tracking-wide text-[var(--pyre-gold)]">
                   Try asking
                 </h2>
                 <ul className={`grid gap-2 ${docked ? '' : 'sm:grid-cols-2'}`}>
+                  {saved.prompts.slice(0, MAX_OFFERED_PROMPTS).map((prompt) => (
+                    <li key={prompt.id}>
+                      <button
+                        type="button"
+                        className="w-full rounded border border-[var(--pyre-gold)]/30 bg-white/5 px-4 py-3 text-left text-sm text-[var(--pyre-creme)] transition-colors hover:border-[var(--pyre-gold)]/60 disabled:opacity-40"
+                        disabled={busy || openingSessionId !== null}
+                        onClick={() => runSaved(prompt)}
+                      >
+                        <span className="block font-mono text-xs text-[var(--pyre-gold)]">
+                          /{prompt.command}
+                        </span>
+                        <span className="line-clamp-2">{prompt.prompt}</span>
+                      </button>
+                    </li>
+                  ))}
                   {examples.map((example) => (
                     <li key={example}>
                       <button
@@ -1434,6 +2657,9 @@ export function SopAsk({
           ) : (
             <>
               {routine && <RoutineBanner routine={routine} />}
+              {(task ?? activeConversation?.task) && (
+                <TaskBanner task={(task ?? activeConversation?.task) as TaskLink} />
+              )}
               <ol className="mx-auto max-w-3xl space-y-5">
                 {turns.map((turn, index) => (
                   <li key={turn.id} className="space-y-3">
@@ -1444,7 +2670,17 @@ export function SopAsk({
                         <span className="h-px flex-1 bg-white/10" />
                       </p>
                     )}
-                    <div className="flex flex-col items-end">
+                    {/* biome-ignore lint/a11y/noStaticElementInteractions: a right click only reveals the icons hover already shows */}
+                    <div
+                      className="group/prompt flex flex-col items-end"
+                      onContextMenu={(e) => {
+                        // A right click on the question holds its icons open. With
+                        // text selected the browser's own menu (Copy) is left alone.
+                        if (window.getSelection()?.toString()) return;
+                        e.preventDefault();
+                        setPromptMenuFor((id) => (id === turn.id ? null : turn.id));
+                      }}
+                    >
                       {routine && index === 0 ? (
                         // The routine's saved request, not something the person
                         // typed: drawn apart from their own messages, and folded
@@ -1467,9 +2703,39 @@ export function SopAsk({
                           </button>
                         </div>
                       ) : (
-                        <p className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-sm border border-[var(--pyre-gold)]/40 bg-[var(--pyre-gold)]/10 px-4 py-2 text-sm text-[var(--pyre-creme)]">
-                          {turn.question}
-                        </p>
+                        <>
+                          {(turn.quotes ?? []).map((quote, i) => (
+                            <p
+                              // biome-ignore lint/suspicious/noArrayIndexKey: quotes are positional
+                              key={i}
+                              className="mb-1 line-clamp-3 max-w-[85%] border-l-2 border-[var(--pyre-gold)]/40 pl-2 text-xs italic text-white/50"
+                            >
+                              {quote}
+                            </p>
+                          ))}
+                          {isShared && senderOf(turn) && (
+                            <p className="mb-1 max-w-[85%] truncate font-mono text-[10px] text-sky-300/80">
+                              {senderOf(turn)}
+                            </p>
+                          )}
+                          <SentFiles files={turn.files ?? []} sessionId={activeSessionId} />
+                          {turn.about && (
+                            <p className="mb-1 max-w-[85%] truncate font-mono text-[10px] text-white/50">
+                              <span className="uppercase tracking-wide text-[var(--pyre-gold)]/80">
+                                About
+                              </span>{' '}
+                              {turn.about}
+                            </p>
+                          )}
+                          <p
+                            data-anim={turn.id === sentTurnId ? 'sent' : undefined}
+                            onAnimationEnd={() => setSentTurnId(null)}
+                            className="ask-bubble max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-sm border border-[var(--pyre-gold)]/40 bg-[var(--pyre-gold)]/10 px-4 py-2 text-sm text-[var(--pyre-creme)]"
+                          >
+                            {turn.question}
+                          </p>
+                          {turn.heard && <HeardClipPlayer clip={turn.heard} />}
+                        </>
                       )}
                       {(turn.steers ?? []).map((steer, i) => (
                         <div
@@ -1485,17 +2751,20 @@ export function SopAsk({
                           </span>
                         </div>
                       ))}
-                      {turn.status === 'done' && !turn.stopped && !(routine && index === 0) && (
-                        <a
-                          href={`/admin/ask/routines?prompt=${encodeURIComponent(turn.question)}`}
-                          className="mt-1 font-mono text-[10px] uppercase tracking-wide text-white/30 hover:text-[var(--pyre-gold)]"
-                        >
-                          Save as routine
-                        </a>
+                      {!(routine && index === 0) && (
+                        <PromptActions
+                          question={turn.question}
+                          canSave={turn.status === 'done' && !turn.stopped}
+                          savedCommand={
+                            saved.prompts.find((p) => p.prompt === turn.question)?.command ?? null
+                          }
+                          onSave={saved.save}
+                          revealed={promptMenuFor === turn.id}
+                        />
                       )}
                     </div>
                     <div className="flex justify-start">
-                      <div className="max-w-[95%] rounded-2xl rounded-bl-sm border border-white/10 bg-white/5 px-4 py-3">
+                      <div className="w-full min-w-0">
                         {turn.fresh && (
                           <p className="mb-2 text-xs text-white/40">
                             The earlier session had ended and the conversation could not be carried
@@ -1505,6 +2774,7 @@ export function SopAsk({
                         <AskTrail
                           steps={turn.trail}
                           live={turn.status === 'pending' || turn.status === 'streaming'}
+                          writing={turn.live !== '' || turn.answer !== ''}
                           open={turn.trailOpen}
                           onToggle={() => patchTurn(turn.id, (t) => ({ trailOpen: !t.trailOpen }))}
                         />
@@ -1518,34 +2788,61 @@ export function SopAsk({
                           </p>
                         ) : turn.answer ? (
                           <div className="text-sm">
-                            <SopMarkdown
-                              content={relativizeDashboardLinks(turn.answer)}
-                              onSopLink={setPeekSlug}
-                              remoteImages={false}
-                            />
+                            {(() => {
+                              const split = splitSources(relativizeDashboardLinks(turn.answer));
+                              return (
+                                <>
+                                  <SopMarkdown
+                                    content={split.body}
+                                    onSopLink={openPeek}
+                                    remoteImages={false}
+                                  />
+                                  <AnswerSources
+                                    sources={split.sources}
+                                    links={split.links}
+                                    onSopLink={openPeek}
+                                  />
+                                </>
+                              );
+                            })()}
                           </div>
                         ) : turn.live ? (
                           <div className="text-sm">
-                            <SopMarkdown
-                              content={relativizeDashboardLinks(turn.live)}
-                              onSopLink={setPeekSlug}
-                              remoteImages={false}
-                            />
+                            {(() => {
+                              const split = splitSources(relativizeDashboardLinks(turn.live));
+                              return (
+                                <>
+                                  <SopMarkdown
+                                    content={split.body}
+                                    onSopLink={openPeek}
+                                    remoteImages={false}
+                                    streaming
+                                  />
+                                  <AnswerSources
+                                    sources={split.sources}
+                                    links={split.links}
+                                    onSopLink={openPeek}
+                                  />
+                                </>
+                              );
+                            })()}
                           </div>
-                        ) : (
-                          <p className="font-mono text-xs uppercase tracking-wide text-white/50">
-                            {liveActivityLabel(turn.trail)}…
-                          </p>
-                        )}
-                        {turn.status === 'streaming' && turn.answer === '' && turn.live !== '' && (
-                          <p className="mt-2 font-mono text-[10px] uppercase tracking-wide text-white/40">
-                            Writing…
-                          </p>
-                        )}
+                        ) : // Still working: the trail line above says what it is doing.
+                        null}
                         {turn.stopped && turn.status === 'done' && (
                           <p className="mt-2 font-mono text-[10px] uppercase tracking-wide text-white/45">
                             Stopped
                           </p>
+                        )}
+                        {turn.status === 'done' && turn.answer && (
+                          <ReplyActions
+                            markdown={turn.answer}
+                            reading={voice.speaking && readingTurnId === turn.id}
+                            speed={speechSpeed}
+                            onRead={() => readAloud(turn.id, turn.answer)}
+                            onStop={stopSpeaking}
+                            onSpeedChange={setSpeechSpeed}
+                          />
                         )}
                         {(draftsByTurn.get(turn.id) ?? []).map((week) => (
                           <ScheduleDraftWatch
@@ -1554,6 +2851,7 @@ export function SopAsk({
                             refreshKey={appliedCount}
                           />
                         ))}
+                        <AgentArtifacts ids={artifactIdsByTurn.get(turn.id) ?? []} />
                         <AgentActions
                           actions={actionsByTurn.get(turn.id) ?? []}
                           workingId={workingActionId}
@@ -1570,6 +2868,17 @@ export function SopAsk({
                   </li>
                 ))}
               </ol>
+              {/* Brought in with "Chat about this" and not sent yet: the card
+                  itself, so it can be read, edited or decided right here. */}
+              {waitingSuggestions.length > 0 && (
+                <div className="mx-auto mt-5 max-w-3xl">
+                  <AgentSuggestions
+                    suggestions={waitingSuggestions}
+                    context={suggestions}
+                    onChange={updateSuggestion}
+                  />
+                </div>
+              )}
             </>
           )}
         </div>
@@ -1639,39 +2948,46 @@ export function SopAsk({
                         {editing?.id === message.id ? (
                           <button
                             type="button"
+                            aria-label="Save"
+                            title="Save the edit"
                             className={queueButtonClass}
                             onClick={() => void saveQueuedEdit()}
                           >
-                            Save
+                            <CheckIcon className="h-3.5 w-3.5" />
                           </button>
                         ) : (
                           <button
                             type="button"
+                            aria-label="Edit"
+                            title="Edit this message"
                             className={queueButtonClass}
                             onClick={() => setEditing({ id: message.id, text: message.text })}
                           >
-                            Edit
+                            <EditIcon className="h-3.5 w-3.5" />
                           </button>
                         )}
                         <button
                           type="button"
+                          aria-label="Remove"
+                          title="Remove from the queue"
                           className={queueButtonClass}
                           onClick={() => removeQueued(message)}
                         >
-                          Remove
+                          <TrashIcon className="h-3.5 w-3.5" />
                         </button>
                         <button
                           type="button"
+                          aria-label="Send now"
                           className={queueButtonClass}
                           title={
                             busy
-                              ? 'Sends this into the answer being written, so it is taken into account now'
-                              : 'Sends this now'
+                              ? 'Send now: goes into the answer being written, so it is taken into account'
+                              : 'Send now'
                           }
                           disabled={busy ? !stoppable : openingSessionId !== null}
                           onClick={() => void sendNow(message)}
                         >
-                          Send now
+                          <SendIcon className="h-3.5 w-3.5" />
                         </button>
                       </div>
                     </li>
@@ -1679,92 +2995,259 @@ export function SopAsk({
                 </ol>
               </section>
             )}
-            <label htmlFor={docked ? 'ask-question-dock' : 'ask-question'} className="sr-only">
-              Your question
-            </label>
-            <div className="flex items-end gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2 transition-colors focus-within:border-white/30">
-              <textarea
-                id={docked ? 'ask-question-dock' : 'ask-question'}
-                ref={composerRef}
-                className="max-h-40 min-h-[1.5rem] flex-1 resize-none bg-transparent text-sm leading-6 text-[var(--pyre-creme)] placeholder-white/30 focus:outline-none"
-                rows={1}
-                placeholder={
-                  busy
-                    ? 'Queue a follow-up…'
-                    : turns.length > 0
-                      ? 'Ask a follow-up…'
-                      : hasBoards
-                        ? 'Ask about the sauna, your shifts, or our goals…'
-                        : 'Ask anything about how we run the sauna…'
-                }
-                value={question}
-                maxLength={MAX_QUESTION_LENGTH}
-                disabled={openingSessionId !== null}
-                onChange={(e) => {
-                  setQuestion(e.target.value);
-                  resizeComposer();
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
-                    e.preventDefault();
-                    submit();
-                  }
-                }}
-              />
-              {busy ? (
-                <>
-                  {canQueue && (
-                    <button
-                      type="submit"
-                      className="shrink-0 rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-mono uppercase tracking-wide text-white/75 transition-colors hover:border-white/40 hover:text-white"
-                    >
-                      Queue
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="shrink-0 rounded-lg border border-[var(--pyre-red)]/50 bg-[var(--pyre-red)]/10 px-3 py-1.5 text-xs font-mono uppercase tracking-wide text-[var(--pyre-red)] transition-colors hover:border-[var(--pyre-red)] disabled:opacity-40"
-                    title={STOP_TOOLTIP}
-                    disabled={!stoppable || stopping}
-                    onClick={() => void stop()}
-                  >
-                    {stopping ? 'Stopping…' : 'Stop'}
-                  </button>
-                </>
-              ) : (
+            {quotes.map((quote, i) => (
+              <div
+                // biome-ignore lint/suspicious/noArrayIndexKey: quotes are positional
+                key={i}
+                className="mb-2 flex items-center gap-2 rounded border border-white/15 bg-white/5 px-2.5 py-1.5"
+              >
+                <span className="shrink-0 text-[var(--pyre-gold)]">
+                  <QuoteIcon className="h-3.5 w-3.5" />
+                  <span className="sr-only">Quote</span>
+                </span>
+                <span className="min-w-0 flex-1 truncate text-xs italic text-white/80">
+                  {quote}
+                </span>
                 <button
-                  type="submit"
-                  className="shrink-0 rounded-lg border border-[var(--pyre-gold)]/50 bg-[var(--pyre-gold)]/10 px-3 py-1.5 text-xs font-mono uppercase tracking-wide text-[var(--pyre-gold)] transition-colors hover:border-[var(--pyre-gold)] disabled:opacity-40"
-                  disabled={!canSend}
+                  type="button"
+                  className="shrink-0 text-white/40 hover:text-white"
+                  aria-label="Remove this quote from the message"
+                  title="Remove this quote"
+                  onClick={() => setQuotes((prev) => prev.filter((_, j) => j !== i))}
                 >
-                  Send
+                  <CloseIcon className="h-3.5 w-3.5" />
                 </button>
-              )}
-            </div>
-            {docked ? (
-              <p className="mt-1.5 text-[11px] text-white/35">
-                {busy
-                  ? 'Enter queues it for when this answer finishes. Stop ends the answer.'
-                  : 'Enter sends. Close this or change pages — the answer keeps coming.'}
-              </p>
-            ) : (
-              <p className="mt-1.5 text-[11px] text-white/35">
-                {busy ? (
-                  'Enter queues your message; each queued message sends as its own question when the answer before it finishes. Stop ends this answer. You can leave and come back — the queue is kept.'
-                ) : (
-                  <>
-                    Enter sends, Shift+Enter for a new line. Answers link to their sources
-                    {hasBoards ? ', and board changes wait for you to apply them' : ''}. You can
-                    leave and come back — the conversation stays open.
-                  </>
-                )}
+              </div>
+            ))}
+            {othersTyping.length > 0 && (
+              <p
+                role="status"
+                className="mb-2 flex items-center gap-2 text-xs text-sky-300/80"
+                data-testid="typing-indicator"
+              >
+                <span aria-hidden="true" className="flex gap-0.5">
+                  {[0, 1, 2].map((n) => (
+                    <span
+                      key={n}
+                      className="h-1 w-1 rounded-full bg-current motion-safe:animate-pulse"
+                      style={{ animationDelay: `${n * 200}ms` }}
+                    />
+                  ))}
+                </span>
+                {typingLabel(othersTyping.map((email) => personLabel(email, people)))}
               </p>
             )}
+            <PendingFiles files={pendingFiles} onRemove={removeFile} />
+            {filesError && (
+              <p role="alert" className="mb-2 text-xs text-[var(--pyre-red)]">
+                {filesError}
+              </p>
+            )}
+            {about && (
+              <div className="mb-2 flex items-center gap-2 rounded border border-[var(--pyre-gold)]/30 bg-[var(--pyre-gold)]/10 px-2.5 py-1.5">
+                <span className="shrink-0 font-mono text-[10px] uppercase tracking-wide text-[var(--pyre-gold)]">
+                  About
+                </span>
+                <span className="min-w-0 flex-1 truncate text-xs text-white/80">{about.label}</span>
+                <button
+                  type="button"
+                  className="shrink-0 text-white/40 hover:text-white"
+                  aria-label={
+                    about.artifactId
+                      ? 'Remove the artifact from this message'
+                      : 'Remove the suggestion from this message'
+                  }
+                  title={about.artifactId ? 'Remove the artifact' : 'Remove the suggestion'}
+                  onClick={() => setAbout(null)}
+                >
+                  <CloseIcon className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
+            <VoicePanel
+              status={voice.status}
+              activity={activity}
+              heard={voice.heard}
+              spoken={spokenReplies}
+              muted={voice.muted}
+              onMutedChange={voice.setMuted}
+              pushing={voice.pushing}
+              onPushToTalk={voice.pushToTalk}
+              notice={voice.notice}
+              attach={
+                <>
+                  <ChatOptionsMenu
+                    caps={chatCaps}
+                    onChange={setChatCaps}
+                    filesDisabled={openingSessionId !== null || readingFiles}
+                    onPickFiles={(picked) => void addFiles(picked)}
+                  />
+                  <IntelligencePicker intelligence={intelligence} onChange={setIntelligence} />
+                </>
+              }
+              onSpokenChange={(spoken) => {
+                setSpokenReplies(spoken);
+                writeSpokenReplies(spoken);
+                if (!spoken) stopSpeaking();
+              }}
+              onStopSpeaking={stopSpeaking}
+              onStopAnswer={busy && stoppable && !stopping ? () => void stop() : null}
+              onExit={toggleVoice}
+            />
+            {voiceError && (
+              <p role="alert" className="mb-2 text-xs text-[var(--pyre-red)]">
+                {voiceError}
+              </p>
+            )}
+            {/* The text box folds away while voice chat is on; VoicePanel opens in its place. */}
+            <div
+              inert={voiceOn}
+              data-testid="text-composer"
+              className={`grid transition-[grid-template-rows,opacity,visibility] duration-300 ease-out motion-reduce:transition-none ${
+                voiceOn ? 'invisible grid-rows-[0fr] opacity-0' : 'grid-rows-[1fr] opacity-100'
+              }`}
+            >
+              <div className={composerFolding ? 'min-h-0 overflow-hidden' : 'min-h-0'}>
+                <label htmlFor={docked ? 'ask-question-dock' : 'ask-question'} className="sr-only">
+                  Your question
+                </label>
+                <div className="relative flex items-end gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2 transition-colors focus-within:border-white/30">
+                  {slash !== null && (
+                    <SlashMenu
+                      matches={slashMatches}
+                      hasAny={saved.prompts.length > 0}
+                      activeIndex={Math.min(slashIndex, Math.max(0, slashMatches.length - 1))}
+                      onHover={setSlashIndex}
+                      onRun={runSaved}
+                      onDelete={(prompt) => {
+                        if (window.confirm(`Delete /${prompt.command}?`))
+                          void saved.remove(prompt.id);
+                      }}
+                    />
+                  )}
+                  <ChatOptionsMenu
+                    caps={chatCaps}
+                    onChange={setChatCaps}
+                    disabled={openingSessionId !== null}
+                    filesDisabled={readingFiles}
+                    onPickFiles={(picked) => void addFiles(picked)}
+                  />
+                  <textarea
+                    id={docked ? 'ask-question-dock' : 'ask-question'}
+                    ref={composerRef}
+                    className="max-h-40 min-h-[1.5rem] flex-1 resize-none bg-transparent text-sm leading-6 text-[var(--pyre-creme)] placeholder-white/30 focus:outline-none"
+                    rows={1}
+                    placeholder={
+                      about
+                        ? 'What should change, or what do you want to know?'
+                        : busy
+                          ? 'Queue a follow-up…'
+                          : turns.length > 0
+                            ? 'Ask a follow-up…'
+                            : 'What can I help you with?'
+                    }
+                    value={question}
+                    maxLength={MAX_QUESTION_LENGTH}
+                    disabled={openingSessionId !== null}
+                    onChange={(e) => {
+                      setQuestion(e.target.value);
+                      noteTyping(e.target.value);
+                      resizeComposer();
+                    }}
+                    onPaste={(e) => {
+                      // A pasted screenshot or file is attached; pasted text is typed.
+                      const pasted = Array.from(e.clipboardData.files);
+                      if (pasted.length === 0) return;
+                      e.preventDefault();
+                      void addFiles(pasted);
+                    }}
+                    onKeyDown={(e) => {
+                      if (slash !== null && slashMatches.length > 0) {
+                        const picked = Math.min(slashIndex, slashMatches.length - 1);
+                        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                          e.preventDefault();
+                          const step = e.key === 'ArrowDown' ? 1 : slashMatches.length - 1;
+                          setSlashIndex((picked + step) % slashMatches.length);
+                          return;
+                        }
+                        if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') {
+                          e.preventDefault();
+                          runSaved(slashMatches[picked]);
+                          return;
+                        }
+                      }
+                      if (slash !== null && e.key === 'Escape') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setQuestion('');
+                        return;
+                      }
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault();
+                        submit();
+                      }
+                    }}
+                  />
+                  <IntelligencePicker
+                    intelligence={intelligence}
+                    disabled={openingSessionId !== null}
+                    onChange={setIntelligence}
+                  />
+                  <VoiceButton
+                    status={voice.status}
+                    disabled={openingSessionId !== null}
+                    onToggle={toggleVoice}
+                  />
+                  {busy ? (
+                    <>
+                      {canQueue && (
+                        <button
+                          type="submit"
+                          aria-label="Queue"
+                          title="Queue: sends when this answer finishes"
+                          className="shrink-0 rounded-lg border border-white/15 bg-white/5 p-1.5 text-white/75 transition-colors hover:border-white/40 hover:text-white"
+                        >
+                          <QueueIcon />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        aria-label={stopping ? 'Stopping…' : 'Stop'}
+                        className="shrink-0 rounded-lg border border-[var(--pyre-red)]/50 bg-[var(--pyre-red)]/10 p-1.5 text-[var(--pyre-red)] transition-colors hover:border-[var(--pyre-red)] disabled:opacity-40"
+                        title={stopping ? 'Stopping…' : `Stop: ${STOP_TOOLTIP}`}
+                        disabled={!stoppable || stopping}
+                        onClick={() => void stop()}
+                      >
+                        <StopIcon
+                          className={stopping ? 'h-4 w-4 motion-safe:animate-pulse' : 'h-4 w-4'}
+                        />
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="submit"
+                      aria-label="Send"
+                      title="Send"
+                      className="shrink-0 rounded-lg border border-[var(--pyre-gold)]/50 bg-[var(--pyre-gold)]/10 p-1.5 text-[var(--pyre-gold)] transition-colors hover:border-[var(--pyre-gold)] disabled:opacity-40"
+                      disabled={!canSend}
+                    >
+                      <SendIcon />
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
           </div>
         </form>
       </section>
 
-      {peekSlug && <SopPeekModal slug={peekSlug} onClose={() => setPeekSlug(null)} />}
+      {!docked && besideId && (
+        <ArtifactBeside key={besideId} id={besideId} onClose={() => setBesideId(null)} />
+      )}
+      <QuoteButton containerRef={scrollRef} onQuote={addQuote} />
+      {peekSlug && (
+        <SopPeekModal slug={peekSlug} marks={peekMarks} onClose={() => setPeekSlug(null)} />
+      )}
     </div>
   );
 }

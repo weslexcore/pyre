@@ -41,20 +41,33 @@ export function useRowSwipe<A extends string>({
   enabled,
   actionAt,
   onAction,
+  ignore,
+  mouse = false,
 }: {
   /** False where the row takes no input at all (a finished run). */
   enabled: boolean;
+  /**
+   * Let a mouse drag the row too (left button). Off unless the row holds
+   * nothing a mouse drag already means, such as text to select.
+   */
+  mouse?: boolean;
   /** The action a release at this delta would commit; null in a dead direction. */
   actionAt: (dx: number) => A | null;
   onAction: (action: A) => void;
+  /**
+   * True for a touch the row should leave alone, by where it landed (the text
+   * field being typed in, where a drag belongs to the text) and what touched
+   * it ('touch', 'pen' or 'mouse').
+   */
+  ignore?: (target: EventTarget | null, pointerType: string) => boolean;
 }): RowSwipe<A> {
   const [dx, setDx] = useState(0);
   const [dragging, setDragging] = useState(false);
 
   // The gesture reads the latest row state and callback at pointer time, not
   // the render the handler was created in.
-  const latest = useRef({ enabled, actionAt, onAction });
-  latest.current = { enabled, actionAt, onAction };
+  const latest = useRef({ enabled, actionAt, onAction, ignore, mouse });
+  latest.current = { enabled, actionAt, onAction, ignore, mouse };
 
   // Live gesture bookkeeping: nothing here should re-render on its own.
   const gesture = useRef({
@@ -81,9 +94,12 @@ export function useRowSwipe<A extends string>({
     // never come — otherwise it would swallow the next real tap. Any click
     // owed to the previous gesture has already fired by now.
     suppressClick.current = false;
-    // Mouse stays out of it: selecting text and the drag-to-reorder lists
-    // elsewhere in admin should behave exactly as they always have.
-    if (!latest.current.enabled || e.pointerType === 'mouse' || !e.isPrimary) return;
+    // Mouse stays out of it unless the row asks for it: selecting text and
+    // the drag-to-reorder lists elsewhere in admin should behave exactly as
+    // they always have.
+    if (!latest.current.enabled || !e.isPrimary) return;
+    if (e.pointerType === 'mouse' && (!latest.current.mouse || e.button !== 0)) return;
+    if (latest.current.ignore?.(e.target, e.pointerType)) return;
     gesture.current = {
       pointerId: e.pointerId,
       startX: e.clientX,
@@ -96,6 +112,16 @@ export function useRowSwipe<A extends string>({
   const onPointerMove = useCallback((e: PointerEvent) => {
     const g = gesture.current;
     if (g.pointerId !== e.pointerId) return;
+    // Switched off mid-gesture (a board row picked up to be dragged to
+    // another column): the row goes home and the gesture is the drag's.
+    if (!latest.current.enabled) {
+      g.pointerId = null;
+      g.claimed = false;
+      g.raw = 0;
+      setDragging(false);
+      setDx(0);
+      return;
+    }
     const acrossRaw = e.clientX - g.startX;
     const downRaw = e.clientY - g.startY;
     if (!g.claimed) {
@@ -108,6 +134,8 @@ export function useRowSwipe<A extends string>({
       if (Math.abs(acrossRaw) <= SWIPE_SLOP) return;
       g.claimed = true;
       e.currentTarget.setPointerCapture(e.pointerId);
+      // A mouse drag has begun selecting the text under it by now.
+      if (e.pointerType === 'mouse') window.getSelection()?.removeAllRanges();
       setDragging(true);
     }
     // Claiming the gesture consumes the slop, so the row starts moving from

@@ -9,6 +9,7 @@ import {
   parsePayload,
   sourceHref,
   stockAfterChange,
+  suggestionTitle,
 } from './types';
 
 const UUID = '0b6c1f8e-2f9a-4c1e-9a55-6a1d2b3c4d5e';
@@ -141,6 +142,14 @@ describe('helpers', () => {
   it('prefers the admin edit over the original', () => {
     expect(currentPayload({ payload: { a: 1 }, edited_payload: null })).toEqual({ a: 1 });
     expect(currentPayload({ payload: { a: 1 }, edited_payload: { a: 2 } })).toEqual({ a: 2 });
+  });
+
+  it('drops the kind from the line where a chip already says it', () => {
+    expect(suggestionTitle('board_card.create', { title: 'Fix heater' })).toBe('Fix heater');
+    expect(suggestionTitle('board_card.create', { title: 'Order: towels' })).toBe('Order: towels');
+    expect(suggestionTitle('sop.create', { title: 'Late arrivals', category: 'Guests' })).toBe(
+      'Late arrivals (Guests)'
+    );
   });
 
   it('describes each kind in a line', () => {

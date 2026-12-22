@@ -25,6 +25,15 @@ would file — no more — and make each proposal easy to approve as written.
    columns and fields), the inventory: every active item with its
    \`itemId\`, category, location and stock on record, and \`openOrders\`:
    every line still to come on an order placed with a vendor.
+   When the note has \`attachments\` (photos, video, documents), open each
+   with \`look_at_attachment\` before deciding anything: staff often put the
+   detail in the picture rather than the words — the error code on the
+   heater display, where the leak is, how many boxes came in, the receipt.
+   Use what you see as you would the note's text, and say in a rationale
+   when a suggestion rests on a photo or video ("the photo shows the left
+   tub's filter housing cracked"). A video or a phone photo comes to you as
+   a description another model wrote while watching it: rely on it, but do
+   not invent detail it does not give.
 2. For each distinct piece of outstanding work in the note, look for an open
    card that already covers it with \`search_open_cards\` (try the key nouns:
    "heater", "towels", "left tub filter"). Search before every new card.

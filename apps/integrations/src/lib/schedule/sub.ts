@@ -7,11 +7,16 @@
 import { formatCompactTime, formatDutyList, isTrainedFor, todayEastern } from '@pyre/schedule-core';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { listStaff } from '@/lib/auth/access';
-import type { ShiftAssignmentRow, ShiftRow, SubRequestRow } from '@/lib/db';
+import type { ShiftAssignmentRow, ShiftRow, StaffRow, SubRequestRow } from '@/lib/db';
 import { sendToEach } from '@/lib/email/send-each';
 import { adminEmails } from '@/lib/notifications/recipients';
 import { notifySubEvent } from '@/lib/notifications/schedule';
-import { type ChangeActor, describeShift, logScheduleChange } from '@/lib/schedule/change-log';
+import {
+  type ChangeActor,
+  describeShift,
+  logScheduleChange,
+  staffNameOf,
+} from '@/lib/schedule/change-log';
 import { loadDutyCatalog, loadDutyTraining } from '@/lib/schedule/duties';
 
 /** "Thursday, August 14" from YYYY-MM-DD (dates are already ET wall-clock). */
@@ -82,7 +87,10 @@ export async function claimSubRequest(
 
   if (sub.status === 'cancelled') return { outcome: 'cancelled' };
   if (sub.status === 'claimed') {
-    return { outcome: 'already-claimed', byName: await nameOf(db, sub.claimed_by_staff_id) };
+    return {
+      outcome: 'already-claimed',
+      byName: sub.claimed_by_staff_id ? await staffNameOf(db, sub.claimed_by_staff_id) : null,
+    };
   }
   if (sub.requester_staff_id === claimerId) return { outcome: 'own-request' };
 
@@ -140,9 +148,10 @@ export async function claimSubRequest(
       .select('claimed_by_staff_id')
       .eq('id', subRequestId)
       .maybeSingle();
+    const winnerId = (lost?.claimed_by_staff_id as string | null) ?? null;
     return {
       outcome: 'already-claimed',
-      byName: await nameOf(db, (lost?.claimed_by_staff_id as string | null) ?? null),
+      byName: winnerId ? await staffNameOf(db, winnerId) : null,
     };
   }
   const claimed = claimedRow as SubRequestRow;
@@ -187,8 +196,11 @@ export async function claimSubRequest(
   // Anyone who offered a swap instead lost the race to a plain take.
   await declinePendingOffersForSub(db, sub.id);
 
-  const requesterName = (await nameOf(db, sub.requester_staff_id)) ?? 'Unknown staff';
-  const claimerName = (await nameOf(db, claimerId)) ?? 'Unknown staff';
+  // Short names in the schedule's history, full names in the admins' email.
+  const requester = await staffRow(db, sub.requester_staff_id);
+  const claimer = await staffRow(db, claimerId);
+  const requesterName = await staffNameOf(db, sub.requester_staff_id);
+  const claimerName = await staffNameOf(db, claimerId);
   const shiftDesc = describeShift(shift);
 
   await logScheduleChange(db, {
@@ -223,8 +235,8 @@ export async function claimSubRequest(
 
   // Close the loop for the admins — best-effort per recipient.
   const props = {
-    takerName: claimerName,
-    requesterName,
+    takerName: claimer?.display_name ?? 'Unknown staff',
+    requesterName: requester?.display_name ?? 'Unknown staff',
     shiftLabel: shift.label,
     dateLabel: formatDateLabel(shift.shift_date),
     timeLabel: formatWindowLabel(sub),
@@ -240,8 +252,8 @@ export async function claimSubRequest(
   return { outcome: 'claimed', sub: claimed, shift };
 }
 
-async function nameOf(db: SupabaseClient, staffId: string | null): Promise<string | null> {
+async function staffRow(db: SupabaseClient, staffId: string | null): Promise<StaffRow | null> {
   if (!staffId) return null;
-  const { data } = await db.from('staff').select('display_name').eq('id', staffId).maybeSingle();
-  return (data?.display_name as string | undefined) ?? null;
+  const { data } = await db.from('staff').select('*').eq('id', staffId).maybeSingle();
+  return data as StaffRow | null;
 }

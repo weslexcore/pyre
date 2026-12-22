@@ -15,6 +15,7 @@ import { canViewBoard } from '@/lib/boards/access';
 import { BOARDS_HREF } from '@/lib/boards/types';
 import type { StaffRow } from '@/lib/db';
 import { normalizeEmail } from '@/lib/email/address';
+import { isAgentActor, PYRE_AGENT_NAME } from '@/lib/pyre-agent/mention';
 import {
   canUseDashboard,
   canViewSop,
@@ -95,6 +96,7 @@ export function rosterByEmail(rows: RosterRow[]): Map<string, RosterRow> {
 export function nameFor(rows: RosterRow[], email: string | null | undefined): string {
   const normalized = (email ?? '').trim().toLowerCase();
   if (!normalized) return 'Someone';
+  if (isAgentActor(normalized)) return PYRE_AGENT_NAME;
   const row = rosterByEmail(rows).get(normalized);
   const name = (row?.display_name ?? '').trim();
   if (name) return name;

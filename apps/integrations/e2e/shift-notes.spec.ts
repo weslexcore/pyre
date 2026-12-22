@@ -157,3 +157,45 @@ test.describe('the rules', { tag: DESKTOP_ONLY_TAG }, () => {
     expect(await bodies(ADMIN)).toContain('Owner called, picking up Friday');
   });
 });
+
+test.describe('reading a thread', () => {
+  test.use({ storageState: ADMIN.storageState as string });
+
+  test('earlier replies and the history load when asked for', async ({ page, as, tag }) => {
+    const admin = await as(ADMIN);
+    const created = await admin.post('/api/admin/shift-notes', {
+      data: { noteDate: todayEastern(), body: `Front door sticks ${tag}` },
+    });
+    expect(created.status(), await created.text()).toBeLessThan(300);
+    const id = ((await created.json()).note as { id: string }).id;
+    for (let n = 1; n <= 11; n++) {
+      const reply = await admin.post('/api/admin/shift-note-replies', {
+        data: { noteId: id, body: `door update ${n} ${tag}` },
+      });
+      expect(reply.status(), await reply.text()).toBe(201);
+    }
+    const status = await admin.patch('/api/admin/shift-notes', {
+      data: { id, status: 'resolved' },
+    });
+    expect(status.status(), await status.text()).toBe(200);
+
+    await open(page, `/admin/shift-notes#note-${id}`);
+    const note = page.locator(`#note-${id}`);
+    await expect(note.getByText(`door update 11 ${tag}`)).toBeVisible();
+    await expect(note.getByText(`door update 1 ${tag}`, { exact: true })).toHaveCount(0);
+
+    await note.getByRole('button', { name: 'Show 1 earlier reply' }).click();
+    await expect(note.getByText(`door update 1 ${tag}`, { exact: true })).toBeVisible();
+
+    // A new reply stays on screen once the live re-read of the log has come back.
+    await note.getByRole('textbox', { name: /^Reply to/ }).fill(`fixed it ${tag}`);
+    await note.getByRole('button', { name: 'Reply', exact: true }).click();
+    await expect(note.getByText(`fixed it ${tag}`)).toBeVisible();
+    await page.waitForTimeout(2_000);
+    await expect(note.getByText(`fixed it ${tag}`)).toBeVisible();
+
+    await note.getByRole('button', { name: /^History \(\d+\)$/ }).click();
+    await expect(note.getByRole('button', { name: 'Hide history' })).toBeVisible();
+    await expect(note.getByText(/moved this from|marked this/).first()).toBeVisible();
+  });
+});

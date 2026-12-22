@@ -33,7 +33,7 @@ export function StaffAvatar({
   email: string | null | undefined;
   /** The person's staff row, for a badge without an email to look up. */
   staff?: { id: string; avatar_path: string | null; avatar_color: string | null } | null;
-  /** Shown when the directory has no name for them (or no email is known). */
+  /** How this page names them. Without it, the directory's full name. */
   name?: string | null;
   size?: AvatarSize;
   /** A dark ring, for badges that overlap (AvatarStack). */
@@ -41,7 +41,7 @@ export function StaffAvatar({
   className?: string;
 }) {
   const entry = useStaffEntry(email);
-  const label = entry?.name || name?.trim() || email?.split('@')[0] || '';
+  const label = name?.trim() || entry?.name || email?.split('@')[0] || '';
   const src = entry ? entry.src : staff ? avatarSrc(staff) : null;
   const color = entry?.color ?? avatarColorFor(staff?.avatar_color, email ?? staff?.id ?? label);
   // A photo that fails to load (deleted, signed out) falls back to the initial.

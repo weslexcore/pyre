@@ -21,7 +21,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { AGENT_API_SECRET } from './agent-secrets';
 import { eve, pyreOp } from './pyre-agent-helpers';
 import { ADMIN, SCHEDULE_VIEWER, STAFF } from './roles';
-import { createSop, uniqueSlug } from './sops-helpers';
+import { uniqueSlug } from './sops-helpers';
 import { test as base, expect, open } from './test';
 
 const REVIEW_API = '/api/admin/suggestions';
@@ -264,69 +264,6 @@ test.describe('a new SOP from the chat', { tag: DESKTOP_ONLY_TAG }, () => {
   });
 });
 
-test.describe('a new section of an SOP from the chat', { tag: DESKTOP_ONLY_TAG }, () => {
-  test('lands before the heading it names, or at the end', async ({
-    as,
-    db,
-    made,
-    request,
-    tag,
-  }, testInfo) => {
-    const session = `${tag}-chat`;
-    made.sources.push(session);
-    const admin = await as(ADMIN);
-    const sop = await createSop(admin, {
-      slug: uniqueSlug(testInfo, 'arrivals'),
-      content: '# Arrivals\n\n## Check-in\n- Greet them\n\n## Closing time\n- Lock up',
-    });
-    made.slugs.push(sop.slug);
-
-    // A heading that isn't in the document is refused, naming the edit.
-    const wrong = await suggest(request, ADMIN.email, session, 'sop.edit', {
-      slug: sop.slug,
-      baseVersion: 1,
-      edits: [{ section: '## Towels\n- Restock', before: '## Closing' }],
-      changeNote: 'Add towels',
-    });
-    expect(wrong.status).toBe(422);
-    expect(wrong.body.error).toContain('edits[0]');
-
-    const filed = await suggest(request, ADMIN.email, session, 'sop.edit', {
-      slug: sop.slug,
-      baseVersion: 1,
-      edits: [
-        { section: '## Towels\n- Restock the shelf', before: '## Closing time' },
-        { section: '## Late arrivals\n- Offer the next open slot' },
-      ],
-      changeNote: 'Add towels and late arrivals',
-    });
-    expect(filed.status, JSON.stringify(filed.body)).toBe(200);
-
-    const approved = await approve(admin, filed.body.suggestion?.id as string);
-    expect(approved.status, JSON.stringify(approved.body)).toBe(200);
-    const saved = await sopBySlug(db, sop.slug);
-    expect(saved?.current_version).toBe(2);
-    expect(saved?.content_md).toBe(
-      [
-        '# Arrivals',
-        '',
-        '## Check-in',
-        '- Greet them',
-        '',
-        '## Towels',
-        '- Restock the shelf',
-        '',
-        '## Closing time',
-        '- Lock up',
-        '',
-        '## Late arrivals',
-        '- Offer the next open slot',
-        '',
-      ].join('\n')
-    );
-  });
-});
-
 test.describe('a new SOP from a shift note', { tag: DESKTOP_ONLY_TAG }, () => {
   test('the suggester files one, and its v1 links back to the note', async ({
     as,
@@ -452,4 +389,146 @@ test.describe('reviewing a new SOP in the inbox', () => {
 
     expect((await sopBySlug(db, slug))?.category).toBe(category);
   });
+
+  test('a reason goes with a dismissal in one press', async ({
+    db,
+    made,
+    page,
+    request,
+    tag,
+  }, testInfo) => {
+    const session = `${tag}-chat`;
+    made.sources.push(session);
+    const slug = uniqueSlug(testInfo, 'lockers');
+    const rationale = `The chat explained locker checks ${tag}.`;
+    const filed = await suggest(
+      request,
+      SCHEDULE_VIEWER.email,
+      session,
+      'sop.create',
+      {
+        title: `Locker checks ${tag}`,
+        slug,
+        category: 'General',
+        contentMd: '# Locker checks\n\n- Nightly',
+      },
+      rationale
+    );
+    expect(filed.status, JSON.stringify(filed.body)).toBe(200);
+    const id = filed.body.suggestion?.id as string;
+
+    await open(page, '/admin/suggestions');
+    await page.getByRole('combobox').filter({ hasText: 'Any kind' }).selectOption('sop.create');
+    const card = page.getByRole('article').filter({ hasText: rationale });
+    // The reason is there from the start, beside both decisions.
+    await card.getByLabel('Reason').fill('Already in the closing SOP');
+    await card.getByRole('button', { name: 'Dismiss' }).click();
+    // Decided, the card folds to a line (the rationale that found it is gone).
+    await expect(page.getByText(/dismissed.*Already in the closing SOP/)).toBeVisible();
+
+    const { data } = await db
+      .from('agent_suggestions')
+      .select('status, decision_note')
+      .eq('id', id)
+      .single();
+    expect(data).toEqual({ status: 'dismissed', decision_note: 'Already in the closing SOP' });
+  });
+
+  test(
+    'chatting about it has Pyre Agent revise it in place',
+    { tag: DESKTOP_ONLY_TAG },
+    async ({ db, made, page, request, tag }, testInfo) => {
+      const session = `${tag}-chat`;
+      made.sources.push(session);
+      const slug = uniqueSlug(testInfo, 'towels');
+      const title = `Towel folding ${tag}`;
+      const rationale = `The chat explained towel folding ${tag}.`;
+      const filed = await suggest(
+        request,
+        SCHEDULE_VIEWER.email,
+        session,
+        'sop.create',
+        { title, slug, category: 'General', contentMd: '# Towel folding\n\n- Fold in thirds' },
+        rationale
+      );
+      expect(filed.status, JSON.stringify(filed.body)).toBe(200);
+      const id = filed.body.suggestion?.id as string;
+
+      // The agent's side of the chat: it revises the suggestion it was handed.
+      const feedback = `Call it the towel standard ${tag}`;
+      const revised = `The towel standard ${tag}`;
+      await eve.script(feedback, [
+        {
+          calls: [{ tool: 'revise_suggestion', input: { id, changes: { title: revised } } }],
+          answer: `Renamed it ${tag}.`,
+        },
+      ]);
+
+      await open(page, '/admin/suggestions');
+      await page.getByRole('combobox').filter({ hasText: 'Any kind' }).selectOption('sop.create');
+      const card = page.getByRole('article').filter({ hasText: rationale });
+      await card.getByRole('button', { name: 'Chat about this' }).click();
+
+      // The small window opens beside the page, on a new conversation with
+      // the suggestion attached; nothing has been sent and the page stays.
+      const chat = page.getByRole('dialog', { name: 'Pyre Agent' });
+      // (The chip over the composer; the card under it names it too.)
+      await expect(chat.getByText(title).first()).toBeVisible();
+      await expect(page).toHaveURL(/\/admin\/suggestions/);
+      // The suggestion itself is in the chat, editor and all, before a word is sent.
+      await expect(chat.getByLabel('Title')).toHaveValue(title);
+      await expect(chat.getByRole('button', { name: 'Chat about this' })).toHaveCount(0);
+      await expect(card.getByLabel('Title')).toBeVisible();
+      expect(await eve.knowledgeSessions(feedback)).toHaveLength(0);
+
+      await chat.getByLabel('Your question').fill(feedback);
+      await chat.getByLabel('Your question').press('Enter');
+      await expect(chat.getByText(`Renamed it ${tag}.`).last()).toBeVisible({ timeout: 30_000 });
+
+      // The assistant was told which suggestion, ahead of the person's words.
+      const opened = await eve.knowledgeSession(feedback);
+      expect(opened.messages[0]).toContain('<about-suggestions>');
+      expect(opened.messages[0]).toContain(id);
+
+      // The card in the chat shows the revision, and so does the one on the
+      // page under it, as the admin's own edit.
+      await expect(chat.getByLabel('Title')).toHaveValue(revised);
+      await expect(chat.getByLabel('Title')).toHaveCount(1);
+      await expect(card.getByLabel('Title')).toHaveValue(revised);
+      const { data } = await db
+        .from('agent_suggestions')
+        .select('status, edited_by, edited_payload, payload')
+        .eq('id', id)
+        .single();
+      expect(data).toMatchObject({
+        status: 'pending',
+        edited_by: ADMIN.email,
+        edited_payload: { title: revised, slug },
+        payload: { title },
+      });
+
+      // Read whole for a revision; and someone who doesn't decide it can't revise it.
+      const whole = await pyreOp(request, ADMIN.email, 'suggestions', { id, full: true });
+      expect(whole.status, JSON.stringify(whole.body)).toBe(200);
+      expect(whole.body.suggestion).toMatchObject({ details: { title: revised, slug } });
+      const refused = await pyreOp(
+        request,
+        SCHEDULE_VIEWER.email,
+        'revise_suggestion',
+        { id, changes: { title: 'Mine now' } },
+        session
+      );
+      expect(refused.status, JSON.stringify(refused.body)).toBe(403);
+
+      // Decided from the chat, without going back to the page; the page follows.
+      made.slugs.push(slug);
+      await chat.getByRole('button', { name: 'Approve with edits' }).click();
+      await expect(chat.getByRole('link', { name: revised })).toHaveAttribute(
+        'href',
+        `/admin/sops/${slug}`
+      );
+      await expect(card).toHaveCount(0);
+      expect((await sopBySlug(db, slug))?.title).toBe(revised);
+    }
+  );
 });

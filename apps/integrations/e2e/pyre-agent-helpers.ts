@@ -81,6 +81,15 @@ export const eve = {
       .toBe(1);
     return (await eve.knowledgeSessions(match))[0] as EveSessionView;
   },
+  /** The agent's report that a task-comment mention's turn ended, once the comment's POST has returned. */
+  async reportMention(id: string): Promise<{ ok: boolean; closed: boolean }> {
+    const response = await fetch(
+      `${MOCK_URL}${AGENTS_PATH}/__sessions/${encodeURIComponent(id)}/report-mention`,
+      { method: 'POST' }
+    );
+    expect(response.status, 'report the mention ended').toBe(200);
+    return (await response.json()) as { ok: boolean; closed: boolean };
+  },
   /** Release the real completion callback after the routine start has returned. */
   async reportRoutine(id: string): Promise<void> {
     const response = await fetch(

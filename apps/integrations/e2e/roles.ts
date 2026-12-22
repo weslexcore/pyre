@@ -177,7 +177,7 @@ export const LOST_FOUND_MANAGER: Role = {
   storageState: null,
 };
 
-export type SignInPurpose = 'link' | 'code';
+export type SignInPurpose = 'link' | 'code' | 'account';
 
 /**
  * One per device project and sign-in test, for the specs that read their
@@ -208,6 +208,8 @@ export const ROLES: Role[] = [
   LOST_FOUND_LEAD,
   LOST_FOUND_MANAGER,
   ...defaultProjects().flatMap((project) =>
-    (['link', 'code'] as const).map((purpose) => signInRole(project.name ?? 'default', purpose))
+    (['link', 'code', 'account'] as const).map((purpose) =>
+      signInRole(project.name ?? 'default', purpose)
+    )
   ),
 ];

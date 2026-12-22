@@ -29,7 +29,12 @@ import type {
 } from '@/lib/db';
 import { sendToEach } from '@/lib/email/send-each';
 import { notifySubEvent } from '@/lib/notifications/schedule';
-import { type ChangeActor, describeShift, logScheduleChange } from '@/lib/schedule/change-log';
+import {
+  type ChangeActor,
+  describeShift,
+  logScheduleChange,
+  staffNameOf,
+} from '@/lib/schedule/change-log';
 import { loadDutyCatalog, loadDutyTraining } from '@/lib/schedule/duties';
 import {
   declinePendingOffersForSub,
@@ -423,13 +428,14 @@ export async function acceptSwapOffer(
 
   const { data: peopleRows } = await db
     .from('staff')
-    .select('id, display_name, email')
+    .select('*')
     .in('id', [sub.requester_staff_id, offer.offerer_staff_id]);
-  const people = (peopleRows ?? []) as Array<Pick<StaffRow, 'id' | 'display_name' | 'email'>>;
+  const people = (peopleRows ?? []) as StaffRow[];
   const requester = people.find((p) => p.id === sub.requester_staff_id);
   const offerer = people.find((p) => p.id === offer.offerer_staff_id);
-  const requesterName = requester?.display_name ?? 'Unknown staff';
-  const offererName = offerer?.display_name ?? 'Unknown staff';
+  // Short names in the schedule's history, full names in the emails.
+  const requesterName = await staffNameOf(db, sub.requester_staff_id);
+  const offererName = await staffNameOf(db, offer.offerer_staff_id);
   const shiftDesc = describeShift(shift);
   const offeredDesc = describeShift(offeredShift);
   const droppedOffererLabel =
@@ -486,8 +492,8 @@ export async function acceptSwapOffer(
   const recipients = new Set(await listAdminRecipients());
   if (offerer?.email) recipients.add(offerer.email.toLowerCase());
   const props = {
-    offererName,
-    requesterName,
+    offererName: offerer?.display_name ?? 'Unknown staff',
+    requesterName: requester?.display_name ?? 'Unknown staff',
     shiftLabel: shift.label,
     dateLabel: formatDateLabel(shift.shift_date),
     timeLabel: formatWindowLabel(sub),

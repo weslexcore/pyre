@@ -3,10 +3,11 @@
 // link back to it — the inventory changes one run read out of a note
 // gathered into one batch to approve together; and, one filter away, what was decided and by whom.
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
 import { compactSelectClass } from '@/components/admin/ui';
 import { useCachedJson } from '@/lib/client/cachedJson';
+import { onSuggestionsChanged } from '@/lib/pyre-agent/open-chat';
 import type { PeopleNames } from '@/lib/sops/names';
 import {
   KIND_LABELS,
@@ -41,7 +42,10 @@ export function SuggestionsInbox() {
     if (kind !== 'all') params.set('kind', kind);
     return `/api/admin/suggestions?${params}`;
   }, [status, kind]);
-  const { data, error, loading, setData } = useCachedJson<InboxResponse>(url);
+  const { data, error, loading, setData, reload } = useCachedJson<InboxResponse>(url);
+
+  // Pyre Agent may have revised one from the chat ("Chat about this").
+  useEffect(() => onSuggestionsChanged(() => void reload()), [reload]);
 
   // A decision taken on a card is written straight into the cached list.
   const replace = (next: SuggestionView, result?: SuggestionResultLink) =>

@@ -40,11 +40,19 @@ otp_expiry = 600
 # change it (no reauthentication nonce).
 minimum_password_length = 10
 secure_password_change = false
+# Changing your own email on /admin/account takes a code sent to the new
+# address only. Asking the old inbox too would shut out the person who is
+# changing it because they lost that inbox.
+double_confirm_changes = false
 
 [auth.email.template.magic_link]
 subject = "Sign in to Pyre Admin"
 # Relative to the CLI's workdir (apps/), not to this file.
 content_path = "./supabase/templates/magic_link.html"
+
+[auth.email.template.email_change]
+subject = "Your Pyre Admin code"
+content_path = "./supabase/templates/email_change.html"
 
 # Passkeys (experimental in Supabase Auth): added on /admin/account, used from
 # the login page. Passkeys are bound to rp_id, so the production value below

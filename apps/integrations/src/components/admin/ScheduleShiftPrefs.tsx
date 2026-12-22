@@ -11,6 +11,7 @@ import { readError } from '@/lib/client/api';
 import { invalidateJson } from '@/lib/client/cachedJson';
 import type { StaffRow } from '@/lib/db';
 import { MAX_SCHEDULING_NOTES_LENGTH } from '@/lib/schedule/shift-prefs';
+import { shortNameOf } from '@/lib/staff/name';
 
 const inputClass =
   'px-2 py-1.5 rounded bg-white/5 border border-white/10 text-sm text-[var(--pyre-creme)] placeholder-white/30 focus:outline-none focus:border-white/30';
@@ -247,7 +248,7 @@ export function ScheduleShiftPrefs({
       value={draft[field.key]}
       onChange={(e) => setDraft({ [field.key]: e.target.value })}
       onBlur={() => void flush(person.id)}
-      aria-label={`${person.display_name} ${field.label}`}
+      aria-label={`${shortNameOf(person)} ${field.label}`}
     />
   );
 
@@ -267,7 +268,7 @@ export function ScheduleShiftPrefs({
       value={draft.schedulingNotes}
       onChange={(e) => setDraft({ schedulingNotes: e.target.value })}
       onBlur={() => void flush(person.id)}
-      aria-label={`${person.display_name} scheduling notes`}
+      aria-label={`${shortNameOf(person)} scheduling notes`}
     />
   );
 
@@ -366,7 +367,7 @@ export function ScheduleShiftPrefs({
                 return (
                   <tr key={person.id} className="border-b border-white/5">
                     <td className="whitespace-nowrap py-1.5 pr-4">
-                      {person.display_name}
+                      {shortNameOf(person)}
                       {person.id === selfId && (
                         <span className="ml-2 font-mono text-[10px] uppercase text-white/40">
                           you

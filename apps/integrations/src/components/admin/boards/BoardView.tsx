@@ -29,6 +29,14 @@
 
 import { todayEastern } from '@pyre/schedule-core';
 import { useMemo, useRef, useState } from 'react';
+import {
+  BoardIcon,
+  CalendarIcon,
+  EditIcon,
+  FormIcon,
+  PlusIcon,
+} from '@/components/admin/ChatIcons';
+import { IconTip } from '@/components/admin/IconTip';
 import { buttonClass } from '@/components/admin/ui';
 import { cardsByColumn, columnPatch, defaultColumn } from '@/lib/boards/cards';
 import { appendColumn, type renameColumn } from '@/lib/boards/columns';
@@ -58,6 +66,7 @@ import type {
 import type { PeopleNames } from '@/lib/sops/names';
 import { BackLink } from '../BackLink';
 import { Confetti } from '../Confetti';
+import { confirmAction } from '../ConfirmDialog';
 import { ActivityFeed } from '../goals/ActivityFeed';
 import { cardClass, QuietChip, selectBaseClass } from '../goalsUi';
 import { pillClass } from '../scheduleUi';
@@ -65,7 +74,7 @@ import { BoardCalendar, boardHasCalendar } from './BoardCalendar';
 import { BoardGoal } from './BoardGoal';
 import { BoardSettings, type BoardSettingsHandle } from './BoardSettings';
 import { CardDrawer } from './CardDrawer';
-import { CardRow } from './CardRow';
+import { CardRow, type CardRowSwipe } from './CardRow';
 import { AddColumn, ColumnHeader } from './ColumnHeader';
 import {
   boardCollisions,
@@ -174,7 +183,7 @@ export function BoardView({ slug }: { slug: string }) {
   // component's contract.
   const [burst, setBurst] = useState(0);
   const [draggingId, setDraggingId] = useState<string | null>(null);
-  const sensors = useBoardSensors();
+  const sensors = useBoardSensors({ swipeRows: true });
 
   // The first load holds the header's loading bar, so moving between
   // views reads as one load from click to content.
@@ -378,6 +387,47 @@ export function BoardView({ slug }: { slug: string }) {
     }
   };
 
+  // The card leaves the board at once; a refused delete puts it back with
+  // the API's message.
+  const deleteCard = async (id: string) => {
+    setActionError(null);
+    const result = await optimistic(
+      setBundle,
+      (current) =>
+        current ? { ...current, cards: current.cards.filter((row) => row.id !== id) } : current,
+      () => sendJson(`/api/admin/board-cards?id=${id}`, 'DELETE'),
+      { onError: setActionError }
+    );
+    if (result) invalidateCardReaders();
+  };
+
+  // Swiping a row: finished or dropped through the same save as the drawer's
+  // column picker, or deleted after the same question the drawer asks.
+  const swipe: CardRowSwipe = {
+    paused: draggingId !== null,
+    onMove: (card, column) => {
+      setActionError(null);
+      void saveCard(card.id, { columnId: column.id })
+        .then(() => {
+          if (column.kind === 'done') setBurst((n) => n + 1);
+          invalidateCardReaders();
+        })
+        .catch((e: unknown) =>
+          setActionError(e instanceof Error ? e.message : 'Could not move that card')
+        );
+    },
+    onDelete: (card) => {
+      void confirmAction({
+        title: `Delete “${card.title}”?`,
+        body: 'The card and its history go with it.',
+        confirmLabel: 'Delete',
+        danger: true,
+      }).then((yes) => {
+        if (yes) void deleteCard(card.id);
+      });
+    },
+  };
+
   const onDragStart = (event: DragStartEvent) => setDraggingId(String(event.active.id));
   const onDragEnd = (event: DragEndEvent) => {
     setDraggingId(null);
@@ -517,23 +567,29 @@ export function BoardView({ slug }: { slug: string }) {
         <div className="flex flex-wrap items-center gap-2">
           <BackLink href={BOARDS_HREF}>All boards</BackLink>
           <span className="flex flex-wrap gap-1.5">
-            <button
-              type="button"
-              className={pillClass(mode === 'board')}
-              aria-pressed={mode === 'board'}
-              onClick={() => showView('board')}
-            >
-              Board
-            </button>
-            {hasCalendar && (
+            <IconTip label="Board">
               <button
                 type="button"
-                className={pillClass(mode === 'calendar')}
-                aria-pressed={mode === 'calendar'}
-                onClick={() => showView('calendar')}
+                className={pillClass(mode === 'board')}
+                aria-pressed={mode === 'board'}
+                aria-label="Board"
+                onClick={() => showView('board')}
               >
-                Calendar
+                <BoardIcon />
               </button>
+            </IconTip>
+            {hasCalendar && (
+              <IconTip label="Calendar">
+                <button
+                  type="button"
+                  className={pillClass(mode === 'calendar')}
+                  aria-pressed={mode === 'calendar'}
+                  aria-label="Calendar"
+                  onClick={() => showView('calendar')}
+                >
+                  <CalendarIcon />
+                </button>
+              </IconTip>
             )}
             {views.map((saved) => (
               <button
@@ -547,30 +603,38 @@ export function BoardView({ slug }: { slug: string }) {
               </button>
             ))}
             {savedView && (
-              <button
-                type="button"
-                className={pillClass(editing === savedView.id)}
-                aria-expanded={editing === savedView.id}
-                onClick={() => setEditing(editing === savedView.id ? null : savedView.id)}
-              >
-                Edit view
-              </button>
+              <IconTip label="Edit view">
+                <button
+                  type="button"
+                  className={pillClass(editing === savedView.id)}
+                  aria-expanded={editing === savedView.id}
+                  aria-label="Edit view"
+                  onClick={() => setEditing(editing === savedView.id ? null : savedView.id)}
+                >
+                  <EditIcon className="h-3.5 w-3.5" />
+                </button>
+              </IconTip>
             )}
-            {views.length < BOARD_LIMITS.viewsPerBoard && (
+          </span>
+          {canManage && (
+            <IconTip label="Form">
+              <a className={buttonClass} href={formBuilderHref(slug)} aria-label="Form">
+                <FormIcon />
+              </a>
+            </IconTip>
+          )}
+          {views.length < BOARD_LIMITS.viewsPerBoard && (
+            <IconTip label="New view">
               <button
                 type="button"
                 className={pillClass(false)}
                 disabled={saving}
+                aria-label="New view"
                 onClick={() => void createView()}
               >
-                + View
+                <PlusIcon className="h-3.5 w-3.5" />
               </button>
-            )}
-          </span>
-          {canManage && (
-            <a className={buttonClass} href={formBuilderHref(slug)}>
-              Form
-            </a>
+            </IconTip>
           )}
           {board.archived && <QuietChip>archived</QuietChip>}
         </div>
@@ -597,24 +661,25 @@ export function BoardView({ slug }: { slug: string }) {
             ))}
           </select>
           {canManage && (
-            <button
-              type="button"
-              aria-label={settingsOpen ? 'Close board settings' : 'Board settings'}
-              aria-expanded={settingsOpen}
-              aria-controls="board-settings"
-              title="Board settings"
-              className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-md border transition-colors ${
-                settingsOpen
-                  ? 'border-[var(--pyre-gold)]/60 bg-[var(--pyre-gold)]/10 text-[var(--pyre-gold)]'
-                  : 'border-white/20 text-[var(--pyre-creme)] hover:border-white/40 hover:bg-white/10'
-              }`}
-              onClick={async () => {
-                if (settingsOpen && !(await settingsRef.current?.flush())) return;
-                setSettingsOpen((open) => !open);
-              }}
-            >
-              <GearIcon />
-            </button>
+            <IconTip label={settingsOpen ? 'Close board settings' : 'Board settings'}>
+              <button
+                type="button"
+                aria-label={settingsOpen ? 'Close board settings' : 'Board settings'}
+                aria-expanded={settingsOpen}
+                aria-controls="board-settings"
+                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-md border transition-colors ${
+                  settingsOpen
+                    ? 'border-[var(--pyre-gold)]/60 bg-[var(--pyre-gold)]/10 text-[var(--pyre-gold)]'
+                    : 'border-white/20 text-[var(--pyre-creme)] hover:border-white/40 hover:bg-white/10'
+                }`}
+                onClick={async () => {
+                  if (settingsOpen && !(await settingsRef.current?.flush())) return;
+                  setSettingsOpen((open) => !open);
+                }}
+              >
+                <GearIcon />
+              </button>
+            </IconTip>
           )}
         </div>
       </div>
@@ -692,6 +757,7 @@ export function BoardView({ slug }: { slug: string }) {
           viewerEmail={bundle.viewerEmail}
           noun={noun}
           onOpenCard={setOpenCardId}
+          swipe={swipe}
         />
       ) : mode === 'calendar' ? (
         <BoardCalendar
@@ -745,6 +811,7 @@ export function BoardView({ slug }: { slug: string }) {
                             fields={fields}
                             links={links}
                             dragProps={{ ...listeners, ...attributes }}
+                            swipe={swipe}
                             onOpen={(next) => setOpenCardId(next.id)}
                           />
                         )}
@@ -803,21 +870,10 @@ export function BoardView({ slug }: { slug: string }) {
           onClose={() => setOpenCardId(null)}
           onSave={(patch) => saveCard(openCard.id, patch)}
           onDelete={async () => {
-            // The card leaves the board and the drawer shuts at once; a
-            // refused delete puts it back with the API's message.
+            // The drawer shuts at once.
             const id = openCard.id;
             setOpenCardId(null);
-            setActionError(null);
-            const result = await optimistic(
-              setBundle,
-              (current) =>
-                current
-                  ? { ...current, cards: current.cards.filter((row) => row.id !== id) }
-                  : current,
-              () => sendJson(`/api/admin/board-cards?id=${id}`, 'DELETE'),
-              { onError: setActionError }
-            );
-            if (result) invalidateCardReaders();
+            await deleteCard(id);
           }}
         />
       )}

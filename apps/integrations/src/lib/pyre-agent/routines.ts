@@ -17,6 +17,7 @@ import { agentsEveConfig } from '@/lib/agent/eve-config';
 import { getAccess } from '@/lib/auth/access';
 import type { CronJobContext } from '@/lib/cron/jobs';
 import { createAskSessionToken } from '@/lib/knowledge/ask-token';
+import { INTELLIGENCE_HEADER, parseIntelligence } from '@/lib/knowledge/intelligence';
 import {
   buildRoutineMessage,
   knowledgeHeaders,
@@ -36,6 +37,8 @@ export interface RoutineRow {
   weekdays: number[];
   month_day: number | null;
   hour: number;
+  /** Which model runs it; absent until its migration is applied. */
+  intelligence?: string;
   enabled: boolean;
   next_run_at: string | null;
   last_run_at: string | null;
@@ -84,6 +87,7 @@ export function routineView(row: RoutineRow, lastRun: RoutineRunRow | null): Rou
     title: row.title,
     prompt: row.prompt,
     cadence: cadenceOf(row),
+    intelligence: parseIntelligence(row.intelligence),
     enabled: row.enabled,
     nextRunAt: row.next_run_at,
     lastRunAt: row.last_run_at,
@@ -183,7 +187,10 @@ export async function startRoutineRun(
   }
 
   const scope = await knowledgeScopeForAccess(routine.owner_email, access);
-  const config = agentsEveConfig(knowledgeHeaders(scope, runId));
+  const config = agentsEveConfig({
+    ...knowledgeHeaders(scope, runId),
+    [INTELLIGENCE_HEADER]: parseIntelligence(routine.intelligence),
+  });
   if (!config) {
     return fail('Pyre Agent is not configured (AGENTS_BASE_URL / EVE_CHANNEL_SECRET)');
   }

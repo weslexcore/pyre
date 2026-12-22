@@ -5,6 +5,7 @@ import {
   proposalIdsOf,
   RoutineBanner,
   relativizeDashboardLinks,
+  suggestionsByTurnOf,
   turnFromHistory,
 } from './SopAsk';
 
@@ -83,6 +84,26 @@ describe('turnFromHistory', () => {
     const empty = turnFromHistory({ ...base, status: 'cancelled' });
     expect(empty).toMatchObject({ status: 'empty', stopped: true });
     expect(turnFromHistory({ ...base, answer: 'x' }).stopped).toBeUndefined();
+  });
+
+  it('carries who sent a question into a shared conversation', () => {
+    expect(turnFromHistory({ ...base, answer: 'x', sentBy: 'sam@pyre.test' }).sentBy).toBe(
+      'sam@pyre.test'
+    );
+    expect(turnFromHistory({ ...base, answer: 'x' }).sentBy).toBeUndefined();
+  });
+
+  it('carries the names of the files sent with a question', () => {
+    expect(turnFromHistory({ ...base, answer: 'x', files: [{ name: 'tub.png' }] }).files).toEqual([
+      { name: 'tub.png' },
+    ]);
+    expect(turnFromHistory({ ...base, answer: 'x' }).files).toBeUndefined();
+  });
+
+  it('carries the passages quoted with a question', () => {
+    const turn = turnFromHistory({ ...base, answer: 'x', quotes: ['Shock the tub weekly'] });
+    expect(turn.quotes).toEqual(['Shock the tub weekly']);
+    expect(turnFromHistory({ ...base, answer: 'x', quotes: [] }).quotes).toBeUndefined();
   });
 
   it('keeps the question and carries messages sent while it was answered', () => {
@@ -180,6 +201,52 @@ describe('turnFromHistory across sessions', () => {
     };
     expect(turnFromHistory({ ...base, continuesConversation: true }).continued).toBe(true);
     expect(turnFromHistory(base).continued).toBeUndefined();
+  });
+});
+
+describe('suggestionsByTurnOf', () => {
+  const made = (tool: string, id: string) => ({
+    kind: 'tool' as const,
+    callId: `${tool}-${id}`,
+    tool,
+    input: {},
+    status: 'completed' as const,
+    output: JSON.stringify({ suggestion: { id } }),
+  });
+  const turn = (id: string, extra: Record<string, unknown> = {}) => ({
+    id,
+    trail: [],
+    status: 'done' as const,
+    ...extra,
+  });
+  const items = [{ id: 'filed' }, { id: 'brought' }, { id: 'stray' }];
+
+  it('keeps one card per suggestion, under the latest turn that touched it', () => {
+    const placed = suggestionsByTurnOf(
+      [
+        turn('t1', { trail: [made('suggest_sop_edit', 'filed')] }),
+        turn('t2', { aboutIds: ['brought'] }),
+        turn('t3', { trail: [made('revise_suggestion', 'brought')] }),
+      ],
+      items
+    );
+    expect(placed.get('t1')).toEqual([{ id: 'filed' }]);
+    expect(placed.get('t2')).toBeUndefined();
+    // The revised one moved down to the revision; the unaccounted one lands on the last answer.
+    expect(placed.get('t3')).toEqual([{ id: 'brought' }, { id: 'stray' }]);
+  });
+
+  it('shows one brought into the chat under its message while the answer is written', () => {
+    const placed = suggestionsByTurnOf(
+      [turn('t1', { aboutIds: ['brought'], status: 'streaming' })],
+      items
+    );
+    expect(placed.get('t1')).toEqual([{ id: 'brought' }]);
+  });
+
+  it('leaves out the ones waiting on a message not sent yet', () => {
+    const placed = suggestionsByTurnOf([turn('t1')], items, ['brought']);
+    expect(placed.get('t1')).toEqual([{ id: 'filed' }, { id: 'stray' }]);
   });
 });
 

@@ -9,6 +9,7 @@
 import { useState } from 'react';
 import { confirmAction } from '@/components/admin/ConfirmDialog';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
+import { IconTip } from '@/components/admin/IconTip';
 import {
   buttonClass,
   compactInputClass,
@@ -208,24 +209,28 @@ export function ShiftNoteTemplates() {
                       </span>
                     )}
                     <span className="ml-auto flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        className={buttonClass}
-                        aria-label={`Move ${template.name} up`}
-                        disabled={busy || index === 0}
-                        onClick={() => move(index, -1)}
-                      >
-                        ↑
-                      </button>
-                      <button
-                        type="button"
-                        className={buttonClass}
-                        aria-label={`Move ${template.name} down`}
-                        disabled={busy || index === templates.length - 1}
-                        onClick={() => move(index, 1)}
-                      >
-                        ↓
-                      </button>
+                      <IconTip label="Move up">
+                        <button
+                          type="button"
+                          className={buttonClass}
+                          aria-label={`Move ${template.name} up`}
+                          disabled={busy || index === 0}
+                          onClick={() => move(index, -1)}
+                        >
+                          ↑
+                        </button>
+                      </IconTip>
+                      <IconTip label="Move down">
+                        <button
+                          type="button"
+                          className={buttonClass}
+                          aria-label={`Move ${template.name} down`}
+                          disabled={busy || index === templates.length - 1}
+                          onClick={() => move(index, 1)}
+                        >
+                          ↓
+                        </button>
+                      </IconTip>
                       <button
                         type="button"
                         className={buttonClass}

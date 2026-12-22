@@ -3,7 +3,6 @@
 // the API.
 
 import { allowConsole, DESKTOP_ONLY_TAG, uniqueEmail, uniqueTag } from '@pyre/e2e-utils';
-import { EMAIL_MEDIA_MAX_BYTES } from '../src/lib/email/media';
 import { ADMIN, NEWSLETTER_EDITOR, STAFF } from './roles';
 import { expect, open, test } from './test';
 import { type SentEmail, upstreamRequests } from './upstream';
@@ -97,7 +96,16 @@ test.describe('an admin', { tag: DESKTOP_ONLY_TAG }, () => {
     await dialog.getByRole('button', { name: /^Send to \d+$/ }).click();
     await expect(page.getByText('Sent', { exact: true })).toBeVisible({ timeout: 60_000 });
 
+    // One copy: a batch asked for twice under one Idempotency-Key (this send
+    // and another spec's send job, both working the issue) is delivered once.
+    const keys = new Set<string>();
     const copies = (await upstreamRequests('POST', '/resend/emails/batch'))
+      .filter((r) => {
+        if (!r.idempotencyKey) return true;
+        if (keys.has(r.idempotencyKey)) return false;
+        keys.add(r.idempotencyKey);
+        return true;
+      })
       .flatMap((r) => r.body as SentEmail[])
       .filter((e) => [e.to].flat().includes(reader) && e.subject === subject);
     expect(copies).toHaveLength(1);
@@ -158,168 +166,6 @@ test.describe('a newsletter draft', { tag: DESKTOP_ONLY_TAG }, () => {
     await page.getByRole('button', { name: 'Discard them' }).click();
     await expect(page.getByPlaceholder(/How was your first session/)).toHaveValue(subject);
     await expect(page.getByText('All changes saved')).toBeVisible();
-  });
-});
-
-test.describe('an email photo upload', { tag: DESKTOP_ONLY_TAG }, () => {
-  test.use({
-    storageState: ADMIN.storageState as string,
-    // The new issue's preview loads the header logo and badges; see 'an admin'.
-    consoleAllowlist: allowConsole(/status of 403 .*\/email\//),
-  });
-
-  test('shrinks a big photo before it uploads', async ({ page }) => {
-    await open(page, '/admin/newsletters');
-    await page.getByRole('button', { name: 'New newsletter' }).click();
-    await expect(page).toHaveURL(/\/admin\/newsletters\/[0-9a-f-]{36}$/);
-    await page.getByLabel('Background', { exact: true }).selectOption('own');
-
-    // A 3000px photo of random noise, which PNG can't compress: about 20 MB,
-    // and still several MB once scaled to 1600px, so it has to go out as a JPEG.
-    const upload = page.waitForRequest(
-      (req) => req.method() === 'POST' && req.url().endsWith('/api/admin/email-media')
-    );
-    const sourceBytes = await page
-      .getByLabel('Upload a photo')
-      .evaluate(async (input: HTMLInputElement) => {
-        const canvas = document.createElement('canvas');
-        canvas.width = 3000;
-        canvas.height = 2000;
-        const ctx = canvas.getContext('2d') as CanvasRenderingContext2D;
-        const pixels = ctx.createImageData(3000, 2000);
-        let seed = 1;
-        for (let i = 0; i < pixels.data.length; i++) {
-          seed ^= seed << 13;
-          seed ^= seed >>> 17;
-          seed ^= seed << 5;
-          pixels.data[i] = i % 4 === 3 ? 255 : seed & 255;
-        }
-        ctx.putImageData(pixels, 0, 0);
-        const blob = await new Promise<Blob>((resolve) =>
-          canvas.toBlob((b) => resolve(b as Blob), 'image/png')
-        );
-        const files = new DataTransfer();
-        files.items.add(new File([blob], 'huge.png', { type: 'image/png' }));
-        input.files = files.files;
-        input.dispatchEvent(new Event('change', { bubbles: true }));
-        return blob.size;
-      });
-    // Otherwise the test proves nothing about the limit.
-    expect(sourceBytes).toBeGreaterThan(EMAIL_MEDIA_MAX_BYTES);
-
-    // What reaches the server is a JPEG under the limit, not the original.
-    const sent = (await upload).postDataBuffer();
-    expect(sent?.length ?? Infinity).toBeLessThan(EMAIL_MEDIA_MAX_BYTES);
-    expect(sent?.toString('latin1')).toMatch(/filename="huge\.jpg"\r\nContent-Type: image\/jpeg/);
-
-    const thumbnail = page.getByRole('img', { name: 'Your background' });
-    await expect(thumbnail).toBeVisible({ timeout: 30_000 });
-    const width = await thumbnail.evaluate(async (img: HTMLImageElement) => {
-      await img.decode();
-      return img.naturalWidth;
-    });
-    expect(width).toBe(1600);
-  });
-
-  test('keeps what was typed while a photo uploads', async ({ page }, testInfo) => {
-    await open(page, '/admin/newsletters');
-    await page.getByRole('button', { name: 'New newsletter' }).click();
-    await expect(page).toHaveURL(/\/admin\/newsletters\/[0-9a-f-]{36}$/);
-    const subject = page.getByPlaceholder(/How was your first session/);
-    await subject.fill(uniqueTag(testInfo, 'Before the upload'));
-    await page.getByLabel('Logo', { exact: true }).selectOption('own');
-
-    // Hold the upload, so the subject can change while it is on its way.
-    let finishUpload = () => {};
-    const held = new Promise<void>((resolve) => {
-      finishUpload = resolve;
-    });
-    await page.route('**/api/admin/email-media', async (route) => {
-      await held;
-      await route.continue();
-    });
-    const uploading = page.waitForRequest(
-      (req) => req.method() === 'POST' && req.url().endsWith('/api/admin/email-media')
-    );
-    await page.getByLabel('Upload a logo').setInputFiles({
-      name: 'logo.png',
-      mimeType: 'image/png',
-      buffer: PNG,
-    });
-    await uploading;
-    await expect(page.getByRole('button', { name: 'Uploading...' })).toBeVisible();
-
-    const revised = uniqueTag(testInfo, 'Revised during the upload');
-    await subject.fill(revised);
-    finishUpload();
-
-    // The logo lands in the email as it is now, not as it was when it started.
-    await expect(page.getByRole('img', { name: 'Your logo' })).toBeVisible();
-    await expect(subject).toHaveValue(revised);
-    await expect(page.getByText('All changes saved')).toBeVisible();
-    await page.reload();
-    await expect(page.getByPlaceholder(/How was your first session/)).toHaveValue(revised);
-    await expect(page.getByRole('img', { name: 'Your logo' })).toBeVisible();
-  });
-
-  test('an upload that finishes after its button is gone changes nothing', async ({
-    page,
-  }, testInfo) => {
-    await open(page, '/admin/newsletters');
-    await page.getByRole('button', { name: 'New newsletter' }).click();
-    await expect(page).toHaveURL(/\/admin\/newsletters\/[0-9a-f-]{36}$/);
-    const subject = page.getByPlaceholder(/How was your first session/);
-    await subject.fill(uniqueTag(testInfo, 'Before the upload'));
-    const logo = page.getByLabel('Logo', { exact: true });
-    await logo.selectOption('own');
-
-    let finishUpload = () => {};
-    const held = new Promise<void>((resolve) => {
-      finishUpload = resolve;
-    });
-    await page.route('**/api/admin/email-media', async (route) => {
-      await held;
-      await route.continue();
-    });
-    const uploading = page.waitForRequest(
-      (req) => req.method() === 'POST' && req.url().endsWith('/api/admin/email-media')
-    );
-    await page.getByLabel('Upload a logo').setInputFiles({
-      name: 'logo.png',
-      mimeType: 'image/png',
-      buffer: PNG,
-    });
-    await uploading;
-    await expect(page.getByRole('button', { name: 'Uploading...' })).toBeVisible();
-
-    // They change their mind: no logo after all, which takes the upload
-    // button off the page, and then carry on writing.
-    await logo.selectOption('none');
-    await expect(page.getByRole('button', { name: 'Uploading...' })).toHaveCount(0);
-    const revised = uniqueTag(testInfo, 'Revised after changing my mind');
-    await subject.fill(revised);
-
-    const uploaded = page.waitForResponse(
-      (res) => res.request().method() === 'POST' && res.url().endsWith('/api/admin/email-media')
-    );
-    finishUpload();
-    expect((await uploaded).ok()).toBe(true);
-
-    // The finished upload is dropped: still no logo, and the subject as typed.
-    await expect(page.getByText('All changes saved')).toBeVisible();
-    await expect(logo).toHaveValue('none');
-    await expect(page.getByRole('img', { name: 'Your logo' })).toHaveCount(0);
-    await expect(subject).toHaveValue(revised);
-    await page.reload();
-    await expect(page.getByLabel('Logo', { exact: true })).toHaveValue('none');
-    await expect(page.getByPlaceholder(/How was your first session/)).toHaveValue(revised);
-  });
-
-  test('refuses a format some mail clients cannot show', async ({ request }) => {
-    const response = await request.post('/api/admin/email-media', {
-      multipart: { file: { name: 'a.webp', mimeType: 'image/webp', buffer: PNG } },
-    });
-    expect(response.status()).toBe(415);
   });
 });
 

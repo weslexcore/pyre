@@ -1,0 +1,20 @@
+---
+// Pyre Agent artifacts: the dashboards and documents the agent built that
+// someone kept. A person's own, and the ones shared with them. Everyone with
+// the Ask page grant has this page (AdminLayout's prefix rule); the API,
+// /api/admin/agent-artifacts, checks the grant and each artifact's sharing
+// on every request.
+import { ArtifactLibrary } from '@/components/admin/artifacts/ArtifactLibrary';
+import { BackLink } from '@/components/admin/BackLink';
+import AdminLayout from '@/layouts/AdminLayout.astro';
+---
+
+<AdminLayout
+  title="Artifacts"
+  subtitle="Dashboards and documents Pyre Agent built for you and the ones shared with you. Live data in them is read fresh each time, with the access of the person who kept it"
+>
+  <div class="mb-4">
+    <BackLink href="/admin/ask">Pyre Agent</BackLink>
+  </div>
+  <ArtifactLibrary client:load />
+</AdminLayout>

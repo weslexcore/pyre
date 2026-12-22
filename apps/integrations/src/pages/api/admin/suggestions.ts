@@ -19,7 +19,7 @@
 //   GET ?context=inventory           → { items } (active items, for the count editor's item picker)
 //   PATCH { id, payload }            → { suggestion }  (save a working copy)
 //   POST { action: 'approve', id, payload?, note? } → { suggestion, result }
-//   POST { action: 'approve_many', items: [{ id, payload? }] }
+//   POST { action: 'approve_many', items: [{ id, payload? }], note? }
 //                                    → { decisions: [{ id, ok, suggestion?, result?, error? }] }
 //                                      (each approved on its own; one failing leaves the rest)
 //   POST { action: 'dismiss', id, note? }           → { suggestion }
@@ -377,7 +377,7 @@ export const POST: APIRoute = async ({ cookies, request }) => {
       if (new Set(items.map((i) => i.id)).size !== items.length) {
         return json({ error: 'each suggestion may appear once' }, 400);
       }
-      const decisions = await approveSuggestions(db, items, by);
+      const decisions = await approveSuggestions(db, items, by, noteOf(body.note));
       return json({
         decisions: decisions.map((d) =>
           d.ok

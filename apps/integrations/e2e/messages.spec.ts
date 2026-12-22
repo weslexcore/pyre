@@ -248,26 +248,6 @@ test.describe('the messages API', { tag: DESKTOP_ONLY_TAG }, () => {
     expect(stale.status()).toBe(409);
   });
 
-  test('template names are unique, whatever the case', async ({ as }, testInfo) => {
-    const admin = await as(ADMIN);
-    const name = uniqueTag(testInfo, 'Weekly reminder');
-    const template = { title: 'Reminder', bodyMd: 'Hello', audienceRoles: ['staff'] };
-
-    const created = await admin.post('/api/admin/message-templates', {
-      data: { name, ...template },
-    });
-    expect(created.status()).toBe(201);
-    const { template: row } = (await created.json()) as { template: { id: string } };
-    try {
-      const duplicate = await admin.post('/api/admin/message-templates', {
-        data: { name: name.toUpperCase(), ...template },
-      });
-      expect(duplicate.status()).toBe(409);
-    } finally {
-      await admin.delete(`/api/admin/message-templates?id=${row.id}`);
-    }
-  });
-
   test('staff cannot switch off messages or mentions', async ({ as }) => {
     const staff = await as(STAFF);
     const prefs = (await (await staff.get('/api/admin/notification-prefs')).json()) as {

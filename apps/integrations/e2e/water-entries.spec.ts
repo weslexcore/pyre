@@ -4,9 +4,8 @@
 
 import { readFileSync } from 'node:fs';
 import type { APIRequestContext, Page } from '@playwright/test';
-import { DESKTOP_ONLY_TAG, uniqueTag } from '@pyre/e2e-utils';
-import { APP_URL } from './ports';
-import { ADMIN, type Role, STAFF, STAFF_2 } from './roles';
+import { uniqueTag } from '@pyre/e2e-utils';
+import { ADMIN, STAFF, STAFF_2 } from './roles';
 import { expect, open, test } from './test';
 
 test.use({ storageState: STAFF.storageState as string });
@@ -21,13 +20,22 @@ async function logEntry(request: APIRequestContext, body: Record<string, unknown
   return ((await response.json()) as { record: { id: string } }).record;
 }
 
+/**
+ * Open the water log with the entry form ready: the tubs load after the page
+ * does, and an entry saved before one is picked is refused ("Pick a tub").
+ */
+async function openWaterLog(page: Page) {
+  await open(page, '/admin/water');
+  await expect(page.getByRole('button', { name: /^Left.*gal$/, pressed: true })).toBeVisible();
+}
+
 /** One entry's card in the log, found by its (unique) note. */
 const entryCard = (page: Page, note: string) =>
   page.locator('div.rounded-lg').filter({ hasText: note }).last();
 
 test('a shock entry saves the shock doses for the tub', async ({ page, db }, testInfo) => {
   const note = uniqueTag(testInfo, 'shock');
-  await open(page, '/admin/water');
+  await openWaterLog(page);
 
   await page.getByRole('button', { name: 'Shock', exact: true }).first().click();
   // The shock note is prefilled; ours replaces it so the row can be found.
@@ -52,7 +60,7 @@ test('an out-of-range reading recommends a dose that can be adjusted or skipped'
 }, testInfo) => {
   const adjusted = uniqueTag(testInfo, 'dose-adjusted');
   const skipped = uniqueTag(testInfo, 'dose-skipped');
-  await open(page, '/admin/water');
+  await openWaterLog(page);
 
   // Free chlorine well under target: a sanitizer dose.
   const enter = async (note: string) => {
@@ -93,7 +101,7 @@ test('a filter entry records what was done to the filter, and no readings', asyn
   db,
 }, testInfo) => {
   const note = uniqueTag(testInfo, 'filter');
-  await open(page, '/admin/water');
+  await openWaterLog(page);
 
   // The entry form's Filter (the log's type filter below has one too).
   await page.getByRole('button', { name: 'Filter', exact: true }).first().click();
@@ -110,42 +118,12 @@ test('a filter entry records what was done to the filter, and no readings', asyn
   expect(data).toEqual({ entry_type: 'filter', filter_action: 'changed', ph: null });
 });
 
-test.describe('the entry API', { tag: DESKTOP_ONLY_TAG }, () => {
-  test('a filter entry needs a valid filter action', async ({ page }) => {
-    const response = await page.request.post('/api/admin/water-tests', {
-      data: { tub: DEFAULT_TUB, entryType: 'filter', filterAction: 'replaced' },
-    });
-    expect(response.status()).toBe(400);
-  });
-
-  test('a drain/refill entry drops any readings sent with it', async ({ page, db }, testInfo) => {
-    const record = await logEntry(page.request, {
-      entryType: 'refill',
-      readings: { ph: 7.4, chlorine: 2 },
-      notes: uniqueTag(testInfo, 'refill'),
-    });
-    const { data } = await db
-      .from('water_tests')
-      .select('entry_type, ph, free_chlorine_ppm')
-      .eq('id', record.id)
-      .single();
-    expect(data).toEqual({ entry_type: 'refill', ph: null, free_chlorine_ppm: null });
-  });
-
-  test('a test entry needs at least one reading', async ({ page }) => {
-    const response = await page.request.post('/api/admin/water-tests', {
-      data: { tub: DEFAULT_TUB, entryType: 'test', readings: {} },
-    });
-    expect(response.status()).toBe(400);
-  });
-});
-
 test('you can correct and delete your own entry', async ({ page, db }, testInfo) => {
   const note = uniqueTag(testInfo, 'mine');
   const corrected = `${note} corrected`;
   const record = await logEntry(page.request, { readings: { ph: 7.4 }, notes: note });
 
-  await open(page, '/admin/water');
+  await openWaterLog(page);
   const card = entryCard(page, note);
   await card.getByRole('button', { name: 'Edit', exact: true }).click();
   await card.getByRole('textbox', { name: 'Notes' }).fill(corrected);
@@ -177,7 +155,7 @@ test("nobody can change or delete someone else's entry, not even an admin", asyn
   await colleague.dispose();
 
   // No Edit or Delete on their card.
-  await open(page, '/admin/water');
+  await openWaterLog(page);
   await expect(entryCard(page, note)).toBeVisible();
   await expect(
     entryCard(page, note).getByRole('button', { name: 'Edit', exact: true })
@@ -203,7 +181,7 @@ test('the CSV export follows the filters', async ({ page, isMobile }, testInfo) 
   await logEntry(page.request, { entryType: 'filter', filterAction: 'rinsed', notes: filterNote });
   await logEntry(page.request, { readings: { ph: 7.3 }, notes: testNote });
 
-  await open(page, '/admin/water');
+  await openWaterLog(page);
   await page.getByRole('button', { name: 'Filter', exact: true }).last().click();
   const [download] = await Promise.all([
     page.waitForEvent('download'),

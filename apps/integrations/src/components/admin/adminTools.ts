@@ -10,7 +10,13 @@ import { ALL_GOALS_HREF, ALL_TASKS_HREF, GOALS_HREF } from '@/lib/goals/types';
 export { BOARD_GRANT_PREFIX, boardGrantKey, isBoardGrantKey } from '@/lib/boards/types';
 export { ALL_GOALS_HREF, ALL_TASKS_HREF, BOARDS_CALENDAR_HREF, BOARDS_HREF, GOALS_HREF };
 
-export type AdminToolSection = 'operations' | 'community' | 'marketing' | 'monitoring' | 'admin';
+export type AdminToolSection =
+  | 'shift'
+  | 'team'
+  | 'marketing'
+  | 'community'
+  | 'admin'
+  | 'monitoring';
 
 export interface AdminTool {
   href: string;
@@ -27,13 +33,27 @@ export interface AdminTool {
   keywords?: string[];
 }
 
-// Display order of the sections on the /admin directory page.
+// Display order of the sections on the /admin dashboard, in the nav menu, on
+// /admin/users and in Settings' page visibility. Within a section, tools keep
+// their order in ADMIN_TOOLS below. The pages someone uses during a shift come
+// first, then running the team, then growth, then the back office:
+//
+//   shift      — what the person on the floor opens during a session
+//   team       — the schedule, the work, and the agent that helps with both
+//   marketing  — email, campaigns, and everything guests see from us
+//   community  — partners and referrals
+//   admin      — money, people, and app-wide settings (the biggest grants)
+//   monitoring — checks and logs that run behind the scenes
+//
+// A new page goes in the section of the people who will open it most, and
+// in that section's order by how often they will.
 export const ADMIN_TOOL_SECTIONS: { key: AdminToolSection; label: string }[] = [
-  { key: 'operations', label: 'Operations' },
-  { key: 'community', label: 'Community + Collaborations' },
+  { key: 'shift', label: 'On Shift' },
+  { key: 'team', label: 'Team & Planning' },
   { key: 'marketing', label: 'Marketing' },
-  { key: 'monitoring', label: 'Monitoring' },
+  { key: 'community', label: 'Community + Collaborations' },
   { key: 'admin', label: 'Admin' },
+  { key: 'monitoring', label: 'Monitoring' },
 ];
 
 // Shift Notes is a normal grantable page. Access to the page is not access to
@@ -55,6 +75,9 @@ export interface StaffPage {
 
 export const MESSAGES_HREF = '/admin/messages';
 export const NOTIFICATIONS_HREF = '/admin/notifications';
+/** The inbox with its Preferences panel open (NotificationsInbox reads the hash). */
+export const NOTIFICATION_PREFS_HASH = '#notification-prefs';
+export const NOTIFICATION_PREFS_HREF = `${NOTIFICATIONS_HREF}${NOTIFICATION_PREFS_HASH}`;
 /** Your own sign-in methods (password, passkeys). Linked from your email in the nav. */
 export const ACCOUNT_HREF = '/admin/account';
 
@@ -113,7 +136,7 @@ export const SUGGESTIONS_TOOL: AdminTool = {
   navLabel: 'Suggestions',
   description:
     'Tasks, task comments, SOP edits, hours corrections, inventory counts and new inventory items the agent proposes from shift notes — edit and approve or dismiss each one, or a whole inventory update at once.',
-  section: 'operations',
+  section: 'team',
   keywords: ['agent', 'ai', 'proposals', 'approve', 'review', 'inbox', 'inventory'],
 };
 
@@ -134,106 +157,6 @@ export const SETTINGS_TOOL: AdminTool = {
 // Every page on the dashboard, each one granted per person on /admin/users.
 export const ADMIN_TOOLS: AdminTool[] = [
   {
-    href: '/admin/schedule',
-    title: 'Staff Schedule',
-    navLabel: 'Schedule',
-    description:
-      'Weekly shift board with coverage status, availability-aware assignment, time off, and hours.',
-    section: 'admin',
-    keywords: ['shifts', 'roster', 'week', 'who is working'],
-  },
-  {
-    href: '/admin/schedule-lint',
-    title: 'Schedule Lint',
-    navLabel: 'Lint',
-    description:
-      'The checks run against the Momence schedule: special-event overlaps, untagged sessions, drafts, duplicates, capacities, opening hours. Tune them, add your own, preview what they catch.',
-    section: 'operations',
-    keywords: [
-      'momence',
-      'schedule check',
-      'special events',
-      'overlap',
-      'conflicts',
-      'open hours',
-      'rules',
-      'lint',
-    ],
-  },
-  {
-    href: '/admin/water',
-    title: 'Cold Tub Water Log',
-    navLabel: 'Water',
-    description:
-      'Log tub test results and chemical doses, with chart-based dosing recommendations.',
-    section: 'operations',
-    keywords: ['cold plunge', 'plunge', 'logs', 'water tests', 'chemistry', 'chlorine', 'ph'],
-  },
-  {
-    href: '/admin/inventory',
-    title: 'Inventory',
-    navLabel: 'Inventory',
-    description:
-      'Operational supplies by storage area: log what you use, receive, or waste, and see stock over time.',
-    section: 'operations',
-    keywords: [
-      'supplies',
-      'stock',
-      'towels',
-      'cleaning',
-      'reorder',
-      'restock',
-      'count',
-      'shrinkage',
-    ],
-  },
-  {
-    href: '/admin/sops',
-    title: 'SOPs',
-    navLabel: 'SOPs',
-    description:
-      'Standard operating procedures — markdown checklists and guides with per-document access levels and full version history.',
-    section: 'operations',
-    keywords: ['procedures', 'checklists', 'guides', 'docs', 'library'],
-  },
-  {
-    href: ASK_HREF,
-    title: 'Pyre Agent',
-    navLabel: 'Pyre Agent',
-    keywords: [
-      'assistant',
-      'knowledge',
-      'help',
-      'ai',
-      'ask',
-      'question',
-      'agent',
-      'status',
-      'goals',
-    ],
-    description:
-      'Ask Pyre Agent anything about how we run the sauna, your shifts, what is in stock, or where our goals stand. It answers from the SOPs, logs, schedule, inventory, and boards you can see, with links to its sources, and proposes board and inventory changes for you to apply.',
-    section: 'operations',
-  },
-  {
-    href: '/admin/incidents',
-    title: 'Incident Reports',
-    navLabel: 'Incidents',
-    keywords: ['injury', 'accident', 'near miss', 'slip', 'burn', 'safety'],
-    description:
-      'Report a slip, burn, or near miss from your phone, and the log of everything that has happened — with photos, follow-up, and a full audit trail.',
-    section: 'operations',
-  },
-  {
-    href: '/admin/lost-found',
-    title: 'Lost & Found',
-    navLabel: 'Lost & Found',
-    keywords: ['lost', 'found', 'left behind', 'missing', 'belongings', 'bin', 'furbish'],
-    description:
-      'Photograph what a guest left behind, ask the people who were here whether it is theirs, and hand it back — or send it to Furbish Thrift after 30 days.',
-    section: 'operations',
-  },
-  {
     href: '/admin/guests',
     title: 'Guests',
     navLabel: 'Guests',
@@ -250,7 +173,16 @@ export const ADMIN_TOOLS: AdminTool[] = [
     ],
     description:
       'Check guests in and out, see how much of their session is left, and which check-ins are due. Guest profiles (preferences, notes, who is booked) live here too when switched on in Settings.',
-    section: 'operations',
+    section: 'shift',
+  },
+  {
+    href: '/admin/water',
+    title: 'Cold Tub Water Log',
+    navLabel: 'Water',
+    description:
+      'Log tub test results and chemical doses, with chart-based dosing recommendations.',
+    section: 'shift',
+    keywords: ['cold plunge', 'plunge', 'logs', 'water tests', 'chemistry', 'chlorine', 'ph'],
   },
   {
     href: SHIFT_NOTES_HREF,
@@ -259,14 +191,68 @@ export const ADMIN_TOOLS: AdminTool[] = [
     keywords: ['handoff', 'log', 'journal'],
     description:
       'A running log of feedback, issues, and anything else worth noting — add a note the moment something comes up, with photos or video if they help. Admins read every note; everyone else reads their own.',
-    section: 'operations',
+    section: 'shift',
+  },
+  {
+    href: '/admin/sops',
+    title: 'SOPs',
+    navLabel: 'SOPs',
+    description:
+      'Standard operating procedures — markdown checklists and guides with per-document access levels and full version history.',
+    section: 'shift',
+    keywords: ['procedures', 'checklists', 'guides', 'docs', 'library'],
+  },
+  {
+    href: '/admin/inventory',
+    title: 'Inventory',
+    navLabel: 'Inventory',
+    description:
+      'Operational supplies by storage area: log what you use, receive, or waste, and see stock over time.',
+    section: 'shift',
+    keywords: [
+      'supplies',
+      'stock',
+      'towels',
+      'cleaning',
+      'reorder',
+      'restock',
+      'count',
+      'shrinkage',
+    ],
+  },
+  {
+    href: '/admin/incidents',
+    title: 'Incident Reports',
+    navLabel: 'Incidents',
+    keywords: ['injury', 'accident', 'near miss', 'slip', 'burn', 'safety'],
+    description:
+      'Report a slip, burn, or near miss from your phone, and the log of everything that has happened — with photos, follow-up, and a full audit trail.',
+    section: 'shift',
+  },
+  {
+    href: '/admin/lost-found',
+    title: 'Lost & Found',
+    navLabel: 'Lost & Found',
+    keywords: ['lost', 'found', 'left behind', 'missing', 'belongings', 'bin', 'furbish'],
+    description:
+      'Photograph what a guest left behind, ask the people who were here whether it is theirs, and hand it back — or send it to Furbish Thrift after 30 days.',
+    section: 'shift',
+  },
+  {
+    href: '/admin/schedule',
+    title: 'Staff Schedule',
+    navLabel: 'Schedule',
+    description:
+      'Weekly shift board with coverage status, availability-aware assignment, time off, and hours.',
+    section: 'team',
+    keywords: ['shifts', 'roster', 'week', 'who is working'],
   },
   {
     href: BOARDS_HREF,
     title: 'Goals & Boards',
     navLabel: 'Goals & Boards',
     description: 'What we are trying to achieve and the work that gets us there.',
-    section: 'operations',
+    section: 'team',
     keywords: [
       'trello',
       'okr',
@@ -287,6 +273,43 @@ export const ADMIN_TOOLS: AdminTool[] = [
       'enquiries',
       'cards',
       'columns',
+    ],
+  },
+  {
+    href: ASK_HREF,
+    title: 'Pyre Agent',
+    navLabel: 'Pyre Agent',
+    keywords: [
+      'assistant',
+      'knowledge',
+      'help',
+      'ai',
+      'ask',
+      'question',
+      'agent',
+      'status',
+      'goals',
+    ],
+    description:
+      'Ask Pyre Agent anything about how we run the sauna, your shifts, what is in stock, or where our goals stand. It answers from the SOPs, logs, schedule, inventory, and boards you can see, with links to its sources, and proposes board and inventory changes for you to apply.',
+    section: 'team',
+  },
+  {
+    href: '/admin/schedule-lint',
+    title: 'Schedule Lint',
+    navLabel: 'Lint',
+    description:
+      'The checks run against the Momence schedule: special-event overlaps, untagged sessions, drafts, duplicates, capacities, opening hours. Tune them, add your own, preview what they catch.',
+    section: 'monitoring',
+    keywords: [
+      'momence',
+      'schedule check',
+      'special events',
+      'overlap',
+      'conflicts',
+      'open hours',
+      'rules',
+      'lint',
     ],
   },
   {
@@ -782,9 +805,32 @@ const ADMIN_SUBPAGES: AdminSubpage[] = [
   },
   {
     href: '/admin/ask/routines',
-    title: 'Pyre Agent Routines',
+    title: 'Routines',
     parent: '/admin/ask',
     keywords: ['schedule', 'recurring', 'weekly', 'summary', 'report', 'automation', 'routine'],
+  },
+  {
+    href: '/admin/ask/artifacts',
+    title: 'Artifacts',
+    parent: '/admin/ask',
+    keywords: ['dashboard', 'document', 'report', 'plan', 'saved', 'shared', 'artifact'],
+  },
+  {
+    href: '/admin/ask/settings',
+    title: 'Pyre Agent Settings',
+    parent: '/admin/ask',
+    keywords: [
+      'voice',
+      'speech',
+      'sound',
+      'accent',
+      'read aloud',
+      'preferences',
+      'memory',
+      'memories',
+      'remember',
+      'approvals',
+    ],
   },
   {
     href: '/admin/ask/log',
@@ -831,4 +877,18 @@ export function searchablePages(tools: AdminTool[], access: PageAccess): SearchP
     });
   }
   return pages;
+}
+
+/**
+ * Whether this user would land on the page at `pathname`, not on a redirect:
+ * canViewPath, minus the sub-pages that ask for more than their tool's view
+ * grant (a capability, or admin). For anything that sends a person somewhere
+ * on their behalf, such as Pyre Agent opening a page.
+ */
+export function canOpenPath(access: PageAccess, pathname: string): boolean {
+  if (!canViewPath(access, pathname)) return false;
+  const sub = ADMIN_SUBPAGES.find(
+    (page) => pathname === page.href || pathname.startsWith(`${page.href}/`)
+  );
+  return !sub?.canView || sub.canView(access);
 }

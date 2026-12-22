@@ -6,6 +6,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DraftItem, ScheduleDraftView } from '@/lib/pyre-agent/schedule';
+import { WorkingSpinner } from './ChatIcons';
 
 interface Props {
   weekStart: string;
@@ -105,10 +106,13 @@ export function ScheduleDraftWatch({ weekStart, refreshKey }: Props) {
       {!view && !error && <p className="mt-1 text-sm text-white/60">Checking the draft…</p>}
 
       {view?.inProgress && (
-        <p className="mt-1 animate-pulse text-sm text-[var(--pyre-creme)]">
-          {view.inProgress.kind === 'refine' ? 'Revising the draft' : 'Drafting the week'}… this
-          usually takes a few minutes. You can leave this page; you will be notified when it is
-          ready.
+        <p className="mt-1 flex items-start gap-2 text-sm text-[var(--pyre-creme)]">
+          <WorkingSpinner className="h-5 w-5 shrink-0 text-sky-400" />
+          <span>
+            {view.inProgress.kind === 'refine' ? 'Revising the draft' : 'Drafting the week'}… this
+            usually takes a few minutes. You can leave this page; you will be notified when it is
+            ready.
+          </span>
         </p>
       )}
 

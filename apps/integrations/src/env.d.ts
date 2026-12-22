@@ -44,6 +44,13 @@ interface ImportMetaEnv {
   readonly MAILING_LIST_API_SECRET?: string;
   // Resend webhook (svix) signing secret
   readonly RESEND_WEBHOOK_SECRET?: string;
+  // Web Push (VAPID) for dashboard push notifications (lib/notifications/push).
+  // Generate a pair with `npx web-push generate-vapid-keys`; without both
+  // keys push is off. VAPID_SUBJECT is a mailto: or https: contact, the app
+  // origin by default.
+  readonly VAPID_PUBLIC_KEY?: string;
+  readonly VAPID_PRIVATE_KEY?: string;
+  readonly VAPID_SUBJECT?: string;
   // Mailchimp audience webhook shared secret (query param)
   readonly MAILCHIMP_WEBHOOK_SECRET?: string;
   // Mailchimp webhook signing secret (X-Mailchimp-Signature HMAC verification)

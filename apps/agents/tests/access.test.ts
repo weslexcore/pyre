@@ -6,8 +6,11 @@
 
 import { describe, expect, it } from 'vitest';
 import { canViewSop, type SopRow } from '../agent/lib/knowledge/sops';
+import { knowledgeModelOf } from '../agent/lib/models';
 import {
+  cardMentionOf,
   DEFAULT_KNOWLEDGE_SCOPE,
+  intelligenceOf,
   parseKnowledgeScope,
   resolveRole,
   routineRunOf,
@@ -18,6 +21,40 @@ const principal = (attributes: Record<string, string>) => ({
   principalId: 'pyre-integrations',
   principalType: 'service',
   attributes,
+});
+
+describe('intelligenceOf', () => {
+  const asked = (intelligence?: string) =>
+    principal({ agent: 'knowledge', scope: '{}', ...(intelligence ? { intelligence } : {}) });
+
+  it('follows the message being answered, not the one that opened the session', () => {
+    expect(intelligenceOf({ initiator: asked('low'), current: asked('high') })).toBe('high');
+    expect(intelligenceOf({ initiator: asked('high'), current: asked('medium') })).toBe('medium');
+    expect(intelligenceOf({ initiator: asked('low'), current: asked() })).toBe('high');
+  });
+
+  it('reads the opening message when there is no other', () => {
+    expect(intelligenceOf({ initiator: asked('medium'), current: null })).toBe('medium');
+  });
+
+  it('is high for anything else', () => {
+    expect(intelligenceOf(undefined)).toBe('high');
+    expect(intelligenceOf({ initiator: asked('xhigh'), current: null })).toBe('high');
+  });
+});
+
+describe('knowledgeModelOf', () => {
+  it('is Haiku, Sonnet or Opus by the level, and Opus when none was chosen', () => {
+    const on = (intelligence?: string) =>
+      knowledgeModelOf({
+        initiator: principal({ agent: 'knowledge', ...(intelligence ? { intelligence } : {}) }),
+        current: null,
+      });
+    expect(on('low')).toContain('haiku');
+    expect(on('medium')).toContain('sonnet');
+    expect(on('high')).toContain('opus');
+    expect(on()).toContain('opus');
+  });
 });
 
 describe('resolveRole', () => {
@@ -47,7 +84,27 @@ describe('resolveRole', () => {
       inventory: false,
       web: false,
       reads: [],
+      approval: 'settings',
+      toolsOff: [],
     });
+  });
+
+  it('answers each person in a shared conversation within their own scope', () => {
+    const owner = JSON.stringify({ role: 'admin', email: 'ana@pyresauna.com', water: true });
+    const guest = JSON.stringify({ role: 'staff', email: 'sam@pyresauna.com' });
+    const shared = resolveRole({
+      initiator: principal({ agent: 'knowledge', scope: owner }),
+      current: principal({ agent: 'knowledge', scope: guest }),
+    });
+    expect(shared.role).toBe('knowledge');
+    expect(shared.scope).toMatchObject({ role: 'staff', email: 'sam@pyresauna.com', water: false });
+    expect(shared.owner).toBe('ana@pyresauna.com');
+    // A follow-up with no scope of its own falls back to the opener's.
+    const plain = resolveRole({
+      initiator: principal({ agent: 'knowledge', scope: owner }),
+      current: principal({}),
+    });
+    expect(plain.scope).toMatchObject({ role: 'admin', email: 'ana@pyresauna.com' });
   });
 
   it('never lets a follow-up caller widen or flip the initiator', () => {
@@ -87,6 +144,8 @@ describe('parseKnowledgeScope', () => {
         inventory: true,
         web: false,
         reads: ['checklist_runs', 'lost_found', 'lost_found', 'Bad Op', 7, 'x'.repeat(60)],
+        approval: 'ask',
+        toolsOff: ['schedule', 'bogus', 'web'],
       })
     ).toEqual({
       role: 'admin',
@@ -102,7 +161,16 @@ describe('parseKnowledgeScope', () => {
       inventory: true,
       web: false,
       reads: ['checklist_runs', 'lost_found'],
+      approval: 'ask',
+      toolsOff: ['web', 'schedule'],
     });
+  });
+
+  it("reads the chat's approval mode, and the settings when it names none", () => {
+    expect(parseKnowledgeScope({ approval: 'auto' }).approval).toBe('auto');
+    expect(parseKnowledgeScope({ approval: 'yes' }).approval).toBe('settings');
+    expect(parseKnowledgeScope({}).approval).toBe('settings');
+    expect(parseKnowledgeScope({ toolsOff: 'web' }).toolsOff).toEqual([]);
   });
 
   it('treats the schedule grant as a strict boolean', () => {
@@ -195,6 +263,38 @@ describe('routineRunOf', () => {
     ).toBeNull();
     expect(
       routineRunOf({ initiator: principal({ agent: 'knowledge', routine: 'x' }), current: principal({}) })
+    ).toBeNull();
+  });
+});
+
+describe('cardMentionOf', () => {
+  it('is the mention of the message being answered, in a session that takes several', () => {
+    const first = '0b9f6c1e-5a2d-4e77-8c31-7d4a2e9b1f06';
+    const second = '7d4a2e9b-5a2d-4e77-8c31-0b9f6c1e1f06';
+    const initiator = principal({ agent: 'knowledge', cardMention: first });
+    // A later comment on the same task: its own mention.
+    expect(
+      cardMentionOf({ initiator, current: principal({ agent: 'knowledge', cardMention: second }) })
+    ).toBe(second);
+    // A question typed into the conversation from the Pyre Agent page: none.
+    expect(cardMentionOf({ initiator, current: principal({ agent: 'knowledge' }) })).toBeNull();
+  });
+
+  const run = '0b9f6c1e-5a2d-4e77-8c31-7d4a2e9b1f06';
+
+  it('reads the mention off a knowledge session a task comment opened', () => {
+    expect(
+      cardMentionOf({ initiator: principal({ agent: 'knowledge', cardMention: run }), current: principal({}) })
+    ).toBe(run);
+  });
+
+  it('is null for any other conversation, another role, or a malformed id', () => {
+    expect(cardMentionOf({ initiator: principal({ agent: 'knowledge' }), current: principal({}) })).toBeNull();
+    expect(
+      cardMentionOf({ initiator: principal({ agent: 'suggester', cardMention: run }), current: principal({}) })
+    ).toBeNull();
+    expect(
+      cardMentionOf({ initiator: principal({ agent: 'knowledge', cardMention: 'x' }), current: principal({}) })
     ).toBeNull();
   });
 });

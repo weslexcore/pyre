@@ -9,9 +9,6 @@ import { ShiftNotes } from '@/components/admin/ShiftNotes';
 import AdminLayout from '@/layouts/AdminLayout.astro';
 ---
 
-<AdminLayout
-  title="Shift Notes"
-  subtitle="A running log of feedback, issues, handoffs, and anything else worth noting. Add a note whenever something comes up."
->
+<AdminLayout title="Shift Notes">
   <ShiftNotes client:load />
 </AdminLayout>

@@ -24,7 +24,12 @@ import { sendTemplate } from '@/lib/email/send';
 import { deliveredTo, sendToEach } from '@/lib/email/send-each';
 import { dbError, json, readJsonBody } from '@/lib/http/route';
 import { notifySubEvent } from '@/lib/notifications/schedule';
-import { actorFromGate, describeShift, logScheduleChange } from '@/lib/schedule/change-log';
+import {
+  actorFromGate,
+  describeShift,
+  logScheduleChange,
+  staffNameOf,
+} from '@/lib/schedule/change-log';
 import { selfStaff } from '@/lib/schedule/self-staff';
 import { getScheduleSettings } from '@/lib/schedule/settings';
 import {
@@ -35,6 +40,7 @@ import {
   listAdminRecipients,
 } from '@/lib/schedule/sub';
 import { createSubClaimToken } from '@/lib/schedule/sub-token';
+import { firstNameOf } from '@/lib/staff/name';
 
 export const prerender = false;
 
@@ -143,13 +149,14 @@ export const POST: APIRoute = async ({ cookies, request }) => {
     return dbError(subError, 'You already have an open sub request for this shift');
   }
   const sub = subRow as SubRequestRow;
+  const selfName = await staffNameOf(db, self.id);
 
   await logScheduleChange(db, {
     actor,
     entityType: 'sub_request',
     entityId: sub.id,
     action: 'create',
-    summary: `${self.display_name} requested a sub for ${shiftDesc} (${formatWindowLabel(sub)})${emergency ? ' — emergency' : ''}${reason ? `: ${reason}` : ''}`,
+    summary: `${selfName} requested a sub for ${shiftDesc} (${formatWindowLabel(sub)})${emergency ? ' — emergency' : ''}${reason ? `: ${reason}` : ''}`,
     details: { after: sub },
   });
   await logScheduleChange(db, {
@@ -157,7 +164,7 @@ export const POST: APIRoute = async ({ cookies, request }) => {
     entityType: 'time_off',
     entityId: timeOff.id,
     action: 'create',
-    summary: `Added time off for ${self.display_name} — sub requested for ${shiftDesc}`,
+    summary: `Added time off for ${selfName} — sub requested for ${shiftDesc}`,
     details: { after: timeOff },
   });
 
@@ -207,7 +214,7 @@ export const POST: APIRoute = async ({ cookies, request }) => {
         template: 'sub-open-notice',
         props: {
           ...shared,
-          firstName: person.display_name,
+          firstName: firstNameOf(person),
           requesterName: self.display_name,
           emergency,
           claimUrl: `${origin}/api/schedule/sub-claim?token=${encodeURIComponent(token)}`,

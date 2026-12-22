@@ -10,6 +10,8 @@ const person = (id: string, over: Partial<StaffRow> = {}): StaffRow => ({
   id,
   email: `${id}@pyresauna.com`,
   display_name: id,
+  first_name: id,
+  last_name: '',
   is_founder: false,
   is_shift_lead: false,
   on_call_eligible: false,

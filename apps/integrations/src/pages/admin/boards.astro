@@ -9,10 +9,7 @@ import AdminLayout from '@/layouts/AdminLayout.astro';
 import { BOARDS_HREF } from '@/lib/boards/types';
 ---
 
-<AdminLayout
-  title="Goals & Boards"
-  subtitle="What we are trying to achieve, the goal each one serves, and the work under it"
->
+<AdminLayout title="Goals & Boards">
   <BoardsTabs current={BOARDS_HREF} />
   <BoardsIndex client:load />
 </AdminLayout>
