@@ -24,6 +24,7 @@ import {
   todayEastern,
 } from '@pyre/schedule-core';
 import { useState } from 'react';
+import { CheckIcon, CloseIcon, EditIcon, TrashIcon } from '@/components/admin/ChatIcons';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
 import { IconTip } from '@/components/admin/IconTip';
 import {
@@ -32,6 +33,7 @@ import {
   compactInputClass,
   compactSelectClass,
   goldButtonClass,
+  iconButtonClass,
   microLabelClass,
 } from '@/components/admin/ui';
 import { sendJson } from '@/lib/client/api';
@@ -857,7 +859,13 @@ function SlotRow({
     (id) => roster.find((p) => p.id === id)?.name ?? 'Former staff'
   );
   return (
-    <li className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded border border-[var(--pyre-gold)]/20 bg-[var(--pyre-gold)]/[0.04] px-3 py-2">
+    // biome-ignore lint/a11y/useKeyWithClickEvents: the Edit button in the row is the keyboard's way in
+    <li
+      className="flex cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 rounded border border-[var(--pyre-gold)]/20 bg-[var(--pyre-gold)]/[0.04] px-3 py-2 transition-colors hover:border-[var(--pyre-gold)]/50"
+      onClick={() => {
+        if (!busy) onEdit();
+      }}
+    >
       <span className="font-mono text-xs font-bold text-[var(--pyre-creme)]">{slot.label}</span>
       <span className="font-mono text-xs text-white/70">
         {formatClock(slot.startsAt)}–{formatClock(slot.endsAt)}
@@ -875,12 +883,34 @@ function SlotRow({
       )}
       {slot.notes && <span className="min-w-0 flex-1 text-xs text-white/50">{slot.notes}</span>}
       <span className="ml-auto flex gap-1.5">
-        <button type="button" className={buttonClass} disabled={busy} onClick={onEdit}>
-          Edit
-        </button>
-        <button type="button" className={buttonClass} disabled={busy} onClick={onDelete}>
-          Remove
-        </button>
+        <IconTip label="Edit slot">
+          <button
+            type="button"
+            className={iconButtonClass}
+            aria-label={`Edit ${slot.label}`}
+            disabled={busy}
+            onClick={(e) => {
+              e.stopPropagation();
+              onEdit();
+            }}
+          >
+            <EditIcon />
+          </button>
+        </IconTip>
+        <IconTip label="Remove slot">
+          <button
+            type="button"
+            className={`${iconButtonClass} !text-[var(--pyre-red)]`}
+            aria-label={`Remove ${slot.label}`}
+            disabled={busy}
+            onClick={(e) => {
+              e.stopPropagation();
+              onDelete();
+            }}
+          >
+            <TrashIcon />
+          </button>
+        </IconTip>
       </span>
     </li>
   );
@@ -1012,10 +1042,6 @@ function SlotEditor({
             );
           })}
         </div>
-        <p className="mt-1 font-mono text-[10px] text-white/40">
-          The AI drafter puts them on this shift first when they are free. Nobody is added
-          automatically.
-        </p>
       </div>
       <label className="block">
         <span className={microLabelClass}>Notes (optional)</span>
@@ -1027,30 +1053,40 @@ function SlotEditor({
           onChange={(e) => setNotes(e.target.value)}
         />
       </label>
-      <div className="flex gap-2">
-        <button
-          type="button"
-          className={goldButtonClass}
-          disabled={busy || !label.trim() || !length}
-          onClick={() =>
-            void onSave({
-              label: label.trim(),
-              startsAt,
-              endsAt,
-              staffNeeded: Number(staffNeeded),
-              needsShiftLead,
-              regularStaffIds: regulars,
-              notes: notes.trim() || null,
-              startsOn: startsOn || null,
-              endsOn: endsOn || null,
-            })
-          }
-        >
-          Save slot
-        </button>
-        <button type="button" className={buttonClass} onClick={onCancel}>
-          Cancel
-        </button>
+      <div className="flex justify-end gap-2">
+        <IconTip label="Close without saving">
+          <button
+            type="button"
+            className={iconButtonClass}
+            aria-label="Close without saving"
+            onClick={onCancel}
+          >
+            <CloseIcon />
+          </button>
+        </IconTip>
+        <IconTip label="Save slot">
+          <button
+            type="button"
+            className={`${iconButtonClass} !text-[var(--pyre-sage)]`}
+            aria-label="Save slot"
+            disabled={busy || !label.trim() || !length}
+            onClick={() =>
+              void onSave({
+                label: label.trim(),
+                startsAt,
+                endsAt,
+                staffNeeded: Number(staffNeeded),
+                needsShiftLead,
+                regularStaffIds: regulars,
+                notes: notes.trim() || null,
+                startsOn: startsOn || null,
+                endsOn: endsOn || null,
+              })
+            }
+          >
+            <CheckIcon />
+          </button>
+        </IconTip>
       </div>
     </div>
   );
