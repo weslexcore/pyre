@@ -59,12 +59,14 @@ import {
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckIcon,
+  CloseIcon,
   EditIcon,
   PersonXIcon,
   PlusIcon,
   SlidersIcon,
   WorkingSpinner,
 } from '@/components/admin/ChatIcons';
+import { ComposerField } from '@/components/admin/ComposerField';
 import { confirmAction } from '@/components/admin/ConfirmDialog';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
 import { IconTip } from '@/components/admin/IconTip';
@@ -313,6 +315,10 @@ const coverageTone = (shift: BoardShift): CoverageTone => {
 /** A day's ✓ / ✗ on its draft: buttonClass's size, without its colours. */
 const dayDraftButtonClass =
   'px-3 py-1.5 rounded border text-xs font-mono transition-colors disabled:opacity-40';
+
+/** The draft card's approve / discard: iconButtonClass's size, without its colours. */
+const draftIconButtonClass =
+  'inline-flex items-center justify-center p-1.5 rounded border transition-colors disabled:opacity-40';
 
 const toneBorder: Record<CoverageTone, string> = {
   empty: 'border-[var(--pyre-red)]/60',
@@ -1525,16 +1531,15 @@ export function ScheduleBoard() {
                         ? 'Drafts the unstaffed shifts in every week of the set schedule'
                         : view === 'draft'
                           ? `Drafts the weeks ticked below (up to ${MAX_DRAFT_WEEKS} per run)`
-                          : undefined
+                          : 'Drafts the unstaffed shifts in this week'
+                  }
+                  aria-label={
+                    drafting
+                      ? undefined
+                      : `Draft ${draftTargetWeeks.length} ${draftTargetWeeks.length === 1 ? 'week' : 'weeks'}`
                   }
                 >
-                  {drafting
-                    ? 'Drafting…'
-                    : view === 'month' || view === 'set'
-                      ? `✦ Draft uncovered (${draftTargetWeeks.length} wk)`
-                      : view === 'draft'
-                        ? `✦ Draft selected (${draftTargetWeeks.length} wk)`
-                        : '✦ Draft schedule'}
+                  {drafting ? 'Drafting…' : `✦ ${draftTargetWeeks.length} wk`}
                 </button>
               )}
             </span>
@@ -1627,7 +1632,7 @@ export function ScheduleBoard() {
 
           {view !== 'set' && view !== 'draft' && range.end >= firstTentative && (
             <p className="rounded border border-white/10 bg-white/5 px-3 py-2 font-mono text-xs text-white/60">
-              Set in stone through{' '}
+              Set through{' '}
               <span className="font-bold text-[var(--pyre-creme)]">
                 {formatChipDate(addDays(firstTentative, -1))}
               </span>{' '}
@@ -1635,12 +1640,7 @@ export function ScheduleBoard() {
               <span className="font-bold text-[var(--pyre-red)]">
                 {formatChipDate(firstTentative)}
               </span>{' '}
-              onward is <span className="font-bold text-[var(--pyre-red)]">≈ tentative</span> — a
-              working plan to keep requesting shifts and logging time off into, but times and
-              assignments can still change until the week locks (every Monday locks the next{' '}
-              {horizonDays} days).
-              {canManage &&
-                ' To promise a shift sooner, open it and choose Confirm, or confirm a whole day from its heading.'}
+              onward is tentative
             </p>
           )}
 
@@ -4325,8 +4325,8 @@ function DraftWeekList({
   return (
     <section className="space-y-2 rounded-lg border border-white/10 bg-white/[0.03] p-3">
       <p className="font-mono text-xs text-white/50">
-        Tick the weeks to draft, then choose Draft selected. One run covers up to {MAX_DRAFT_WEEKS}{' '}
-        weeks.
+        Tick the weeks to draft, then press the ✦ button above. One run covers up to{' '}
+        {MAX_DRAFT_WEEKS} weeks.
       </p>
       <ul className="divide-y divide-white/10">
         {rows.map((row) => {
@@ -4406,7 +4406,6 @@ function ProposalBanner({
   onAction: (body: Record<string, unknown>) => Promise<unknown>;
   onRefine: (prompt: string) => Promise<boolean>;
 }) {
-  const [showRationale, setShowRationale] = useState(true);
   const [refineNote, setRefineNote] = useState('');
   const summary = proposal.summary as {
     uncoveredShifts?: number;
@@ -4456,40 +4455,39 @@ function ProposalBanner({
           </span>
         )}
         <span className="ml-auto flex gap-2">
-          <button
-            type="button"
-            className={buttonClass}
-            onClick={() => setShowRationale(!showRationale)}
-          >
-            {showRationale ? 'Hide notes' : 'Notes'}
-          </button>
-          <button
-            type="button"
-            className={`${buttonClass} border-[var(--pyre-sage)]/60 text-[var(--pyre-sage)]`}
-            disabled={busy}
-            onClick={() => void onAction({ action: 'approve', proposalId: proposal.id })}
-          >
-            Approve week
-          </button>
-          <button
-            type="button"
-            className={`${buttonClass} text-[var(--pyre-red)]`}
-            disabled={busy}
-            onClick={async () => {
-              if (
-                await confirmAction({
-                  title: 'Discard the whole draft?',
-                  body: '✓/✗ is also available on each day and each item.',
-                  confirmLabel: 'Discard',
-                  danger: true,
-                })
-              ) {
-                void onAction({ action: 'discard', proposalId: proposal.id });
-              }
-            }}
-          >
-            Discard
-          </button>
+          <IconTip label="Approve week">
+            <button
+              type="button"
+              className={`${draftIconButtonClass} border-[var(--pyre-sage)]/60 text-[var(--pyre-sage)] hover:bg-[var(--pyre-sage)]/20`}
+              aria-label="Approve week"
+              disabled={busy}
+              onClick={() => void onAction({ action: 'approve', proposalId: proposal.id })}
+            >
+              <CheckIcon />
+            </button>
+          </IconTip>
+          <IconTip label="Discard draft">
+            <button
+              type="button"
+              className={`${draftIconButtonClass} border-[var(--pyre-red)]/60 text-[var(--pyre-red)] hover:bg-[var(--pyre-red)]/20`}
+              aria-label="Discard draft"
+              disabled={busy}
+              onClick={async () => {
+                if (
+                  await confirmAction({
+                    title: 'Discard the whole draft?',
+                    body: '✓/✗ is also available on each day and each item.',
+                    confirmLabel: 'Discard',
+                    danger: true,
+                  })
+                ) {
+                  void onAction({ action: 'discard', proposalId: proposal.id });
+                }
+              }}
+            >
+              <CloseIcon />
+            </button>
+          </IconTip>
         </span>
       </div>
       {(summary.warnings ?? []).length > 0 && (
@@ -4501,37 +4499,36 @@ function ProposalBanner({
           ))}
         </ul>
       )}
-      {showRationale &&
-        (messages.length > 0 ? (
-          // The conversation so far: the admin's notes and the agent's
-          // rationales (the latest agent entry is this proposal's rationale).
-          <div className="mt-2 max-h-64 space-y-2 overflow-y-auto">
-            {messages.map((m) =>
-              m.role === 'admin' ? (
-                <p
-                  key={m.id}
-                  className="whitespace-pre-wrap rounded bg-white/10 p-2 font-mono text-xs leading-relaxed text-white/80"
-                >
-                  <span className="font-bold text-[var(--pyre-gold)]">You: </span>
-                  {m.content}
-                </p>
-              ) : (
-                <pre
-                  key={m.id}
-                  className="whitespace-pre-wrap rounded bg-black/20 p-2 font-mono text-xs leading-relaxed text-white/80"
-                >
-                  {m.content}
-                </pre>
-              )
-            )}
-          </div>
-        ) : (
-          proposal.rationale && (
-            <pre className="mt-2 max-h-64 overflow-y-auto whitespace-pre-wrap rounded bg-black/20 p-2 font-mono text-xs leading-relaxed text-white/80">
-              {proposal.rationale}
-            </pre>
-          )
-        ))}
+      {messages.length > 0 ? (
+        // The conversation so far: the admin's notes and the agent's
+        // rationales (the latest agent entry is this proposal's rationale).
+        <div className="mt-2 max-h-64 space-y-2 overflow-y-auto">
+          {messages.map((m) =>
+            m.role === 'admin' ? (
+              <p
+                key={m.id}
+                className="whitespace-pre-wrap rounded bg-white/10 p-2 font-mono text-xs leading-relaxed text-white/80"
+              >
+                <span className="font-bold text-[var(--pyre-gold)]">You: </span>
+                {m.content}
+              </p>
+            ) : (
+              <pre
+                key={m.id}
+                className="whitespace-pre-wrap rounded bg-black/20 p-2 font-mono text-xs leading-relaxed text-white/80"
+              >
+                {m.content}
+              </pre>
+            )
+          )}
+        </div>
+      ) : (
+        proposal.rationale && (
+          <pre className="mt-2 max-h-64 overflow-y-auto whitespace-pre-wrap rounded bg-black/20 p-2 font-mono text-xs leading-relaxed text-white/80">
+            {proposal.rationale}
+          </pre>
+        )
+      )}
       {refining ? (
         <p className="mt-2 flex items-center gap-2 rounded border border-white/10 bg-white/5 px-3 py-2 font-mono text-xs text-white/60">
           <WorkingSpinner className="h-5 w-5 shrink-0 text-sky-400" />
@@ -4539,43 +4536,29 @@ function ProposalBanner({
         </p>
       ) : (
         <div className="mt-2 space-y-1">
-          <textarea
-            rows={2}
+          <ComposerField
+            size="line"
+            aria-label="Revise this draft"
+            placeholder="Revise this draft..."
             maxLength={MAX_DRAFT_PROMPT_LENGTH}
-            className={inputClass}
-            placeholder='Refine this draft… e.g. "swap Liz and Omar on Thursday"'
             value={refineNote}
-            onChange={(e) => setRefineNote(e.target.value)}
+            onChange={setRefineNote}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void submitRefine();
             }}
+            send={{
+              label: 'Revise draft',
+              disabled: busy || !refineNote.trim(),
+              onClick: () => void submitRefine(),
+            }}
           />
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              className={`${buttonClass} border-[var(--pyre-red)]/50 text-[var(--pyre-creme)]`}
-              disabled={busy || !refineNote.trim()}
-              onClick={() => void submitRefine()}
-            >
-              ✦ Revise draft
-            </button>
-            <span className="font-mono text-[10px] text-white/40">
-              Sends your note back to the agent; its revised draft replaces this one. Availability
-              and staffing limits still win. ⌘⏎ to send.
-            </span>
-            {refineNote.length > MAX_DRAFT_PROMPT_LENGTH - 100 && (
-              <span className="font-mono text-[10px] text-white/40">
-                {MAX_DRAFT_PROMPT_LENGTH - refineNote.length} left
-              </span>
-            )}
-          </div>
+          {refineNote.length > MAX_DRAFT_PROMPT_LENGTH - 100 && (
+            <p className="font-mono text-[10px] text-white/40">
+              {MAX_DRAFT_PROMPT_LENGTH - refineNote.length} left
+            </p>
+          )}
         </div>
       )}
-      <p className="mt-2 font-mono text-[10px] text-white/40">
-        Dashed cards and "AI draft" chips are proposals — ✓/✗ one item or a whole day, approve the
-        whole week, or just edit an entry: saving an edit accepts it onto the live schedule with
-        your changes. Nothing else is live until accepted.
-      </p>
     </section>
   );
 }
