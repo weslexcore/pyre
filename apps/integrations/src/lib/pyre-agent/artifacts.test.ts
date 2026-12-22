@@ -326,10 +326,12 @@ describe('artifact data sources', () => {
       'schedule_opening_hours',
       'schedule_requests',
       'schedule_timesheet',
+      'segments',
       'shift_notes',
       'shifts',
       'sops',
       'staff',
+      'stripe',
       'suggestions',
       'water_log',
     ]);
@@ -337,6 +339,9 @@ describe('artifact data sources', () => {
 
   it('leave out photos and anything that writes', () => {
     expect(isArtifactSource('photos')).toBe(false);
+    expect(isArtifactSource('momence')).toBe(false);
+    // Sharing the page would share everyone's address.
+    expect(isArtifactSource('subscribers')).toBe(false);
     expect(isArtifactSource('propose')).toBe(false);
     expect(isArtifactSource('email')).toBe(false);
     expect(isArtifactSource('artifact_update')).toBe(false);

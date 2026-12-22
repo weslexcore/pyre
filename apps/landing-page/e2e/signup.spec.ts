@@ -8,7 +8,7 @@
 // visitor uses only the input they would really have (a mouse click, the
 // keyboard, a finger), so a check that wrongly demands a mouse fails here.
 
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { allowConsole, MOBILE_ONLY_TAG, stubJson, uniqueEmail } from '@pyre/e2e-utils';
 import { UPSTREAM_EMAIL_LABEL } from './mock-server/integrations-fixtures';
 import { expect, test, upstreamRequests, waitForFormReady } from './test';
@@ -165,45 +165,53 @@ test('rejects an invalid email without sending anything', async ({ page }, testI
   expect(calls).toHaveLength(0);
 });
 
-test('silently drops a bot: filled honeypot', async ({ page }, testInfo) => {
+// Held back means nothing happens, which proves nothing on its own: a broken
+// form does nothing too. So each of these then submits as a person would, and
+// only that one submission may have left the page.
+async function submitsAsAPerson(page: Page, form: Locator, address: string, calls: string[]) {
+  await form.locator('[data-signup-email]').press('End');
+  await waitForFormReady(form);
+  await form.getByRole('button', { name: /join/i }).click();
+  await expect(success(page)).toBeVisible();
+  expect(calls).toHaveLength(1);
+  expect(await forwarded(address)).toHaveLength(1);
+}
+
+test('holds back a bot: filled honeypot', async ({ page }, testInfo) => {
   const calls = routeCalls(page);
   const address = uniqueEmail(testInfo, 'bot-honeypot');
   const form = await openForm(page);
+  const honeypot = (value: string) =>
+    form.locator('input[name="website_url"]').evaluate((input: HTMLInputElement, text) => {
+      input.value = text;
+    }, value);
 
   await form.locator('[data-signup-email]').fill(address);
-  await form.locator('input[name="website_url"]').evaluate((input: HTMLInputElement) => {
-    input.value = 'https://spam.example';
-  });
+  await honeypot('https://spam.example');
   await waitForFormReady(form);
   await form.getByRole('button', { name: /join/i }).click();
 
-  // Give a real submission time to have happened, then check it didn't.
-  await page.waitForTimeout(1_000);
-  expect(calls).toHaveLength(0);
-  expect(await forwarded(address)).toHaveLength(0);
-  await expect(success(page)).toHaveCount(0);
+  await honeypot('');
+  await submitsAsAPerson(page, form, address, calls);
 });
 
-test('silently drops a bot: submitted too fast', async ({ page }, testInfo) => {
+test('holds back a bot: submitted too fast', async ({ page }, testInfo) => {
   const calls = routeCalls(page);
   const address = uniqueEmail(testInfo, 'bot-fast');
   const form = await openForm(page);
 
   await form.locator('[data-signup-email]').fill(address);
   // Re-stamp the load time so the submit lands well inside the 3s window,
-  // however slowly the dev server served the page.
+  // however slowly the server served the page.
   await form.locator('input[name="form_timestamp"]').evaluate((input: HTMLInputElement) => {
     input.value = String(Date.now());
   });
   await form.getByRole('button', { name: /join/i }).click();
 
-  await page.waitForTimeout(1_000);
-  expect(calls).toHaveLength(0);
-  expect(await forwarded(address)).toHaveLength(0);
-  await expect(success(page)).toHaveCount(0);
+  await submitsAsAPerson(page, form, address, calls);
 });
 
-test('silently drops a bot: no input from any device', async ({ page }, testInfo) => {
+test('holds back a bot: no input from any device', async ({ page }, testInfo) => {
   const calls = routeCalls(page);
   const address = uniqueEmail(testInfo, 'bot-script');
   const form = await openForm(page);
@@ -217,10 +225,7 @@ test('silently drops a bot: no input from any device', async ({ page }, testInfo
   await waitForFormReady(form);
   await form.evaluate((el: HTMLFormElement) => el.requestSubmit());
 
-  await page.waitForTimeout(1_000);
-  expect(calls).toHaveLength(0);
-  expect(await forwarded(address)).toHaveLength(0);
-  await expect(success(page)).toHaveCount(0);
+  await submitsAsAPerson(page, form, address, calls);
 });
 
 test.describe('the route on its own', () => {

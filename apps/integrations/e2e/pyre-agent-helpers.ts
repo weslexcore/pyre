@@ -164,6 +164,10 @@ export async function pyreOp(
 export async function ask(page: Page, question: string, answer: string | RegExp): Promise<void> {
   const composer = page.getByLabel('Your question');
   await composer.fill(question);
+  // A question that did not reach the chat's state shows as an empty box and
+  // a disabled Send: fail on that here, not on a click that waits out the test.
+  await expect(composer).toHaveValue(question);
+  await expect(page.getByRole('button', { name: 'Send' })).toBeEnabled();
   await page.getByRole('button', { name: 'Send' }).click();
   await expect(page.getByText(answer).last()).toBeVisible({ timeout: 30_000 });
 }
@@ -301,9 +305,13 @@ export const test = base.extend<AgentFixtures>({
     const since = Date.now();
     await use(() => eve.schedulerSessions(week, since));
   },
-  marker: async ({ db }, use, testInfo) => {
+  marker: async ({ db, page }, use, testInfo) => {
     const marker = uniqueTag(testInfo, 'E2E-PA').replace(/\s+/g, '-');
     await use(marker);
+    // The chat goes on asking about its conversation (its title, once it is
+    // answered). Close it first, or it asks for one that has just been deleted.
+    const contexts = page.context().browser()?.contexts() ?? [page.context()];
+    await Promise.all(contexts.flatMap((context) => context.pages()).map((open) => open.close()));
     await clearConversations(db, marker);
   },
   dayOf: async ({ week }, use) => {

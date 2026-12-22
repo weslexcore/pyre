@@ -8,7 +8,7 @@
 
 import { useCallback, useMemo, useState } from 'react';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
-import { buttonClass, selectClass } from '@/components/admin/ui';
+import { buttonClass } from '@/components/admin/ui';
 import { readError } from '@/lib/client/api';
 import { useCachedJson } from '@/lib/client/cachedJson';
 import { describeToolCall, type TrailStep } from '@/lib/knowledge/trail';
@@ -21,6 +21,7 @@ import {
 } from '@/lib/knowledge/usage';
 import { type PeopleNames, personName } from '@/lib/sops/names';
 import { AskTrail } from './AskTrail';
+import { emailsAsPeople, PersonFilter } from './PersonFilter';
 import { relativizeDashboardLinks } from './SopAsk';
 import { SopMarkdown } from './SopMarkdown';
 import { SopPeekModal } from './SopPeekModal';
@@ -94,9 +95,9 @@ export function describeScope(scope: LogRow['viewer_scope']): string {
 }
 
 /** The log route with its filters; the first page of each filter is its own cache key. */
-function logUrl(filter: string, before?: string): string {
+function logUrl(askers: ReadonlySet<string>, before?: string): string {
   const params = new URLSearchParams();
-  if (filter) params.set('asker', filter);
+  for (const email of [...askers].sort()) params.append('asker', email);
   if (before) params.set('before', before);
   return `/api/admin/knowledge-log?${params}`;
 }
@@ -149,16 +150,18 @@ function ModelTable({ models }: { models: ModelComparison[] }) {
 }
 
 export function KnowledgeLog() {
-  const [asker, setAsker] = useState('');
+  const [asker, setAsker] = useState<ReadonlySet<string>>(new Set());
   // The first page comes through the cache, so returning to the log (or
   // flipping back to a person already looked at) paints without a wait.
   const firstUrl = useMemo(() => logUrl(asker), [asker]);
   const first = useCachedJson<LogPayload>(firstUrl);
   // "Load older" pages append behind the first; they belong to the filter
   // they were fetched under and are dropped when it changes.
-  const [older, setOlder] = useState<{ filter: string; rows: LogRow[]; hasMore: boolean } | null>(
-    null
-  );
+  const [older, setOlder] = useState<{
+    filter: ReadonlySet<string>;
+    rows: LogRow[];
+    hasMore: boolean;
+  } | null>(null);
   const [olderPeople, setOlderPeople] = useState<PeopleNames>({});
   const [paging, setPaging] = useState(false);
   const [pageError, setPageError] = useState<string | null>(null);
@@ -212,22 +215,14 @@ export function KnowledgeLog() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
-        <label className="flex items-center gap-2 text-sm text-white/70">
+        <div className="flex items-center gap-2 text-sm text-white/70">
           Asked by
-          <select
-            className={selectClass}
-            value={asker}
-            onChange={(e) => setAsker(e.target.value)}
-            aria-label="Filter by person"
-          >
-            <option value="">Everyone</option>
-            {askers.map((email) => (
-              <option key={email} value={email}>
-                {personName(email, people)}
-              </option>
-            ))}
-          </select>
-        </label>
+          <PersonFilter
+            people={emailsAsPeople(askers, (email) => personName(email, people))}
+            selected={asker}
+            onChange={setAsker}
+          />
+        </div>
         <button
           type="button"
           className={buttonClass}

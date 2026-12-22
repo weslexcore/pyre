@@ -27,7 +27,7 @@ import { buttonClass, compactInputClass } from '@/components/admin/ui';
 import { invalidateJson, useCachedJson } from '@/lib/client/cachedJson';
 import { shortNameOf } from '@/lib/staff/name';
 import type { ScheduleBoardPayload } from '@/pages/api/admin/schedule-board';
-import { StaffMultiSelect } from './StaffMultiSelect';
+import { PersonFilter, staffAsPeople } from './PersonFilter';
 
 /** Longest range one scan will cover — plenty of horizon, still instant. */
 const MAX_RANGE_DAYS = 120;
@@ -460,7 +460,11 @@ export function ScheduleFindTime() {
     <div className="space-y-4">
       <div className="rounded border border-white/10 bg-white/[0.03] p-4">
         <div className="flex flex-wrap items-center gap-2">
-          <StaffMultiSelect staff={data?.staff ?? []} selected={selected} onChange={setSelected} />
+          <PersonFilter
+            people={staffAsPeople(data?.staff ?? [], data?.selfStaffId)}
+            selected={selected}
+            onChange={setSelected}
+          />
           <label className="flex items-center gap-1.5 font-mono text-xs text-white/50">
             from
             <input

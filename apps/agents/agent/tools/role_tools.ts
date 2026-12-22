@@ -112,6 +112,7 @@ import {
   withPreviewUrls,
 } from '../lib/knowledge/social';
 import { readSop, sopTableOfContents } from '../lib/knowledge/sops';
+import { queryStripe, stripeInputSchema, stripeToolDescription } from '../lib/knowledge/stripe';
 import {
   getMessages,
   readMessage,
@@ -493,7 +494,7 @@ export default defineDynamic({
         }),
         read_artifact_data: defineTool({
           description:
-            'Make one read exactly as an artifact page would with pyre.read(source, input), as this person: the real result, in the shape the page will receive. Call it before writing a page against a source, so the script uses field names that exist. Sources are listed under create_artifact; business_overview is only available this way.',
+            'Make one read exactly as an artifact page would with pyre.read(source, input), as this person: the real result, in the shape the page will receive. Call it before writing a page against a source, so the script uses field names that exist. Sources are listed under create_artifact.',
           inputSchema: z.object({
             source: z.string().min(1).max(60).describe('The source name, e.g. business_overview or schedule_timesheet.'),
             input: z.record(z.string(), z.unknown()).optional().describe('The input the page will pass.'),
@@ -948,9 +949,21 @@ export default defineDynamic({
             return readArea(scopeOf(ctx), 'email_stats', input, ctx.abortSignal);
           },
         }),
+        get_business_numbers: defineTool({
+          description:
+            'The business numbers for a date range, by day, week or month: revenue (net of refunds, on the day paid), labor cost and operating costs (fixed, rent, fees), profit and margin, open hours, revenue and labor per open hour, labor as a share of revenue, visits (attendance), no-shows, occupancy, new members and active recurring members. Returns `buckets` (one per period), `summary` (totals for the range through today, and for the equal-length period just before, to compare), `costs` (each operating cost as entered in Settings) and `sync` (when the Momence half was last pulled, and whether it is stale). Null means no data covers that period; 0 is a real zero. A bucket marked `future` is still in progress. Labor comes live from the schedule; the rest is pulled from Momence once a day. For "how did we do last month", "are we profitable", "labor as a percent of revenue by week", "what do we pay for software". Only for people given the business numbers.',
+          inputSchema: z.object({
+            group: z.enum(['day', 'week', 'month']).optional().describe('Size of each bucket (default week; weeks start Monday).'),
+            start: dateString.optional().describe('First day (Eastern), with end. Omit both for the last eight weeks and this one.'),
+            end: dateString.optional().describe('Last day (Eastern), inclusive. At most 400 days by day, 800 by week, 1600 by month.'),
+          }),
+          execute(input, ctx) {
+            return readArea(scopeOf(ctx), 'business_overview', input, ctx.abortSignal);
+          },
+        }),
         get_journeys: defineTool({
           description:
-            'The email journeys (/admin/journeys): every automated customer email sequence, one line each — status (live, on in test mode, off, archived), trigger (books a session, makes a purchase, joins the mailing list, matches an audience, added by hand), step count, the campaign its links report into, people active/completed/exited, and the last 30 days sent, delivered and clicked. For "what journeys do we have?", "is the welcome email on?", "which journey sends the most?". Then read_journey for one in full.',
+            'The email journeys (/admin/journeys): every automated customer email sequence, one line each — status (live, on in test mode, off, archived), trigger (books a session, makes a purchase, joins the mailing list, matches an audience, added by hand), step count, the campaign its links report into, people active/completed/exited, and the last 30 days sent, delivered and clicked; the section each is filed under and the whole page in order (`arrangement`: each section top to bottom, null for no section, with its journeys, archived ones marked). For "what journeys do we have?", "is the welcome email on?", "which journey sends the most?". Then read_journey for one in full.',
           inputSchema: z.object({
             query: z.string().max(80).optional().describe('Name words or id to narrow the list.'),
             includeArchived: z.boolean().optional().describe('Include archived journeys (default false).'),
@@ -973,7 +986,7 @@ export default defineDynamic({
         }),
         get_newsletters: defineTool({
           description:
-            'The newsletter issues (/admin/newsletters): each issue\'s subject, campaign slug, list (newsletter or volunteer), state (draft, scheduled, sending, sent, cancelled), and once it went out, how many were sent, suppressed and failed; plus how many people each list reaches. For "has the December newsletter gone out?", "how many people are on the mailing list?". Then read_newsletter for one issue.',
+            'The newsletter issues (/admin/newsletters): each issue\'s subject, campaign slug, list (newsletter, volunteer, or segment with the segment named), state (draft, scheduled, sending, sent, cancelled), and once it went out, how many were sent, suppressed and failed; the section each is filed under and the whole page in order (`arrangement`: each section top to bottom, null for no section, with its issues); plus how many people each list and segment reaches. For "has the December newsletter gone out?", "how many people are on the mailing list?". Then read_newsletter for one issue.',
           inputSchema: z.object({
             status: z.enum(['draft', 'sending', 'sent', 'cancelled']).optional(),
             limit: z.number().int().min(1).max(50).optional().describe('Max issues (default 12).'),
@@ -995,7 +1008,7 @@ export default defineDynamic({
         }),
         get_email_templates: defineTool({
           description:
-            'The emails the app can send (/admin/email-templates): every template key, whether it is live or gated to the whitelist, and where its words are: in the database (editable on /admin/email-templates), in code, or written on a dashboard page (journeys, newsletters, messages). With key, that template rendered from sample data as subject and plain text; for a database template also its stored doc (subject, preheader, content blocks), revision, the fields it can fill in and the sections (slots) it must keep: what suggest_template_edit is made against. For "what does the booking confirmation say?", "is the partner verified email live?". Code templates cannot be edited from the dashboard; a copy change to one is a developer task (a board card).',
+            'The emails the app can send (/admin/email-templates): every template key, whether it is live or gated to the whitelist, and where its words are: in the database (editable on /admin/email-templates), in code, or written on a dashboard page (journeys, newsletters, messages). With key, that template rendered from sample data as subject and plain text; for a database template also its stored doc (subject, preheader, content blocks), revision, the fields it can fill in and the sections (slots) it must keep: what suggest_template_edit is made against. For "what does the booking confirmation say?", "is the partner verified email live?". Code templates cannot be edited from the dashboard; a copy change to one is a developer task (a board card). Also the templates the team made to start newsletters and journey emails from (teamTemplates; pass an id as key for its whole content), what each template is for, and the arrangement of the page: its sections and what is in each.',
           inputSchema: z.object({
             key: z.string().max(60).optional().describe('A template key from the list, e.g. confirmation.'),
           }),
@@ -1003,11 +1016,72 @@ export default defineDynamic({
             return readArea(scopeOf(ctx), 'email_templates', input, ctx.abortSignal);
           },
         }),
+        get_subscribers: defineTool({
+          description:
+            'The mailing list (/admin/subscribers): who is on it, or left it, 50 a page, with each person\'s name, email, status, date joined, source and date last contacted, and the total. Filter by query (words from a name, email, phone number or source), status, or segment. With email, that one person in full instead: phone, tags (Momence\'s and the team\'s own), segments, each journey they are or were in with its steps, the emails sent to them with whether each was delivered and clicked, and the history of their subscription and details. For "is Maria on the list?", "who unsubscribed lately?" (status unsubscribed), "what have we sent Sam?". For counts alone, use get_segments.',
+          inputSchema: z.object({
+            email: z.string().max(320).optional().describe('One person in full; leave the other filters out.'),
+            query: z.string().max(100).optional(),
+            status: z
+              .enum(['subscribed', 'unsubscribed', 'bounced', 'complained', 'all'])
+              .optional()
+              .describe('Default subscribed.'),
+            segment: z.string().max(80).optional().describe('A segment by name or id.'),
+            sortBy: z
+              .enum(['firstName', 'lastName', 'email', 'phone', 'joined', 'source', 'lastContacted', 'status'])
+              .optional()
+              .describe('Default joined, newest first.'),
+            order: z.enum(['asc', 'desc']).optional(),
+            page: z.number().int().min(1).max(10000).optional().describe('From 1.'),
+          }),
+          execute(input, ctx) {
+            return readArea(scopeOf(ctx), 'subscribers', input, ctx.abortSignal);
+          },
+        }),
+        get_segments: defineTool({
+          description:
+            'The mailing list\'s segments (/admin/segments): each with its rules (raw and in words), how many people are in it, how many a newsletter would reach, and how many were added by hand; plus how many people the whole list holds by status, and the tags and sources rules can use. With rules, only how many people would match them, making nothing: for "how many people clicked in the last 30 days?" or before propose_new_segment.',
+          inputSchema: z.object({
+            rules: z.object({
+              sources: z.array(z.string()).optional().describe('Joined through any of these (canChooseFrom.sources in get_segments).'),
+              tags: z.array(z.string()).optional().describe("Has any of these tags, Momence's or the team's own."),
+              withoutTags: z.array(z.string()).optional().describe('Has none of these tags.'),
+              joinedWithinDays: z.number().int().min(1).max(3650).optional(),
+              joinedBeforeDays: z.number().int().min(1).max(3650).optional().describe('Joined more than this many days ago.'),
+              clickedWithinDays: z.number().int().min(1).max(3650).optional().describe('Clicked a link in any of our emails.'),
+              notClickedWithinDays: z.number().int().min(1).max(3650).optional(),
+            }).optional().describe('Count who matches all of these.'),
+          }),
+          execute(input, ctx) {
+            return readArea(scopeOf(ctx), 'segments', input, ctx.abortSignal);
+          },
+        }),
+        get_email_events: defineTool({
+          description:
+            'The events an email can feature: what is still to come on the public schedule in Momence, special events first, each with its eventId, title, date, time, location, tags, spots left, description, and whether it has a picture. Use it before writing a newsletter, journey email or template that promotes an event ("put the full moon sauna in the January newsletter", "what events could we feature next month?"), then add an event block with the eventId: the email takes the picture, title, description and link from Momence itself.',
+          inputSchema: z.object({
+            query: z.string().max(80).optional().describe('Words from the title, tags or description.'),
+            from: z.string().max(10).optional().describe('First day, YYYY-MM-DD (Eastern).'),
+            to: z.string().max(10).optional().describe('Last day, YYYY-MM-DD (Eastern).'),
+            specialOnly: z.boolean().optional().describe('Only events tagged as special events, not regular sessions.'),
+            limit: z.number().int().min(1).max(50).optional().describe('Max events (default 15).'),
+          }),
+          execute(input, ctx) {
+            return readArea(scopeOf(ctx), 'email_events', input, ctx.abortSignal);
+          },
+        }),
         query_momence: defineTool({
           description: momenceToolDescription(),
           inputSchema: momenceInputSchema,
           execute(input, ctx) {
             return queryMomence(scopeOf(ctx), input, ctx.abortSignal);
+          },
+        }),
+        query_stripe: defineTool({
+          description: stripeToolDescription(),
+          inputSchema: stripeInputSchema,
+          execute(input, ctx) {
+            return queryStripe(scopeOf(ctx), input, ctx.abortSignal);
           },
         }),
         get_social_guide: defineTool({
@@ -1131,7 +1205,7 @@ export default defineDynamic({
         }),
         propose_opening_hours: defineTool({
           description:
-            "Propose changes to the opening hours, applied together when the person presses Apply; then the shifts are re-planned from them (staffed shifts are flagged, never moved). Each change is one of: setDay (replace a weekday's core hours with exactly these spans; spans [] closes that day; startsOn/endsOn make it a seasonal timetable beside the regular one), addHours (one more span on a weekday), removeHours (by id), addEvent (a special day: kind open = extra hours with optional staffNeeded, closed = a closure, all day without times, label = a colored marker on the schedule that changes no shifts, like Payday; any of them can repeat weekly, monthly or yearly), updateEvent / removeEvent (by id), addSlot (a shift slot on a weekday: the exact shift to run, with its name, start and end, people needed, and regulars — who usually works it — by name; a day with slots gets its shifts from them instead of from its hours), updateSlot / removeSlot (by id). Shifts run at most eight hours. Times are 24-hour HH:MM when the doors open and close. Read get_opening_hours first. Only for people who manage the schedule.",
+            "Propose changes to the opening hours, applied together when the person presses Apply; then the shifts are re-planned from them (staffed shifts are flagged, never moved). Each change is one of: setDay (replace a weekday's core hours with exactly these spans; spans [] closes that day; startsOn/endsOn make it a seasonal timetable beside the regular one), addHours (one more span on a weekday), removeHours (by id), addEvent (a special day: kind open = extra hours with optional staffNeeded, closed = a closure, all day without times, label = a colored marker on the schedule that changes no shifts, like Payday; any of them can repeat weekly, monthly or yearly), updateEvent / removeEvent (by id), addSlot (a shift slot on a weekday: the exact shift to run, with its name, start and end, people needed, whether it needs a shift lead, and regulars — who usually works it — by name; a day with slots gets its shifts from them instead of from its hours), updateSlot / removeSlot (by id). Shifts run at most eight hours. Times are 24-hour HH:MM when the doors open and close. Read get_opening_hours first. Only for people who manage the schedule.",
           inputSchema: z.object({
             changes: z
               .array(
@@ -1234,6 +1308,10 @@ export default defineDynamic({
                     startsAt: z.string().max(5).optional().describe('24-hour HH:MM the shift starts.'),
                     endsAt: z.string().max(5).optional(),
                     staffNeeded: z.number().int().min(0).max(20).optional(),
+                    needsShiftLead: z
+                      .boolean()
+                      .optional()
+                      .describe('Whether someone on it must be a shift lead; a new slot does unless false.'),
                     regulars: z
                       .array(z.string().max(120))
                       .max(12)
@@ -1251,6 +1329,10 @@ export default defineDynamic({
                     startsAt: z.string().max(5).optional().describe('24-hour HH:MM the shift starts.'),
                     endsAt: z.string().max(5).optional(),
                     staffNeeded: z.number().int().min(0).max(20).optional(),
+                    needsShiftLead: z
+                      .boolean()
+                      .optional()
+                      .describe('Whether someone on it must be a shift lead; a new slot does unless false.'),
                     regulars: z
                       .array(z.string().max(120))
                       .max(12)
@@ -1283,6 +1365,10 @@ export default defineDynamic({
                   startsAt: z.string().max(5).describe('24-hour HH:MM.'),
                   endsAt: z.string().max(5),
                   staffNeeded: z.number().int().min(0).max(20).optional().describe('Default 2.'),
+                  needsShiftLead: z
+                    .boolean()
+                    .optional()
+                    .describe('Default true; false for a shift nobody has to lead, like a set-up.'),
                   notes: z.string().max(500).optional(),
                 })
               )
@@ -1743,6 +1829,328 @@ export default defineDynamic({
             return propose(scopeOf(ctx), ctx.session?.id ?? null, 'board_section.change', input);
           },
         }),
+        propose_newsletter_sections: defineTool({
+          description:
+            'Propose arranging the newsletters page (/admin/newsletters): new, renamed or removed sections, the order of the sections, and which issues sit in each section and in what order. Read get_newsletters first: its arrangement is the page as it is. Name sections by name, so issues can go into a section made in the same proposal. Send every change in one call. It only files the issues, sent or not; their words and sending are untouched. Only for people with the Newsletters page. Applied only when the person presses Apply (or at once with their auto-approve).',
+          inputSchema: z.object({
+            createSections: z
+              .array(z.string().min(1).max(60))
+              .max(20)
+              .optional()
+              .describe('Names of new sections, added after the existing ones.'),
+            renameSections: z
+              .array(
+                z.object({
+                  section: z.string().min(1).max(60).describe('The section as it is named now.'),
+                  name: z.string().min(1).max(60).describe('Its new name.'),
+                })
+              )
+              .max(20)
+              .optional(),
+            place: z
+              .array(
+                z.object({
+                  section: z
+                    .string()
+                    .min(1)
+                    .max(60)
+                    .nullable()
+                    .describe('The section, by name; null for no section.'),
+                  newsletters: z
+                    .array(z.string().uuid())
+                    .min(1)
+                    .max(100)
+                    .describe(
+                      'Issue ids in the order they should come. They go to the top of the section; any others already there follow, so list the whole section to set its full order.'
+                    ),
+                })
+              )
+              .max(20)
+              .optional(),
+            sectionOrder: z
+              .array(z.string().min(1).max(60))
+              .max(50)
+              .optional()
+              .describe('Section names top to bottom; any left out follow in their present order.'),
+            removeSections: z
+              .array(z.string().min(1).max(60))
+              .max(20)
+              .optional()
+              .describe('Sections to delete. Only empty ones: place their issues elsewhere in the same call.'),
+            rationale: z.string().max(600),
+          }),
+          execute(input, ctx) {
+            return propose(scopeOf(ctx), ctx.session?.id ?? null, 'newsletter_section.change', input);
+          },
+        }),
+        propose_journey_sections: defineTool({
+          description:
+            'Propose arranging the journeys page (/admin/journeys): new, renamed or removed sections, the order of the sections, and which journeys sit in each section and in what order. Read get_journeys first: its arrangement is the page as it is. Name sections by name, so journeys can go into a section made in the same proposal. Send every change in one call. It only files the journeys: none is edited, turned on or turned off. Only for people with the Journeys page. Applied only when the person presses Apply (or at once with their auto-approve).',
+          inputSchema: z.object({
+            createSections: z
+              .array(z.string().min(1).max(60))
+              .max(20)
+              .optional()
+              .describe('Names of new sections, added after the existing ones.'),
+            renameSections: z
+              .array(
+                z.object({
+                  section: z.string().min(1).max(60).describe('The section as it is named now.'),
+                  name: z.string().min(1).max(60).describe('Its new name.'),
+                })
+              )
+              .max(20)
+              .optional(),
+            place: z
+              .array(
+                z.object({
+                  section: z
+                    .string()
+                    .min(1)
+                    .max(60)
+                    .nullable()
+                    .describe('The section, by name; null for no section.'),
+                  journeys: z
+                    .array(z.string().min(1).max(80))
+                    .min(1)
+                    .max(100)
+                    .describe(
+                      'Journey ids in the order they should come. They go to the top of the section; any others already there follow, so list the whole section to set its full order.'
+                    ),
+                })
+              )
+              .max(20)
+              .optional(),
+            sectionOrder: z
+              .array(z.string().min(1).max(60))
+              .max(50)
+              .optional()
+              .describe('Section names top to bottom; any left out follow in their present order.'),
+            removeSections: z
+              .array(z.string().min(1).max(60))
+              .max(20)
+              .optional()
+              .describe('Sections to delete. Only empty ones: place their journeys (archived ones too) elsewhere in the same call.'),
+            rationale: z.string().max(600),
+          }),
+          execute(input, ctx) {
+            return propose(scopeOf(ctx), ctx.session?.id ?? null, 'journey_section.change', input);
+          },
+        }),
+        propose_template_sections: defineTool({
+          description:
+            'Propose arranging the email templates page (/admin/email-templates): new, renamed or removed sections, the order of the sections, and which templates sit in each section and in what order. Read get_email_templates first: its arrangement is the page as it is. Name sections by name, so templates can go into a section made in the same proposal. Send every change in one call. It only files the templates: no email changes, and none goes live or stops. Only for people with the Email Templates page. Applied only when the person presses Apply (or at once with their auto-approve).',
+          inputSchema: z.object({
+            createSections: z
+              .array(z.string().min(1).max(60))
+              .max(20)
+              .optional()
+              .describe('Names of new sections, added after the existing ones.'),
+            renameSections: z
+              .array(
+                z.object({
+                  section: z.string().min(1).max(60).describe('The section as it is named now.'),
+                  name: z.string().min(1).max(60).describe('Its new name.'),
+                })
+              )
+              .max(20)
+              .optional(),
+            place: z
+              .array(
+                z.object({
+                  section: z
+                    .string()
+                    .min(1)
+                    .max(60)
+                    .nullable()
+                    .describe('The section, by name; null for no section.'),
+                  templates: z
+                    .array(z.string().min(1).max(80))
+                    .min(1)
+                    .max(100)
+                    .describe(
+                      'Template ids (a key for an email the app sends, the id for a team template) in the order they should come. They go to the top of the section; any others already there follow, so list the whole section to set its full order.'
+                    ),
+                })
+              )
+              .max(20)
+              .optional(),
+            sectionOrder: z
+              .array(z.string().min(1).max(60))
+              .max(50)
+              .optional()
+              .describe('Section names top to bottom; any left out follow in their present order.'),
+            removeSections: z
+              .array(z.string().min(1).max(60))
+              .max(20)
+              .optional()
+              .describe('Sections to delete. Only empty ones: place their templates elsewhere in the same call.'),
+            rationale: z.string().max(600),
+          }),
+          execute(input, ctx) {
+            return propose(scopeOf(ctx), ctx.session?.id ?? null, 'email_template_section.change', input);
+          },
+        }),
+        propose_new_template: defineTool({
+          description:
+            'Propose a new template on /admin/email-templates: a starting point staff can begin a newsletter or a journey email from ("save this as a template", "make me a template for event announcements"). It never sends by itself. Give its name, what it is for, and its content ({ type: "blocks", subject, preview, background, blocks }); read a team template, a newsletter or a journey step first and follow its shape. Blocks: heading, paragraph (markdown), list, button { label, url }, image (only Pyre photos or images already used), event { eventId from get_email_events }, or event { tags: ["Special Event"], limit: 3 } for the next few with a tag (each one\'s picture, title, date, description and Book button, from Momence), divider. Sign off with a paragraph (signoff blocks in older emails are retired: keep them, never add one). Only {{firstName|there}} can be filled in, and the {{event...}} fields when there is an event block. Two other formats: format: "plain" sends the words alone, exactly as typed (one paragraph block, no markdown, full links); format: "html" sends html, a whole email you write as HTML with inline styles, in place of the blocks (blocks: []). Only for people with the Email Templates page. Applied only when the person presses Apply (or at once with their auto-approve).',
+          inputSchema: z.object({
+            name: z.string().min(1).max(80),
+            description: z
+              .string()
+              .max(300)
+              .optional()
+              .describe('What it is for, in a sentence: shown on its card, never in the email.'),
+            content: z.record(z.string(), z.unknown()),
+            rationale: z.string().max(600),
+          }),
+          execute(input, ctx) {
+            return propose(scopeOf(ctx), ctx.session?.id ?? null, 'email_template.create', input);
+          },
+        }),
+        propose_template_change: defineTool({
+          description:
+            'Propose changing a template on /admin/email-templates: the name, content or description of one the team made (teamTemplates in get_email_templates), or the description on the card of an email the app sends. Send only what changes. For new content, read the template first with its id as key, then send its WHOLE content back with your change made and the updatedAt it returned as baseUpdatedAt. Newsletters and journey emails already started from it keep their words. It cannot change the words of an email the app sends: that is suggest_template_edit. Only for people with the Email Templates page. Applied only when the person presses Apply (or at once with their auto-approve).',
+          inputSchema: z.object({
+            template: z
+              .string()
+              .min(1)
+              .max(60)
+              .describe('The id of a team template, or the key of an email the app sends.'),
+            name: z.string().min(1).max(80).optional(),
+            description: z
+              .string()
+              .max(300)
+              .optional()
+              .describe('What it is for, in a sentence. Empty goes back to the one it came with.'),
+            content: z
+              .record(z.string(), z.unknown())
+              .optional()
+              .describe('The whole content from get_email_templates, with the change made.'),
+            baseUpdatedAt: z
+              .string()
+              .max(60)
+              .optional()
+              .describe('The updatedAt get_email_templates returned; needed with content.'),
+            rationale: z.string().max(600),
+          }),
+          execute(input, ctx) {
+            return propose(scopeOf(ctx), ctx.session?.id ?? null, 'email_template.change', input);
+          },
+        }),
+        propose_new_subscribers: defineTool({
+          description:
+            'Propose adding people to the mailing list (/admin/subscribers), up to 20 at once. Each gets the welcome email when it is applied, so only people the person says asked to join. Refused for someone already on it, and for anyone who opted out or whose email bounced. Only for people with the Subscribers page. Applied only when the person presses Apply (or at once with their auto-approve).',
+          inputSchema: z.object({
+            people: z
+              .array(
+                z.object({
+                  email: z.string().max(320),
+                  firstName: z.string().max(100).optional(),
+                  lastName: z.string().max(100).optional(),
+                  phone: z.string().max(40).optional(),
+                }),
+              )
+              .min(1)
+              .max(20),
+            rationale: z.string().max(600),
+          }),
+          execute(input, ctx) {
+            return propose(scopeOf(ctx), ctx.session?.id ?? null, 'subscriber.add', input);
+          },
+        }),
+        propose_subscriber_change: defineTool({
+          description:
+            'Propose adding or removing the team\'s own tags on people on the mailing list ("tag everyone who clicked last month as warm"), or, for an admin, correcting one person\'s name or phone number. Say who with exactly one of people (their emails, from get_subscribers), segment (everyone in it now) or rules (everyone who matches now). It tags who matches today, not whoever matches later: for a group that keeps itself up to date, make a segment. These tags are ours, not Momence\'s, and nothing changes in Momence. An email address cannot be changed. Only for people with the Subscribers page. Applied only when the person presses Apply (or at once with their auto-approve).',
+          inputSchema: z.object({
+            people: z.array(z.string().max(320)).min(1).max(100).optional().describe('Their email addresses.'),
+            segment: z.string().max(80).optional().describe('A segment by name or id.'),
+            rules: z.object({
+              sources: z.array(z.string()).optional().describe('Joined through any of these (canChooseFrom.sources in get_segments).'),
+              tags: z.array(z.string()).optional().describe("Has any of these tags, Momence's or the team's own."),
+              withoutTags: z.array(z.string()).optional().describe('Has none of these tags.'),
+              joinedWithinDays: z.number().int().min(1).max(3650).optional(),
+              joinedBeforeDays: z.number().int().min(1).max(3650).optional().describe('Joined more than this many days ago.'),
+              clickedWithinDays: z.number().int().min(1).max(3650).optional().describe('Clicked a link in any of our emails.'),
+              notClickedWithinDays: z.number().int().min(1).max(3650).optional(),
+            }).optional(),
+            addTags: z.array(z.string().min(1).max(60)).max(20).optional().describe('Kept in lower case.'),
+            removeTags: z.array(z.string().min(1).max(60)).max(20).optional(),
+            firstName: z.string().max(100).optional().describe('One person, admins only. Empty clears it.'),
+            lastName: z.string().max(100).optional(),
+            phone: z.string().max(40).optional(),
+            rationale: z.string().max(600),
+          }),
+          execute(input, ctx) {
+            return propose(scopeOf(ctx), ctx.session?.id ?? null, 'subscriber.change', input);
+          },
+        }),
+        propose_unsubscribe: defineTool({
+          description:
+            'Propose unsubscribing people from Pyre\'s newsletters and journeys, up to 20 at once, when they asked to stop ("Sam emailed to be taken off the list"). It cannot be undone from the dashboard. Only for people with the Subscribers page. Applied only when the person presses Apply (or at once with their auto-approve).',
+          inputSchema: z.object({
+            people: z.array(z.string().max(320)).min(1).max(20).describe('Their email addresses, from get_subscribers.'),
+            rationale: z.string().max(600),
+          }),
+          execute(input, ctx) {
+            return propose(scopeOf(ctx), ctx.session?.id ?? null, 'subscriber.unsubscribe', input);
+          },
+        }),
+        propose_new_segment: defineTool({
+          description:
+            'Propose a new segment of the mailing list (/admin/segments), which a newsletter can go to: everyone who matches ALL of its rules, kept up to date by itself, plus anyone added by hand. Give rules, people, or both. Read get_segments first for the tags and sources there are, and count the rules there. Only for people with the Subscribers page. Applied only when the person presses Apply (or at once with their auto-approve).',
+          inputSchema: z.object({
+            name: z.string().min(1).max(60),
+            rules: z.object({
+              sources: z.array(z.string()).optional().describe('Joined through any of these (canChooseFrom.sources in get_segments).'),
+              tags: z.array(z.string()).optional().describe("Has any of these tags, Momence's or the team's own."),
+              withoutTags: z.array(z.string()).optional().describe('Has none of these tags.'),
+              joinedWithinDays: z.number().int().min(1).max(3650).optional(),
+              joinedBeforeDays: z.number().int().min(1).max(3650).optional().describe('Joined more than this many days ago.'),
+              clickedWithinDays: z.number().int().min(1).max(3650).optional().describe('Clicked a link in any of our emails.'),
+              notClickedWithinDays: z.number().int().min(1).max(3650).optional(),
+            }).optional(),
+            people: z.array(z.string().max(320)).min(1).max(100).optional().describe('Emails of subscribers to add by hand.'),
+            rationale: z.string().max(600),
+          }),
+          execute(input, ctx) {
+            return propose(scopeOf(ctx), ctx.session?.id ?? null, 'segment.create', input);
+          },
+        }),
+        propose_segment_change: defineTool({
+          description:
+            'Propose renaming a segment, changing its rules, or changing who is added to it by hand. rules replaces ALL of its rules: read get_segments and send them back with the change made. Removing someone by hand does not take out a person the rules match. Its rules and people cannot change while a newsletter is scheduled to it. Only for people with the Subscribers page. Applied only when the person presses Apply (or at once with their auto-approve).',
+          inputSchema: z.object({
+            segment: z.string().min(1).max(80).describe('Its name or id.'),
+            name: z.string().min(1).max(60).optional(),
+            rules: z.object({
+              sources: z.array(z.string()).optional().describe('Joined through any of these (canChooseFrom.sources in get_segments).'),
+              tags: z.array(z.string()).optional().describe("Has any of these tags, Momence's or the team's own."),
+              withoutTags: z.array(z.string()).optional().describe('Has none of these tags.'),
+              joinedWithinDays: z.number().int().min(1).max(3650).optional(),
+              joinedBeforeDays: z.number().int().min(1).max(3650).optional().describe('Joined more than this many days ago.'),
+              clickedWithinDays: z.number().int().min(1).max(3650).optional().describe('Clicked a link in any of our emails.'),
+              notClickedWithinDays: z.number().int().min(1).max(3650).optional(),
+            }).optional(),
+            addPeople: z.array(z.string().max(320)).min(1).max(100).optional().describe('Emails of subscribers.'),
+            removePeople: z.array(z.string().max(320)).min(1).max(100).optional(),
+            rationale: z.string().max(600),
+          }),
+          execute(input, ctx) {
+            return propose(scopeOf(ctx), ctx.session?.id ?? null, 'segment.change', input);
+          },
+        }),
+        propose_segment_removal: defineTool({
+          description:
+            'Propose deleting a segment. The people in it stay on the mailing list. Refused while a newsletter still needs it. Only for people with the Subscribers page. Applied only when the person presses Apply (or at once with their auto-approve).',
+          inputSchema: z.object({
+            segment: z.string().min(1).max(80).describe('Its name or id.'),
+            rationale: z.string().max(600),
+          }),
+          execute(input, ctx) {
+            return propose(scopeOf(ctx), ctx.session?.id ?? null, 'segment.remove', input);
+          },
+        }),
         propose_memory: defineTool({
           description:
             'Propose remembering something about the person you are talking with: how they like answers, their role and usual shifts, what they look after, or anything they ask you to remember. One fact per memory, as a plain sentence about them. Check "What you remember about this person" first: to change one that is there, use propose_memory_update. Never passwords, codes, health or contact details. Kept only when they press Apply (or at once with their auto-approve); from then on it is in your instructions on every message they send.',
@@ -1915,7 +2323,7 @@ export default defineDynamic({
         }),
         suggest_journey_edit: defineTool({
           description:
-            'Suggest a change to an email journey: subjects, email wording, timing, steps, skip and exit rules, trigger, or its name. Read it with read_journey first, then send its WHOLE definition back with your change made, plus the revision read_journey returned. Keep every step key as it is; to drop a step set archived: true rather than removing it; a new step needs a new key. Merge fields: only the ones the journey already uses or the editor offers ({{firstName|there}} with a fallback). Filed for review and shown step by step; saved as a new revision only when approved, and never turns the journey on or off. If it comes back saying the journey moved on, read it again and redo the change on the new version.',
+            'Suggest a change to an email journey: subjects, email wording, timing, steps, skip and exit rules, trigger, or its name. Read it with read_journey first, then send its WHOLE definition back with your change made, plus the revision read_journey returned. Keep every step key as it is; to drop a step set archived: true rather than removing it; a new step needs a new key. Merge fields: only the ones the journey already uses or the editor offers ({{firstName|there}} with a fallback). To feature an event, add an event block { type: "event", eventId } with an id from get_email_events, or { type: "event", tags: ["Special Event"], limit: 3 } for whatever is next with that tag when it sends. Filed for review and shown step by step; saved as a new revision only when approved, and never turns the journey on or off. If it comes back saying the journey moved on, read it again and redo the change on the new version.',
           inputSchema: z.object({
             journeyId: z.string().min(2).max(48).describe('The journey id from read_journey.'),
             baseRevision: z.number().int().min(1).describe('The revision read_journey returned.'),
@@ -1948,7 +2356,7 @@ export default defineDynamic({
         }),
         suggest_new_journey: defineTool({
           description:
-            'Suggest a new email journey: an id (2-48 lowercase letters, numbers and dashes), a name, and a whole definition in the same shape read_journey returns — description, trigger ({ type: "session-booked" | "purchased" | "mailing-list-joined" | "sweep" | "manual", ...its options }), enrollIf, exitIf, reentry, steps (each { key, name, timing: { anchor, offsetHours }, content: { type: "blocks", subject, preview, blocks } }). Read a similar journey first and follow its shape. Approving creates it switched off and in test mode: nobody is emailed until someone turns it on. For people who join the mailing list, most are not Momence customers yet: write steps that read well with no Momence merge fields.',
+            'Suggest a new email journey: an id (2-48 lowercase letters, numbers and dashes), a name, and a whole definition in the same shape read_journey returns — description, trigger ({ type: "session-booked" | "purchased" | "mailing-list-joined" | "sweep" | "manual", ...its options }), enrollIf, exitIf, reentry, steps (each { key, name, timing: { anchor, offsetHours }, content: { type: "blocks", subject, preview, blocks } }). Read a similar journey first and follow its shape. Approving creates it switched off and in test mode: nobody is emailed until someone turns it on. For people who join the mailing list, most are not Momence customers yet: write steps that read well with no Momence merge fields. A step can feature the next few events with a tag, looked up when it sends, with a block { type: "event", tags: ["Special Event"], limit: 3 }, or one event with { type: "event", eventId } (tags and ids from get_email_events). Two other formats: format: "plain" sends the words alone, exactly as typed (one paragraph block, no markdown, full links); format: "html" sends html, a whole email you write as HTML with inline styles, in place of the blocks (blocks: []).',
           inputSchema: z.object({
             id: z.string().min(2).max(48),
             name: z.string().min(1).max(80),
@@ -1961,12 +2369,14 @@ export default defineDynamic({
         }),
         suggest_newsletter_edit: defineTool({
           description:
-            'Suggest new content for a newsletter draft: its subject, preview line, blocks, campaign slug or list. Read it with read_newsletter first, then send its WHOLE content back with your change made, plus the updatedAt read_newsletter returned. Only a draft can change. A newsletter fills in only {{firstName}}, always with a fallback ({{firstName|there}}), never inside a link; the unsubscribe link and postal address are added for you. Filed for review; saved on the draft only when approved, and never sent: an admin sends it from its page.',
+            'Suggest new content for a newsletter draft: its subject, preview line, blocks, campaign slug or list. Read it with read_newsletter first, then send its WHOLE content back with your change made, plus the updatedAt read_newsletter returned. Only a draft can change. A newsletter fills in only {{firstName}}, always with a fallback ({{firstName|there}}), never inside a link; the unsubscribe link and postal address are added for you. Keep its format unless asked: "plain" is text alone, "html" sends the html field in place of the blocks. Filed for review; saved on the draft only when approved, and never sent: an admin sends it from its page.',
           inputSchema: z.object({
             newsletterId: z.string().uuid().describe('The issue id from read_newsletter.'),
             baseUpdatedAt: z.string().min(1).max(40).describe('The updatedAt read_newsletter returned.'),
             campaign: z.string().min(1).max(64).describe('The campaign slug (keep it unless asked).'),
-            list: z.enum(['newsletter', 'volunteer']),
+            list: z
+              .enum(['newsletter', 'volunteer', 'segment'])
+              .describe('The list read_newsletter returned, unless asked to change it. A draft for a segment stays with that segment: only its page can change that.'),
             content: z
               .record(z.string(), z.unknown())
               .describe('The whole content from read_newsletter ({ type: "blocks", subject, preview, background, blocks }), changed.'),
@@ -1978,7 +2388,7 @@ export default defineDynamic({
         }),
         suggest_new_newsletter: defineTool({
           description:
-            'Suggest a new newsletter draft: a campaign slug (newsletter-YYYY-MM for the monthly issue), the list (newsletter, or volunteer), and its content ({ type: "blocks", subject, preview, background, blocks }); read a past issue with read_newsletter and follow its shape. Blocks: heading, paragraph (markdown), list, button { label, url }, image (only Pyre photos or images already used), divider, signoff. Only {{firstName|there}} can be filled in. Approving saves a draft; it is never sent from here.',
+            'Suggest a new newsletter draft: a campaign slug (newsletter-YYYY-MM for the monthly issue), the list (newsletter, or volunteer), and its content ({ type: "blocks", subject, preview, background, blocks }); read a past issue with read_newsletter and follow its shape. Blocks: heading, paragraph (markdown), list, button { label, url }, image (only Pyre photos or images already used), event { eventId from get_email_events }, or event { tags: ["Special Event"], limit: 3 } for the next few with a tag (each one\'s picture, title, date, description and Book button, from Momence), divider. Sign off with a paragraph (signoff blocks in older emails are retired: keep them, never add one). Only {{firstName|there}} can be filled in, and the {{event...}} fields when there is an event block. Two other formats: format: "plain" sends the words alone, exactly as typed (one paragraph block, no markdown, full links); format: "html" sends html, a whole email you write as HTML with inline styles, in place of the blocks (blocks: []). Approving saves a draft; it is never sent from here. Its campaign is created in the Campaigns tool when an admin sends or schedules it, so do not suggest that campaign separately.',
           inputSchema: z.object({
             campaign: z.string().min(1).max(64),
             list: z.enum(['newsletter', 'volunteer']).optional(),

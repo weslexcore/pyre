@@ -7,6 +7,7 @@ import {
   describeCondition,
   type EmailBlock,
   type EmailBlockType,
+  eventBlockSchema,
   type JourneyDefinition,
   type JourneyStep,
   type PurchaseTriggerKind,
@@ -64,7 +65,7 @@ export function describeTrigger(trigger: Trigger): string {
       const list = trigger.list === 'volunteer' ? 'the volunteer list' : 'the mailing list';
       return trigger.sources.length
         ? `Joins ${list} via ${trigger.sources.join(', ')}`
-        : `Joins ${list} on the website`;
+        : `Joins ${list} on the website or added by staff`;
     }
     case 'sweep': {
       const parts: string[] = [];
@@ -139,7 +140,7 @@ export function newStep(steps: JourneyStep[]): JourneyStep {
           style: 'filled',
           fullWidth: false,
         },
-        { type: 'signoff', text: 'Wes + Julien' },
+        { type: 'paragraph', text: 'Wes + Julien' },
       ],
     },
   };
@@ -152,7 +153,9 @@ export const BLOCK_LABELS: Record<EmailBlockType, string> = {
   button: 'Button',
   divider: 'Divider',
   image: 'Image',
-  signoff: 'Sign-off',
+  event: 'Event',
+  // No longer offered: one in an older email reads and sends as text.
+  signoff: 'Text',
 };
 
 export function newBlock(type: EmailBlockType): EmailBlock {
@@ -176,6 +179,8 @@ export function newBlock(type: EmailBlockType): EmailBlock {
       return { type };
     case 'image':
       return { type, src: '', alt: '' };
+    case 'event':
+      return eventBlockSchema.parse({ type });
     case 'signoff':
       return { type, text: 'Wes + Julien' };
   }
@@ -201,23 +206,4 @@ export function blankDefinition(trigger: Trigger['type']): JourneyDefinition {
     onEnd: [],
     steps: [newStep([])],
   };
-}
-
-/**
- * The full order after reordering only the visible (filtered) items: the
- * visible items take the slots they occupied before, in their new order, so
- * hidden items never move.
- */
-export function mergeVisibleOrder(
-  fullIds: string[],
-  visibleBefore: string[],
-  visibleAfter: string[]
-): string[] {
-  const visible = new Set(visibleBefore);
-  const slots = fullIds.flatMap((id, i) => (visible.has(id) ? [i] : []));
-  const next = [...fullIds];
-  slots.forEach((slot, i) => {
-    next[slot] = visibleAfter[i];
-  });
-  return next;
 }

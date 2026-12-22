@@ -15,6 +15,7 @@ const PROBABILITIES = {
   question: 0.1,
   update: 0.05,
   hours: 0.15,
+  inventory: 0.05,
   feedback: 0.2,
   safety: 0.01,
 };

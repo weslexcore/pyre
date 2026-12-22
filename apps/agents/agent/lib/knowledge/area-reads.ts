@@ -1,8 +1,10 @@
 // Pyre Agent's area reads: checklist runs, the asker's notifications, guests
 // (who's coming, check-ins, profiles), lost & found, photos and the files people attached, the suggestions queue,
 // schedule lint, find a time, campaigns and their performance, email stats,
-// journeys, newsletters, the email templates, and the Social page's designs
-// and brand guide (the design writes are in ./social). Each is one op on the
+// journeys, newsletters, the email templates, the events an email can feature,
+// the mailing list and its segments, the business numbers, and the Social
+// page's designs and brand guide (the design writes are in ./social).
+// Each is one op on the
 // integrations app's /api/agent/pyre, called as
 // the person in the conversation; that side owns the grant check, the
 // filters, and what each person may see (lib/pyre-agent/reads there). Every
@@ -30,13 +32,18 @@ export const AREA_READS = {
   guest_profile: 'the Guests page (/admin/guests)',
   campaigns: 'the Campaigns or Journeys page',
   campaign_performance: 'the Campaigns or Journeys page',
-  email_stats: 'the Email Performance page (/admin/email)',
-  journeys: 'the Journeys page (/admin/journeys)',
-  journey: 'the Journeys page (/admin/journeys)',
-  newsletters: 'the Newsletters page (/admin/newsletters)',
-  newsletter: 'the Newsletters page (/admin/newsletters)',
-  email_templates: 'the Email Templates page (/admin/email-templates)',
+  email_stats: 'the Performance view of Emails (/admin/email)',
+  journeys: 'the Journeys view of Emails (/admin/journeys)',
+  journey: 'the Journeys view of Emails (/admin/journeys)',
+  newsletters: 'the Newsletters view of Emails (/admin/newsletters)',
+  newsletter: 'the Newsletters view of Emails (/admin/newsletters)',
+  email_templates: 'the Templates view of Emails (/admin/email-templates)',
+  email_events: 'the Newsletters, Journeys or Templates view of Emails',
+  subscribers: 'the Subscribers view of Emails (/admin/subscribers)',
+  segments: 'the Subscribers view of Emails (/admin/subscribers)',
+  business_overview: 'the business numbers (ticked under Pyre Agent)',
   momence: 'admin access (querying Momence directly is for admins)',
+  stripe: 'admin access (querying Stripe is for admins)',
   social_designs: 'the Social & Print page (/admin/social)',
   social_design: 'the Social & Print page (/admin/social)',
   social_guide: 'the Social & Print page (/admin/social)',

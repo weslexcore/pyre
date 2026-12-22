@@ -12,6 +12,7 @@
 // really reached the upstream, not just that the page said it did.
 // Run on its own with `yarn workspace @pyre/landing-page e2e:mock`.
 
+import { fileURLToPath } from 'node:url';
 import { type MockRequest, type MockResponse, runMockServer } from '@pyre/e2e-utils/server';
 import { E2E_SECRET, MOCK_PORT, TURNSTILE_SECRET, TURNSTILE_TOKEN } from '../env';
 import {
@@ -53,6 +54,7 @@ function failsThisTime(email: string): boolean {
 
 await runMockServer({
   port: MOCK_PORT,
+  entry: fileURLToPath(import.meta.url),
   log: Boolean(process.env.MOCK_LOG),
   routes: [
     { path: '/momence/Events', handler: momence(() => momenceEvents()) },

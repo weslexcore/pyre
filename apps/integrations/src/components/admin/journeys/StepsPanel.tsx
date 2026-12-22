@@ -5,6 +5,7 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
+import { StarterPicker } from '@/components/admin/email-templates/StarterPicker';
 import { InfoTip } from '@/components/admin/InfoTip';
 import { ApiError, sendJson } from '@/lib/client/api';
 import type { PreviewResponse } from '@/lib/email/journeys/api-types';
@@ -468,6 +469,9 @@ function StepEditor({
         </div>
 
         {step.content.type === 'blocks' && (
+          <StarterPicker onPick={(content) => onChange({ content })} />
+        )}
+        {step.content.type === 'blocks' && (
           <div className="grid gap-4 xl:grid-cols-2">
             <BlockEditor
               content={step.content}
@@ -475,6 +479,8 @@ function StepEditor({
               campaign={campaign}
               stepKey={step.key}
               logoPicker
+              formatPicker
+              events="journey"
             />
             <div className="xl:sticky xl:top-4 xl:self-start">
               <EmailPreview
@@ -578,6 +584,16 @@ function EmailPreview({
               No value for {preview.missing.map((m) => `{{${m}}}`).join(', ')}
               {customer ? ' for this customer' : ''} - this step would be skipped for them. Add a
               fallback ({'{{field|text}}'}) to send anyway.
+            </ErrorBanner>
+          )}
+          {preview.eventProblems.length > 0 && (
+            <ErrorBanner>
+              This email would go out without:
+              <ul className="mt-1 list-disc pl-5">
+                {preview.eventProblems.map((p) => (
+                  <li key={p}>{p}</li>
+                ))}
+              </ul>
             </ErrorBanner>
           )}
           <iframe

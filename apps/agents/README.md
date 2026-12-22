@@ -157,8 +157,11 @@ suggesting. Both go through `agent/lib/media/look.ts`:
   queue (`get_suggestions`), schedule lint (`get_schedule_lint`), find a time
   (`find_a_time`), campaigns (`get_campaigns`, `get_campaign_performance`),
   email stats (`get_email_stats`), journeys (`get_journeys`, `read_journey`),
-  newsletters (`get_newsletters`, `read_newsletter`) and the email templates
-  (`get_email_templates`). Each is one op on the integrations app's
+  newsletters (`get_newsletters`, `read_newsletter`), the email templates
+  (`get_email_templates`), the events an email can feature
+  (`get_email_events`; an event block needs only the `eventId`, and the
+  integrations app fills in the rest from Momence) and the business numbers (`get_business_numbers`:
+  revenue, costs, profit, attendance and members by day, week or month). Each is one op on the integrations app's
   `POST /api/agent/pyre`, implemented in `lib/pyre-agent/reads/` there: every
   read declares the page grant it needs (`canRead`, the same check the
   dashboard page makes) and its own filters, so a call brings in only the
@@ -187,6 +190,23 @@ suggesting. Both go through `agent/lib/media/look.ts`:
   share). It is not an artifact source: a shared page would call Momence
   on every view. Admins' delegate helpers get it too, for sweeps over many
   sessions. Both apps' `momence.test.ts` pin the same endpoint list.
+- **Stripe (admins).** `query_stripe` (`agent/lib/knowledge/stripe.ts`)
+  answers what money moved: charges, refunds, disputes, fees and bank
+  payouts. Momence takes payments through Stripe now and Pyre's own booking
+  system will later, so reports here keep their history across the move.
+  `summary` totals a range of Eastern days, by day, week or month, and is
+  added up in the integrations app in whole cents, because a model cannot be
+  trusted to add thousands of rows; `path` reads single payments, payouts,
+  subscriptions and so on. This app holds no Stripe key: the call is op
+  `stripe` on `POST /api/agent/pyre` (`lib/pyre-agent/reads/stripe.ts` in
+  the integrations app), admins only, GET only on a fixed list of paths,
+  with a restricted read-only key an admin sets on `/admin/ask/settings`
+  (`lib/pyre-agent/api-keys.ts` there; in Supabase Vault, never sent here).
+  Contact details, card and bank numbers, dispute evidence and receipt
+  links are withheld. Artifacts can read it (source `stripe`): answers are
+  kept five minutes, and a viewer who is not an admin gets `summary` only
+  (`lib/pyre-agent/artifact-stripe.ts` there). Admins' delegate helpers get
+  it too. Both apps' `stripe.test.ts` pin the same path list.
 - **Showing a page.** `open_page` puts a page of the dashboard on the
   person's screen, with the chat beside it ("show me next week's schedule",
   "take me to the inventory"), and `list_pages` is the directory of pages
@@ -309,17 +329,35 @@ suggesting. Both go through `agent/lib/media/look.ts`:
   through the same suggestion pipeline as SOPs and messages (`op: 'suggest'`,
   `agent/lib/knowledge/suggest.ts`): `suggest_journey_edit` (the whole
   definition against the revision it read), `suggest_new_journey` (created
-  off and in test mode), `suggest_newsletter_edit` / `suggest_new_newsletter`
-  (drafts only, never sent by approving) and `suggest_campaign_edit` /
+  off and in test mode; `propose_journey_sections` arranges the page's
+  sections and journeys, as a proposal), `suggest_newsletter_edit` / `suggest_new_newsletter`
+  (drafts only, never sent by approving; `propose_newsletter_sections`
+  arranges the page's sections and issues, as a proposal) and `suggest_campaign_edit` /
   `suggest_new_campaign`, and with the Email Templates page,
   `suggest_template_edit` (the whole doc of an email whose words are in the
   database, against the revision `get_email_templates` returned; staff
-  emails are approved by admins only). Whoever holds the page the change
+  emails are approved by admins only). The templates staff make to start
+  newsletters and journey emails from never send, so those are proposals:
+  `propose_new_template`, `propose_template_change` (name, words, or the
+  description on any template's card) and `propose_template_sections` (the
+  page's sections and what sits in each). For the suggestions, whoever holds the page the change
   lands on approves it in the chat; anyone else's goes to the admins.
   Applying checks that grant again (the integrations app's
   `lib/suggestions/kinds`). Templates still in code are read only. Journeys and
   newsletters reach customers, so the agent never changes them directly and
   never uses `send_email` for them.
+- **The mailing list.** With the Subscribers page, the role reads the list
+  and one person's profile (`get_subscribers`: tags, segments, journeys,
+  emails, history) and the segments (`get_segments`, which also counts who a
+  set of rules would match), and proposes changes: `propose_new_subscribers`
+  (sends the welcome email), `propose_subscriber_change` (the team's own
+  tags; names and phone numbers for admins), `propose_unsubscribe`,
+  `propose_new_segment`, `propose_segment_change` and
+  `propose_segment_removal`. Adding, unsubscribing and deleting a segment ask
+  first even with auto-approve on, unless the person changes that. The checks
+  are in the integrations app's `lib/pyre-agent/subscribers`. A page the
+  agent builds can read the segments' counts, never the people. Email
+  performance (`get_email_stats`) is read only.
 - **Routines.** People save requests on `/admin/ask/routines` to run on a
   cadence (daily, chosen weekdays, or a day of the month, at an Eastern
   hour). The integrations cron tick (`pyre-agent-routines`) opens each due

@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 // Summarise a Playwright JSON report (JSON_REPORT_FILE in src/config.ts) for
-// GitHub Actions. A test that failed and then passed on a retry leaves the job
-// green, so without this it goes unnoticed: each one gets a warning
-// annotation, and the job summary gets a table of them with their errors.
+// GitHub Actions. A test that failed and then passed on a retry fails the job
+// (failOnFlakyTests), and this says it was that and not a broken one: each
+// gets an annotation, and the job summary a table of them with their errors.
 //
 //   node packages/e2e-utils/scripts/report-flaky.mjs <results.json> [suite name]
 //
-// Exits 0 whatever it finds: flaky tests are tracked, not failed. A missing
-// report (the run never started) is reported and skipped.
+// Exits 0 whatever it finds: the test run has already failed the job. A
+// missing report (the run never started) is reported and skipped.
 
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 
@@ -62,7 +62,7 @@ summary(
   [
     `### ${suite}: ${flaky.length} flaky test${flaky.length === 1 ? '' : 's'}`,
     '',
-    `${headline}. These failed at least once and passed on a retry; the traces are in the uploaded report.`,
+    `${headline}. These failed and then passed on a retry, which fails the run: a flaky test is a bug, in the test or in the app. The traces are in the uploaded report; docs/e2e-testing.md says how to find the cause.`,
     '',
     '| Test | Project | Attempts | First error |',
     '|---|---|---|---|',
@@ -74,5 +74,5 @@ summary(
 
 for (const t of flaky) {
   const message = `Flaky on ${t.project} (passed on attempt ${t.attempts}): ${t.title}. ${t.error}`;
-  console.log(`::warning title=Flaky test (${suite})::${message.replace(/\r?\n/g, ' ')}`);
+  console.log(`::error title=Flaky test (${suite})::${message.replace(/\r?\n/g, ' ')}`);
 }

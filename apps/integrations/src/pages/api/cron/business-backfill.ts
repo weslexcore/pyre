@@ -6,7 +6,7 @@ import { runBusinessReportSync } from '@/lib/reports/sync';
 
 export const prerender = false;
 
-// One-off historical pull for /admin/business — same machinery as the daily
+// One-off historical pull for the business numbers — same machinery as the daily
 // business-report-sync job, but with a caller-chosen window and its own
 // cursor namespace so it never collides with the daily state. Manual use:
 //

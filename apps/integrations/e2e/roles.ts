@@ -3,9 +3,9 @@
 // the staff table for 30s: someone added mid-run would be refused sign-in
 // until the cache expired.
 
-import { defaultProjects } from '@pyre/e2e-utils';
 import {
   ADMIN_TOOLS,
+  BUSINESS_DATA,
   GUESTS_MANAGE,
   INVENTORY_MANAGE,
   LOST_FOUND_MANAGE,
@@ -48,7 +48,7 @@ export const ADMIN: Role = {
   displayName: 'Avery Admin',
   isAdmin: true,
   // Admins hold pages like everyone else; admin only unlocks the manage side.
-  pages: ADMIN_TOOLS.map((tool) => tool.href),
+  pages: [...ADMIN_TOOLS.map((tool) => tool.href), BUSINESS_DATA],
   storageState: state('admin'),
 };
 
@@ -142,6 +142,27 @@ export const EMAIL_EDITOR: Role = {
   storageState: state('email-editor'),
 };
 
+/**
+ * Holds every page and no manage grant, and is not an admin: what the manage
+ * side of each tool has to refuse (api-access.spec.ts).
+ */
+export const EVERY_PAGE: Role = {
+  email: 'e2e-every-page@e2e.test',
+  displayName: 'Paige Pages',
+  isAdmin: false,
+  pages: ADMIN_TOOLS.map((tool) => tool.href),
+  storageState: state('every-page'),
+};
+
+/** Given one board and nothing else: works its cards, but cannot reshape boards or goals. */
+export const ONE_BOARD: Role = {
+  email: 'e2e-one-board@e2e.test',
+  displayName: 'Bailey Board',
+  isAdmin: false,
+  pages: ['board:rentals'],
+  storageState: state('one-board'),
+};
+
 /** On the roster (scheduled) but with no dashboard access. */
 export const ROSTER_ONLY: Role = {
   email: 'e2e-roster@e2e.test',
@@ -177,22 +198,6 @@ export const LOST_FOUND_MANAGER: Role = {
   storageState: null,
 };
 
-export type SignInPurpose = 'link' | 'code' | 'account';
-
-/**
- * One per device project and sign-in test, for the specs that read their
- * email from Mailpit: tests run in parallel, so each needs its own inbox.
- */
-export function signInRole(projectName: string, purpose: SignInPurpose): Role {
-  return {
-    email: `e2e-signin-${purpose}-${projectName}@e2e.test`,
-    displayName: `Sasha Signin`,
-    isAdmin: false,
-    pages: ['/admin/water'],
-    storageState: null,
-  };
-}
-
 export const ROLES: Role[] = [
   ADMIN,
   WATER_STAFF,
@@ -204,12 +209,9 @@ export const ROLES: Role[] = [
   SCHEDULE_VIEWER,
   NEWSLETTER_EDITOR,
   EMAIL_EDITOR,
+  EVERY_PAGE,
+  ONE_BOARD,
   ROSTER_ONLY,
   LOST_FOUND_LEAD,
   LOST_FOUND_MANAGER,
-  ...defaultProjects().flatMap((project) =>
-    (['link', 'code', 'account'] as const).map((purpose) =>
-      signInRole(project.name ?? 'default', purpose)
-    )
-  ),
 ];

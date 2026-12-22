@@ -270,7 +270,7 @@ export function JourneyEditor({ journeyId }: { journeyId: string }) {
         <ErrorBanner>
           The shared <span className="font-mono">journey</span> template is gated, so written emails
           only reach whitelisted addresses. Switch it live in{' '}
-          <a href="/admin/email-templates" className="underline">
+          <a href="/admin/email-templates#journey" className="underline">
             Email Templates
           </a>
           .

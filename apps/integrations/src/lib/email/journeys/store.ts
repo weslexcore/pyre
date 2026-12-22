@@ -327,32 +327,3 @@ export async function setJourneyFlags(
   invalidateJourneysCache();
   return { ok: true, row: data as JourneyRow, wasEnabled: current.enabled };
 }
-
-/**
- * Save the list order: `ids` in their new order, positions 1..n. Journeys not
- * named keep their place after them (a stale tab that didn't know about a new
- * journey can't drop it off the end).
- */
-export async function saveJourneyOrder(ids: string[]): Promise<{ error: string | null }> {
-  const db = getDb();
-  if (!db) return { error: 'Storage unavailable' };
-  const { data, error } = await db
-    .from('journeys')
-    .select('id')
-    .order('sort_order', { ascending: true })
-    .order('name', { ascending: true });
-  if (error) return { error: error.message };
-  const known = (data as { id: string }[]).map((r) => r.id);
-  const wanted = ids.filter((id) => known.includes(id));
-  const order = [...wanted, ...known.filter((id) => !wanted.includes(id))];
-  const results = await Promise.all(
-    order.map((id, i) =>
-      db
-        .from('journeys')
-        .update({ sort_order: i + 1 })
-        .eq('id', id)
-    )
-  );
-  const failed = results.find((r) => r.error);
-  return { error: failed?.error?.message ?? null };
-}

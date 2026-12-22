@@ -46,9 +46,9 @@ const LOST_FOUND_HREF = '/admin/lost-found';
 /** The schedule board's deep links (ScheduleBoard readLink). */
 function scheduleViews(access: PageAccess): string {
   const everyone =
-    '?view=week&date=YYYY-MM-DD opens the week holding that date, and &shift=<shiftId> after it scrolls to that shift and rings it; ?view=month&month=YYYY-MM a month; ?view=set the schedule that is set in stone (where it opens by default). On any of those, &mine=1 shows only their own shifts.';
+    "?view=week&date=YYYY-MM-DD opens the week holding that date, and &shift=<shiftId> after it scrolls to that shift and rings it; ?view=month&month=YYYY-MM a month; ?view=set the schedule that is set in stone (where it opens by default). On any of those, &mine=1 shows only their own shifts and &people=<names, comma-separated> only those people's (first names or full names, e.g. &people=Sam,Casey+Lee).";
   return hasScheduleManage(access)
-    ? `${everyone} For this person, who manages the schedule: &people=<names, comma-separated> on the week, month or set view shows only those people's shifts (first names or full names, e.g. &people=Sam,Casey+Lee); ?view=uncovered lists every upcoming shift still short of people; ?view=requests the shifts with an outstanding request; ?view=draft the upcoming weeks still to draft.`
+    ? `${everyone} For this person, who manages the schedule: ?view=uncovered lists every upcoming shift still short of people; ?view=requests the shifts with an outstanding request; ?view=draft the upcoming weeks still to draft.`
     : everyone;
 }
 

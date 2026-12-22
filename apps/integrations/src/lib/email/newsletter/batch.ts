@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { CreateBatchEmailOptions } from 'resend';
-import { type NewsletterTemplate, personalize } from './render';
+import { type NewsletterTemplate, personalize, sentParts } from './render';
 
 // The pure half of a newsletter send: one batch of copies, ready for Resend's
 // batch endpoint (up to 100 emails a call). The send job (./send-job.ts) owns
@@ -105,8 +105,7 @@ export function buildBatch(
         from,
         to: recipient.email,
         subject: copy.subject,
-        html: copy.html,
-        text: copy.text,
+        ...sentParts(copy),
         headers: {
           'List-Unsubscribe': `<${recipient.unsubscribeUrl}>`,
           'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',

@@ -155,8 +155,8 @@ export function summarize(rows: GoalOverviewRow[]): GoalsOverviewSummary {
 }
 
 export interface GoalFilters {
-  /** An owner email, or 'all'. 'nobody' is the goals with no owner. */
-  owner: string;
+  /** Owner emails; empty is every goal. NO_OWNER is the goals with no owner. */
+  owners: ReadonlySet<string>;
   /** An area, or 'all'. */
   area: string;
 }
@@ -165,10 +165,8 @@ export const NO_OWNER = 'nobody';
 
 export function filterRows(rows: GoalOverviewRow[], filters: GoalFilters): GoalOverviewRow[] {
   return rows.filter((row) => {
-    if (filters.owner !== 'all') {
-      const owner = row.goal.owner_email ?? NO_OWNER;
-      if (owner !== filters.owner) return false;
-    }
+    if (filters.owners.size > 0 && !filters.owners.has(row.goal.owner_email ?? NO_OWNER))
+      return false;
     if (filters.area !== 'all' && row.goal.area !== filters.area) return false;
     return true;
   });

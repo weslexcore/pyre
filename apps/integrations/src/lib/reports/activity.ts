@@ -1,4 +1,4 @@
-// The second half of /admin/business: the metrics Momence's report API
+// The second half of the business numbers: the metrics Momence's report API
 // cannot produce.
 //
 // POST /host/reports only knows `total-sales` (see MomenceReportType), so

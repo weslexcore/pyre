@@ -20,5 +20,5 @@ export const filterChipClass = (active: boolean) =>
       : 'border-white/10 bg-white/5 text-white/50 hover:border-[var(--pyre-gold)]/50 hover:text-white'
   }`;
 
-/** Muted caption prefixing a control group ("Filter", "Viewing", "Range"…). */
+/** Muted caption prefixing a control group ("Filter", "Range"…). */
 export const toolbarCaptionClass = 'font-mono text-xs uppercase tracking-wide text-white/40';

@@ -4,11 +4,7 @@
 // schedule are all one list) — its own page grant, so it isn't linked from here.
 // Shift preferences (shifts per week, notes) sit with time off on the
 // Availability tab.
-import {
-  hasScheduleChanges,
-  hasScheduleInsights,
-  hasScheduleManage,
-} from '@/components/admin/adminTools';
+import { hasScheduleChanges, hasScheduleManage } from '@/components/admin/adminTools';
 import SubNav from './SubNav.astro';
 
 interface Props {
@@ -35,11 +31,7 @@ const tabs = [
   ...(canManage
     ? [{ href: '/admin/schedule/settings', label: 'Settings', icon: 'gear' as const }]
     : []),
-  // Each its own grant: insights aggregates everyone's pay, and the change
-  // log names who did what across the whole team.
-  ...(access && hasScheduleInsights(access)
-    ? [{ href: '/admin/schedule/insights', label: 'Insights', icon: 'chart' as const }]
-    : []),
+  // Its own grant: the change log names who did what across the whole team.
   ...(access && hasScheduleChanges(access)
     ? [{ href: '/admin/schedule/changes', label: 'Changes', icon: 'history' as const }]
     : []),

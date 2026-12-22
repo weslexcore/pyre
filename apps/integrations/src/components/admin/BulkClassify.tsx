@@ -25,6 +25,7 @@ import type { ClassificationView } from '@/lib/classify/view';
 import type { ShiftNoteRow, ShiftNoteStatus } from '@/lib/db';
 import { SHIFT_NOTE_STATUSES, statusLabel } from '@/lib/shift-notes/access';
 import { type PeopleNames, personName } from '@/lib/sops/names';
+import { emailsAsPeople, PersonFilter } from './PersonFilter';
 import { buttonClass } from './ShiftNoteComposer';
 import { SparkleIcon } from './Signals';
 
@@ -84,7 +85,7 @@ export function BulkClassify({
     () => new Set<ShiftNoteStatus>(['open', 'todo'])
   );
   const [read, setRead] = useState<ReadFilter>('any');
-  const [person, setPerson] = useState('all');
+  const [people, setPeople] = useState<ReadonlySet<string>>(new Set());
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [suggest, setSuggest] = useState(false);
@@ -97,11 +98,11 @@ export function BulkClassify({
         (note) =>
           statuses.has(note.status) &&
           matchesRead(classifications[note.id], read) &&
-          (person === 'all' || note.author_email === person) &&
+          (people.size === 0 || people.has(note.author_email)) &&
           (!from || note.note_date >= from) &&
           (!to || note.note_date <= to)
       ),
-    [notes, classifications, statuses, read, person, from, to]
+    [notes, classifications, statuses, read, people, from, to]
   );
 
   const toggleStatus = (status: ShiftNoteStatus) =>
@@ -233,21 +234,14 @@ export function BulkClassify({
           </select>
         </label>
 
-        <label className="space-y-1.5">
+        <div className="space-y-1.5">
           <span className={microLabelClass}>Person</span>
-          <select
-            className={`${compactSelectClass} block`}
-            value={person}
-            onChange={(e) => setPerson(e.target.value)}
-          >
-            <option value="all">Anyone</option>
-            {authors.map((email) => (
-              <option key={email} value={email}>
-                {personName(email, names)}
-              </option>
-            ))}
-          </select>
-        </label>
+          <PersonFilter
+            people={emailsAsPeople(authors, (email) => personName(email, names))}
+            selected={people}
+            onChange={setPeople}
+          />
+        </div>
 
         <div className="space-y-1.5">
           <span className={microLabelClass}>Shift dates</span>

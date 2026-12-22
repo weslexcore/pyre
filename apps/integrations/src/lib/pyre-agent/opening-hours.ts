@@ -406,6 +406,7 @@ export function checkShiftCreate(input: Record<string, unknown>): Checked {
       startsAt: s.startsAt,
       endsAt: s.endsAt,
       staffNeeded: s.staffNeeded ?? 2,
+      needsShiftLead: s.needsShiftLead ?? true,
       notes: s.notes ?? null,
     };
     const fields = parseShiftFields(body);
@@ -421,7 +422,7 @@ export function checkShiftCreate(input: Record<string, unknown>): Checked {
     const date = String(fields.shift_date);
     const dow = DOW_LABELS[new Date(`${date}T12:00:00Z`).getUTCDay()];
     details.push(
-      `${dow} ${date} · ${String(fields.label)} ${formatClock(String(fields.starts_at))}–${formatClock(String(fields.ends_at))} · needs ${String(fields.staff_needed)}${fields.notes ? ` · ${String(fields.notes)}` : ''}`
+      `${dow} ${date} · ${String(fields.label)} ${formatClock(String(fields.starts_at))}–${formatClock(String(fields.ends_at))} · needs ${String(fields.staff_needed)}${fields.needs_shift_lead ? '' : ', no shift lead needed'}${fields.notes ? ` · ${String(fields.notes)}` : ''}`
     );
   }
   return {

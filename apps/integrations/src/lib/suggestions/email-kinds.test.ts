@@ -12,6 +12,7 @@ const content = (subject: string, text = 'Hi {{firstName|there}}') => ({
   type: 'blocks' as const,
   subject,
   preview: '',
+  background: 'clouds',
   blocks: [{ type: 'paragraph' as const, text }],
 });
 const step = (key: string, subject: string, extra: Record<string, unknown> = {}) => ({
@@ -203,9 +204,7 @@ describe('who decides an email suggestion', () => {
     expect(canDecideSuggestion(journeysOnly, 'newsletter.edit')).toBe(false);
     expect(canDecideSuggestion(journeysOnly, 'sop.edit')).toBe(false);
     expect(decidableKinds(journeysOnly)).toEqual(['journey.create', 'journey.edit']);
-    expect(canDecideSuggestion({ isAdmin: true, pages: [], source: 'db' }, 'campaign.create')).toBe(
-      true
-    );
+    expect(canDecideSuggestion({ isAdmin: true, pages: [] }, 'campaign.create')).toBe(true);
   });
 });
 

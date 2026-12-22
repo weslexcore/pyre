@@ -3,7 +3,9 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { CreateBatchSuccessResponse, Resend } from 'resend';
 import type { CronJobContext } from '@/lib/cron/jobs';
 import { getDb } from '@/lib/db';
-import { blockContentSchema } from '@/lib/email/journeys/schema';
+import { hasEventBlocks } from '@/lib/email/events/fill';
+import { refreshEvents } from '@/lib/email/events/source';
+import { type BlockContent, blockContentSchema } from '@/lib/email/journeys/schema';
 import { getEmailGate } from '../dev-mode';
 import { getResend } from '../resend';
 import { createPacer, loadSuppressedEmails, type Pacer, pacedCall } from '../resend-sync';
@@ -20,6 +22,7 @@ import {
   newsletterSendKey,
   newsletterSendKeyPrefix,
 } from './batch';
+import { ensureNewsletterCampaign } from './campaign';
 import { NewsletterContentError, renderNewsletter } from './render';
 
 // Sends approved newsletters (status 'sending', due by send_after) one email
@@ -49,6 +52,10 @@ import { NewsletterContentError, renderNewsletter } from './render';
 // unscheduling (cancelSend in ./admin.ts) only puts back an issue with no
 // started_at. Whichever write lands first wins, so an issue an admin was told
 // is a draft again is never sent from a list of due issues read earlier.
+//
+// Event blocks are brought up to date from Momence once, as the issue starts,
+// and saved with it: every later run renders those same details, so everyone
+// gets the same email and a batch asked for twice is the same batch.
 //
 // sent_count and failed_count are counted from email_sends, never added up
 // run by run: a copy is recorded there before the issue's progress is saved,
@@ -95,12 +102,14 @@ interface NewsletterRow {
   id: string;
   campaign: string;
   list: string;
+  segment_id: string | null;
   content: unknown;
   cursor_email: string | null;
   sent_count: number;
   suppressed_count: number;
   failed_count: number;
   started_at: string | null;
+  created_by: string | null;
 }
 
 export interface IssueSummary {
@@ -165,7 +174,7 @@ export async function runNewsletterSends(
   let dueQuery = db
     .from('newsletters')
     .select(
-      'id, campaign, list, content, cursor_email, sent_count, suppressed_count, failed_count, started_at'
+      'id, campaign, list, segment_id, content, cursor_email, sent_count, suppressed_count, failed_count, started_at, created_by'
     )
     .eq('status', 'sending')
     .or(`send_after.is.null,send_after.lte.${new Date().toISOString()}`);
@@ -236,9 +245,16 @@ async function sendIssue(row: NewsletterRow, deps: SendDeps): Promise<IssueSumma
   const parsed = blockContentSchema.safeParse(row.content);
   if (!parsed.success) return stop(`The saved content is not valid: ${parsed.error.message}`);
 
+  let content = parsed.data;
+  if (!row.started_at && hasEventBlocks(content)) {
+    const events = await refreshEvents(content);
+    if (events.problems.length > 0) return stop(events.problems.map((p) => p.message).join(' '));
+    content = events.content;
+  }
+
   let template: Template;
   try {
-    template = await renderNewsletter(parsed.data, row.campaign);
+    template = await renderNewsletter(content, row.campaign);
   } catch (error) {
     return stop(
       error instanceof NewsletterContentError
@@ -252,9 +268,13 @@ async function sendIssue(row: NewsletterRow, deps: SendDeps): Promise<IssueSumma
   // `row` was read before the issues ahead of this one were sent, which can be
   // most of a minute ago: an admin may have stopped or unscheduled it since.
   if (!ctx.dryRun) {
-    const claimed = await claimIssue(db, row);
+    const claimed = await claimIssue(db, row, content);
     if ('error' in claimed) return stop(claimed.error);
     if (!claimed.live) return { ...issue, error: 'cancelled' };
+    // Made when it was sent or scheduled; this is for when that failed.
+    if (!row.started_at) {
+      await ensureNewsletterCampaign(row, row.created_by ?? 'newsletter');
+    }
   }
 
   let cursor = row.cursor_email;
@@ -313,14 +333,17 @@ async function sendIssue(row: NewsletterRow, deps: SendDeps): Promise<IssueSumma
 
   const round = BATCH_SIZE * PARALLEL_BATCHES;
   while (ctx.timeRemainingMs() >= RESERVE_MS) {
-    let query = db
-      .from('newsletter_subscribers')
-      .select('email, first_name')
-      .contains('lists', [row.list])
-      .order('email')
-      .limit(round);
+    // A segment is worked out afresh each round, so someone who comes to match
+    // it mid-send is included only if the cursor has yet to reach them.
+    const audience = row.segment_id
+      ? db
+          .rpc('newsletter_segment_members', { p_segment: row.segment_id })
+          .select('email, first_name')
+      : db.from('newsletter_subscribers').select('email, first_name').contains('lists', [row.list]);
+    let query = audience.order('email').limit(round);
     if (cursor) query = query.gt('email', cursor);
-    const { data: page, error } = await query;
+    const { data, error } = await query;
+    const page = data as { email: string; first_name: string | null }[] | null;
     if (error) return stop(`Could not read the mailing list: ${error.message}`);
     if (!page || page.length === 0) {
       issue.finished = true;
@@ -415,13 +438,15 @@ async function sendIssue(row: NewsletterRow, deps: SendDeps): Promise<IssueSumma
  */
 async function claimIssue(
   db: SupabaseClient,
-  row: NewsletterRow
+  row: NewsletterRow,
+  /** What this run renders: saved as the issue starts when it has events. */
+  content: BlockContent
 ): Promise<{ live: boolean } | { error: string }> {
   if (!row.started_at) {
     const now = new Date().toISOString();
     const { data: started, error } = await db
       .from('newsletters')
-      .update({ started_at: now })
+      .update({ started_at: now, ...(hasEventBlocks(content) && { content }) })
       .eq('id', row.id)
       .eq('status', 'sending')
       .is('started_at', null)

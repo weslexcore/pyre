@@ -13,7 +13,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { formButtonClass } from '@/components/admin/ui';
 import { sendJson } from '@/lib/client/api';
 import { invalidateJson, useCachedJson } from '@/lib/client/cachedJson';
-import { optimistic, tempId } from '@/lib/client/optimistic';
+import { optimistic, rowKey, settleRow, tempId } from '@/lib/client/optimistic';
 import { timeAgo } from '@/lib/client/relativeTime';
 import type {
   GuestFieldValue,
@@ -224,7 +224,7 @@ export function GuestProfile({
           }),
         {
           reconcile: (prev, { note }) =>
-            prev ? { ...prev, notes: prev.notes.map((n) => (n.id === pending ? note : n)) } : prev,
+            prev ? { ...prev, notes: settleRow(prev.notes, pending, note) } : prev,
           onError: (message) => {
             setNoteError(message);
             setNoteBody(body);
@@ -435,7 +435,7 @@ export function GuestProfile({
               {(ours.data?.notes ?? []).map((note) => {
                 const mine = ours.data ? sameActor(note.author_email, ours.data.self) : false;
                 return (
-                  <li key={note.id} className="py-3 first:pt-0 last:pb-0">
+                  <li key={rowKey(note.id)} className="py-3 first:pt-0 last:pb-0">
                     <p className="whitespace-pre-wrap text-sm leading-relaxed text-white/85">
                       {note.body}
                     </p>

@@ -160,10 +160,14 @@ import {
   ACTION_KINDS,
   type ActionKind,
   INVENTORY_ACTION_KINDS,
+  JOURNEY_ACTION_KINDS,
   MEMORY_ACTION_KINDS,
+  NEWSLETTER_ACTION_KINDS,
   PYRE_AGENT_HREF,
   SCHEDULE_ACTION_KINDS,
   SCHEDULE_SELF_ACTION_KINDS,
+  SUBSCRIBER_ACTION_KINDS,
+  TEMPLATE_ACTION_KINDS,
 } from '@/lib/pyre-agent/types';
 import {
   type DraftRequester,
@@ -179,6 +183,14 @@ import { isUuid } from '@/lib/suggestions/types';
 import { applyAction, runAsCaller } from '../admin/agent-actions';
 
 const NO_BOARDS = 'This person has no boards; there are no goals or tasks to show them';
+const NO_NEWSLETTERS =
+  'This person does not hold the Newsletters page; its sections are not theirs to arrange';
+const NO_JOURNEYS =
+  'This person does not hold the Journeys page; its sections are not theirs to arrange';
+const NO_TEMPLATES =
+  'This person does not hold the Email Templates page; its templates are not theirs to change';
+const NO_SUBSCRIBERS =
+  'This person does not hold the Subscribers page; the mailing list is not theirs to change';
 const NO_INVENTORY = 'This person does not hold the Inventory page; the list is not theirs to see';
 const NO_SCHEDULE =
   'This person cannot manage the schedule, so they cannot draft or confirm one; a schedule manager or an admin can';
@@ -345,7 +357,8 @@ export const POST: APIRoute = async (context) => {
           db,
           { email, access },
           input.source,
-          isRecord(input.input) ? input.input : {}
+          isRecord(input.input) ? input.input : {},
+          access
         );
         return json(result.body, result.status);
       }
@@ -375,7 +388,25 @@ export const POST: APIRoute = async (context) => {
         }
         // A memory is the person's own: the Pyre Agent page is enough.
         const onMemory = (MEMORY_ACTION_KINDS as readonly string[]).includes(kind);
-        if (!onInventory && !onSchedule && !onOwnSchedule && !onMemory && !boards) {
+        const onNewsletters = (NEWSLETTER_ACTION_KINDS as readonly string[]).includes(kind);
+        if (onNewsletters && !canViewPage(access, '/admin/newsletters')) {
+          return json({ error: NO_NEWSLETTERS }, 403);
+        }
+        const onJourneys = (JOURNEY_ACTION_KINDS as readonly string[]).includes(kind);
+        if (onJourneys && !canViewPage(access, '/admin/journeys')) {
+          return json({ error: NO_JOURNEYS }, 403);
+        }
+        const onTemplates = (TEMPLATE_ACTION_KINDS as readonly string[]).includes(kind);
+        if (onTemplates && !canViewPage(access, '/admin/email-templates')) {
+          return json({ error: NO_TEMPLATES }, 403);
+        }
+        const onList = (SUBSCRIBER_ACTION_KINDS as readonly string[]).includes(kind);
+        if (onList && !canViewPage(access, '/admin/subscribers')) {
+          return json({ error: NO_SUBSCRIBERS }, 403);
+        }
+        const onEmails = onNewsletters || onJourneys || onTemplates || onList;
+        const onBoards = !onInventory && !onSchedule && !onOwnSchedule && !onMemory && !onEmails;
+        if (onBoards && !boards) {
           return json({ error: NO_BOARDS }, 403);
         }
         const result = await proposeAction(

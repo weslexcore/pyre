@@ -8,6 +8,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { businessOverviewRead } from './business';
 import { campaignPerformanceRead, campaignsRead } from './campaigns';
 import { checklistRunsRead } from './checklists';
+import { emailEventsRead } from './email-events';
 import { emailStatsRead } from './email-stats';
 import { emailTemplatesRead } from './email-templates';
 import { findATimeRead } from './find-a-time';
@@ -21,6 +22,8 @@ import { myNotificationsRead } from './notifications';
 import { photosRead } from './photos';
 import { scheduleLintRead } from './schedule-lint';
 import { socialDesignRead, socialDesignsRead, socialGuideRead } from './social';
+import { stripeRead } from './stripe';
+import { segmentsRead, subscribersRead } from './subscribers';
 import { SUGGESTIONS_READ } from './suggestions';
 import { type AgentRead, type AgentReader, isReadError } from './types';
 
@@ -44,8 +47,12 @@ export const AGENT_READS: Record<string, AgentRead> = {
   newsletters: newslettersRead,
   newsletter: newsletterRead,
   email_templates: emailTemplatesRead,
+  email_events: emailEventsRead,
+  subscribers: subscribersRead,
+  segments: segmentsRead,
   business_overview: businessOverviewRead,
   momence: momenceRead,
+  stripe: stripeRead,
   social_designs: socialDesignsRead,
   social_design: socialDesignRead,
   social_guide: socialGuideRead,

@@ -1,5 +1,5 @@
-// Journeys (/admin/journeys): GET lists every journey with its enrollment
-// counts and 30-day send numbers; POST creates one — blank, or a copy of an
+// Journeys (/admin/journeys): GET lists every journey and the sections they
+// are filed under, with enrollment counts and 30-day send numbers; POST creates one — blank, or a copy of an
 // existing journey (`duplicateFrom`). New journeys start switched off and in
 // test mode, linked to a campaign of the same name in the Campaigns tool
 // (created if none exists) so their email links report there.
@@ -10,6 +10,7 @@ import { journeyStats } from '@/lib/email/journeys/admin';
 import { toSummary } from '@/lib/email/journeys/admin-dto';
 import type { JourneyListResponse } from '@/lib/email/journeys/api-types';
 import { ensureJourneyCampaign } from '@/lib/email/journeys/campaign';
+import { loadJourneySections } from '@/lib/email/journeys/sections';
 import { createJourney, getJourneyRow, listJourneyRows } from '@/lib/email/journeys/store';
 import { beginMutation, beginRead, json, storeError } from '@/lib/http/route';
 
@@ -21,13 +22,15 @@ export const GET: APIRoute = async ({ cookies }) => {
   const ready = await beginRead(cookies, PAGE);
   if (ready instanceof Response) return ready;
   try {
-    const [rows, stats, gate] = await Promise.all([
+    const [rows, sections, stats, gate] = await Promise.all([
       listJourneyRows(),
+      loadJourneySections(ready.db),
       journeyStats(ready.db),
       getEmailGate(),
     ]);
     const body: JourneyListResponse = {
       journeys: rows.map(({ row }) => toSummary(row, stats[row.id])),
+      sections,
       journeyTemplateLive: gate.isLive('journey'),
     };
     return json(body);
