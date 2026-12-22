@@ -75,7 +75,7 @@ ones marked *(checked)*, and CI runs it on every PR.
 | Wait a while and check that nothing happened | Do the real thing next and check that **only that** happened. A broken page does nothing too (`signup.spec.ts`, "holds back a bot") |
 | Retry a block (`toPass`) or a spec (`retries`) *(checked)* | Find the one step that is unreliable |
 | Read the database straight after a click | `expect.poll` it: screens update before the save lands |
-| Use fixed names, count all rows, or clear a table | `uniqueTag` / `uniqueEmail`, look only at your own rows, delete them in `finally` |
+| Use fixed names, count all rows, or clear a table | `uniqueTag` / `uniqueEmail`, look only at your own rows, delete them in `finally` or a fixture. Your local database is kept between runs (`e2e:supabase:reset` starts it over), so what a test leaves behind breaks a later one |
 | Delete a test's data while its page is still open and asking for it | Close the page first (the `marker` fixture does) |
 | Click in a list other tests add to: rows move between press and release, and the click is lost | Filter the page to your own rows first (`guests-checkins.spec.ts` shows its own session) |
 | Change a setting other tests read | Set it in `auth.setup.ts`, or leave it to a unit test |
@@ -112,6 +112,7 @@ would hit too. Tracing flakes in these suites found that
 - an artifact stayed blank for good when the page was busy as it loaded;
 - a task opened right after being added closed itself;
 - a question queued as an answer ended was sent twice;
+- a tap on a task just added was lost as its save landed, because the row was replaced;
 - things moved out from under a tap: guests on Check Ins at every refresh, bookings on the account page as the cards above them loaded, and every public page when the announcement opened.
 
 **A click that did nothing** (the click passes, and what it opens never shows)

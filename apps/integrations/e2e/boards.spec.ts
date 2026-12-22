@@ -29,13 +29,27 @@ test('a task is added, finished and commented on, and stays that way', async ({
       ])
       .throwOnError();
 
+    let save = () => {};
+    const held = new Promise<void>((resolve) => {
+      save = resolve;
+    });
+    await page.route('**/api/admin/board-cards', async (route) => {
+      await held;
+      await route.fallback();
+    });
+
     await open(page, `/admin/boards/${slug}`);
     await page.getByRole('textbox', { name: 'Add a task', exact: true }).fill(title);
     await page.getByRole('button', { name: 'Add', exact: true }).click();
-    // Opened the moment it shows, which may be before it has been saved.
-    await page.getByRole('button', { name: `To do ${title}` }).click();
-
+    // Opened the moment it shows, before it has been saved: it opens once it
+    // is, and saving leaves the row a finger may still be on where it was.
+    const row = await page.getByRole('button', { name: `To do ${title}` }).elementHandle();
+    await row?.click();
+    save();
     const card = page.getByRole('dialog', { name: title });
+    await expect(card).toBeVisible();
+    expect(await row?.evaluate((el) => el.isConnected), 'the same row, not a new one').toBe(true);
+
     await card.getByRole('button', { name: 'Status: To do' }).click();
     await page
       .getByRole('dialog', { name: 'Status: To do' })
