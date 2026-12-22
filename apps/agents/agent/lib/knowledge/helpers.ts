@@ -25,6 +25,7 @@ import { findCards, getGoalsAndBoards, readBoard } from './boards';
 import { getInventory } from './inventory';
 import { getShiftNotes, getWaterLog, readIncident } from './logs';
 import { momenceInputSchema, momenceToolDescription, queryMomence } from './momence';
+import { queryStripe, stripeInputSchema, stripeToolDescription } from './stripe';
 import { getShifts } from './schedule';
 import { KNOWLEDGE_SOURCES, searchKnowledge } from './search';
 import { readSop, sopTableOfContents } from './sops';
@@ -251,6 +252,15 @@ export function recordTools(scope: KnowledgeScope, signal: AbortSignal): ToolSet
             description: momenceToolDescription(),
             inputSchema: momenceInputSchema,
             execute: (input) => queryMomence(scope, input, signal),
+          }),
+        }
+      : {}),
+    ...(canRead(scope, 'stripe')
+      ? {
+          query_stripe: tool({
+            description: stripeToolDescription(),
+            inputSchema: stripeInputSchema,
+            execute: (input) => queryStripe(scope, input, signal),
           }),
         }
       : {}),

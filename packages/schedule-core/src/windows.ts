@@ -80,6 +80,8 @@ export interface CoverageWindow {
    * which outranks the staffing rules. Absent when none set one.
    */
   staffNeededOverride?: number;
+  /** The slot's say on whether its shift needs a lead. Absent on other windows. */
+  needsShiftLead?: boolean;
   /** Set when the window is a shift slot's (slots.ts): its times and label are the slot's. */
   slotId?: string;
   /** The slot's own notes, shown ahead of the sessions it covers. */
@@ -385,6 +387,10 @@ export interface SyncShiftInput {
   staff_needed?: number;
   /** An admin set the head count by hand — staffing rules leave it alone. */
   staff_needed_manual?: boolean;
+  /** Whether it needs a shift lead, so a slot's setting reaches its shifts. */
+  needs_shift_lead?: boolean;
+  /** An admin set that by hand — the slot leaves it alone. */
+  needs_shift_lead_manual?: boolean;
   /** The board label, so a slot's renamed label reaches its shifts. */
   label?: string;
 }
@@ -426,6 +432,11 @@ export interface SyncPlan {
    * coverage target, never anyone's hours). Skips shifts set by hand.
    */
   staffing: Array<{ shiftId: string; staffNeeded: number }>;
+  /**
+   * Slot shifts whose shift-lead setting no longer matches their slot's
+   * (staffed and locked shifts included). Skips shifts set by hand.
+   */
+  leads: Array<{ shiftId: string; needsShiftLead: boolean }>;
 }
 
 const refKey = (ref: { type: string; id: number | string }) => `${ref.type}:${ref.id}`;
@@ -461,6 +472,7 @@ export function planShiftSync(
     clearFlag: [],
     edges: [],
     staffing: [],
+    leads: [],
   };
   const candidates = existing.filter((s) => s.source === 'momence' && !s.is_draft);
   const manualCover = existing.filter(
@@ -551,6 +563,15 @@ export function planShiftSync(
       match.staff_needed !== window.staffNeeded
     ) {
       plan.staffing.push({ shiftId: match.id, staffNeeded: window.staffNeeded });
+    }
+
+    if (
+      window.needsShiftLead !== undefined &&
+      match.needs_shift_lead !== undefined &&
+      !match.needs_shift_lead_manual &&
+      match.needs_shift_lead !== window.needsShiftLead
+    ) {
+      plan.leads.push({ shiftId: match.id, needsShiftLead: window.needsShiftLead });
     }
 
     const startsAt = minutesToTime(window.startMin);

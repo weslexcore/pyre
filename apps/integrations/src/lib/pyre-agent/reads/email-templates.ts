@@ -5,7 +5,9 @@
 // question like "what does the partner verification email say?". For the
 // emails whose words are in the database (lib/email/templates), it also
 // returns the stored words, their revision, and the fields and sections they
-// can use: what a suggest_template_edit is made from.
+// can use: what a suggest_template_edit is made from. The templates people
+// made to start newsletters and journey emails from are read here too, whole,
+// and the page's arrangement: what the propose_template tools change.
 //
 // Gated like the page: /admin/email-templates. The whitelist's addresses are
 // never read out, only whether a template is live. The emails left in code
@@ -26,8 +28,10 @@ import {
   TEMPLATE_GROUP_LABELS,
   templateHref,
 } from '@/lib/email/templates/catalog';
+import { loadArrangement } from '@/lib/email/templates/list';
 import { buildTemplateEmail } from '@/lib/email/templates/render';
 import { loadTemplateDoc, type TemplateRecord } from '@/lib/email/templates/store';
+import { templateCardHref } from '../email-templates';
 import type { AgentRead, AgentReader, ReadError } from './types';
 
 export const EMAIL_TEMPLATES_HREF = '/admin/email-templates';
@@ -63,14 +67,42 @@ function wordsOf(key: EmailTemplateKey) {
   return WRITTEN_ON[key] ? { wordsWrittenOn: WRITTEN_ON[key] } : { wordsIn: 'code' };
 }
 
-export function shapeTemplateList(gate: { isLive(key: string): boolean }) {
+type Arrangement = Awaited<ReturnType<typeof loadArrangement>>;
+
+export function shapeTemplateList(
+  gate: { isLive(key: string): boolean },
+  { sections, starters, templates }: Arrangement
+) {
   const keys = Object.keys(EMAIL_TEMPLATES) as EmailTemplateKey[];
+  const descriptionOf = (id: string) => templates.find((t) => t.id === id)?.description ?? '';
   return {
     count: keys.length,
-    templates: keys.map((key) => ({ key, live: gate.isLive(key), ...wordsOf(key) })),
+    templates: keys.map((key) => ({
+      key,
+      live: gate.isLive(key),
+      ...wordsOf(key),
+      description: descriptionOf(key),
+    })),
+    // Made by the team to start a newsletter or journey email from; never sent.
+    teamTemplates: starters.map(({ id, name, content, updatedAt }) => ({
+      id,
+      name,
+      description: descriptionOf(id),
+      subject: content.subject,
+      updatedAt,
+      url: templateCardHref(id),
+    })),
+    // The page top to bottom: what propose_template_sections changes.
+    arrangement: [null, ...sections].map((section) => ({
+      section: section?.name ?? null,
+      templates: templates
+        .filter((t) => t.sectionId === (section?.id ?? null))
+        .map(({ id, name }) => ({ id, name })),
+    })),
     notes: [
       'A template that is not live delivers only to the email whitelist.',
       'Templates with wordsIn database are edited on /admin/email-templates: read one by key for its words and revision, and Pyre Agent can suggest a change (suggest_template_edit). Templates marked code can be read but not edited from the dashboard: a copy change is a developer task (propose a board card). Journey emails and newsletters are edited on their own pages, and Pyre Agent can suggest those changes.',
+      'teamTemplates are starting points: a newsletter or journey email copies one, so changing it changes nothing already made. Read one with its id as key before changing it (propose_template_change). The description of any template, team or not, changes the same way.',
     ],
     url: EMAIL_TEMPLATES_HREF,
   };
@@ -100,12 +132,14 @@ interface ReadDeps {
   gate: () => Promise<{ isLive(key: string): boolean }>;
   render: TemplateRenderer;
   load: (key: EmailTemplateKey) => Promise<TemplateRecord | null>;
+  arrangement: (db: SupabaseClient) => Promise<Arrangement>;
 }
 
 const DEFAULT_DEPS: ReadDeps = {
   gate: getEmailGate,
   render: defaultTemplateRenderer,
   load: (key) => (isEditableTemplateKey(key) ? loadTemplateDoc(key) : Promise.resolve(null)),
+  arrangement: loadArrangement,
 };
 
 /** The stored words and what they may use, for an editable template. */
@@ -152,18 +186,41 @@ function editableDetail(key: EmailTemplateKey, record: TemplateRecord | null) {
 }
 
 export async function readEmailTemplates(
-  _db: SupabaseClient,
+  db: SupabaseClient,
   _reader: AgentReader,
   input: Record<string, unknown>,
   deps: Partial<ReadDeps> = {}
 ): Promise<Record<string, unknown> | ReadError> {
-  const { gate: loadGate, render: renderTemplate, load } = { ...DEFAULT_DEPS, ...deps };
+  const {
+    gate: loadGate,
+    render: renderTemplate,
+    load,
+    arrangement,
+  } = { ...DEFAULT_DEPS, ...deps };
   const gate = await loadGate();
   const key = typeof input.key === 'string' ? input.key.trim().toLowerCase() : '';
-  if (!key) return shapeTemplateList(gate);
+  const arranged = await arrangement(db);
+  if (!key) return shapeTemplateList(gate, arranged);
+  const description = arranged.templates.find((t) => t.id === key)?.description ?? '';
   if (!isTemplateKey(key)) {
+    const starter = arranged.starters.find((s) => s.id === key);
+    if (starter) {
+      const { id, name, content, updatedAt, updatedBy } = starter;
+      return {
+        id,
+        name,
+        description,
+        content,
+        updatedAt,
+        updatedBy,
+        notes: [
+          'A starting point for newsletters and journey emails; it never sends. To change its words, send the whole content back, edited, with this updatedAt as baseUpdatedAt (propose_template_change). It can fill in only {{firstName|there}}.',
+        ],
+        url: templateCardHref(id),
+      };
+    }
     return {
-      error: `No template "${key}". The templates: ${Object.keys(EMAIL_TEMPLATES).join(', ')}.`,
+      error: `No template "${key}". The app's: ${Object.keys(EMAIL_TEMPLATES).join(', ')}. The team's: ${arranged.starters.map((s) => `${s.id} (${s.name})`).join(', ') || 'none yet'}.`,
       status: 404,
     };
   }
@@ -174,6 +231,7 @@ export async function readEmailTemplates(
       key,
       live: gate.isLive(key),
       ...wordsOf(key),
+      description,
       subject,
       text: text.length > TEXT_CAP ? `${text.slice(0, TEXT_CAP)}…` : text,
       notes: ['Rendered with sample data: names, dates and links are examples, not a real send.'],

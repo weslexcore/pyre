@@ -145,6 +145,7 @@ function fromCode<K extends EmailTemplateKey>(template: K, props: Props<K>): Com
     subject: entry.subject(props),
     react: createElement(entry.Component as (p: Props<K>) => ReactNode, props) as ReactElement,
     ...(typeof plainText === 'string' && { plainText }),
+    ...entry.customHtml?.(props),
     source: 'code',
   };
 }

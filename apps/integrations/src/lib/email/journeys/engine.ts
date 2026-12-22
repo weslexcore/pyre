@@ -3,6 +3,7 @@ import { captureEvent } from '@/lib/analytics/posthog';
 import type { CronJobContext } from '@/lib/cron/jobs';
 import { getDb, type JourneyEnrollmentRow } from '@/lib/db';
 import { type EmailGate, getEmailGate } from '@/lib/email/dev-mode';
+import { fillJourneyEvents } from '@/lib/email/events/source';
 import { sendTemplate } from '@/lib/email/send';
 import { lookupSuppression } from '@/lib/email/suppression';
 import {
@@ -37,7 +38,7 @@ import {
 } from './context';
 import { fillContent, usedFields } from './merge-fields';
 import {
-  isWebsiteSignupSource,
+  isSignupSource,
   type JourneyAction,
   type JourneyRecord,
   type JourneyStep,
@@ -482,7 +483,7 @@ async function enrollFromPurchase(event: PurchaseTriggerEvent): Promise<void> {
  */
 async function enrollFromMailingList(event: MailingListTriggerEvent): Promise<void> {
   const source = event.source.toLowerCase();
-  if (!isWebsiteSignupSource(source)) return;
+  if (!isSignupSource(source)) return;
 
   const journeys = (await loadJourneys()).filter((j) => {
     const trigger = j.definition.trigger;
@@ -1091,8 +1092,12 @@ async function runDueStep(
     return { kind: 'deferred', until: capUntil, reason: 'frequency-cap' };
   }
 
-  const values = await mergeValues(memberCtx, usedFields(step.content));
-  const { content, missing } = fillContent(step.content, values);
+  const events = await fillJourneyEvents(step.content);
+  for (const problem of events.problems) {
+    log.warn(`${journey.id}/${step.key}: left an event out of the email. ${problem.message}`);
+  }
+  const values = await mergeValues(memberCtx, usedFields(events.content));
+  const { content, missing } = fillContent(events.content, values);
   if (missing.length > 0) {
     const reason = `missing-merge-field:${missing.join(',')}`;
     if (!dryRun) await advance(journey, row, step, memberCtx, reason);
@@ -1111,11 +1116,14 @@ async function runDueStep(
     template: 'journey',
     props: {
       firstName: memberCtx.firstName,
+      format: content.format,
+      html: content.html,
       subject: content.subject,
       preview: content.preview,
       background: content.background,
       logo: content.logo,
       blocks: content.blocks,
+      fills: events.fills,
       campaign: journeyCampaign(journey.id, journey.definition),
       stepKey: step.key,
     },

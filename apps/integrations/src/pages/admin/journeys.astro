@@ -1,15 +1,13 @@
 ---
-// Email journeys: the list, the on/off switches, and new-journey creation.
+// The Journeys view of Emails: the list, the on/off switches, and new-journey creation.
 // The /api/admin/journeys routes re-check access on every request — this page
 // gate is UX; the API gate is the security boundary.
+import EmailTabs from '@/components/admin/EmailTabs.astro';
 import { JourneysIndex } from '@/components/admin/journeys/JourneysIndex';
 import AdminLayout from '@/layouts/AdminLayout.astro';
 ---
 
-<AdminLayout
-  title="Journeys"
-  subtitle="Automated email sequences - what starts each one, what it sends and when, and who is in it."
-  wide
->
+<AdminLayout title="Emails" wide>
+  <EmailTabs current="/admin/journeys" />
   <JourneysIndex client:load />
 </AdminLayout>

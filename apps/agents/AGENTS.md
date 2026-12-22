@@ -27,7 +27,7 @@ There is no lint or type-check script and no CI for this app, so run `test` your
 ## Boundaries
 
 - Reads Supabase directly (`agent/lib/db.ts`); writes only through the integrations app's `/api/agent/*` routes (`agent/lib/api.ts`).
-- Never give it Momence credentials or let it write the schedule directly.
+- Never give it Momence or Stripe credentials or let it write the schedule directly.
 - Eve's built-in tools stay off (`defaultTools: false`). The web is reached only through the knowledge role's `search_web` and `read_web_page` (`agent/lib/knowledge/web.ts`); keep its link rule (only links from the person, a search, or a page already read) and never add a static `agent/tools/web_*.ts`, which every role would get.
 - Never return emails, phone numbers or tokens, and never email anyone outside the staff roster.
 

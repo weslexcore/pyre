@@ -1,5 +1,5 @@
 import { defineAgent, defineDynamic } from 'eve';
-import { knowledgeModelOf, SCHEDULER_MODEL, SUGGESTER_MODEL } from './lib/models';
+import { knowledgeModelOf, MODEL_OPTIONS, SCHEDULER_MODEL, SUGGESTER_MODEL } from './lib/models';
 import { resolveRole } from './lib/role';
 
 // Model strings route through Vercel AI Gateway (OIDC on Vercel; local dev
@@ -37,11 +37,15 @@ export default defineAgent({
       'turn.started': (_event, ctx) => {
         switch (resolveRole(ctx.session.auth).role) {
           case 'knowledge':
-            return { model: knowledgeModelOf(ctx.session.auth), reasoning: 'low' as const };
+            return {
+              model: knowledgeModelOf(ctx.session.auth),
+              reasoning: 'low' as const,
+              modelOptions: MODEL_OPTIONS,
+            };
           case 'suggester':
-            return SUGGESTER_MODEL;
+            return { model: SUGGESTER_MODEL, modelOptions: MODEL_OPTIONS };
           case 'scheduler':
-            return SCHEDULER_MODEL;
+            return { model: SCHEDULER_MODEL, modelOptions: MODEL_OPTIONS };
         }
       },
     },

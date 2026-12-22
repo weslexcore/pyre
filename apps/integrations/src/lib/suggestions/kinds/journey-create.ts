@@ -9,6 +9,7 @@ import { createJourney, definitionProblems, getJourneyRow } from '@/lib/email/jo
 import { journeyHref } from '../email-kinds';
 import { PAYLOAD_PARSERS } from '../types';
 import { assertCanApply } from './email-access';
+import { withJourneyEventDetails } from './email-events';
 import type { KindHandler } from './handler';
 
 export const journeyCreate: KindHandler<'journey.create'> = {
@@ -25,7 +26,9 @@ export const journeyCreate: KindHandler<'journey.create'> = {
         error: `A journey with the id "${payload.id}" already exists; pick another id, or suggest an edit to that one`,
       };
     }
-    return { ok: true, payload, target: null };
+    const definition = await withJourneyEventDetails(payload.definition);
+    if (!definition.ok) return definition;
+    return { ok: true, payload: { ...payload, definition: definition.value }, target: null };
   },
 
   async apply(_db, payload, context) {

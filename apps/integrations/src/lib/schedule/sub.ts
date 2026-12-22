@@ -4,7 +4,7 @@
 // with the status transition as the first-come-first-served gate. Also the
 // home of the small formatting helpers the sub emails use.
 
-import { formatCompactTime, formatDutyList, isTrainedFor, todayEastern } from '@pyre/schedule-core';
+import { formatCompactTime, formatDutyList, todayEastern } from '@pyre/schedule-core';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { listStaff } from '@/lib/auth/access';
 import type { ShiftAssignmentRow, ShiftRow, StaffRow, SubRequestRow } from '@/lib/db';
@@ -18,6 +18,7 @@ import {
   staffNameOf,
 } from '@/lib/schedule/change-log';
 import { loadDutyCatalog, loadDutyTraining } from '@/lib/schedule/duties';
+import { splitDuties } from '@/lib/schedule/duty-carry';
 
 /** "Thursday, August 14" from YYYY-MM-DD (dates are already ET wall-clock). */
 export const formatDateLabel = (date: string): string =>
@@ -122,10 +123,7 @@ export async function claimSubRequest(
   } catch (e) {
     return { outcome: 'error', message: e instanceof Error ? e.message : String(e) };
   }
-  const carried = sub.duties.filter((key) =>
-    isTrainedFor(dutyCatalog, dutyTraining, claimerId, key)
-  );
-  const dropped = sub.duties.filter((key) => !carried.includes(key));
+  const { carried, dropped } = splitDuties(dutyCatalog, dutyTraining, claimerId, sub.duties);
   const droppedLabel = dropped.length > 0 ? formatDutyList(dutyCatalog, dropped) : null;
 
   // The status transition is the claim gate: only one caller can move

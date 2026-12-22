@@ -1,15 +1,15 @@
 // CRUD for admin-entered operating costs (business_costs table), backing the
-// costs manager on /admin/business: GET lists every definition, POST creates
-// one, PUT rewrites one by id, DELETE removes one. The overview API folds
+// costs section of /admin/settings: GET lists every definition, POST creates
+// one, PUT rewrites one by id, DELETE removes one. lib/business/overview folds
 // these into daily profit math (lib/business/costs.ts).
 //
-// Gated on the Business Overview page grant like the rest of /admin/business
-// — costs plus revenue are the whole P&L. Mutations are CSRF-guarded in-route via assertSameOrigin plus
-// the JSON content-type requirement (global checkOrigin stays off for the
-// Mailchimp webhook; see astro.config.mjs).
+// Gated on the business numbers grant, not on the Settings page: costs plus
+// revenue are the whole P&L. Mutations are CSRF-guarded in-route via
+// assertSameOrigin plus the JSON content-type requirement (global checkOrigin
+// stays off for the Mailchimp webhook; see astro.config.mjs).
 
 import type { APIRoute } from 'astro';
-import { BUSINESS_TOOL } from '@/components/admin/adminTools';
+import { BUSINESS_DATA } from '@/components/admin/adminTools';
 import { assertSameOrigin, requirePage } from '@/lib/auth/admin';
 import { parseCostInput } from '@/lib/business/validate';
 import { type BusinessCostRow, getDb } from '@/lib/db';
@@ -22,7 +22,7 @@ export interface BusinessCostsPayload {
 }
 
 export const GET: APIRoute = async ({ cookies }) => {
-  const gate = await requirePage(cookies, BUSINESS_TOOL.href);
+  const gate = await requirePage(cookies, BUSINESS_DATA);
   if (gate instanceof Response) return gate;
 
   const db = getDb();
@@ -38,7 +38,7 @@ export const GET: APIRoute = async ({ cookies }) => {
 };
 
 export const POST: APIRoute = async ({ cookies, request }) => {
-  const gate = await requirePage(cookies, BUSINESS_TOOL.href);
+  const gate = await requirePage(cookies, BUSINESS_DATA);
   if (gate instanceof Response) return gate;
 
   const crossOrigin = assertSameOrigin(request);
@@ -76,7 +76,7 @@ export const POST: APIRoute = async ({ cookies, request }) => {
 };
 
 export const PUT: APIRoute = async ({ cookies, request, url }) => {
-  const gate = await requirePage(cookies, BUSINESS_TOOL.href);
+  const gate = await requirePage(cookies, BUSINESS_DATA);
   if (gate instanceof Response) return gate;
 
   const crossOrigin = assertSameOrigin(request);
@@ -115,7 +115,7 @@ export const PUT: APIRoute = async ({ cookies, request, url }) => {
 };
 
 export const DELETE: APIRoute = async ({ cookies, request, url }) => {
-  const gate = await requirePage(cookies, BUSINESS_TOOL.href);
+  const gate = await requirePage(cookies, BUSINESS_DATA);
   if (gate instanceof Response) return gate;
 
   const crossOrigin = assertSameOrigin(request);

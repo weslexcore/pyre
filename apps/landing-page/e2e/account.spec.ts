@@ -161,6 +161,47 @@ test.describe('signed in', () => {
     expect(cancels).toHaveLength(0);
   });
 
+  test('bookings appear where they stay, however late the cards above load', async ({ page }) => {
+    await signIn(page);
+    // The bookings answer first; the membership and referral cards after them.
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    for (const url of ['**/api/member/memberships', '**/api/member/referral']) {
+      await page.route(url, async (route) => {
+        await held;
+        await route.fallback();
+      });
+    }
+    // Where the first booking is the moment it appears, before anyone could tap it.
+    await page.addInitScript(() => {
+      new MutationObserver((_, observer) => {
+        const card = document.querySelector('#sessions [data-member-booking]');
+        if (!card) return;
+        observer.disconnect();
+        const top = card.getBoundingClientRect().top + window.scrollY;
+        (window as unknown as { __firstTop: number }).__firstTop = top;
+      }).observe(document, { subtree: true, childList: true });
+    });
+    const answered = page.waitForResponse('**/api/member/sessions?type=upcoming');
+    await page.goto('/account');
+    await (await answered).finished();
+    release();
+
+    await expect(page.locator('#membership')).toContainText(MEMBERSHIP.name);
+    await expect(page.locator('#referral')).toContainText(accountConfig.referral.errorState);
+    const card = booking(page, 'E2E Guided Sauna');
+    await expect(card).toBeVisible();
+    const moved = await card.evaluate(
+      (el) =>
+        el.getBoundingClientRect().top +
+        window.scrollY -
+        (window as unknown as { __firstTop: number }).__firstTop
+    );
+    expect(Math.abs(moved)).toBeLessThan(2);
+  });
+
   test('a confirmed cancellation removes just that booking', async ({ page }) => {
     const cancels = await signIn(page);
     await page.goto('/account');

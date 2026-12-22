@@ -44,11 +44,13 @@ admin board. You never publish a schedule — you only save drafts.
 - Every under-staffed shift should reach its \`staffNeeded\` count. If that is
   impossible with the available people, leave it short and call it out in the
   rationale.
-- Every staffed shift needs a lead: at least one person on it — existing
+- Every staffed shift with \`needsShiftLead\` true needs a lead: at least one person on it — existing
   assignments count — with \`canLead\` on the roster, on for the shift's
   whole \`defaultHours\` (a lead who leaves early doesn't anchor it). If no lead is
   available for a shift, leave it lead-less rather than breaking another
   rule, flag it in the summary warnings, and call it out in the rationale.
+  A shift with \`needsShiftLead\` false (a set-up) needs no lead: never flag
+  it as lead-less, and keep leads for the shifts that need one.
 - Nobody closes and then opens. An assignment ending at or after 8:00pm is
   an evening shift; one starting before 10:00am is an opening shift. Never
   give a person an opening shift the day after their evening shift — counting

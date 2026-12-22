@@ -10,6 +10,7 @@
 //   /site/*             the landing site's events and blog feeds
 //   /resend/*           Resend: records every email; specs read them back
 //                       through mockServerClient(MOCK_URL).requests()
+//   /stripe/*           Stripe: reads only, with the key a spec saved (stripe.ts)
 //   /agents/*           pyre-agents (the Eve app): sessions the app opens,
 //                       scripted by specs (eve.ts, driven by e2e/eve.ts)
 //
@@ -25,12 +26,14 @@
 // Supabase is not mocked: the suite runs against a real local stack.
 // Run on its own with `yarn workspace @pyre/integrations e2e:mock`.
 
+import { fileURLToPath } from 'node:url';
 import { type MockRequest, type MockResponse, runMockServer } from '@pyre/e2e-utils/server';
 import { MOCK_PORT } from '../ports';
 import { eveRoutes } from './eve';
 import { mailchimpRoutes } from './mailchimp';
 import { momenceEvents } from './momence-fixtures';
 import { ACCESS_TOKEN, momenceWorld } from './momence-world';
+import { stripeRoutes } from './stripe';
 
 // The credentials e2e/env.ts gives the app.
 const MOMENCE = { hostId: 'e2e', token: 'e2e', clientId: 'e2e', clientSecret: 'e2e' };
@@ -112,6 +115,7 @@ const batchesByKey = new Map<string, { body: string; json: unknown }>();
 
 await runMockServer({
   port: MOCK_PORT,
+  entry: fileURLToPath(import.meta.url),
   log: Boolean(process.env.MOCK_LOG),
   routes: [
     // -- Momence -------------------------------------------------------------
@@ -127,6 +131,8 @@ await runMockServer({
     ...momenceWorld(),
     // -- Mailchimp -----------------------------------------------------------
     ...mailchimpRoutes(),
+    // -- Stripe --------------------------------------------------------------
+    ...stripeRoutes(),
     // -- pyre-agents (Eve) ---------------------------------------------------
     ...eveRoutes(),
     // -- The landing site (PUBLIC_SITE_URL) ---------------------------------
@@ -173,6 +179,26 @@ await runMockServer({
         const json = { data: body.map(() => ({ id: `e2e-email-${++emailId}` })) };
         if (typeof key === 'string') batchesByKey.set(key, { body: JSON.stringify(body), json });
         return { json };
+      },
+    },
+    // An email it still has: ids a spec seeds as `e2e-kept-…`. Any other is past
+    // the 30 days Resend keeps them.
+    {
+      path: /^\/resend\/emails\/[^/]+$/,
+      handler: ({ headers, path }) => {
+        if (headers.authorization !== `Bearer ${RESEND_KEY}`) return missingKey;
+        const id = path.split('/').pop() ?? '';
+        return id.startsWith('e2e-kept-')
+          ? {
+              json: {
+                object: 'email',
+                id,
+                subject: `Kept ${id}`,
+                html: `<p>As it was sent, ${id}</p><a href="https://pyre.test/unsubscribe">Unsubscribe</a>`,
+                text: null,
+              },
+            }
+          : { status: 404, json: { name: 'not_found', message: 'Email not found' } };
       },
     },
     // The suppression path marks contacts created before the mailing list

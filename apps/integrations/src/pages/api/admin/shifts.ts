@@ -130,6 +130,13 @@ export const PATCH: APIRoute = async ({ cookies, request }) => {
   if (fields.staff_needed !== undefined && fields.staff_needed !== existing.staff_needed) {
     fields.staff_needed_manual = true;
   }
+  // The same for whether it needs a shift lead.
+  if (
+    fields.needs_shift_lead !== undefined &&
+    fields.needs_shift_lead !== existing.needs_shift_lead
+  ) {
+    fields.needs_shift_lead_manual = true;
+  }
 
   const { data, error } = await db.from('shifts').update(fields).eq('id', id).select('*').single();
   if (error) return dbError(error);

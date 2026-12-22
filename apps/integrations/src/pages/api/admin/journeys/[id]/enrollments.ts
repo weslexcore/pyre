@@ -6,6 +6,7 @@
 // restarts their run.
 
 import type { APIRoute } from 'astro';
+import { allRows } from '@/lib/all-rows';
 import type { EmailSendRow, JourneyEnrollmentRow } from '@/lib/db';
 import { getEmailGate } from '@/lib/email/dev-mode';
 import type {
@@ -75,11 +76,13 @@ export const GET: APIRoute = async ({ cookies, params, url }) => {
 
     const [rowsRes, countsRes, refusedRes, gate] = await Promise.all([
       query,
-      ready.db
-        .from('journey_enrollments')
-        .select('status')
-        .eq('journey_id', journeyId)
-        .limit(50_000),
+      allRows<{ status: 'active' | 'completed' | 'exited' }>(() =>
+        ready.db
+          .from('journey_enrollments')
+          .select('status')
+          .eq('journey_id', journeyId)
+          .order('id')
+      ),
       refused,
       getEmailGate(),
     ]);
@@ -93,15 +96,17 @@ export const GET: APIRoute = async ({ cookies, params, url }) => {
     const emails = [...new Set(rows.map((r) => r.email))];
     const sendsByEmail = new Map<string, EmailSendRow[]>();
     if (emails.length > 0) {
-      const { data, error } = await ready.db
-        .from('email_sends')
-        .select('*')
-        .eq('journey_id', journeyId)
-        .in('email', emails)
-        .order('sent_at', { ascending: true })
-        .limit(5_000);
+      const { data, error } = await allRows<EmailSendRow>(() =>
+        ready.db
+          .from('email_sends')
+          .select('*')
+          .eq('journey_id', journeyId)
+          .in('email', emails)
+          .order('sent_at', { ascending: true })
+          .order('id')
+      );
       if (error) throw new Error(error.message);
-      for (const send of data as EmailSendRow[]) {
+      for (const send of data) {
         const key = send.email.toLowerCase();
         const list = sendsByEmail.get(key) ?? [];
         list.push(send);
@@ -111,23 +116,25 @@ export const GET: APIRoute = async ({ cookies, params, url }) => {
 
     const eventsByEnrollment = new Map<string, StepEventDto[]>();
     if (rows.length > 0) {
-      const { data, error } = await ready.db
-        .from('journey_step_events')
-        .select('enrollment_id, kind, step_key, detail, created_at')
-        .in(
-          'enrollment_id',
-          rows.map((r) => r.id)
-        )
-        .order('created_at', { ascending: true })
-        .limit(10_000);
-      if (error) throw new Error(error.message);
-      for (const e of data as {
+      const { data, error } = await allRows<{
         enrollment_id: string;
         kind: StepEventDto['kind'];
         step_key: string | null;
         detail: string | null;
         created_at: string;
-      }[]) {
+      }>(() =>
+        ready.db
+          .from('journey_step_events')
+          .select('enrollment_id, kind, step_key, detail, created_at')
+          .in(
+            'enrollment_id',
+            rows.map((r) => r.id)
+          )
+          .order('created_at', { ascending: true })
+          .order('id')
+      );
+      if (error) throw new Error(error.message);
+      for (const e of data) {
         const list = eventsByEnrollment.get(e.enrollment_id) ?? [];
         list.push({
           kind: e.kind,
@@ -140,7 +147,7 @@ export const GET: APIRoute = async ({ cookies, params, url }) => {
     }
 
     const counts = { active: 0, completed: 0, exited: 0 };
-    for (const r of countsRes.data as { status: keyof typeof counts }[]) counts[r.status] += 1;
+    for (const r of countsRes.data) counts[r.status] += 1;
 
     const enrollments: EnrollmentDto[] = rows.map((r) => {
       // A re-entered member's sends belong to the run they happened in.
