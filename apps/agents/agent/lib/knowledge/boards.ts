@@ -29,6 +29,7 @@ export type ProposalKind =
   | 'schedule_crew.change'
   | 'schedule_request.decide'
   | 'schedule_availability.change'
+  | 'newsletter_section.change'
   | MemoryKind;
 
 /** What the agent remembers about the person (./memories). */
@@ -91,7 +92,7 @@ export const SCHEDULE_READ_OPS: readonly PyreOp[] = [
 export function areaOf(
   op: PyreOp,
   kind?: ProposalKind
-): 'boards' | 'inventory' | 'schedule' | 'schedule_read' | 'schedule_changes' | 'any' {
+): 'boards' | 'inventory' | 'schedule' | 'schedule_read' | 'schedule_changes' | 'newsletters' | 'any' {
   if (op === 'messages' || op === 'message' || op === 'suggest' || op === 'email' || op === 'push') {
     return 'any';
   }
@@ -104,6 +105,7 @@ export function areaOf(
   // Their own routines and memories: nothing beyond Pyre Agent itself.
   if (op === 'routines') return 'any';
   if (op === 'propose' && kind && MEMORY_KINDS.includes(kind)) return 'any';
+  if (kind === 'newsletter_section.change') return 'newsletters';
   if (op === 'schedule_changes') return 'schedule_changes';
   if (SCHEDULE_READ_OPS.includes(op)) return 'schedule_read';
   // Deciding requests and entering time off or preferences need only the
@@ -131,7 +133,7 @@ export function areaOf(
 
 /** The refusal for an area the person switched off for this chat, or null. */
 function switchedOff(scope: KnowledgeScope, area: ReturnType<typeof areaOf>): string | null {
-  if (area === 'any') return null;
+  if (area === 'any' || area === 'newsletters') return null;
   const group: ToolGroup =
     area === 'boards' ? 'boards' : area === 'inventory' ? 'inventory' : 'schedule';
   if (!scope.toolsOff.includes(group)) return null;
@@ -156,6 +158,11 @@ export async function callPyre(
   if (off) return { error: off };
   if (area === 'boards' && !scope.boards) {
     return { error: 'This person has no boards, so there are no goals or tasks to show them.' };
+  }
+  if (area === 'newsletters' && !scope.reads.includes('newsletters')) {
+    return {
+      error: 'This person does not hold the Newsletters page, so they cannot arrange it.',
+    };
   }
   if (area === 'inventory' && !scope.inventory) {
     return { error: 'This person does not hold the Inventory page, so the list is not available.' };

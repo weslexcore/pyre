@@ -164,6 +164,113 @@ test.describe('a newsletter draft', { tag: DESKTOP_ONLY_TAG }, () => {
   });
 });
 
+test.describe('a scheduled newsletter', { tag: DESKTOP_ONLY_TAG }, () => {
+  test.use({ storageState: ADMIN.storageState as string });
+
+  test('says when it will send, in the list and above Unschedule', async ({
+    page,
+    db,
+  }, testInfo) => {
+    const subject = uniqueTag(testInfo, 'E2E scheduled');
+    const { data: issue } = await db
+      .from('newsletters')
+      .insert({
+        campaign: `newsletter-e2e-scheduled-${Date.now()}`,
+        content: { type: 'blocks', subject, preview: '', background: 'clouds', blocks: [] },
+        status: 'sending',
+        send_after: '2099-01-05T14:00:00Z',
+      })
+      .select('id')
+      .single()
+      .throwOnError();
+    const id = (issue as { id: string }).id;
+    const when = 'Scheduled to send Jan 5, 9:00 AM (Eastern)';
+    try {
+      await open(page, '/admin/newsletters');
+      const row = page.getByRole('link', { name: subject });
+      await expect(row).toContainText(when);
+      await row.click();
+
+      await expect(page.getByText(when)).toBeVisible();
+      await page.getByRole('button', { name: 'Unschedule' }).click();
+      await expect(page.getByRole('button', { name: 'Send now' })).toBeVisible();
+      await expect(page.getByText(when)).toBeHidden();
+    } finally {
+      await db.from('newsletters').delete().eq('id', id);
+    }
+  });
+});
+
+test.describe('newsletter sections', { tag: DESKTOP_ONLY_TAG }, () => {
+  test.use({ storageState: ADMIN.storageState as string });
+
+  test('are made on the page, and an issue is dragged into one', async ({ page, db }, testInfo) => {
+    const subject = uniqueTag(testInfo, 'E2E filed');
+    const name = uniqueTag(testInfo, 'Shelf').slice(0, 60);
+    const { data: issue } = await db
+      .from('newsletters')
+      .insert({
+        campaign: `newsletter-e2e-filed-${Date.now()}`,
+        content: { type: 'blocks', subject, preview: '', background: 'clouds', blocks: [] },
+      })
+      .select('id, updated_at')
+      .single()
+      .throwOnError();
+    const { id, updated_at } = issue as { id: string; updated_at: string };
+    // Room for the whole page, so the drag never reaches an edge that scrolls it.
+    await page.setViewportSize({ width: 1280, height: 3000 });
+    try {
+      await open(page, '/admin/newsletters');
+      await page.getByRole('button', { name: 'New section' }).click();
+      await page.getByLabel('Section name').fill(name);
+      await page.getByRole('button', { name: 'Add', exact: true }).click();
+      const section = page.locator('section').filter({
+        has: page.getByRole('heading', { name, exact: true }),
+      });
+      await expect(section.getByText('No newsletters here.')).toBeVisible();
+
+      const grip = page.getByRole('button', { name: `Move ${subject}` });
+      await grip.scrollIntoViewIfNeeded();
+      const from = await grip.boundingBox();
+      if (!from) throw new Error('the grip is not on the page');
+      const x = from.x + from.width / 2;
+      const y = from.y + from.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      // Past the few pixels that tell a drag from a click.
+      await page.mouse.move(x, y + 12, { steps: 3 });
+      const box = await section.boundingBox();
+      if (!box) throw new Error('the section is not on the page');
+      await page.mouse.move(x, box.y + box.height / 2, { steps: 10 });
+      await expect(section.getByRole('link', { name: subject })).toBeVisible();
+      await page.mouse.up();
+
+      // Filed, and still the version a suggested edit was made against.
+      const { data: made } = await db
+        .from('newsletter_sections')
+        .select('id')
+        .eq('name', name)
+        .single()
+        .throwOnError();
+      await expect
+        .poll(async () => {
+          const { data } = await db
+            .from('newsletters')
+            .select('section_id, updated_at')
+            .eq('id', id)
+            .single();
+          return data;
+        })
+        .toEqual({ section_id: made.id, updated_at });
+      await page.reload();
+      await expect(section.getByRole('link', { name: subject })).toBeVisible();
+    } finally {
+      await db.from('newsletters').delete().eq('id', id);
+      await db.from('newsletter_sections').delete().eq('name', name);
+    }
+  });
+});
+
 test.describe('staff without the page', { tag: DESKTOP_ONLY_TAG }, () => {
   test.use({ storageState: STAFF.storageState as string });
 

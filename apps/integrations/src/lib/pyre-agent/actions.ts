@@ -59,6 +59,11 @@ import {
   memoryHref,
 } from './memories';
 import {
+  checkNewsletterSectionChange,
+  NEWSLETTER_SECTION_STEPS,
+  replayNewsletterSectionChange,
+} from './newsletter-sections';
+import {
   checkOpeningHoursChange,
   checkShiftCreate,
   replayAll,
@@ -803,6 +808,7 @@ const PROPOSERS: Record<
   'memory.create': proposeMemoryCreate,
   'memory.update': proposeMemoryUpdate,
   'memory.delete': proposeMemoryDelete,
+  'newsletter_section.change': proposeNewsletterSectionChange,
 };
 
 /** Something new to remember about the asker (./memories); theirs alone, so no page beyond Pyre Agent. */
@@ -850,6 +856,17 @@ async function proposeSectionChange(
   const checked = await checkSectionChange(db, access, input);
   if (!checked.ok) return checked;
   return { ok: true, proposal: { kind: 'board_section.change', ...checked.proposal } };
+}
+
+/** The sections on the newsletters page, and which issues sit where (./newsletter-sections). */
+async function proposeNewsletterSectionChange(
+  db: SupabaseClient,
+  access: PageAccess,
+  input: Record<string, unknown>
+): Promise<Checked> {
+  const checked = await checkNewsletterSectionChange(db, access, input);
+  if (!checked.ok) return checked;
+  return { ok: true, proposal: { kind: 'newsletter_section.change', ...checked.proposal } };
 }
 
 /** Change who is on live shifts, their hours and duties (lib/pyre-agent/schedule-edits). */
@@ -1039,6 +1056,7 @@ export const ALLOWED_STEPS: ReadonlySet<string> = new Set([
   ...REQUEST_STEPS,
   ...AVAILABILITY_STEPS,
   ...MEMORY_STEPS,
+  ...NEWSLETTER_SECTION_STEPS,
 ]);
 
 /**
@@ -1164,6 +1182,24 @@ export async function replayAction(
       ok: true,
       label: 'Goals and boards',
       href: '/admin/boards',
+      warning:
+        outcome.failed.length > 0
+          ? `These could not be applied: ${outcome.failed.join(', ')}`
+          : null,
+    };
+  }
+
+  // The newsletters page: the same, against its own sections and issues.
+  if (row.kind === 'newsletter_section.change') {
+    if (!request.steps.every((s) => NEWSLETTER_SECTION_STEPS.has(`${s.method} ${s.path}`))) {
+      return fail('This proposal is malformed and cannot be applied');
+    }
+    const outcome = await replayNewsletterSectionChange(db, request.steps, run);
+    if (!outcome.ok) return outcome;
+    return {
+      ok: true,
+      label: 'Newsletters',
+      href: '/admin/newsletters',
       warning:
         outcome.failed.length > 0
           ? `These could not be applied: ${outcome.failed.join(', ')}`

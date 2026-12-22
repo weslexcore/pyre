@@ -5,7 +5,9 @@
 // stopped; progress refreshes while it goes out.
 
 import { useEffect, useId, useRef, useState } from 'react';
+import { SaveIcon, TrashIcon } from '@/components/admin/ChatIcons';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
+import { IconTip } from '@/components/admin/IconTip';
 import { BlockEditor } from '@/components/admin/journeys/BlockEditor';
 import { Field, Section } from '@/components/admin/journeys/Field';
 import {
@@ -17,6 +19,7 @@ import {
   selectClass,
 } from '@/components/admin/journeys/journeyUi';
 import { Modal, modalPanelClass } from '@/components/admin/Modal';
+import { iconButtonClass } from '@/components/admin/ui';
 import { ApiError, sendJson } from '@/lib/client/api';
 import { invalidateJson, useCachedJson } from '@/lib/client/cachedJson';
 import type { BlockContent } from '@/lib/email/journeys/schema';
@@ -26,7 +29,7 @@ import type {
   NewsletterList,
   NewsletterPreviewResponse,
 } from '@/lib/email/newsletter/api-types';
-import { fmtWhen, LIST_LABELS, statusLabel } from './newsletterUi';
+import { fmtWhen, LIST_LABELS, scheduledFor, statusLabel } from './newsletterUi';
 
 const errorText = (e: unknown) =>
   e instanceof ApiError || e instanceof Error ? e.message : String(e);
@@ -201,6 +204,7 @@ export function NewsletterEditor({ newsletterId }: { newsletterId: string }) {
 
   const reach = data.audience[draft.list].reachable;
   const status = statusLabel(issue);
+  const scheduled = scheduledFor(issue);
 
   const apply = (next: NewsletterDto) => {
     setData({ ...data, issue: next });
@@ -287,17 +291,27 @@ export function NewsletterEditor({ newsletterId }: { newsletterId: string }) {
         <div className="flex flex-wrap items-center gap-2">
           {editable && (
             <>
-              <button type="button" className={buttonClass} onClick={() => void remove()}>
-                Delete draft
-              </button>
-              <button
-                type="button"
-                className={buttonClass}
-                disabled={!dirty || saving}
-                onClick={() => void save()}
-              >
-                Save now
-              </button>
+              <IconTip label="Delete draft">
+                <button
+                  type="button"
+                  className={`${iconButtonClass} hover:!border-[var(--pyre-red)]/60 hover:!text-[var(--pyre-red)]`}
+                  aria-label="Delete draft"
+                  onClick={() => void remove()}
+                >
+                  <TrashIcon />
+                </button>
+              </IconTip>
+              <IconTip label="Save now">
+                <button
+                  type="button"
+                  className={iconButtonClass}
+                  aria-label="Save now"
+                  disabled={!dirty || saving}
+                  onClick={() => void save()}
+                >
+                  <SaveIcon />
+                </button>
+              </IconTip>
             </>
           )}
         </div>
@@ -318,7 +332,7 @@ export function NewsletterEditor({ newsletterId }: { newsletterId: string }) {
         </ErrorBanner>
       )}
 
-      {issue.status !== 'draft' && <Progress issue={issue} reach={reach} />}
+      {issue.status !== 'draft' && !scheduled && <Progress issue={issue} reach={reach} />}
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <fieldset disabled={!editable} className="flex min-w-0 flex-col gap-4">
@@ -426,6 +440,14 @@ export function NewsletterEditor({ newsletterId }: { newsletterId: string }) {
             </Section>
           )}
 
+          {scheduled && (
+            <p className="text-sm">
+              Scheduled to send <strong>{scheduled}</strong>
+              <span className="block text-xs text-white/45">
+                It goes out on the first hourly run after that.
+              </span>
+            </p>
+          )}
           {issue.status === 'sending' && data.canSend && (
             <button
               type="button"
@@ -453,31 +475,20 @@ export function NewsletterEditor({ newsletterId }: { newsletterId: string }) {
 }
 
 function Progress({ issue, reach }: { issue: NewsletterDto; reach: number }) {
-  const scheduled =
-    issue.status === 'sending' &&
-    !issue.startedAt &&
-    issue.sendAfter &&
-    new Date(issue.sendAfter).getTime() > Date.now();
   return (
     <div className="flex flex-wrap gap-x-6 gap-y-1 rounded border border-white/10 bg-white/[0.03] p-3 text-sm">
-      {scheduled && issue.sendAfter ? (
-        <span>Scheduled for {fmtWhen(issue.sendAfter)} (Eastern)</span>
-      ) : (
-        <>
-          <span>
-            <strong>{issue.sentCount}</strong>
-            {issue.status === 'sending' ? ` of about ${reach}` : ''} sent
-          </span>
-          <span className="text-white/55">{issue.suppressedCount} skipped (unsubscribed)</span>
-          {issue.failedCount > 0 && (
-            <span className="text-[var(--pyre-red)]">{issue.failedCount} refused by Resend</span>
-          )}
-          {issue.finishedAt && (
-            <span className="text-white/55">
-              {issue.status === 'cancelled' ? 'Stopped' : 'Finished'} {fmtWhen(issue.finishedAt)}
-            </span>
-          )}
-        </>
+      <span>
+        <strong>{issue.sentCount}</strong>
+        {issue.status === 'sending' ? ` of about ${reach}` : ''} sent
+      </span>
+      <span className="text-white/55">{issue.suppressedCount} skipped (unsubscribed)</span>
+      {issue.failedCount > 0 && (
+        <span className="text-[var(--pyre-red)]">{issue.failedCount} refused by Resend</span>
+      )}
+      {issue.finishedAt && (
+        <span className="text-white/55">
+          {issue.status === 'cancelled' ? 'Stopped' : 'Finished'} {fmtWhen(issue.finishedAt)}
+        </span>
       )}
     </div>
   );

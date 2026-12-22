@@ -151,6 +151,7 @@ import {
   type ActionKind,
   INVENTORY_ACTION_KINDS,
   MEMORY_ACTION_KINDS,
+  NEWSLETTER_ACTION_KINDS,
   PYRE_AGENT_HREF,
   SCHEDULE_ACTION_KINDS,
   SCHEDULE_SELF_ACTION_KINDS,
@@ -169,6 +170,8 @@ import { isUuid } from '@/lib/suggestions/types';
 import { applyAction, runAsCaller } from '../admin/agent-actions';
 
 const NO_BOARDS = 'This person has no boards; there are no goals or tasks to show them';
+const NO_NEWSLETTERS =
+  'This person does not hold the Newsletters page; its sections are not theirs to arrange';
 const NO_INVENTORY = 'This person does not hold the Inventory page; the list is not theirs to see';
 const NO_SCHEDULE =
   'This person cannot manage the schedule, so they cannot draft or confirm one; a schedule manager or an admin can';
@@ -365,7 +368,13 @@ export const POST: APIRoute = async (context) => {
         }
         // A memory is the person's own: the Pyre Agent page is enough.
         const onMemory = (MEMORY_ACTION_KINDS as readonly string[]).includes(kind);
-        if (!onInventory && !onSchedule && !onOwnSchedule && !onMemory && !boards) {
+        const onNewsletters = (NEWSLETTER_ACTION_KINDS as readonly string[]).includes(kind);
+        if (onNewsletters && !canViewPage(access, '/admin/newsletters')) {
+          return json({ error: NO_NEWSLETTERS }, 403);
+        }
+        const onBoards =
+          !onInventory && !onSchedule && !onOwnSchedule && !onMemory && !onNewsletters;
+        if (onBoards && !boards) {
           return json({ error: NO_BOARDS }, 403);
         }
         const result = await proposeAction(

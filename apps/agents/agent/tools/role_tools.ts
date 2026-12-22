@@ -964,7 +964,7 @@ export default defineDynamic({
         }),
         get_newsletters: defineTool({
           description:
-            'The newsletter issues (/admin/newsletters): each issue\'s subject, campaign slug, list (newsletter or volunteer), state (draft, scheduled, sending, sent, cancelled), and once it went out, how many were sent, suppressed and failed; plus how many people each list reaches. For "has the December newsletter gone out?", "how many people are on the mailing list?". Then read_newsletter for one issue.',
+            'The newsletter issues (/admin/newsletters): each issue\'s subject, campaign slug, list (newsletter or volunteer), state (draft, scheduled, sending, sent, cancelled), and once it went out, how many were sent, suppressed and failed; the section each is filed under and the whole page in order (`arrangement`: each section top to bottom, null for no section, with its issues); plus how many people each list reaches. For "has the December newsletter gone out?", "how many people are on the mailing list?". Then read_newsletter for one issue.',
           inputSchema: z.object({
             status: z.enum(['draft', 'sending', 'sent', 'cancelled']).optional(),
             limit: z.number().int().min(1).max(50).optional().describe('Max issues (default 12).'),
@@ -1672,6 +1672,60 @@ export default defineDynamic({
           }),
           execute(input, ctx) {
             return propose(scopeOf(ctx), ctx.session?.id ?? null, 'board_section.change', input);
+          },
+        }),
+        propose_newsletter_sections: defineTool({
+          description:
+            'Propose arranging the newsletters page (/admin/newsletters): new, renamed or removed sections, the order of the sections, and which issues sit in each section and in what order. Read get_newsletters first: its arrangement is the page as it is. Name sections by name, so issues can go into a section made in the same proposal. Send every change in one call. It only files the issues, sent or not; their words and sending are untouched. Only for people with the Newsletters page. Applied only when the person presses Apply (or at once with their auto-approve).',
+          inputSchema: z.object({
+            createSections: z
+              .array(z.string().min(1).max(60))
+              .max(20)
+              .optional()
+              .describe('Names of new sections, added after the existing ones.'),
+            renameSections: z
+              .array(
+                z.object({
+                  section: z.string().min(1).max(60).describe('The section as it is named now.'),
+                  name: z.string().min(1).max(60).describe('Its new name.'),
+                })
+              )
+              .max(20)
+              .optional(),
+            place: z
+              .array(
+                z.object({
+                  section: z
+                    .string()
+                    .min(1)
+                    .max(60)
+                    .nullable()
+                    .describe('The section, by name; null for no section.'),
+                  newsletters: z
+                    .array(z.string().uuid())
+                    .min(1)
+                    .max(100)
+                    .describe(
+                      'Issue ids in the order they should come. They go to the top of the section; any others already there follow, so list the whole section to set its full order.'
+                    ),
+                })
+              )
+              .max(20)
+              .optional(),
+            sectionOrder: z
+              .array(z.string().min(1).max(60))
+              .max(50)
+              .optional()
+              .describe('Section names top to bottom; any left out follow in their present order.'),
+            removeSections: z
+              .array(z.string().min(1).max(60))
+              .max(20)
+              .optional()
+              .describe('Sections to delete. Only empty ones: place their issues elsewhere in the same call.'),
+            rationale: z.string().max(600),
+          }),
+          execute(input, ctx) {
+            return propose(scopeOf(ctx), ctx.session?.id ?? null, 'newsletter_section.change', input);
           },
         }),
         propose_memory: defineTool({

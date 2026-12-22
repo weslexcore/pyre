@@ -18,10 +18,12 @@ import type {
   AudienceCount,
   NewsletterDto,
   NewsletterList,
+  NewsletterSectionDto,
 } from '@/lib/email/newsletter/api-types';
 import { NEWSLETTER_TEMPLATE } from '@/lib/email/newsletter/batch';
 import { newsletterProblems } from '@/lib/email/newsletter/content';
 import { renderNewsletter } from '@/lib/email/newsletter/render';
+import { issuesInOrder, loadNewsletterSections } from '@/lib/email/newsletter/sections';
 import { isUuid } from '@/lib/http/json';
 import type { AgentRead, AgentReader, ReadError } from './types';
 
@@ -75,13 +77,26 @@ function summary(issue: NewsletterDto) {
 
 export function shapeNewsletterList(
   issues: NewsletterDto[],
+  sections: NewsletterSectionDto[],
   audience: Record<NewsletterList, AudienceCount>,
   input: { status: string; limit: number }
 ) {
   const filtered = input.status ? issues.filter((i) => i.status === input.status) : issues;
+  const names = new Map(sections.map((s) => [s.id, s.name]));
+  const sectionOf = (i: NewsletterDto) => (i.sectionId && names.get(i.sectionId)) || null;
+  const ordered = issuesInOrder(issues, sections);
   return {
     count: filtered.length,
-    issues: filtered.slice(0, input.limit).map(summary),
+    issues: filtered
+      .slice(0, input.limit)
+      .map((issue) => ({ ...summary(issue), section: sectionOf(issue) })),
+    // The page top to bottom, whatever the filters: what propose_newsletter_sections changes.
+    arrangement: [null, ...sections.map((s) => s.name)].map((section) => ({
+      section,
+      newsletters: ordered
+        .filter((i) => sectionOf(i) === section)
+        .map((i) => ({ id: i.id, subject: i.content.subject })),
+    })),
     audience,
     truncated: filtered.length > input.limit,
     notes: [
@@ -150,6 +165,7 @@ export function shapeNewsletter(
 
 export interface NewsletterReadDeps {
   list: (db: SupabaseClient) => Promise<NewsletterDto[]>;
+  sections: (db: SupabaseClient) => Promise<NewsletterSectionDto[]>;
   get: (db: SupabaseClient, id: string) => Promise<NewsletterDto | null>;
   audience: (db: SupabaseClient) => Promise<Record<NewsletterList, AudienceCount>>;
   render: (issue: NewsletterDto) => Promise<{ subject: string; text: string } | { error: string }>;
@@ -160,6 +176,7 @@ const RECEPTION_LIMIT = 50_000;
 
 const defaultDeps: NewsletterReadDeps = {
   list: listIssues,
+  sections: loadNewsletterSections,
   get: getIssue,
   audience: audienceCounts,
   async render(issue) {
@@ -207,8 +224,12 @@ export async function readNewsletterList(
 ): Promise<Record<string, unknown> | ReadError> {
   const statusRaw = typeof input.status === 'string' ? input.status.trim().toLowerCase() : '';
   const status = STATUSES.includes(statusRaw) ? statusRaw : '';
-  const [issues, audience] = await Promise.all([deps.list(db), deps.audience(db)]);
-  return shapeNewsletterList(issues, audience, { status, limit: limitOf(input.limit) });
+  const [issues, sections, audience] = await Promise.all([
+    deps.list(db),
+    deps.sections(db),
+    deps.audience(db),
+  ]);
+  return shapeNewsletterList(issues, sections, audience, { status, limit: limitOf(input.limit) });
 }
 
 export async function readNewsletter(

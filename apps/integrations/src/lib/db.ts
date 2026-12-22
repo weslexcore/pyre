@@ -629,7 +629,8 @@ export interface PyreAgentActionRow {
     | 'schedule_availability.change'
     | 'memory.create'
     | 'memory.update'
-    | 'memory.delete';
+    | 'memory.delete'
+    | 'newsletter_section.change';
   summary: string;
   details: string[];
   rationale: string;

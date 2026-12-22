@@ -28,6 +28,7 @@ export const ACTION_KINDS = [
   'memory.create',
   'memory.update',
   'memory.delete',
+  'newsletter_section.change',
 ] as const;
 export type ActionKind = (typeof ACTION_KINDS)[number];
 
@@ -74,6 +75,9 @@ export const MEMORY_ACTION_KINDS: readonly ActionKind[] = [
   'memory.update',
   'memory.delete',
 ];
+
+/** Arranging /admin/newsletters (lib/pyre-agent/newsletter-sections), for whoever holds the page. */
+export const NEWSLETTER_ACTION_KINDS: readonly ActionKind[] = ['newsletter_section.change'];
 
 export type ActionStatus = 'pending' | 'applying' | 'applied' | 'dismissed';
 
@@ -138,6 +142,8 @@ export const ACTION_KIND_DESCRIPTIONS: Record<ActionKind, string> = {
   'memory.create': 'Remember something new about you',
   'memory.update': 'Rewrite something it remembers about you',
   'memory.delete': 'Forget something it remembers about you',
+  'newsletter_section.change':
+    'Add, rename, remove or reorder newsletter sections, and move issues between them',
 };
 
 export const ACTION_KIND_LABELS: Record<ActionKind, string> = {
@@ -161,6 +167,7 @@ export const ACTION_KIND_LABELS: Record<ActionKind, string> = {
   'memory.create': 'New memory',
   'memory.update': 'Memory change',
   'memory.delete': 'Forget a memory',
+  'newsletter_section.change': 'Newsletter sections',
 };
 
 /**
@@ -180,6 +187,10 @@ export interface ApplyStep {
   resolveColumn?: { board: string; key: string };
   /** A board filed into a section by name: its board-order call is worked out at apply time (./board-sections). */
   resolveSectionMove?: { board: string; section: string | null };
+  /** Newsletter sections, or the issues in one, put first in this order: worked out at apply time (./newsletter-sections). */
+  resolveNewsletterOrder?:
+    | { sections: string[] }
+    | { section: string | null; newsletters: string[] };
   after?: number;
 }
 

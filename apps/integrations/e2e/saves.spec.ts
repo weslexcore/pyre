@@ -266,6 +266,17 @@ const KINDS: Kind[] = [
     changed: (slug) => ({ name: `${slug}-2` }),
   },
   {
+    name: 'a section of newsletters',
+    route: 'newsletter-sections',
+    table: 'newsletter_sections',
+    answer: 'section',
+    add: ({ slug }) => ({ name: slug }),
+    added: {},
+    // No two sections share a name.
+    change: (slug) => ({ name: `${slug}-2` }),
+    changed: (slug) => ({ name: `${slug}-2` }),
+  },
+  {
     name: 'a board’s saved view',
     route: 'board-views',
     table: 'board_views',

@@ -310,7 +310,8 @@ suggesting. Both go through `agent/lib/media/look.ts`:
   `agent/lib/knowledge/suggest.ts`): `suggest_journey_edit` (the whole
   definition against the revision it read), `suggest_new_journey` (created
   off and in test mode), `suggest_newsletter_edit` / `suggest_new_newsletter`
-  (drafts only, never sent by approving) and `suggest_campaign_edit` /
+  (drafts only, never sent by approving; `propose_newsletter_sections`
+  arranges the page's sections and issues, as a proposal) and `suggest_campaign_edit` /
   `suggest_new_campaign`, and with the Email Templates page,
   `suggest_template_edit` (the whole doc of an email whose words are in the
   database, against the revision `get_email_templates` returned; staff

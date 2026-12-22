@@ -45,6 +45,7 @@ describe('areaOf', () => {
     expect(areaOf('propose', 'inventory_order.update')).toBe('inventory');
     expect(areaOf('propose', 'inventory_order.receive')).toBe('inventory');
     expect(areaOf('propose', 'board_card.create')).toBe('boards');
+    expect(areaOf('propose', 'newsletter_section.change')).toBe('newsletters');
   });
 
   it('keeps crew changes to schedule managers, and lets anyone on the schedule decide their own', () => {

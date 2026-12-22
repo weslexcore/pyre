@@ -505,6 +505,26 @@ export function PlusIcon({ className = 'h-4 w-4' }: IconProps) {
   );
 }
 
+/** A folder with a plus: add a section. */
+export function FolderPlusIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <path d="M2 12.5v-9h4l1.5 2H14v7z" />
+      <path d="M8 7.3v3.4M6.3 9h3.4" />
+    </svg>
+  );
+}
+
+/** A floppy disk: save. */
+export function SaveIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <path d="M2.5 2.5h8.5l2.5 2.5v8.5h-11z" />
+      <path d="M5 2.5v3.5h5V2.5M4.5 13.5V9h7v4.5" />
+    </svg>
+  );
+}
+
 /** A magnifying glass: search the conversations. */
 export function SearchIcon({ className = 'h-4 w-4' }: IconProps) {
   return (

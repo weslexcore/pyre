@@ -75,6 +75,7 @@ import {
   INVENTORY_ACTION_KINDS,
   isActionKind,
   MEMORY_ACTION_KINDS,
+  NEWSLETTER_ACTION_KINDS,
   PYRE_AGENT_HREF,
   SCHEDULE_ACTION_KINDS,
   SCHEDULE_SELF_ACTION_KINDS,
@@ -98,6 +99,11 @@ function writeRefusal(access: PageAccess, kind: ActionKind): string | null {
   }
   if (SCHEDULE_SELF_ACTION_KINDS.includes(kind)) {
     return canViewPage(access, '/admin/schedule') ? null : 'You do not hold the Schedule page';
+  }
+  if (NEWSLETTER_ACTION_KINDS.includes(kind)) {
+    return canViewPage(access, '/admin/newsletters')
+      ? null
+      : 'You do not hold the Newsletters page';
   }
   return canViewBoardsTool(access) ? null : 'You have no boards';
 }

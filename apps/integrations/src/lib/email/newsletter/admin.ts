@@ -13,7 +13,7 @@ export const CAMPAIGN_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 export const NEWSLETTER_LISTS: readonly NewsletterList[] = ['newsletter', 'volunteer'];
 
 const COLUMNS =
-  'id, campaign, list, content, status, send_after, sent_count, suppressed_count, failed_count, last_error, started_at, finished_at, created_by, created_at, updated_at';
+  'id, campaign, list, content, status, send_after, sent_count, suppressed_count, failed_count, last_error, started_at, finished_at, section_id, sort_order, created_by, created_at, updated_at';
 
 interface Row {
   id: string;
@@ -28,6 +28,8 @@ interface Row {
   last_error: string | null;
   started_at: string | null;
   finished_at: string | null;
+  section_id: string | null;
+  sort_order: number;
   created_by: string | null;
   created_at: string;
   updated_at: string;
@@ -48,6 +50,8 @@ function toDto(row: Row): NewsletterDto {
     lastError: row.last_error,
     startedAt: row.started_at,
     finishedAt: row.finished_at,
+    sectionId: row.section_id,
+    sortOrder: row.sort_order,
     createdBy: row.created_by,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
