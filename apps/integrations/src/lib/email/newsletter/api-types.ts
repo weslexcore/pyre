@@ -195,6 +195,8 @@ export interface SegmentOptions {
   sources: string[];
   /** Tag names in lower case: Momence's and our own. */
   tags: string[];
+  /** Tags on events in Momence, in lower case. */
+  eventTags: string[];
   /** Momence couldn't be asked for its tags, so only our own are there. */
   momenceFailed: boolean;
 }

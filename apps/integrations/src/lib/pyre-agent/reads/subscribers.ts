@@ -22,6 +22,7 @@ import { loadPersonProfile } from '@/lib/email/newsletter/person-profile';
 import { describeSegmentRules, parseSegmentRules } from '@/lib/email/newsletter/segment-rules';
 import {
   audienceSize,
+  eventTags,
   findSegment,
   isPeopleSort,
   listPeople,
@@ -166,10 +167,11 @@ export const segmentsRead: AgentRead = {
         reachable: size.reachable,
       };
     }
-    const [segments, { counts, sources }, own, momence] = await Promise.all([
+    const [segments, { counts, sources }, own, events, momence] = await Promise.all([
       loadSegments(db),
       peopleSummary(db),
       ownTags(db),
+      eventTags(db),
       fetchTagMap().then(
         (map) => Object.keys(map).sort(),
         () => null
@@ -187,7 +189,7 @@ export const segmentsRead: AgentRead = {
         addedByHand: segment.addedByHand,
         url: `${SUBSCRIBERS_HREF}?segment=${segment.id}`,
       })),
-      canChooseFrom: { sources, ourTags: own, momenceTags: momence },
+      canChooseFrom: { sources, ourTags: own, momenceTags: momence, eventTags: events },
       notes: [
         'people is everyone in it on the list; reachable is how many a newsletter would go to, without those who opted out or bounced.',
         ...(momence ? [] : ['Momence could not be asked for its tags.']),

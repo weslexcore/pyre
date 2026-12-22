@@ -6,7 +6,7 @@ import type { Page, TestInfo } from '@playwright/test';
 import { clickAndHydrate, DESKTOP_ONLY_TAG, uniqueEmail, uniqueTag } from '@pyre/e2e-utils';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { SECRETS } from './env';
-import { momence } from './momence';
+import { momence, sessionAround } from './momence';
 import { ADMIN, EVERY_PAGE, NEWSLETTER_EDITOR } from './roles';
 import { takeTurn } from './take-turns';
 import { expect, open, test } from './test';
@@ -792,6 +792,74 @@ test.describe('subscribers', { tag: DESKTOP_ONLY_TAG }, () => {
     await page.getByRole('button', { name: `Delete ${name}` }).click();
     await expect(page.getByText(`Deleted ${name}.`)).toBeVisible();
     await expect(card).toHaveCount(0);
+  });
+
+  test('a segment goes by the tags of the events people came to', async ({
+    page,
+    db,
+  }, testInfo) => {
+    const [came, both, noShow] = ['came', 'both', 'no-show'].map((who) =>
+      uniqueEmail(testInfo, who)
+    );
+    const source = ownSource();
+    await subscribe(
+      db,
+      [came, both, noShow].map((email) => ({ email, source }))
+    );
+    const sound = `sound ${crypto.randomUUID().slice(0, 8)}`;
+    const yoga = `yoga ${crypto.randomUUID().slice(0, 8)}`;
+    const ids = await Promise.all(
+      [came, both, noShow].map((email) =>
+        momence.addMember({ firstName: 'E2E', lastName: 'Event', email })
+      )
+    );
+    // Two events that are over, their tags kept while they were in the feed.
+    const over = sessionAround(-180);
+    const [soundBath, yogaClass] = await Promise.all(
+      ['Sound', 'Yoga'].map((name) => momence.addSession({ name, ...over }))
+    );
+    await db
+      .from('momence_events')
+      .insert([
+        { session_id: soundBath.id, tags: [sound], ends_at: over.endsAt },
+        { session_id: yogaClass.id, tags: [yoga], ends_at: over.endsAt },
+      ])
+      .throwOnError();
+    for (const [i, checkedIn] of [true, true, false].entries()) {
+      await momence.addBooking({ sessionId: soundBath.id, memberId: ids[i].id, checkedIn });
+    }
+    await momence.addBooking({ sessionId: yogaClass.id, memberId: ids[1].id, checkedIn: true });
+    const synced = await page.request.get('/api/cron/tick?job=event-attendance', {
+      headers: { Authorization: `Bearer ${SECRETS.cron}` },
+    });
+    expect(synced.status(), await synced.text()).toBe(200);
+
+    await open(page, '/admin/segments');
+    await page.getByRole('button', { name: 'New segment' }).click();
+    const dialog = page.getByRole('dialog', { name: 'New segment' });
+    const name = segmentName(testInfo, 'Came');
+    await dialog.getByLabel('Name').fill(name);
+    await dialog.getByText('Came to an event tagged', { exact: true }).click();
+    await dialog
+      .getByRole('group', { name: 'Came to an event tagged', exact: true })
+      .getByLabel(sound)
+      .check();
+    await expect(dialog.getByText(/^2 on the list match now;/)).toBeVisible();
+    await dialog.getByText('Has not come to an event tagged', { exact: true }).click();
+    await dialog
+      .getByRole('group', { name: 'Has not come to an event tagged', exact: true })
+      .getByLabel(yoga)
+      .check();
+    await expect(dialog.getByText(/^1 on the list match now;/)).toBeVisible();
+    await dialog.getByRole('button', { name: 'Save segment' }).click();
+    await expect(dialog).toBeHidden();
+
+    const card = page.getByRole('listitem').filter({ has: page.getByRole('heading', { name }) });
+    await expect(card).toContainText(`Came to an event tagged ${sound}`);
+    await card.getByRole('link', { name: `1 person in ${name}` }).click();
+    const rows = page.getByRole('row').filter({ has: page.getByRole('checkbox') });
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toContainText([came]);
   });
 
   test('each rule narrows a segment', async ({ request, db }, testInfo) => {

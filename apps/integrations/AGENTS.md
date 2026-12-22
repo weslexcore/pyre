@@ -14,7 +14,7 @@ Staff admin dashboard (`src/pages/admin`), Momence webhooks, email journeys and 
 
 ## Rules that must not be broken
 
-- Momence is the source of truth and is never mirrored into Supabase. One exception: the mailing list (`newsletter_subscribers`) keeps names, phone numbers and tags, refreshed from Momence (`src/lib/mailing-list/from-momence.ts`).
+- Momence is the source of truth and is never mirrored into Supabase. One exception: the mailing list (`newsletter_subscribers`) keeps names, phone numbers and tags, refreshed from Momence (`src/lib/mailing-list/from-momence.ts`), and which tagged events people were checked in to (`momence_events`, `event_attendance`; `src/lib/mailing-list/event-attendance.ts`), so that segments can go by them.
 - All email goes through `sendTemplate()` in `src/lib/email/send.ts`. Sends are idempotent (`email_sends.send_key`). The suppression check fails closed.
 - The words of most registry templates live in the `email_templates` table, edited at `/admin/email-templates/<key>` (`src/lib/email/templates/`). `sendTemplate()` renders the stored words and falls back to the code component when the row is missing or bad. A new prop a template should be able to say needs adding in three places: its `xxxEditable.values` (`src/emails/templates/*.tsx`), its catalog fields, and a new migration if the seeded copy should use it. `seed.test.tsx` checks they agree.
 - A Resend or PostHog failure must never make the Momence webhook return 500.
