@@ -266,6 +266,9 @@ export function BoardView({ slug }: { slug: string }) {
   // A new card is on the board the moment it is typed: a pending row at the
   // end of its column, swapped for the server's row when that lands, and
   // withdrawn with the API's message if the server refuses it.
+  // The row keeps the key it was typed under: given a new one when the save
+  // lands, it would be a new element, and a tap on the old one would be lost.
+  const rowKeys = useRef(new Map<string, string>());
   const addCard = async (title: string, columnId?: string) => {
     if (!bundle) return;
     const column =
@@ -309,13 +312,15 @@ export function BoardView({ slug }: { slug: string }) {
           columnId,
         }),
       {
-        reconcile: (current, { card }) =>
-          current
+        reconcile: (current, { card }) => {
+          rowKeys.current.set(card.id, pendingId);
+          return current
             ? {
                 ...current,
                 cards: current.cards.map((row) => (row.id === pendingId ? card : row)),
               }
-            : current,
+            : current;
+        },
         onError: setActionError,
       }
     );
@@ -805,7 +810,7 @@ export function BoardView({ slug }: { slug: string }) {
                   )}
                   <SortableColumn cardIds={columnCards.map((card) => card.id)}>
                     {columnCards.map((card) => (
-                      <DraggableCard key={card.id} card={card}>
+                      <DraggableCard key={rowKeys.current.get(card.id) ?? card.id} card={card}>
                         {({ listeners, attributes }) => (
                           <CardRow
                             card={card}
