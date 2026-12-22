@@ -352,6 +352,13 @@ every preview and send. If Momence can't be read, the saved ones are used.
 - **Journey:** the block is left out and the rest of the email still sends. An event field
   outside the block then needs a fallback, or the step is skipped like any missing field.
 
+### Newsletter campaigns
+
+An issue's links carry its campaign slug, and the campaign by that slug is made for it
+([src/lib/email/newsletter/campaign.ts](src/lib/email/newsletter/campaign.ts)): when the
+issue is started, and again when it is approved and starts sending, in case the slug
+changed. One that already exists is used as it is. A failure here never stops an issue.
+
 ### Newsletter segments
 
 A newsletter goes to the whole list, the volunteer list, or a segment

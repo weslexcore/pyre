@@ -7,6 +7,7 @@ import type { APIRoute } from 'astro';
 import { getEmailGate } from '@/lib/email/dev-mode';
 import { approveSend, getIssue } from '@/lib/email/newsletter/admin';
 import { NEWSLETTER_TEMPLATE } from '@/lib/email/newsletter/batch';
+import { ensureNewsletterCampaign } from '@/lib/email/newsletter/campaign';
 import { sendNewsletters } from '@/lib/email/newsletter/continue';
 import { beginMutation, isUuid, json } from '@/lib/http/route';
 
@@ -42,6 +43,12 @@ export const POST: APIRoute = async ({ cookies, params, request }) => {
 
   const approved = await approveSend(ready.db, params.id, sendAfter);
   if (!approved.ok) return json({ error: approved.error }, approved.status);
+  // The slug may have changed since the draft was made.
+  await ensureNewsletterCampaign(
+    approved.issue,
+    ready.email,
+    sendAfter ? new Date(sendAfter) : undefined
+  );
   if (sendAfter) return json({ issue: approved.issue });
 
   const deadline = started + INLINE_BUDGET_MS;

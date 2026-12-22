@@ -41,7 +41,7 @@ export const GET: APIRoute = async ({ cookies, params }) => {
       segmentName: (issue.segmentId && segmentNames[issue.segmentId]) || null,
       templateLive: gate.isLive(NEWSLETTER_TEMPLATE),
       canSend: ready.gate.access.isAdmin,
-      campaigns: campaigns.filter((c) => !c.archived).map((c) => c.slug),
+      campaigns,
     };
     return json(body);
   } catch (e) {

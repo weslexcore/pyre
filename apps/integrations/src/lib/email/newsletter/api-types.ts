@@ -224,8 +224,8 @@ export interface NewsletterDetailResponse {
   templateLive: boolean;
   /** Sending and cancelling are admin-only. */
   canSend: boolean;
-  /** Campaign slugs from the Campaigns tool, for the picker. */
-  campaigns: string[];
+  /** The campaigns in the Campaigns tool, for the picker and the link to this one's. */
+  campaigns: { id: string; slug: string; name: string; archived: boolean }[];
 }
 
 export interface NewsletterPreviewResponse {

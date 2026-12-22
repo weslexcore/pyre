@@ -22,6 +22,7 @@ import {
   newsletterSendKey,
   newsletterSendKeyPrefix,
 } from './batch';
+import { ensureNewsletterCampaign } from './campaign';
 import { NewsletterContentError, renderNewsletter } from './render';
 
 // Sends approved newsletters (status 'sending', due by send_after) one email
@@ -108,6 +109,7 @@ interface NewsletterRow {
   suppressed_count: number;
   failed_count: number;
   started_at: string | null;
+  created_by: string | null;
 }
 
 export interface IssueSummary {
@@ -172,7 +174,7 @@ export async function runNewsletterSends(
   let dueQuery = db
     .from('newsletters')
     .select(
-      'id, campaign, list, segment_id, content, cursor_email, sent_count, suppressed_count, failed_count, started_at'
+      'id, campaign, list, segment_id, content, cursor_email, sent_count, suppressed_count, failed_count, started_at, created_by'
     )
     .eq('status', 'sending')
     .or(`send_after.is.null,send_after.lte.${new Date().toISOString()}`);
@@ -269,6 +271,10 @@ async function sendIssue(row: NewsletterRow, deps: SendDeps): Promise<IssueSumma
     const claimed = await claimIssue(db, row, content);
     if ('error' in claimed) return stop(claimed.error);
     if (!claimed.live) return { ...issue, error: 'cancelled' };
+    // Made on approval; this is for when the campaign store was down then.
+    if (!row.started_at) {
+      await ensureNewsletterCampaign(row, row.created_by ?? 'newsletter');
+    }
   }
 
   let cursor = row.cursor_email;

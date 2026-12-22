@@ -21,6 +21,7 @@ import {
 } from '@/components/admin/journeys/journeyUi';
 import { Modal, modalPanelClass } from '@/components/admin/Modal';
 import { iconButtonClass } from '@/components/admin/ui';
+import { slugifyCampaign } from '@/lib/campaigns/slug';
 import { ApiError, sendJson } from '@/lib/client/api';
 import { invalidateJson, useCachedJson } from '@/lib/client/cachedJson';
 import type { BlockContent } from '@/lib/email/journeys/schema';
@@ -228,6 +229,8 @@ export function NewsletterEditor({ newsletterId }: { newsletterId: string }) {
     issue.segmentId && !data.segments.some((s) => s.id === issue.segmentId)
       ? { id: issue.segmentId, name: data.segmentName ?? 'A segment' }
       : null;
+  // The one its links report to, under the same slug they are counted by.
+  const campaign = data.campaigns.find((c) => c.slug === slugifyCampaign(draft.campaign));
   const status = statusLabel(issue);
   const scheduled = scheduledFor(issue);
 
@@ -266,6 +269,8 @@ export function NewsletterEditor({ newsletterId }: { newsletterId: string }) {
         { sendAfter: sendAt ? new Date(sendAt).toISOString() : null }
       );
       apply(result.issue);
+      // Its campaign may have been made just now.
+      void reload();
       if (result.run?.error) setActionError(result.run.error);
     } catch (e) {
       setActionError(errorText(e));
@@ -408,7 +413,22 @@ export function NewsletterEditor({ newsletterId }: { newsletterId: string }) {
               label="Campaign"
               htmlFor="newsletter-campaign"
               tip="Every link in the email carries this as utm_campaign, so visits and bookings from it show up on that campaign in the Campaigns tool."
-              hint="Lowercase letters, numbers and dashes, like newsletter-2026-12."
+              hint={
+                campaign ? (
+                  <>
+                    Visits and bookings from it show up on{' '}
+                    <a
+                      href={`/admin/campaigns/${campaign.id}`}
+                      className="underline hover:text-white"
+                    >
+                      {campaign.name}
+                    </a>
+                    .
+                  </>
+                ) : (
+                  'Lowercase letters, numbers and dashes, like newsletter-2026-12. A new name gets its own campaign when this is sent or scheduled.'
+                )
+              }
             >
               <input
                 id="newsletter-campaign"
@@ -418,9 +438,11 @@ export function NewsletterEditor({ newsletterId }: { newsletterId: string }) {
                 onChange={(e) => setDraft({ ...draft, campaign: e.target.value })}
               />
               <datalist id={campaignsId}>
-                {data.campaigns.map((slug) => (
-                  <option key={slug} value={slug} />
-                ))}
+                {data.campaigns
+                  .filter((c) => !c.archived)
+                  .map((c) => (
+                    <option key={c.id} value={c.slug} />
+                  ))}
               </datalist>
             </Field>
           </Section>

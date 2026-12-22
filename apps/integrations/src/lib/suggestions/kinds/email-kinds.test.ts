@@ -45,6 +45,8 @@ vi.mock('@/lib/email/newsletter/admin', () => ({
   saveDraft: newsletters.saveDraft,
   createIssue: vi.fn(),
 }));
+const ensureNewsletterCampaign = vi.hoisted(() => vi.fn(async () => true));
+vi.mock('@/lib/email/newsletter/campaign', () => ({ ensureNewsletterCampaign }));
 
 const campaigns = vi.hoisted(() => ({
   campaign: null as Record<string, unknown> | null,
@@ -63,6 +65,7 @@ vi.mock('@/lib/campaigns/create-link', () => ({ createCampaignLink: vi.fn() }));
 
 const { journeyEdit } = await import('./journey-edit');
 const { journeyCreate } = await import('./journey-create');
+const { newsletterCreate } = await import('./newsletter-create');
 const { newsletterEdit } = await import('./newsletter-edit');
 const { campaignEdit } = await import('./campaign-edit');
 
@@ -206,6 +209,27 @@ describe('journey.create', () => {
       }),
       ACTOR
     );
+  });
+});
+
+describe('a newsletter from Pyre Agent', () => {
+  it('gets a campaign for the slug it names', async () => {
+    const saved = { id: 'n1', campaign: 'full-moon' };
+    newsletters.saveDraft.mockResolvedValue({ ok: true, issue: saved });
+    ensureNewsletterCampaign.mockClear();
+    const db = {
+      from: () => ({
+        select: () => ({
+          eq: () => ({ maybeSingle: async () => ({ data: { id: 'n1' } }) }),
+        }),
+      }),
+    } as never;
+    await newsletterCreate.apply(
+      db,
+      { campaign: 'full-moon', list: 'newsletter', content: content('Full moon') },
+      context()
+    );
+    expect(ensureNewsletterCampaign).toHaveBeenCalledExactlyOnceWith(saved, ACTOR);
   });
 });
 
