@@ -53,6 +53,7 @@ import {
   type RefObject,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -954,6 +955,18 @@ export function SopAsk({
     el.style.height = 'auto';
     el.style.height = `${Math.min(el.scrollHeight, COMPOSER_MAX_HEIGHT_PX)}px`;
   }, []);
+
+  // Words typed into the server-rendered box before the island hydrated are
+  // in the textarea but not in state, and React hydrates in the background,
+  // after Astro has marked the island done. The box is controlled, so the
+  // next render would set it back to '' and the words would be lost. Take
+  // them in before that render.
+  useLayoutEffect(() => {
+    const typed = composerRef.current?.value;
+    if (!typed) return;
+    setQuestion(typed.slice(0, MAX_QUESTION_LENGTH));
+    resizeComposer();
+  }, [resizeComposer]);
 
   // Hand focus back once an answer lands, so a follow-up is one keystroke
   // away — but not on first paint, which would pop the keyboard on a phone.
