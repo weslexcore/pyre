@@ -148,7 +148,8 @@ export function definePyreConfig(options: PyreConfigOptions): PlaywrightTestConf
       // behaviour for a visitor elsewhere overrides it with test.use.
       timezoneId: 'America/New_York',
       locale: 'en-US',
-      trace: 'on-first-retry',
+      // A stress run has no retry to trace, so it keeps each failure's.
+      trace: process.env.E2E_STRESS ? 'retain-on-failure' : 'on-first-retry',
       screenshot: 'only-on-failure',
     },
     projects: withSetup(options.projects ?? defaultProjects(), options.setup),
