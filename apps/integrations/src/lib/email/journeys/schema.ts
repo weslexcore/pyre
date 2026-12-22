@@ -401,6 +401,7 @@ export const basicBlockSchemas = [
     alt: z.string().max(200),
     href: z.string().max(1000).optional(),
   }),
+  // Retired: the editor no longer adds these, but saved emails still hold them.
   z.object({ type: z.literal('signoff'), text: z.string().max(200) }),
 ] as const;
 

@@ -106,7 +106,7 @@ export function defaultContent(now: Date = new Date()): BlockContent {
     blocks: [
       { type: 'heading', text: 'Hi {{firstName|there}},' },
       { type: 'paragraph', text: '' },
-      { type: 'signoff', text: 'Wes + Julien' },
+      { type: 'paragraph', text: 'Wes + Julien' },
     ],
   };
 }

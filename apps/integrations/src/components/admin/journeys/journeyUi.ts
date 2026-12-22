@@ -140,7 +140,7 @@ export function newStep(steps: JourneyStep[]): JourneyStep {
           style: 'filled',
           fullWidth: false,
         },
-        { type: 'signoff', text: 'Wes + Julien' },
+        { type: 'paragraph', text: 'Wes + Julien' },
       ],
     },
   };
@@ -154,7 +154,8 @@ export const BLOCK_LABELS: Record<EmailBlockType, string> = {
   divider: 'Divider',
   image: 'Image',
   event: 'Event',
-  signoff: 'Sign-off',
+  // No longer offered: one in an older email reads and sends as text.
+  signoff: 'Text',
 };
 
 export function newBlock(type: EmailBlockType): EmailBlock {

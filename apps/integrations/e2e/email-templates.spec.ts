@@ -109,6 +109,7 @@ test.describe('an admin', { tag: DESKTOP_ONLY_TAG }, () => {
       await page.getByPlaceholder(/How was your first session/).fill(subject);
       await page
         .getByPlaceholder('Write the paragraph. A blank line starts a new one.')
+        .first()
         .fill('Words to start from.');
       await expect(
         page.frameLocator('iframe[title="Email preview"]').getByText('Words to start from.')

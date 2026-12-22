@@ -105,7 +105,7 @@ const BLOCK_HINTS: Record<EmailBlockType, string> = {
   image: 'A picture, optionally linked.',
   event:
     'An event from Momence: its picture, title, date, description and a button to book. Pick the event and the block fills itself in.',
-  signoff: 'Who the email is from, e.g. "Wes + Julien".',
+  signoff: 'A line of text.',
 };
 
 /** Where an event block can go, and what becomes of it if the event changes. */
@@ -344,7 +344,7 @@ export function BlockEditor<C extends EditableContent>({
         <p className="mb-1.5 text-xs text-white/50">Add to the email</p>
         <div className="flex flex-wrap gap-1">
           {(Object.keys(BLOCK_LABELS) as EmailBlockType[])
-            .filter((type) => type !== 'event' || events)
+            .filter((type) => type !== 'signoff' && (type !== 'event' || events))
             .map((type) => (
               <button
                 key={type}

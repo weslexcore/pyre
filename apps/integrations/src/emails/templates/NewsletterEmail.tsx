@@ -43,7 +43,7 @@ NewsletterEmail.PreviewProps = {
     },
     { type: 'button', label: 'See the schedule', url: 'https://pyresauna.com/events' },
     { type: 'divider' },
-    { type: 'signoff', text: 'Wes + Julien' },
+    { type: 'paragraph', text: 'Wes + Julien' },
   ],
   unsubscribeUrl: 'https://pyre-integrations.vercel.app/api/unsubscribe?token=preview',
 } satisfies NewsletterEmailProps;

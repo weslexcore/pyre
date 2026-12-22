@@ -36,6 +36,7 @@ test.describe('an admin', { tag: DESKTOP_ONLY_TAG }, () => {
     await page.getByPlaceholder(/How was your first session/).fill(subject);
     await page
       .getByPlaceholder('Write the paragraph. A blank line starts a new one.')
+      .first()
       .fill('Hello from the e2e newsletter.');
     // The greeting (the first block) centered.
     await page.getByRole('button', { name: 'Center', exact: true }).first().click();
@@ -171,12 +172,13 @@ test.describe('a newsletter draft', { tag: DESKTOP_ONLY_TAG }, () => {
     await page.getByPlaceholder(/How was your first session/).fill('');
     await page
       .getByPlaceholder('Write the paragraph. A blank line starts a new one.')
+      .first()
       .fill('Kept while the subject is empty.');
     await expect(page.getByText(/Not saved: The email needs a subject line/)).toBeVisible();
     await page.reload();
     await expect(page.getByText("Picked up the changes you hadn't saved yet")).toBeVisible();
     await expect(
-      page.getByPlaceholder('Write the paragraph. A blank line starts a new one.')
+      page.getByPlaceholder('Write the paragraph. A blank line starts a new one.').first()
     ).toHaveValue('Kept while the subject is empty.');
 
     await page.getByRole('button', { name: 'Discard them' }).click();

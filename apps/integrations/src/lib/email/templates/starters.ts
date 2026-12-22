@@ -25,7 +25,7 @@ const blankContent = (): BlockContent => ({
   blocks: [
     { type: 'heading', text: 'Hi {{firstName|there}},' },
     { type: 'paragraph', text: '' },
-    { type: 'signoff', text: 'Wes + Julien' },
+    { type: 'paragraph', text: 'Wes + Julien' },
   ],
 });
 
