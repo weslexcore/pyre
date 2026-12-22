@@ -1,13 +1,14 @@
-// Reporting an incident: staff file one through the form, and it is on the
-// managers' list. Who else may read it: private-data.spec.ts.
+// Reporting an incident: staff file a serious one through the form, and the
+// managers are emailed and can read it. Who else may read it: private-data.spec.ts.
 
 import { uniqueTag } from '@pyre/e2e-utils';
 import { ADMIN, EVERY_PAGE } from './roles';
 import { expect, open, test } from './test';
+import { emailsTo } from './upstream';
 
 test.use({ storageState: EVERY_PAGE.storageState as string });
 
-test('staff file an incident report and a manager reads it', async ({
+test('staff file a severe incident, and a manager is emailed and reads it', async ({
   page,
   pageAs,
   db,
@@ -19,7 +20,7 @@ test('staff file an incident report and a manager reads it', async ({
   // Nothing can be skipped that the report needs.
   await expect(next).toBeDisabled();
   await page.getByRole('button', { name: /^Slip \/ trip \/ fall/ }).click();
-  await page.getByRole('button', { name: /^Minor/ }).click();
+  await page.getByRole('button', { name: /^Severe/ }).click();
   await next.click();
   await expect(next).toBeDisabled();
   await page.getByRole('button', { name: 'Deck', exact: true }).click();
@@ -45,10 +46,18 @@ test('staff file an incident report and a manager reads it', async ({
       .throwOnError();
     expect(data).toEqual({
       category: 'slip_fall',
-      severity: 'minor',
+      severity: 'severe',
       status: 'submitted',
       reported_by: EVERY_PAGE.email,
     });
+
+    // It cannot wait for someone to open the dashboard.
+    await expect
+      .poll(async () => {
+        const alerts = await emailsTo(ADMIN.email, 'incident-reported');
+        return alerts.filter((email) => email.html.includes(description)).length;
+      })
+      .toBe(1);
 
     const admin = await pageAs(ADMIN);
     await open(admin, `/admin/incidents/${id}`);

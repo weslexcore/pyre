@@ -1,5 +1,5 @@
 // What some staff may see and others may not, on pages both of them hold:
-// pay, why someone wants a sub, and other people's incident reports. The
+// pay, why someone wants a sub, draft shifts, and other people's incident reports. The
 // server leaves it out of the answer, so it is read from the answer: a
 // screen that only hides it would still have sent it.
 
@@ -61,6 +61,23 @@ test.describe('private data', { tag: DESKTOP_ONLY_TAG }, () => {
     expect(await reasonAsSeenBy(STAFF)).toBe(reason);
     expect(await reasonAsSeenBy(MANAGER)).toBe(reason);
     expect(await reasonAsSeenBy(STAFF_2)).toBeNull();
+  });
+
+  test('a draft shift reaches the managers, not the team', async ({ as, seedShift, db }) => {
+    const shift = await seedShift({ staff: [STAFF] });
+    const seenBy = async (role: Role) => {
+      // Asked for by name: the team asking for drafts does not get them.
+      const response = await (await as(role)).get(
+        `/api/admin/schedule-board?start=${shift.date}&end=${shift.date}&includeDrafts=1`
+      );
+      expect(response.status(), role.email).toBe(200);
+      const { shifts } = (await response.json()) as { shifts: { id: string }[] };
+      return shifts.some(({ id }) => id === shift.id);
+    };
+    expect(await seenBy(STAFF), 'published').toBe(true);
+    await db.from('shifts').update({ is_draft: true }).eq('id', shift.id).throwOnError();
+    expect(await seenBy(STAFF)).toBe(false);
+    expect(await seenBy(MANAGER)).toBe(true);
   });
 
   test('an incident report reaches its reporter and the managers, not everyone on the page', async ({
