@@ -305,9 +305,13 @@ export const test = base.extend<AgentFixtures>({
     const since = Date.now();
     await use(() => eve.schedulerSessions(week, since));
   },
-  marker: async ({ db }, use, testInfo) => {
+  marker: async ({ db, page }, use, testInfo) => {
     const marker = uniqueTag(testInfo, 'E2E-PA').replace(/\s+/g, '-');
     await use(marker);
+    // The chat goes on asking about its conversation (its title, once it is
+    // answered). Close it first, or it asks for one that has just been deleted.
+    const contexts = page.context().browser()?.contexts() ?? [page.context()];
+    await Promise.all(contexts.flatMap((context) => context.pages()).map((open) => open.close()));
     await clearConversations(db, marker);
   },
   dayOf: async ({ week }, use) => {
