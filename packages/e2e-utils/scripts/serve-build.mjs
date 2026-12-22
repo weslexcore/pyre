@@ -7,10 +7,12 @@
 //
 //   node serve-build.mjs --port 4339      (from the app's directory)
 //
+// It also notes every request that saved something, for check-saves.mjs.
+//
 // One difference from production: cookies lose their `Secure` attribute,
 // because WebKit refuses to store a Secure cookie from http://localhost.
 
-import { createReadStream, readFileSync, statSync } from 'node:fs';
+import { appendFileSync, createReadStream, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { Readable } from 'node:stream';
@@ -25,6 +27,8 @@ if (!Number.isInteger(port) || port <= 0) {
 
 const output = resolve('.vercel/output');
 const staticDir = join(output, 'static');
+const savesLog = join(output, 'e2e-saves.log');
+writeFileSync(savesLog, '');
 const functionDir = join(output, 'functions/_render.func');
 const { handler } = JSON.parse(readFileSync(join(functionDir, '.vc-config.json'), 'utf8'));
 const routes = JSON.parse(readFileSync(join(output, 'config.json'), 'utf8')).routes.map(
@@ -116,6 +120,7 @@ async function render(req, res, url) {
       cookies.map((cookie) => cookie.replace(/;\s*secure(?=;|$)/i, ''))
     );
   }
+  if (hasBody && response.status < 400) appendFileSync(savesLog, `${req.method} ${url.pathname}\n`);
   res.writeHead(response.status);
   if (!response.body || req.method === 'HEAD') return res.end();
   // Send the headers of a stream at once, before its first chunk.
