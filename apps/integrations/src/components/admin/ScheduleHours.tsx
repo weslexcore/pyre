@@ -111,11 +111,12 @@ const jumpOptions = () => {
   const period = payPeriodStartOf(todayLocal());
   const weeks = [0, 1, 2, 3].map((n) => {
     const s = addDays(week, -7 * n);
-    return { value: `week:${s}`, label: rangeLabel(s, 7) };
+    return { value: `week:${s}`, label: `${rangeLabel(s, 7)}${n === 0 ? ' (current)' : ''}` };
   });
   const periods = [-1, 0, 1, 2, 3, 4, 5].map((n) => {
     const s = addDays(period, -14 * n);
-    return { value: `period:${s}`, label: rangeLabel(s, 14) };
+    const marker = n === -1 ? ' (next)' : n === 0 ? ' (current)' : '';
+    return { value: `period:${s}`, label: `${rangeLabel(s, 14)}${marker}` };
   });
   return { weeks, periods };
 };
