@@ -337,10 +337,22 @@ function NewsletterFields({
       </div>
       <details className="text-[11px] text-white/60">
         <summary className="cursor-pointer font-mono text-[10px] uppercase tracking-wide text-white/50">
-          The email ({value.content.blocks.length} blocks)
+          {value.content.format === 'plain'
+            ? 'The email (plain text)'
+            : value.content.format === 'html'
+              ? 'The email (custom HTML)'
+              : `The email (${value.content.blocks.length} blocks)`}
         </summary>
+        {value.content.format === 'html' && (
+          <iframe
+            title="The email"
+            srcDoc={value.content.html}
+            sandbox=""
+            className="mt-1 h-96 w-full rounded border border-white/10 bg-white"
+          />
+        )}
         <div className="mt-1 space-y-1 whitespace-pre-wrap">
-          {value.content.blocks.map((b, i) => (
+          {(value.content.format === 'html' ? [] : value.content.blocks).map((b, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: blocks have no ids
             <p key={i}>
               <span className="font-mono text-[10px] text-white/40">{b.type}</span>{' '}

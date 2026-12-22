@@ -62,9 +62,16 @@ export function matchesSearch(template: TemplateListItem, query: string): boolea
 export function StatusBadge({ template }: { template: TemplateListItem }) {
   const status = templateStatus(template);
   return (
-    <span className={badgeClass(status.tone)} title={status.hint}>
-      {status.text}
-    </span>
+    <>
+      {template.kind === 'starter' && template.content.format && (
+        <span className={badgeClass('off')}>
+          {template.content.format === 'plain' ? 'Plain text' : 'HTML'}
+        </span>
+      )}
+      <span className={badgeClass(status.tone)} title={status.hint}>
+        {status.text}
+      </span>
+    </>
   );
 }
 

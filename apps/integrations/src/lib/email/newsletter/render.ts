@@ -1,9 +1,13 @@
 import { render } from '@react-email/components';
 import { createElement } from 'react';
 import { MAILING_ADDRESS } from '@/emails/components/EmailFooter';
+import { customHtmlEmail } from '@/emails/custom-html';
+import { plainEmail, plainEmailPage } from '@/emails/plain';
 import { NewsletterEmail } from '@/emails/templates/NewsletterEmail';
+import { isHtml } from '@/lib/email/custom-html';
 import { fillEvents } from '@/lib/email/events/fill';
 import type { BlockContent } from '@/lib/email/journeys/schema';
+import { isPlain } from '@/lib/email/plain-text';
 import {
   fillPlaceholders,
   hasPlaceholderInAddress,
@@ -18,6 +22,8 @@ export interface NewsletterTemplate {
   subject: string;
   html: string;
   text: string;
+  /** Sent as `text` alone; `html` is only for previews. */
+  plain: boolean;
 }
 
 /** One person's copy. */
@@ -25,6 +31,12 @@ export interface NewsletterCopy {
   subject: string;
   html: string;
   text: string;
+  plain: boolean;
+}
+
+/** The parts of a copy that go to Resend. */
+export function sentParts(copy: NewsletterCopy): { text: string; html?: string } {
+  return copy.plain ? { text: copy.text } : { html: copy.html, text: copy.text };
 }
 
 export interface Recipient {
@@ -66,7 +78,28 @@ export async function renderNewsletter(
     campaign,
     unsubscribeUrl: UNSUBSCRIBE_PLACEHOLDER,
   });
-  const [html, text] = await Promise.all([render(element), render(element, { plainText: true })]);
+  const plain = isPlain(body);
+  let html: string;
+  let text: string;
+  if (plain) {
+    text = plainEmail({
+      blocks: body.blocks,
+      campaign,
+      utmSource: 'newsletter',
+      unsubscribeUrl: UNSUBSCRIBE_PLACEHOLDER,
+    });
+    html = plainEmailPage(text);
+  } else if (isHtml(body)) {
+    ({ html, text } = customHtmlEmail({
+      html: body.html ?? '',
+      preview: body.preview,
+      campaign,
+      utmSource: 'newsletter',
+      unsubscribeUrl: UNSUBSCRIBE_PLACEHOLDER,
+    }));
+  } else {
+    [html, text] = await Promise.all([render(element), render(element, { plainText: true })]);
+  }
 
   // newsletterProblems keeps fields out of addresses by reading the Markdown;
   // this checks the links the renderer made of it.
@@ -85,7 +118,7 @@ export async function renderNewsletter(
     throw new Error(`Newsletter footer is missing its ${missing.join(', ')}`);
   }
 
-  return { subject: body.subject, html, text };
+  return { subject: body.subject, html, text, plain };
 }
 
 /**
@@ -101,6 +134,7 @@ export function personalize(template: NewsletterTemplate, recipient: Recipient):
     subject: fillPlaceholders(template.subject, details, false),
     html: fillPlaceholders(template.html, details, true),
     text: fillPlaceholders(template.text, details, false),
+    plain: template.plain,
   };
   if (hasPlaceholders(copy.subject) || hasPlaceholders(copy.html) || hasPlaceholders(copy.text)) {
     throw new Error('Newsletter copy still has an unfilled placeholder');

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { EMAIL_HTML_MAX, htmlProblem } from '@/lib/email/custom-html';
 
 // The journey definition: everything about a journey an admin can change from
 // /admin/journeys, stored as one jsonb document on the journeys row and
@@ -377,7 +378,7 @@ const textAlignSchema = z.enum(TEXT_ALIGNS).optional();
 export const basicBlockSchemas = [
   z.object({ type: z.literal('heading'), text: z.string().max(200), align: textAlignSchema }),
   /** Markdown (GFM): headings, lists, quotes, bold/italic, links, images. */
-  z.object({ type: z.literal('paragraph'), text: z.string().max(5000), align: textAlignSchema }),
+  z.object({ type: z.literal('paragraph'), text: z.string().max(20_000), align: textAlignSchema }),
   z.object({ type: z.literal('list'), items: z.array(z.string().max(500)).max(20) }),
   z.object({
     type: z.literal('button'),
@@ -475,6 +476,20 @@ export type EmailBlockType = EmailBlock['type'];
 
 export const blockContentSchema = z.object({
   type: z.literal('blocks'),
+  /**
+   * Unset is a designed email, drawn from its blocks. 'plain' sends their words
+   * alone, as typed, with no layout and no HTML (lib/email/plain-text). 'html'
+   * sends `html` instead of the blocks (lib/email/custom-html).
+   */
+  format: z.enum(['plain', 'html']).optional(),
+  html: z
+    .string()
+    .max(EMAIL_HTML_MAX, 'The HTML is too long: inboxes cut off anything over about 100 KB.')
+    .superRefine((html, ctx) => {
+      const problem = htmlProblem(html);
+      if (problem) ctx.addIssue({ code: 'custom', message: problem });
+    })
+    .optional(),
   subject: z.string().trim().min(1, 'The email needs a subject line.').max(200),
   /** Inbox preview line. */
   preview: z.string().max(200).default(''),

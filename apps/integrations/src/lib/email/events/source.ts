@@ -15,7 +15,14 @@ import {
   TIME_ZONE,
 } from '@/lib/momence-events';
 import { siteOrigin } from '@/lib/origins';
-import { detailsOf, eventsByTag, type FilledEvents, fillEvents, isUnpicked } from './fill';
+import {
+  detailsOf,
+  eventsByTag,
+  type FilledEvents,
+  fillEvents,
+  hasEventBlocks,
+  isUnpicked,
+} from './fill';
 
 // The events an email can feature, from Momence, and what bringing an email's
 // event blocks up to date finds: new details to show, or a reason the event
@@ -143,7 +150,10 @@ export async function refreshEvents(
   content: BlockContent,
   { at = new Date() }: { at?: Date } = {}
 ): Promise<{ content: BlockContent; problems: EventProblem[] }> {
-  if (!content.blocks.some((b) => b.type === 'event' && !isUnpicked(b))) {
+  if (
+    !hasEventBlocks(content) ||
+    !content.blocks.some((b) => b.type === 'event' && !isUnpicked(b))
+  ) {
     return { content, problems: [] };
   }
   const events = await feed.get();
@@ -190,7 +200,7 @@ export async function fillJourneyEvents(
   { samples = false }: { samples?: boolean } = {}
 ): Promise<FilledEvents & { problems: EventProblem[]; empty: string[] }> {
   const { content: fresh, problems } = await refreshEvents(content);
-  const empty = fresh.blocks.flatMap((b, i) =>
+  const empty = (hasEventBlocks(fresh) ? fresh.blocks : []).flatMap((b, i) =>
     b.type === 'event' && b.tags?.length && !b.events?.length
       ? [`Block ${i + 1} (event): no upcoming event is tagged ${b.tags.join(' or ')}.`]
       : []

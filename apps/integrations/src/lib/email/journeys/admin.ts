@@ -1,7 +1,9 @@
 import { render } from '@react-email/components';
 import { createElement } from 'react';
+import { plainEmailPage } from '@/emails/plain';
 import { EMAIL_TEMPLATES } from '@/emails/registry';
 import { allRows } from '@/lib/all-rows';
+import { isHtml } from '@/lib/email/custom-html';
 import { isUnpicked } from '@/lib/email/events/fill';
 import { fillJourneyEvents } from '@/lib/email/events/source';
 import type { Db } from '@/lib/http/route';
@@ -22,8 +24,11 @@ import type { JourneyDefinition, StepContent } from './schema';
 
 export interface RenderedStep {
   subject: string;
+  /** What the preview shows; a plain text email's is only for looking at. */
   html: string;
-  /** The plain-text part, when asked for (Pyre Agent reads this, not the HTML). */
+  /** Whether it goes out as `text` alone. */
+  plain: boolean;
+  /** The plain-text part, for a plain text email or when asked for (Pyre Agent reads this, not the HTML). */
   text?: string;
   /** Merge fields with no value and no fallback — the step would be skipped. */
   missing: string[];
@@ -52,7 +57,7 @@ export async function renderStep(
   if (content.type === 'none') return { error: 'This step sends no email' };
 
   const events = await fillJourneyEvents(content, { samples: true });
-  const unpicked = content.blocks.flatMap((b, i) =>
+  const unpicked = (isHtml(content) ? [] : content.blocks).flatMap((b, i) =>
     b.type === 'event' && isUnpicked(b)
       ? [`Block ${i + 1} (event) has no ${b.tags ? 'tag' : 'event'} picked yet, so it is left out.`]
       : []
@@ -85,6 +90,8 @@ export async function renderStep(
   const { content: filled, missing } = fillContent(events.content, values);
   const props = {
     firstName: values.firstName ?? '',
+    format: filled.format,
+    html: filled.html,
     subject: filled.subject,
     preview: filled.preview,
     background: filled.background,
@@ -95,14 +102,22 @@ export async function renderStep(
     stepKey,
     unsubscribeUrl: PREVIEW_UNSUBSCRIBE,
   };
+  const words = EMAIL_TEMPLATES.journey.plainText?.(props) ?? null;
+  const custom = EMAIL_TEMPLATES.journey.customHtml?.(props);
   const element = createElement(EMAIL_TEMPLATES.journey.Component, props);
-  const [html, text] = await Promise.all([
-    render(element),
-    plainText ? render(element, { plainText: true }) : undefined,
-  ]);
+  const [html, text] =
+    words !== null
+      ? [plainEmailPage(words), words]
+      : custom
+        ? [custom.html, custom.text]
+        : await Promise.all([
+            render(element),
+            plainText ? render(element, { plainText: true }) : undefined,
+          ]);
   return {
     subject: EMAIL_TEMPLATES.journey.subject(props),
     html,
+    plain: words !== null,
     ...(text !== undefined ? { text } : {}),
     missing,
     eventProblems: [...unpicked, ...events.problems.map((p) => p.message), ...events.empty],

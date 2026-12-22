@@ -67,6 +67,19 @@ describe('a new template', () => {
     expect(readRequest({ request: { steps: result.proposal.steps } })?.steps).toHaveLength(1);
   });
 
+  it('can be custom HTML, shown by what it says', async () => {
+    const page = { ...content, blocks: [], format: 'html' };
+    const good = { name: 'Flyer', content: { ...page, html: '<h2>Hi {{firstName|there}}</h2>' } };
+    const result = await checkTemplateCreate(db, HOLDER, good);
+    if (!result.ok) throw new Error(result.error);
+    expect(result.proposal.details.join('\n')).toMatch(/Custom HTML[\s\S]*Hi \{\{firstName/i);
+    expect(result.proposal.steps[0].body).toMatchObject({ content: { html: good.content.html } });
+    for (const html of [undefined, ' ', '<script>x</script>', '<p>{{creditsLeft}}</p>']) {
+      const bad = { ...good, content: { ...page, html } };
+      expect((await checkTemplateCreate(db, HOLDER, bad)).ok, html).toBe(false);
+    }
+  });
+
   it('is refused without the page, a name, or words it can send', async () => {
     const good = { name: 'Holiday hours', content };
     expect((await checkTemplateCreate(db, OTHER, good)).ok).toBe(false);

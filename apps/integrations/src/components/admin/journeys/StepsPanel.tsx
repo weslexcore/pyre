@@ -479,6 +479,7 @@ function StepEditor({
               campaign={campaign}
               stepKey={step.key}
               logoPicker
+              formatPicker
               events="journey"
             />
             <div className="xl:sticky xl:top-4 xl:self-start">

@@ -11,6 +11,7 @@ import { IconTip } from '@/components/admin/IconTip';
 import { iconButtonClass } from '@/components/admin/ui';
 import { isTaggedHost, journeyLink, journeyLinkContent } from '@/emails/components/utm';
 import { uploadEmailImage } from '@/lib/client/emailMedia';
+import { isHtml } from '@/lib/email/custom-html';
 import {
   EVENT_FIELD_KEYS,
   EVENT_FIELDS,
@@ -18,6 +19,7 @@ import {
   MERGE_FIELDS,
 } from '@/lib/email/journeys/merge-fields';
 import {
+  type BlockContent,
   BUTTON_COLOR_KEYS,
   BUTTON_COLORS,
   BUTTON_STYLE_LABELS,
@@ -32,9 +34,11 @@ import {
   TEXT_ALIGNS,
   type TextAlign,
 } from '@/lib/email/journeys/schema';
+import { isPlain, plainEventBlock } from '@/lib/email/plain-text';
 import type { SlotBlock } from '@/lib/email/templates/schema';
 import { EventSource } from './EventFields';
 import { Field, FieldLabel } from './Field';
+import { FormatPicker } from './FormatPicker';
 import {
   BLOCK_LABELS,
   buttonClass,
@@ -55,6 +59,8 @@ interface EditableContent {
   preview: string;
   background: string;
   logo?: string;
+  format?: 'plain' | 'html';
+  html?: string;
   blocks: EditorBlock[];
 }
 
@@ -88,7 +94,13 @@ const TIPS = {
   mergeFields:
     'Fill in details from Momence for each person, like their name or when their credits expire. Add a fallback after a bar - {{firstName|friend}} - for people with no value; without one, the step is skipped for them rather than sending a broken sentence.',
   body: 'The email is built from blocks, top to bottom. Drag a block by its handle to move it. Text supports Markdown: **bold**, *italic*, [link text](https://...), ## headings, - bullet lists, 1. numbered lists and > quotes. Plain links are tracked automatically.',
+  plain:
+    'Sent exactly as typed, with no formatting: symbols like ** and # stay as they are. Write links out in full, like https://pyresauna.com/events; ours are tagged for the campaign.',
+  html: 'The whole email as HTML. Put styles inline, since many inboxes drop stylesheets, and give images a full https address. Scripts and forms are not allowed. Links to our site and Momence are tagged automatically.',
 } as const;
+
+/** What the footer adds to an email with no layout of its own. */
+const FOOTER_NOTE = 'The Pyre address and an unsubscribe link are added at the end.';
 
 const BACKGROUND_LABELS: Record<EmailBackgroundPreset, string> = {
   trees: 'Trees',
@@ -125,6 +137,7 @@ export function BlockEditor<C extends EditableContent>({
   campaign,
   stepKey,
   logoPicker = false,
+  formatPicker = false,
   mergeFields = JOURNEY_MERGE_FIELDS,
   mergeTip = TIPS.mergeFields,
   slots = [],
@@ -139,6 +152,8 @@ export function BlockEditor<C extends EditableContent>({
   stepKey: string;
   /** Offer a choice of header logo (journey and newsletter emails). */
   logoPicker?: boolean;
+  /** Offer plain text and custom HTML (journey and newsletter emails, and templates for them). */
+  formatPicker?: boolean;
   /** The fields the chips insert; the journey merge fields unless given. */
   mergeFields?: readonly EditorMergeField[];
   mergeTip?: string;
@@ -151,7 +166,10 @@ export function BlockEditor<C extends EditableContent>({
   /** Offer event blocks, for this kind of email. The coded emails don't have them. */
   events?: keyof typeof EVENT_NOTES;
 }) {
-  const hasEvent = content.blocks.some((b) => b.type === 'event');
+  const plain = isPlain(content);
+  const html = isHtml(content);
+  const designed = !plain && !html;
+  const hasEvent = !html && content.blocks.some((b) => b.type === 'event');
   const tracked = (label: string, url: string) =>
     trackLinks ? (
       <TrackedLink url={url} label={label} campaign={campaign} stepKey={stepKey} />
@@ -202,7 +220,14 @@ export function BlockEditor<C extends EditableContent>({
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="grid gap-4 sm:grid-cols-[1fr_10rem]">
+      {formatPicker && (
+        <FormatPicker
+          // Only journey and newsletter content is offered a format, never a template's slots.
+          content={content as unknown as BlockContent}
+          onChange={(next) => onChange(next as unknown as C)}
+        />
+      )}
+      <div className={designed ? 'grid gap-4 sm:grid-cols-[1fr_10rem]' : ''}>
         <Field label="Subject line" tip={TIPS.subject}>
           <input
             className={`${compactInputClass} w-full`}
@@ -210,15 +235,17 @@ export function BlockEditor<C extends EditableContent>({
             {...field(content.subject, (subject) => onChange({ ...content, subject } as C))}
           />
         </Field>
-        <Field label="Background" tip={TIPS.background}>
-          <BackgroundPicker
-            value={content.background}
-            autoBackground={autoBackground}
-            onChange={(background) => onChange({ ...content, background } as C)}
-          />
-        </Field>
+        {designed && (
+          <Field label="Background" tip={TIPS.background}>
+            <BackgroundPicker
+              value={content.background}
+              autoBackground={autoBackground}
+              onChange={(background) => onChange({ ...content, background } as C)}
+            />
+          </Field>
+        )}
       </div>
-      {logoPicker && (
+      {logoPicker && designed && (
         <Field label="Logo" tip={TIPS.logo}>
           <LogoPicker
             value={content.logo ?? 'pyre'}
@@ -226,13 +253,15 @@ export function BlockEditor<C extends EditableContent>({
           />
         </Field>
       )}
-      <Field label="Inbox preview line" tip={TIPS.preview}>
-        <input
-          className={`${compactInputClass} w-full`}
-          placeholder="The grey text after the subject in most inboxes"
-          {...field(content.preview, (preview) => onChange({ ...content, preview } as C))}
-        />
-      </Field>
+      {!plain && (
+        <Field label="Inbox preview line" tip={TIPS.preview}>
+          <input
+            className={`${compactInputClass} w-full`}
+            placeholder="The grey text after the subject in most inboxes"
+            {...field(content.preview, (preview) => onChange({ ...content, preview } as C))}
+          />
+        </Field>
+      )}
 
       <div className="rounded border border-white/10 bg-white/[0.02] p-3">
         <FieldLabel label="Personalize" tip={mergeTip} />
@@ -277,100 +306,157 @@ export function BlockEditor<C extends EditableContent>({
         )}
       </div>
 
-      <div>
-        <FieldLabel label="Email body" tip={TIPS.body} />
-        {content.blocks.length === 0 && (
-          <p className="rounded border border-dashed border-white/15 p-4 text-sm text-white/50">
-            Empty. Add a heading, some text and a button below.
-          </p>
-        )}
-        <SortableList
-          items={items}
-          getId={(item) => item.id}
-          getLabel={(item) => blockLabel(item.block)}
-          onReorder={(next) => {
-            blockIds.current = next.map((item) => item.id);
-            setBlocks(next.map((item) => item.block));
-          }}
-          className="flex flex-col gap-2"
-        >
-          {(item, i, drag) => (
-            <div
-              className={`rounded border border-white/10 p-2 ${drag.isDragging ? 'bg-[var(--pyre-black)]' : 'bg-white/[0.03]'}`}
+      {html && (
+        <HtmlField
+          value={content.html ?? ''}
+          onChange={(next) => onChange({ ...content, html: next } as C)}
+          field={field}
+        />
+      )}
+      {!html && (
+        <>
+          <div>
+            <FieldLabel label="Email body" tip={plain ? TIPS.plain : TIPS.body} />
+            {plain && <p className="-mt-0.5 mb-1.5 text-xs text-white/45">{FOOTER_NOTE}</p>}
+            {content.blocks.length === 0 && (
+              <p className="rounded border border-dashed border-white/15 p-4 text-sm text-white/50">
+                {plain
+                  ? 'Empty. Add some text below.'
+                  : 'Empty. Add a heading, some text and a button below.'}
+              </p>
+            )}
+            <SortableList
+              items={items}
+              getId={(item) => item.id}
+              getLabel={(item) => blockLabel(item.block)}
+              onReorder={(next) => {
+                blockIds.current = next.map((item) => item.id);
+                setBlocks(next.map((item) => item.block));
+              }}
+              className="flex flex-col gap-2"
             >
-              <div className="mb-1.5 flex items-center justify-between gap-2">
-                <span className="flex items-center gap-1">
-                  <DragHandle drag={drag} label={blockLabel(item.block)} />
-                  <span className="text-xs font-medium text-white/70">
-                    {blockLabel(item.block)}
-                  </span>
-                </span>
-                {item.block.type === 'slot' && slotMeta(item.block.name)?.required ? (
-                  <span className="text-[11px] text-white/40">Can be moved, not removed</span>
-                ) : (
-                  <IconTip label="Remove">
-                    <button
-                      type="button"
-                      className={`${iconButtonClass} hover:!border-[var(--pyre-red)]/60 hover:!text-[var(--pyre-red)]`}
-                      aria-label={`Remove ${blockLabel(item.block)}`}
-                      onClick={() => removeBlock(i)}
-                    >
-                      <TrashIcon />
-                    </button>
-                  </IconTip>
-                )}
-              </div>
-              {item.block.type === 'slot' ? (
-                <p className="rounded border border-dashed border-white/15 px-2 py-1.5 text-xs text-white/50">
-                  {slotMeta(item.block.name)?.description ??
-                    'A section this email no longer has: remove it.'}{' '}
-                  Drawn from the email's own data; its words are not edited here.
-                </p>
-              ) : (
-                <BlockFields
-                  block={item.block}
-                  onChange={(b) => updateBlock(i, b)}
-                  field={field}
-                  tracked={tracked}
-                  eventNote={events ? EVENT_NOTES[events] : ''}
-                />
+              {(item, i, drag) => (
+                <div
+                  className={`rounded border border-white/10 p-2 ${drag.isDragging ? 'bg-[var(--pyre-black)]' : 'bg-white/[0.03]'}`}
+                >
+                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-1">
+                      <DragHandle drag={drag} label={blockLabel(item.block)} />
+                      <span className="text-xs font-medium text-white/70">
+                        {blockLabel(item.block)}
+                      </span>
+                    </span>
+                    {item.block.type === 'slot' && slotMeta(item.block.name)?.required ? (
+                      <span className="text-[11px] text-white/40">Can be moved, not removed</span>
+                    ) : (
+                      <IconTip label="Remove">
+                        <button
+                          type="button"
+                          className={`${iconButtonClass} hover:!border-[var(--pyre-red)]/60 hover:!text-[var(--pyre-red)]`}
+                          aria-label={`Remove ${blockLabel(item.block)}`}
+                          onClick={() => removeBlock(i)}
+                        >
+                          <TrashIcon />
+                        </button>
+                      </IconTip>
+                    )}
+                  </div>
+                  {item.block.type === 'slot' ? (
+                    <p className="rounded border border-dashed border-white/15 px-2 py-1.5 text-xs text-white/50">
+                      {slotMeta(item.block.name)?.description ??
+                        'A section this email no longer has: remove it.'}{' '}
+                      Drawn from the email's own data; its words are not edited here.
+                    </p>
+                  ) : (
+                    <BlockFields
+                      block={item.block}
+                      onChange={(b) => updateBlock(i, b)}
+                      field={field}
+                      tracked={tracked}
+                      eventNote={events ? EVENT_NOTES[events] : ''}
+                      plain={plain}
+                    />
+                  )}
+                </div>
               )}
-            </div>
-          )}
-        </SortableList>
-      </div>
+            </SortableList>
+          </div>
 
-      <div>
-        <p className="mb-1.5 text-xs text-white/50">Add to the email</p>
-        <div className="flex flex-wrap gap-1">
-          {(Object.keys(BLOCK_LABELS) as EmailBlockType[])
-            .filter((type) => type !== 'signoff' && (type !== 'event' || events))
-            .map((type) => (
-              <button
-                key={type}
-                type="button"
-                className={buttonClass}
-                title={BLOCK_HINTS[type]}
-                onClick={() => setBlocks([...content.blocks, newBlock(type)])}
-              >
-                + {BLOCK_LABELS[type]}
-              </button>
-            ))}
-          {slots
-            .filter((slot) => !placedSlots.has(slot.name))
-            .map((slot) => (
-              <button
-                key={slot.name}
-                type="button"
-                className={buttonClass}
-                title={slot.description}
-                onClick={() => setBlocks([...content.blocks, { type: 'slot', name: slot.name }])}
-              >
-                + {slot.label}
-              </button>
-            ))}
-        </div>
-      </div>
+          <div>
+            <p className="mb-1.5 text-xs text-white/50">Add to the email</p>
+            <div className="flex flex-wrap gap-1">
+              {(Object.keys(BLOCK_LABELS) as EmailBlockType[])
+                .filter((type) => type !== 'signoff' && (type !== 'event' || events))
+                .filter((type) => !plain || type === 'paragraph' || type === 'event')
+                .map((type) => (
+                  <button
+                    key={type}
+                    type="button"
+                    className={buttonClass}
+                    title={BLOCK_HINTS[type]}
+                    onClick={() => {
+                      const block = newBlock(type);
+                      setBlocks([
+                        ...content.blocks,
+                        plain && block.type === 'event' ? plainEventBlock(block) : block,
+                      ]);
+                    }}
+                  >
+                    + {BLOCK_LABELS[type]}
+                  </button>
+                ))}
+              {slots
+                .filter((slot) => !placedSlots.has(slot.name))
+                .map((slot) => (
+                  <button
+                    key={slot.name}
+                    type="button"
+                    className={buttonClass}
+                    title={slot.description}
+                    onClick={() =>
+                      setBlocks([...content.blocks, { type: 'slot', name: slot.name }])
+                    }
+                  >
+                    + {slot.label}
+                  </button>
+                ))}
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** The email's own HTML, with a way to put an uploaded picture where the cursor is. */
+function HtmlField({
+  value,
+  onChange,
+  field,
+}: {
+  value: string;
+  onChange: (html: string) => void;
+  field: FieldProps;
+}) {
+  const box = useRef<HTMLTextAreaElement>(null);
+  const addImage = (url: string) => {
+    const at = box.current?.selectionStart ?? value.length;
+    const image = `<img src="${url}" alt="" style="display:block;max-width:100%">`;
+    onChange(value.slice(0, at) + image + value.slice(at));
+  };
+  return (
+    <div>
+      <FieldLabel label="HTML" tip={TIPS.html} />
+      <p className="-mt-0.5 mb-1.5 text-xs text-white/45">{FOOTER_NOTE}</p>
+      <textarea
+        ref={box}
+        rows={24}
+        spellCheck={false}
+        aria-label="HTML"
+        className={`${compactInputClass} mb-1.5 w-full resize-y font-mono text-xs leading-relaxed`}
+        {...field(value, onChange)}
+      />
+      <UploadButton label="Insert a picture" onUploaded={addImage} />
     </div>
   );
 }
@@ -390,12 +476,15 @@ function BlockFields({
   field,
   tracked,
   eventNote,
+  plain,
 }: {
   block: EmailBlock;
   onChange: (b: EmailBlock) => void;
   field: FieldProps;
   tracked: (label: string, url: string) => ReactNode;
   eventNote: string;
+  /** A plain text email: nothing about how it looks. */
+  plain: boolean;
 }) {
   // Names the color radio group per block.
   const id = useId();
@@ -421,12 +510,21 @@ function BlockFields({
       return (
         <div className="flex flex-col gap-1.5">
           <textarea
-            rows={Math.min(12, Math.max(3, block.text.split('\n').length + 1))}
+            rows={Math.min(
+              plain ? 24 : 12,
+              Math.max(plain ? 10 : 3, block.text.split('\n').length + 1)
+            )}
             className={textareaClass}
-            placeholder="Write the paragraph. A blank line starts a new one."
+            placeholder={
+              plain
+                ? 'Write the email as you would type it.'
+                : 'Write the paragraph. A blank line starts a new one.'
+            }
             {...field(block.text, (text) => onChange({ ...block, text }))}
           />
-          <AlignPicker value={block.align} onChange={(align) => onChange({ ...block, align })} />
+          {!plain && (
+            <AlignPicker value={block.align} onChange={(align) => onChange({ ...block, align })} />
+          )}
         </div>
       );
     case 'list':
@@ -528,14 +626,16 @@ function BlockFields({
       return (
         <div className="flex flex-col gap-2">
           <EventSource block={block} note={eventNote} onChange={onChange} />
-          <label className="flex items-center gap-1.5 text-xs text-white/60">
-            <input
-              type="checkbox"
-              checked={block.image}
-              onChange={(e) => onChange({ ...block, image: e.target.checked })}
-            />
-            Show the event's picture
-          </label>
+          {!plain && (
+            <label className="flex items-center gap-1.5 text-xs text-white/60">
+              <input
+                type="checkbox"
+                checked={block.image}
+                onChange={(e) => onChange({ ...block, image: e.target.checked })}
+              />
+              Show the event's picture
+            </label>
+          )}
           <MiniField label="Title">
             <input
               className={`${compactInputClass} w-full`}
@@ -551,19 +651,26 @@ function BlockFields({
             />
           </MiniField>
           <div className="flex flex-wrap items-end gap-2">
-            <MiniField label="Button text (opens the event's page)" className="min-w-0 flex-1">
+            <MiniField
+              label={
+                plain ? "Words before the event's link" : "Button text (opens the event's page)"
+              }
+              className="min-w-0 flex-1"
+            >
               <input
                 className={`${compactInputClass} w-full`}
-                placeholder="Leave empty for no button"
+                placeholder={plain ? 'Leave empty for no link' : 'Leave empty for no button'}
                 {...field(block.buttonLabel, (buttonLabel) => onChange({ ...block, buttonLabel }))}
               />
             </MiniField>
-            <ColorSwatches
-              legend="Button color"
-              name={`event-color-${id}`}
-              value={block.buttonColor}
-              onChange={(buttonColor) => onChange({ ...block, buttonColor })}
-            />
+            {!plain && (
+              <ColorSwatches
+                legend="Button color"
+                name={`event-color-${id}`}
+                value={block.buttonColor}
+                onChange={(buttonColor) => onChange({ ...block, buttonColor })}
+              />
+            )}
           </div>
         </div>
       );

@@ -1116,6 +1116,8 @@ async function runDueStep(
     template: 'journey',
     props: {
       firstName: memberCtx.firstName,
+      format: content.format,
+      html: content.html,
       subject: content.subject,
       preview: content.preview,
       background: content.background,

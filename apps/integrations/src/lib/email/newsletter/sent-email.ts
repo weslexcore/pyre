@@ -29,6 +29,11 @@ export function withoutLinks(html: string): string {
   );
 }
 
+/** The same for text: an address keeps its page, and loses what says whose it is. */
+export function withoutTokens(text: string): string {
+  return text.replace(/(https?:\/\/[^\s?#]+)[?#]\S*/g, '$1');
+}
+
 export type SentEmail =
   | { ok: true; email: SentEmailResponse }
   | { ok: false; status: 403 | 404 | 502; error: string };
@@ -64,7 +69,12 @@ export async function loadSentEmail(
       const { subject, html, text } = kept.data;
       return {
         ok: true,
-        email: { subject, html: html ? withoutLinks(html) : null, text, rebuilt: false },
+        email: {
+          subject,
+          html: html ? withoutLinks(html) : null,
+          text: text ? withoutTokens(text) : null,
+          rebuilt: false,
+        },
       };
     }
     if (kept.error && kept.error.name !== 'not_found') {
@@ -106,5 +116,10 @@ async function rebuildNewsletter(
     firstName: (subscriber.data?.first_name as string | null) ?? undefined,
     unsubscribeUrl: '#',
   });
-  return { subject: copy.subject, html: withoutLinks(copy.html), text: null, rebuilt: true };
+  return {
+    subject: copy.subject,
+    html: copy.plain ? null : withoutLinks(copy.html),
+    text: copy.plain ? withoutTokens(copy.text) : null,
+    rebuilt: true,
+  };
 }

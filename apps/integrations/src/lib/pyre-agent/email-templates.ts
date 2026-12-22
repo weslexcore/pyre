@@ -6,11 +6,14 @@
 // template copies it. The words of the emails the app sends are suggestions
 // instead (email_template.edit), since those do go out. Server-only.
 
+import { toPlainText } from '@react-email/components';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { canViewPage, type PageAccess } from '@/components/admin/adminTools';
+import { isHtml } from '@/lib/email/custom-html';
 import { hasEventBlocks } from '@/lib/email/events/fill';
 import { contentTokens, isEventFieldKey } from '@/lib/email/journeys/merge-fields';
 import { type BlockContent, blockContentSchema } from '@/lib/email/journeys/schema';
+import { isPlain } from '@/lib/email/plain-text';
 import { TEMPLATE_SHELF } from '@/lib/email/sections';
 import { isBuiltInKey, loadArrangement, readDescription } from '@/lib/email/templates/list';
 import { STARTER_NAME_MAX } from '@/lib/email/templates/starters';
@@ -31,6 +34,7 @@ export const TEMPLATE_CHANGE_STEPS: ReadonlySet<string> = new Set([
 /** Opens the template's drawer on the page. */
 export const templateCardHref = (id: string) => `${TEMPLATE_SHELF.page}#${id}`;
 
+const PLAIN = 'Plain text, with no design';
 const MAX_LINES = 40;
 const MAX_LINE = 300;
 
@@ -67,6 +71,9 @@ function checkContent(
       .map((issue) => [issue.path.map(String).join('.'), issue.message].filter(Boolean).join(': '));
     return fail(`content is not valid: ${issues.join('; ')}`);
   }
+  if (isHtml(parsed.data) && !parsed.data.html?.trim()) {
+    return fail('content.html is required when format is "html"');
+  }
   const hasEvent = hasEventBlocks(parsed.data);
   const other = contentTokens(parsed.data).find(
     ({ key }) => key !== 'firstName' && !(hasEvent && isEventFieldKey(key))
@@ -81,13 +88,25 @@ function checkContent(
 
 function linesOf(content: BlockContent): string[] {
   const { subject, preview, ...rest } = content;
+  if (isHtml(content)) {
+    return [
+      `Subject: ${subject}`,
+      `Preview: ${preview}`,
+      'Custom HTML, in place of blocks',
+      ...toPlainText(content.html ?? '').split('\n'),
+    ].filter((line) => line.trim());
+  }
   return templateDocText({
     subject,
     preheader: preview,
     content: rest,
   } as Parameters<typeof templateDocText>[0])
     .split('\n')
-    .filter((line) => line.trim());
+    .filter((line) => line.trim())
+    .map((line) =>
+      isPlain(content) && line === `Background: ${content.background}` ? PLAIN : line
+    )
+    .filter((line) => !(isPlain(content) && line === `Preview: ${preview}`));
 }
 
 function shown(lines: string[]): string[] {

@@ -13,6 +13,7 @@ import {
   NewsletterContentError,
   personalize,
   renderNewsletter,
+  sentParts,
 } from '@/lib/email/newsletter/render';
 import { getResend } from '@/lib/email/resend';
 import { buildUnsubscribeUrl } from '@/lib/email/unsubscribe-token';
@@ -72,8 +73,7 @@ export const POST: APIRoute = async ({ cookies, request }) => {
       'Pyre <hello@pyresauna.com>',
     to,
     subject,
-    html: copy.html,
-    text: copy.text,
+    ...sentParts(copy),
     headers: {
       'List-Unsubscribe': `<${unsubscribeUrl}>`,
       'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',

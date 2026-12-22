@@ -1,3 +1,4 @@
+import { isHtml } from '@/lib/email/custom-html';
 import {
   EVENT_FIELDS,
   type EventFieldKey,
@@ -10,6 +11,7 @@ import type {
   EventBlock,
   EventDetails,
 } from '@/lib/email/journeys/schema';
+import { isPlain, markdownToPlain } from '@/lib/email/plain-text';
 import { markdownFills } from '@/lib/email/templates/markdown';
 
 // Event blocks and {{event...}} fields, turned into the ordinary blocks and
@@ -53,7 +55,7 @@ export function eventsByTag(
 }
 
 export function hasEventBlocks(content: BlockContent): boolean {
-  return content.blocks.some((b) => b.type === 'event');
+  return !isHtml(content) && content.blocks.some((b) => b.type === 'event');
 }
 
 /**
@@ -112,7 +114,13 @@ export function fillEvents(
   content: BlockContent,
   { samples = false, fallbacks = false }: { samples?: boolean; fallbacks?: boolean } = {}
 ): FilledEvents {
-  const { hold, values: fills } = markdownFills();
+  // Custom HTML has no blocks, so no event to fill in.
+  if (isHtml(content)) return { content, fills: [] };
+  const fromMarkdown = markdownFills();
+  const fills = fromMarkdown.values;
+  // A plain text email is never read as Markdown, so its values go straight in.
+  const isText = isPlain(content);
+  const hold = isText ? (value: string) => value : fromMarkdown.hold;
   const plain = (text: string, values: EventValues) =>
     replaceFields(text, values, (_, value) => value.replace(/\s+/g, ' '));
   const address = (text: string, values: EventValues) =>
@@ -137,7 +145,7 @@ export function fillEvents(
 
   const expand = (block: EventBlock, values: EventValues): EmailBlock[] => {
     const title = plain(block.title, values).trim();
-    const text = markdown(block.text, values).trim();
+    const text = markdown(isText ? markdownToPlain(block.text) : block.text, values).trim();
     const label = plain(block.buttonLabel, values).trim();
     const out: EmailBlock[] = [];
     if (block.image && values.eventImage) {

@@ -61,6 +61,9 @@ export interface JourneyEmailProps extends MarketingEmailBaseProps {
   campaign: string;
   /** The step's key, prefixed onto each link's utm_content. */
   stepKey?: string;
+  /** 'plain' (emails/plain.ts) and 'html' (emails/custom-html.ts) never go through this template. */
+  format?: 'plain' | 'html';
+  html?: string;
 }
 
 /**

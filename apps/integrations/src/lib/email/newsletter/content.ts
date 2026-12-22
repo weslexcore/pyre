@@ -1,6 +1,8 @@
+import { htmlAddresses, isHtml } from '@/lib/email/custom-html';
 import { isUnpicked } from '@/lib/email/events/fill';
 import { isEventFieldKey, isMergeFieldKey, tokensIn } from '@/lib/email/journeys/merge-fields';
 import type { BlockContent } from '@/lib/email/journeys/schema';
+import { isPlain, plainWords } from '@/lib/email/plain-text';
 
 // Newsletter content is written in the same blocks as a journey email. It is
 // rendered ONCE per issue with placeholders, and each person's copy is that
@@ -77,8 +79,16 @@ function markdownParts(where: string, text: string): Located[] {
 function locate(content: BlockContent): Located[] {
   const out: Located[] = [
     { where: 'the subject', text: content.subject },
-    { where: 'the preview line', text: content.preview },
+    ...(isPlain(content) ? [] : [{ where: 'the preview line', text: content.preview }]),
   ];
+  if (isHtml(content)) {
+    const html = content.html ?? '';
+    out.push({ where: 'the HTML', text: html });
+    for (const text of htmlAddresses(html)) {
+      out.push({ where: 'a link or image address in the HTML', text, isAddress: true });
+    }
+    return out;
+  }
   content.blocks.forEach((block, i) => {
     const where = `block ${i + 1} (${block.type})`;
     switch (block.type) {
@@ -120,14 +130,20 @@ function locate(content: BlockContent): Located[] {
 /** What stops this content going out as a newsletter, in plain words. Empty when it can. */
 export function newsletterProblems(content: BlockContent): string[] {
   const problems: string[] = [];
-  if (content.blocks.length === 0) problems.push('The newsletter has no content yet.');
+  const empty = isHtml(content)
+    ? !content.html?.trim()
+    : isPlain(content)
+      ? !content.blocks.some((block) => block.type === 'event') && !plainWords(content.blocks)
+      : content.blocks.length === 0;
+  if (empty) problems.push('The newsletter has no content yet.');
   if (!content.subject.trim()) problems.push('The newsletter needs a subject.');
-  content.blocks.forEach((block, i) => {
+  const blocks = isHtml(content) ? [] : content.blocks;
+  blocks.forEach((block, i) => {
     if (block.type === 'event' && isUnpicked(block)) {
       problems.push(`Block ${i + 1} (event) has no ${block.tags ? 'tag' : 'event'} picked yet.`);
     }
   });
-  const eventBlocks = content.blocks.filter((b) => b.type === 'event');
+  const eventBlocks = blocks.filter((b) => b.type === 'event');
   const hasEvent = eventBlocks.length > 0;
   // Every block goes by tag and, when last looked up, none found an event.
   const foundNone = hasEvent && eventBlocks.every((b) => b.tags?.length && b.events?.length === 0);
@@ -136,7 +152,11 @@ export function newsletterProblems(content: BlockContent): string[] {
       const field = `{{${key}}}`;
       if (isEventFieldKey(key)) {
         if (!hasEvent) {
-          problems.push(`${field} in ${where} needs an event: add an Event block to the email.`);
+          problems.push(
+            isHtml(content)
+              ? `${field} in ${where} can't be filled in: a custom HTML email has no Event block. Write the event's details in.`
+              : `${field} in ${where} needs an event: add an Event block to the email.`
+          );
         } else if (isAddress && key !== 'eventLink' && key !== 'eventImage') {
           problems.push(
             `${field} can't go in ${where}. Use {{eventLink}} or {{eventImage}} there.`
@@ -174,6 +194,7 @@ export function toTemplateContent(content: BlockContent): BlockContent {
     ...content,
     subject: swap(content.subject),
     preview: swap(content.preview),
+    ...(isHtml(content) && { html: swap(content.html ?? '') }),
     blocks: content.blocks.map((block) => {
       switch (block.type) {
         case 'heading':

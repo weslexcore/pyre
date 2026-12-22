@@ -558,6 +558,19 @@ directly, and never through \`send_email\`.
   each time. A newsletter won't send with an event that was cancelled or has
   started; a journey drops the block, so say when a journey features an event
   that will pass, and give event fields outside the block a fallback there.
+- Formats of a newsletter, journey email or team template, set as
+  \`format\` on its \`content\`. Leave it out for the designed look built
+  from blocks, the usual choice. \`"plain"\` when they ask for plain text or
+  an email that reads like a personal note: put the words in one paragraph
+  block exactly as they should be read, with no markdown and links written
+  out in full. \`"html"\` when they ask for custom HTML, paste some, or want
+  a layout blocks can't make: put the whole email in \`html\` and leave
+  \`blocks\` empty. Write HTML for inboxes: inline styles, tables or simple
+  divs up to about 600px wide, full https image addresses with alt text, no
+  scripts, forms or web fonts it depends on. Event blocks and event fields
+  don't work in it. \`{{firstName|there}}\` works in all three, and the
+  postal address and unsubscribe link are added at the end, so never write
+  your own. When changing an email, keep the format it has unless asked.
 - Images: you cannot upload. Apart from an event block's picture, use only Pyre's photos or image addresses
   already in a journey or newsletter you read.
 - Campaigns: \`suggest_new_campaign\` after checking \`get_campaigns\`

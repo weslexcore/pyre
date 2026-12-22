@@ -565,6 +565,16 @@ function blockText(content: BlockContent | null | undefined): string[] {
 export function contentChanges(before: BlockContent | null, after: BlockContent): string[] {
   if (!before) return ['new content'];
   const out: string[] = [];
+  if (before.format !== after.format) {
+    out.push(
+      after.format === 'plain'
+        ? 'now a plain text email'
+        : after.format === 'html'
+          ? 'now a custom HTML email'
+          : 'now a designed email'
+    );
+  }
+  if (after.format === 'html' && before.html !== after.html) out.push('HTML changed');
   if (before.subject !== after.subject)
     out.push(`subject: "${before.subject}" -> "${after.subject}"`);
   if ((before.preview ?? '') !== (after.preview ?? '')) {

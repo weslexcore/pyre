@@ -462,6 +462,7 @@ export function NewsletterEditor({ newsletterId }: { newsletterId: string }) {
               campaign={draft.campaign}
               stepKey="newsletter"
               logoPicker
+              formatPicker
               events="newsletter"
             />
           </Section>

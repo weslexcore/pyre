@@ -1,3 +1,4 @@
+import { escapeEmailHtml, isHtml } from '@/lib/email/custom-html';
 import type { EmailBlock } from './schema';
 
 // Merge fields: {{firstName}} in a subject, paragraph, button or list item is
@@ -75,6 +76,8 @@ export interface FillableContent<B extends AnyBlock = AnyBlock> {
   subject: string;
   preview: string;
   blocks: readonly B[];
+  format?: string;
+  html?: string;
 }
 
 /** Field names used anywhere in a string. */
@@ -124,16 +127,18 @@ function blockStrings(anyBlock: AnyBlock): string[] {
   }
 }
 
-/** Every string in the content, in order: subject, preview, then each block's. */
+/**
+ * Every string the email says, in order: subject, preview, then each block's.
+ * A custom HTML email says its HTML, not the blocks it was before.
+ */
 export function contentStrings(content: FillableContent): string[] {
+  if (isHtml(content)) return [content.subject, content.preview, content.html ?? ''];
   return [content.subject, content.preview, ...content.blocks.flatMap(blockStrings)];
 }
 
 /** Every token in the content, for save-time validation. */
 export function contentTokens(content: FillableContent): { key: string; hasFallback: boolean }[] {
-  return [content.subject, content.preview, ...content.blocks.flatMap(blockStrings)].flatMap(
-    tokensIn
-  );
+  return contentStrings(content).flatMap(tokensIn);
 }
 
 /**
@@ -172,6 +177,17 @@ export function fillContent<C extends FillableContent>(
   const missing = new Set<string>();
   const fill = (s: string) => fillText(s, values, missing);
   const fillMarkdown = (s: string) => fillText(s, values, missing, options.markdown);
+  if (isHtml(content)) {
+    return {
+      content: {
+        ...content,
+        subject: fill(content.subject),
+        preview: fill(content.preview),
+        html: fillText(content.html ?? '', values, missing, escapeEmailHtml),
+      },
+      missing: [...missing],
+    };
+  }
   const blocks = content.blocks.map((anyBlock) => {
     const block = anyBlock as EmailBlock;
     switch (block.type) {

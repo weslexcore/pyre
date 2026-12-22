@@ -334,6 +334,23 @@ Templates are React Email components registered in
 component). The Resend tags attached at send time come back on Resend webhook
 events, which lets PostHog attribute opens/clicks to a specific journey step.
 
+### Formats
+
+A newsletter, a journey email and a template made to start one share one content shape
+(`blockContentSchema` in [schema.ts](src/lib/email/journeys/schema.ts)). Its `format`
+says how it goes out:
+
+- **unset:** designed, drawn from its blocks in the Pyre layout.
+- **`plain`:** the blocks' words exactly as typed, sent as text with no HTML part
+  ([src/emails/plain.ts](src/emails/plain.ts)). With no HTML, Resend can't count clicks, so
+  only the `utm_` tags on its links show what it brought in.
+- **`html`:** the author's own HTML, in `html`, in place of the blocks
+  ([src/emails/custom-html.ts](src/emails/custom-html.ts)). Scripts, forms and frames are
+  refused when it is saved. It can't hold event blocks.
+
+The postal address and unsubscribe link are added to all three. The emails the app sends
+by itself (`email_templates`) are always designed.
+
 ### Event blocks
 
 A newsletter, a journey email or a template can hold event blocks
