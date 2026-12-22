@@ -32,7 +32,6 @@ import {
   PARTNERS_MANAGE,
   REFERRALS_MANAGE,
   SCHEDULE_CHANGES,
-  SCHEDULE_INSIGHTS,
   SCHEDULE_MANAGE,
   SCHEDULE_TIMESHEET,
   SHIFT_NOTES_HREF,
@@ -115,11 +114,6 @@ const MANAGE_CAPABILITIES: Record<string, Capability[]> = {
       key: SCHEDULE_TIMESHEET,
       label: "everyone's timesheet",
       hint: "Read-only: everyone's hours, stipends, pay rates, and labor cost on the Timesheet, with CSV export. Without it: own hours only (can manage shows everyone's hours, but no pay).",
-    },
-    {
-      key: SCHEDULE_INSIGHTS,
-      label: 'insights',
-      hint: "Read-only: the Insights tab — labor cost trends, the payroll forecast, and everyone's hours against their target.",
     },
     {
       key: SCHEDULE_CHANGES,

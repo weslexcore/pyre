@@ -1,7 +1,5 @@
-// Daily labor cost from the shifts tables, shared math with
-// /api/admin/schedule-insights (both lean on @pyre/schedule-core for the
-// rollup — this module exists so /api/admin/business-overview can price
-// arbitrary date ranges without duplicating the hour/rate/open-hour logic).
+// Daily labor cost from the shifts tables, for /api/admin/business-overview to
+// price arbitrary date ranges (@pyre/schedule-core does the rollup).
 // One row per ET day; the API re-buckets into day/week/month at read time.
 //
 // Costs include overtime and special-day pay (lib/schedule/pay-rules.ts).

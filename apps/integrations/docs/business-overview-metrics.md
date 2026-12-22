@@ -284,7 +284,7 @@ responses; this path uses the service-role client, so every rate is real. That,
 plus revenue sitting beside it, is why the whole page is admin-only.
 
 **Open hours.** `openHoursByDay()`
-(`packages/schedule-core/src/insights.ts:129`) — the denominator for both unit
+(`packages/schedule-core/src/insights.ts:30`) — the denominator for both unit
 economics lines:
 
 ```
@@ -518,7 +518,7 @@ cursor exactly as it would on a cron tick.
    no taxes or burden, no clock-in/clock-out reconciliation. Founders are priced
    at their stored rate of 0. Weekly stipend hours (`staff_stipends`) are NOT
    included here — they are week-granular, not day-granular, so they appear in
-   the hours report and the schedule insights cost tiles but not in this
+   the hours report but not in this
    dashboard's daily labor series.
 5. **Open hours exclude manual shifts entirely**, while their labor cost is
    included. That is intentional (maintenance work is not sellable time) but it

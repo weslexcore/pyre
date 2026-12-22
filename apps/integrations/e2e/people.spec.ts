@@ -96,3 +96,40 @@ test('an admin cannot lock themselves out', { tag: DESKTOP_ONLY_TAG }, async ({ 
       .throwOnError();
   }
 });
+
+// The form sends a person's grants back whole, so a leftover one must not
+// block every later change to them.
+test(
+  'a grant for a page that is gone is dropped on save',
+  { tag: DESKTOP_ONLY_TAG },
+  async ({ as, db }, testInfo) => {
+    const email = uniqueEmail(testInfo, 'old-grant');
+    const { data: person } = await db
+      .from('staff')
+      .insert({
+        first_name: 'Old',
+        last_name: 'Grant',
+        email,
+        active: false,
+        pages: ['/admin/schedule', 'schedule:insights'],
+      })
+      .select('id')
+      .single()
+      .throwOnError();
+    try {
+      const response = await (await as(ADMIN)).patch('/api/admin/users', {
+        data: { id: person.id, pages: ['/admin/schedule', 'schedule:insights', '/admin/water'] },
+      });
+      expect(response.status(), await response.text()).toBe(200);
+      const { data } = await db
+        .from('staff')
+        .select('pages')
+        .eq('id', person.id)
+        .single()
+        .throwOnError();
+      expect(data.pages).toEqual(['/admin/schedule', '/admin/water']);
+    } finally {
+      await db.from('staff').delete().eq('id', person.id).throwOnError();
+    }
+  }
+);

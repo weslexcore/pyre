@@ -162,7 +162,6 @@ const MANAGERS_ONLY = [
   'GET pay-settings',
   'GET schedule-changes',
   'GET schedule-draft',
-  'GET schedule-insights',
   'GET schedule-instructions',
   'GET schedule-settings',
   'PATCH cold-plunges',

@@ -454,26 +454,19 @@ export function hasScheduleManage(access: PageAccess): boolean {
 // Read-only views on the schedule's back office, each its own grant so they
 // can be handed out without the manage side — an accountant gets the
 // timesheet, not the power to move shifts. Each implies view access to the
-// schedule page; admins holding the schedule page have all three.
+// schedule page; admins holding the schedule page have both.
 //
 //   schedule:timesheet — everyone's hours, stipends, pay rates, and labor
 //                        cost on the Timesheet (a plain grant shows only
 //                        your own hours; schedule:manage shows everyone's
 //                        hours but no pay).
-//   schedule:insights  — the Insights tab: labor cost trends, payroll
-//                        forecast, and hours against each person's target.
 //   schedule:changes   — the Change Log tab: every schedule edit and who
 //                        made it.
 export const SCHEDULE_TIMESHEET = 'schedule:timesheet';
-export const SCHEDULE_INSIGHTS = 'schedule:insights';
 export const SCHEDULE_CHANGES = 'schedule:changes';
 
 export function hasScheduleTimesheet(access: PageAccess): boolean {
   return holdsManage(access, '/admin/schedule', SCHEDULE_TIMESHEET);
-}
-
-export function hasScheduleInsights(access: PageAccess): boolean {
-  return holdsManage(access, '/admin/schedule', SCHEDULE_INSIGHTS);
 }
 
 export function hasScheduleChanges(access: PageAccess): boolean {
@@ -549,7 +542,7 @@ export function hasInventoryManage(access: PageAccess): boolean {
 
 /** Capabilities that imply view access to the page they belong to. */
 export const CAPABILITIES_BY_PAGE: Record<string, string[]> = {
-  '/admin/schedule': [SCHEDULE_MANAGE, SCHEDULE_TIMESHEET, SCHEDULE_INSIGHTS, SCHEDULE_CHANGES],
+  '/admin/schedule': [SCHEDULE_MANAGE, SCHEDULE_TIMESHEET, SCHEDULE_CHANGES],
   '/admin/partners': [PARTNERS_MANAGE],
   '/admin/referrals': [REFERRALS_MANAGE],
   '/admin/incidents': [INCIDENTS_MANAGE],
@@ -717,13 +710,6 @@ const ADMIN_SUBPAGES: AdminSubpage[] = [
       'sub requests',
     ],
     canView: hasScheduleManage,
-  },
-  {
-    href: '/admin/schedule/insights',
-    title: 'Schedule Insights',
-    parent: '/admin/schedule',
-    keywords: ['labor cost', 'payroll forecast', 'target hours'],
-    canView: hasScheduleInsights,
   },
   {
     href: '/admin/schedule/changes',

@@ -12,10 +12,9 @@ import {
   HIDEABLE_TOOLS,
   hasIncidentsManage,
   hasScheduleChanges,
-  hasScheduleInsights,
   hasScheduleManage,
   hasScheduleTimesheet,
-  SCHEDULE_INSIGHTS,
+  SCHEDULE_CHANGES,
   SCHEDULE_TIMESHEET,
   SETTINGS_TOOL,
   STAFF_PAGES,
@@ -119,7 +118,7 @@ describe('every page is an explicit grant', () => {
     expect(toolsForAccess(bareAdmin)).toEqual([]);
     expect(canViewPage(bareAdmin, BUSINESS_TOOL.href)).toBe(false);
     expect(canViewPath(bareAdmin, '/admin/users')).toBe(false);
-    expect(canViewPath(bareAdmin, '/admin/schedule/insights')).toBe(false);
+    expect(canViewPath(bareAdmin, '/admin/schedule/changes')).toBe(false);
     // The directory and the staff pages are still everyone's.
     expect(canViewPath(bareAdmin, '/admin')).toBe(true);
     expect(canViewPath(bareAdmin, '/admin/messages')).toBe(true);
@@ -141,23 +140,21 @@ describe('every page is an explicit grant', () => {
     expect(canViewPage(accountant, '/admin/schedule')).toBe(true);
     expect(hasScheduleTimesheet(accountant)).toBe(true);
     expect(hasScheduleManage(accountant)).toBe(false);
-    expect(hasScheduleInsights(accountant)).toBe(false);
     expect(hasScheduleChanges(accountant)).toBe(false);
     // Managing is not the back office.
     const manager = { isAdmin: false, pages: ['/admin/schedule', 'schedule:manage'] };
     expect(hasScheduleTimesheet(manager)).toBe(false);
-    expect(hasScheduleInsights(manager)).toBe(false);
+    expect(hasScheduleChanges(manager)).toBe(false);
     // An admin holding the page has all of it.
     const admin = { isAdmin: true, pages: ['/admin/schedule'] };
     expect(hasScheduleTimesheet(admin)).toBe(true);
-    expect(hasScheduleInsights(admin)).toBe(true);
     expect(hasScheduleChanges(admin)).toBe(true);
-    const insights = searchablePages(toolsForAccess(accountant), accountant).map((p) => p.href);
-    expect(insights).toContain('/admin/schedule/timesheet');
-    expect(insights).not.toContain('/admin/schedule/insights');
-    const analyst = { isAdmin: false, pages: [SCHEDULE_INSIGHTS] };
-    expect(searchablePages(toolsForAccess(analyst), analyst).map((p) => p.href)).toContain(
-      '/admin/schedule/insights'
+    const found = searchablePages(toolsForAccess(accountant), accountant).map((p) => p.href);
+    expect(found).toContain('/admin/schedule/timesheet');
+    expect(found).not.toContain('/admin/schedule/changes');
+    const auditor = { isAdmin: false, pages: [SCHEDULE_CHANGES] };
+    expect(searchablePages(toolsForAccess(auditor), auditor).map((p) => p.href)).toContain(
+      '/admin/schedule/changes'
     );
   });
 

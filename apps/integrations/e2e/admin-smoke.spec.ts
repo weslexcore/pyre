@@ -28,7 +28,6 @@ const SECTIONS: Record<string, RegExp> = {
   '/admin/schedule/timesheet': /^Stipend hours$/i,
   '/admin/schedule/availability': /^Add time off$/i,
   '/admin/schedule/settings': /^Hours & shifts$/i,
-  '/admin/schedule/insights': /^Weekly labor cost$/i,
   '/admin/incidents/new': /^Take care of the incident first\.$/i,
   '/admin/lost-found/new': /^Photo or video$/i,
   '/admin/campaigns/shortlinks': /^New short link$/i,

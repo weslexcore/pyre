@@ -57,6 +57,10 @@ const GRANTABLE_PAGES = new Set([
   ...Object.keys(MANAGE_IMPLIED_PAGE),
 ]);
 
+// Grants for pages that are gone. A row may still hold one, and the form sends
+// a row's grants back whole, so these are dropped on save rather than refused.
+const RETIRED_GRANTS = new Set(['schedule:insights']);
+
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** Dollars/hour: finite, 0–9999.99 (numeric(6,2)), coerced to cents. */
@@ -88,7 +92,7 @@ function parsePages(value: unknown, boardSlugs: Set<string>): string[] | Respons
   if (!Array.isArray(value) || value.some((p) => typeof p !== 'string')) {
     return json({ error: 'pages must be an array of page hrefs' }, 400);
   }
-  const pages = [...new Set(value as string[])];
+  const pages = [...new Set(value as string[])].filter((p) => !RETIRED_GRANTS.has(p));
   const unknown = pages.filter(
     (p) => !GRANTABLE_PAGES.has(p) && !(isBoardGrantKey(p) && boardSlugs.has(boardSlugFromGrant(p)))
   );
