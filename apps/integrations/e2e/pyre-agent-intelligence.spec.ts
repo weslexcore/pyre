@@ -61,7 +61,7 @@ test('voice chat has the same choice beside the paperclip, clear of the panel', 
   const main = page.getByRole('main');
   await main.getByRole('button', { name: 'Voice chat', exact: true }).click();
   const bar = main.getByTestId('voice-bar');
-  await expect(bar.getByRole('button', { name: 'Attach files' })).toBeVisible();
+  await expect(bar.getByRole('button', { name: 'Chat options' })).toBeVisible();
   await bar.getByRole('button', { name: 'Intelligence: High' }).click();
   const menu = page.getByRole('menu', { name: 'Intelligence' });
   await expect(menu).toBeInViewport({ ratio: 1 });

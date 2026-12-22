@@ -17,6 +17,7 @@ import {
 import type { AdminGate } from '@/lib/auth/admin';
 import { canViewBoardsTool } from '@/lib/boards/access';
 import { INVENTORY_HREF } from '@/lib/inventory/types';
+import type { ApprovalMode, ToolGroup } from '@/lib/pyre-agent/chat-capabilities';
 import { AGENT_READS } from '@/lib/pyre-agent/reads';
 import { getSetting } from '@/lib/settings/store';
 import type { SopRole } from '@/lib/sops/levels';
@@ -72,6 +73,13 @@ export interface KnowledgeScope {
    * they can open, and checked again by /api/agent/pyre on every call.
    */
   reads: string[];
+  /**
+   * How this chat's proposals are approved (lib/pyre-agent/chat-capabilities),
+   * sent back by the agent on each propose call. Absent: the person's settings.
+   */
+  approval?: ApprovalMode;
+  /** The groups of tools switched off for this chat (narrowScope), so the agent can say so. */
+  toolsOff?: ToolGroup[];
 }
 
 /** Request headers that turn a pyre-agents session into a knowledge session. */

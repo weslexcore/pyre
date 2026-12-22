@@ -211,8 +211,9 @@ export async function getShifts(scope: KnowledgeScope, input: ShiftsInput) {
   if (!scope.schedule) {
     return {
       available: false as const,
-      error:
-        'This staff member does not hold the Schedule page, so the staff schedule is not available to them.',
+      error: scope.toolsOff.includes('schedule')
+        ? 'Schedule is switched off for this chat. The person can switch it back on from the options menu (+) beside the message box.'
+        : 'This staff member does not hold the Schedule page, so the staff schedule is not available to them.',
     };
   }
   const today = utcToEastern(new Date().toISOString()).date;

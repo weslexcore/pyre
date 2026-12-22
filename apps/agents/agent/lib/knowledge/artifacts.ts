@@ -14,7 +14,7 @@
 // against what it will really get.
 
 import type { KnowledgeScope } from '../role';
-import { callPyre, type ProposalKind } from './boards';
+import { callPyre, type MemoryKind, type ProposalKind } from './boards';
 
 /**
  * The reads a page may make, each with the tool that makes the same read in
@@ -70,8 +70,10 @@ export const ARTIFACT_SOURCES: Record<string, string> = {
  * takes the same input. The integrations app replays them through the
  * dashboard's routes as the person LOOKING at the page, under their own
  * grants, confirmed by them unless their auto-approve covers the kind.
+ * Not memories: what Pyre Agent remembers is changed from the chat or the
+ * settings page only.
  */
-export const ARTIFACT_WRITES: Record<ProposalKind, string> = {
+export const ARTIFACT_WRITES: Record<Exclude<ProposalKind, MemoryKind>, string> = {
   'board_card.create': 'propose_card',
   'board_card.update': 'propose_card_update',
   'board_card.comment': 'propose_comment',

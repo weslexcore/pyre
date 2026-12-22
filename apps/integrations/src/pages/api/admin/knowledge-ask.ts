@@ -64,6 +64,13 @@
 // { artifactId } }, from Chat on an artifact — named the same way when the
 // asker may open it (buildArtifactAboutBlock).
 //
+// A question says what its chat may do — { capabilities: { approval:
+// 'settings' | 'ask' | 'auto', toolsOff: ('web' | 'boards' | 'inventory' |
+// 'schedule')[] } }, the composer's options menu (lib/pyre-agent/chat-capabilities).
+// Both ride in the knowledge scope: the approval mode comes back on each
+// propose call, and a group switched off is taken out of the scope, so the
+// agent neither offers nor calls its tools. Nothing it sends can widen it.
+//
 // The session runs as the asker: their SOP role, email, and page grants ride
 // in as the knowledge scope (lib/knowledge/scope.ts) and the agent's tools
 // filter by them. A signed token binds each session to the session email so
@@ -108,6 +115,7 @@ import {
   type UpstreamEvent,
 } from '@/lib/knowledge/stream';
 import { loadArtifact } from '@/lib/pyre-agent/artifacts';
+import { narrowScope, parseChatCapabilities } from '@/lib/pyre-agent/chat-capabilities';
 import { canDecideSuggestion } from '@/lib/pyre-agent/suggestions';
 import type { EveConfig } from '@/lib/schedule/eve-session';
 import {
@@ -307,7 +315,13 @@ export const POST: APIRoute = async ({ cookies, request }) => {
 
   const db = getDb();
   if (!db) return json({ error: 'Storage unavailable' }, 503);
-  const scope = await knowledgeScopeFor(gate);
+  // The chat's own choices (lib/pyre-agent/chat-capabilities): how its
+  // proposals are approved, and the tools switched off, which only narrow.
+  const caps = parseChatCapabilities(body.capabilities);
+  const scope = {
+    ...narrowScope(await knowledgeScopeFor(gate), caps.toolsOff),
+    approval: caps.approval,
+  };
   // Not on a steer: that joins an answer already about something.
   // Nor are the passages they highlighted ({ quotes }, lib/knowledge/scope).
   const quotes = steer ? [] : sanitizeQuotes(body.quotes);
