@@ -57,13 +57,14 @@ function urlOf(view: View, page: number): string {
 }
 
 const COLUMNS: { key: PeopleSort; label: string; width: string }[] = [
-  { key: 'firstName', label: 'First name', width: 'w-32' },
-  { key: 'lastName', label: 'Last name', width: 'w-32' },
+  { key: 'firstName', label: 'First name', width: 'w-28' },
+  { key: 'lastName', label: 'Last name', width: 'w-28' },
   { key: 'email', label: 'Email', width: 'w-60' },
   { key: 'phone', label: 'Phone', width: 'w-36' },
-  { key: 'joined', label: 'Joined', width: 'w-36' },
-  { key: 'source', label: 'Source', width: 'w-36' },
-  { key: 'status', label: 'Status', width: 'w-48' },
+  { key: 'joined', label: 'Joined', width: 'w-28' },
+  { key: 'source', label: 'Source', width: 'w-32' },
+  { key: 'lastContacted', label: 'Last contacted', width: 'w-32' },
+  { key: 'status', label: 'Status', width: 'w-44' },
 ];
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -260,7 +261,7 @@ export function SubscribersView({ segmentId }: { segmentId: string }) {
             <table
               aria-label="People"
               aria-busy={refreshing}
-              className="w-full min-w-[74rem] table-fixed text-left text-sm"
+              className="w-full min-w-[77rem] table-fixed text-left text-sm"
             >
               <colgroup>
                 <col className="w-10" />
@@ -295,7 +296,9 @@ export function SubscribersView({ segmentId }: { segmentId: string }) {
                             sort: c.key,
                             // The newest first, to start with; names from A.
                             descending:
-                              filters.sort === c.key ? !filters.descending : c.key === 'joined',
+                              filters.sort === c.key
+                                ? !filters.descending
+                                : c.key === 'joined' || c.key === 'lastContacted',
                           })
                         }
                       >
@@ -367,7 +370,16 @@ export function SubscribersView({ segmentId }: { segmentId: string }) {
         </>
       )}
 
-      {opened && <PersonPanel person={opened} onClose={() => setOpened(null)} />}
+      {opened && (
+        <PersonPanel
+          person={opened}
+          onSaved={() => {
+            invalidateJson(API);
+            void reload();
+          }}
+          onClose={() => setOpened(null)}
+        />
+      )}
       {adding && (
         <AddPersonDialog
           onClose={() => setAdding(false)}
@@ -455,6 +467,7 @@ function PersonRow({
       <Cell>{person.phone && formatPhone(phoneOf(person.phone) ?? person.phone)}</Cell>
       <Cell>{person.joinedAt && fmtDay(person.joinedAt)}</Cell>
       <Cell>{person.source && sourceLabel(person.source)}</Cell>
+      <Cell>{person.lastContactedAt && fmtDay(person.lastContactedAt)}</Cell>
       <td className="px-2 py-2">
         <span className={badgeClass(subscribed ? 'on' : 'warn')}>
           {STATUS_LABELS[person.status]}

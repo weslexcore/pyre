@@ -68,6 +68,8 @@ export interface PersonDto {
   phone: string | null;
   source: string | null;
   joinedAt: string | null;
+  /** The last email that went out to them, of any kind. */
+  lastContactedAt: string | null;
   status: PersonStatus;
   leftReason: 'unsubscribe' | 'complaint' | 'bounce' | 'momence' | 'manual' | null;
   /** What reported it; staff:<email> when someone did it on the page. */
@@ -112,6 +114,8 @@ export interface PersonProfileResponse {
   emails: PersonEmailDto[];
   /** Their page in Guests, for someone who can open it. */
   guestHref: string | null;
+  /** Admins only, and only someone on the list: the others have nothing to edit. */
+  canEdit: boolean;
 }
 
 /** The columns the Subscribers table sorts by. */
@@ -122,6 +126,7 @@ export type PeopleSort =
   | 'phone'
   | 'joined'
   | 'source'
+  | 'lastContacted'
   | 'status';
 
 export interface PeopleResponse {

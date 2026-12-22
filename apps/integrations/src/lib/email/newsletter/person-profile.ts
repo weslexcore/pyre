@@ -50,7 +50,9 @@ export function nameEmail(
 export async function loadPersonProfile(
   db: SupabaseClient,
   email: string
-): Promise<(Omit<PersonProfileResponse, 'guestHref'> & { memberId: number | null }) | null> {
+): Promise<
+  (Omit<PersonProfileResponse, 'guestHref' | 'canEdit'> & { memberId: number | null }) | null
+> {
   const person = await findPerson(db, email);
   if (!person) return null;
 

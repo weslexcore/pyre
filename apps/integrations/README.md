@@ -89,7 +89,8 @@ Key design decisions:
   enrollments, the send log, suppressions, and the mailing list. The list keeps
   each customer's name, phone number and tags from Momence (segments go by the tags):
   they arrive with the member webhook, and the daily `mailing-list-momence` job
-  refreshes the numbers and the tags.
+  refreshes the numbers and the tags. A name or number an admin edited on the
+  Subscribers page is kept over Momence's (`edited_fields`).
 - **All email flows through one function.** `sendTemplate()`
   ([src/lib/email/send.ts](src/lib/email/send.ts)) applies the dev-mode whitelist,
   the marketing suppression check, send-key dedupe, unsubscribe headers, and
@@ -160,7 +161,7 @@ Monitoring.
 | `/admin/newsletters` | Emails | Newsletters: write, file into sections, schedule and send |
 | `/admin/journeys` | Emails | The automatic email series: file into sections, steps, audiences, on and off |
 | `/admin/email-templates` | Emails | Templates: a card for every email the app sends (preview, words, live or gated, test sends) and every template people made to start a newsletter or journey email from, filed into sections; and the whitelist |
-| `/admin/subscribers` | Emails | Who is on the mailing list, who left and how, as a table to sort and search, and people added by hand. A row opens the person's profile, with every email they were sent and what became of it. Phone numbers and tags are kept on the list, from Momence |
+| `/admin/subscribers` | Emails | Who is on the mailing list, when they were last emailed, who left and how, as a table to sort and search, and people added by hand. A row opens the person's profile, with every email they were sent and what became of it; admins can edit names and phone numbers there. Phone numbers and tags are kept on the list, from Momence |
 | `/admin/segments` | Emails | Parts of the mailing list to send a newsletter to, by rules (sign-up source, Momence tags, dates, clicks) and people added by hand |
 | `/admin/email` | Emails | Performance: sends, errors, deliverability, journeys |
 | `/admin/utm-assist` | Marketing | Tracked-link builder: UTM links, QR codes, short links, shared campaigns |

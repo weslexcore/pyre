@@ -142,6 +142,7 @@ const SORT_COLUMNS = {
   phone: 'phone_key',
   joined: 'joined_at',
   source: 'source',
+  lastContacted: 'last_contacted_at',
   status: 'status',
 } as const satisfies Record<PeopleSort, string>;
 
@@ -166,6 +167,7 @@ interface PersonRow {
   phone: string | null;
   source: string | null;
   joined_at: string | null;
+  last_contacted_at: string | null;
   status: PersonStatus;
   left_reason: PersonDto['leftReason'];
   left_via: string | null;
@@ -180,6 +182,7 @@ const toPerson = (row: PersonRow): PersonDto => ({
   phone: row.phone,
   source: row.source,
   joinedAt: row.joined_at,
+  lastContactedAt: row.last_contacted_at,
   status: row.status,
   leftReason: row.left_reason,
   leftVia: row.left_via,

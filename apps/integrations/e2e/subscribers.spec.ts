@@ -7,7 +7,7 @@ import { clickAndHydrate, DESKTOP_ONLY_TAG, uniqueEmail, uniqueTag } from '@pyre
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { SECRETS } from './env';
 import { momence } from './momence';
-import { ADMIN, NEWSLETTER_EDITOR } from './roles';
+import { ADMIN, EVERY_PAGE, NEWSLETTER_EDITOR } from './roles';
 import { expect, open, test } from './test';
 import { expectUnsubscribeMirrored, type SentEmail, upstreamRequests } from './upstream';
 
@@ -223,9 +223,13 @@ test.describe('subscribers', { tag: DESKTOP_ONLY_TAG }, () => {
       await expect(profile.getByText(text, { exact: true })).toBeVisible();
     }
     const newsletter = profile.getByRole('listitem').filter({ hasText: 'Winter hours' });
-    await expect(newsletter).toContainText('SentDec 1, 2026, 10:00 AM');
-    await expect(newsletter).toContainText('DeliveredDec 1, 2026, 10:01 AM');
-    await expect(newsletter).toContainText('ClickedDec 1, 2026, 11:30 AM');
+    // From top to bottom, each with its time beside it.
+    await expect(newsletter.getByRole('listitem')).toHaveText([
+      'SentDec 1, 2026, 10:00 AM',
+      'DeliveredDec 1, 2026, 10:01 AM',
+      'OpenedDec 1, 2026, 11:30 AM',
+      'ClickedDec 1, 2026, 11:30 AM',
+    ]);
     await expect(
       profile.getByRole('listitem').filter({ hasText: 'Booking confirmation' })
     ).toContainText('No such mailbox');
@@ -238,6 +242,75 @@ test.describe('subscribers', { tag: DESKTOP_ONLY_TAG }, () => {
 
     const nobody = await page.request.get(`${API}/person?email=nobody-here@e2e.test`);
     expect(nobody.status()).toBe(404);
+  });
+
+  test("an admin edits someone's details, and Momence doesn't undo it", async ({
+    page,
+    db,
+    as,
+  }, testInfo) => {
+    const email = uniqueEmail(testInfo, 'edited');
+    await subscribe(db, [
+      { email, first_name: 'Jon', last_name: 'Reed', phone: '+17575550100', source: 'e2e' },
+    ]);
+    await open(page, '/admin/subscribers');
+    await page.getByLabel('Search people').fill(email);
+    const row = page.getByRole('row').filter({ hasText: email });
+    await row.getByRole('button', { name: email, exact: true }).click();
+    const drawer = page.getByRole('dialog');
+    await drawer.getByRole('button', { name: 'Edit details' }).click();
+    await drawer.getByLabel('First name', { exact: true }).fill('John');
+    await drawer.getByLabel('Phone', { exact: true }).fill('757-555-0111');
+    await drawer.getByRole('button', { name: 'Save' }).click();
+    await expect(drawer.getByRole('heading', { name: 'John Reed' })).toBeVisible();
+    await expect(drawer.getByText('(757) 555-0111')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(row).toContainText('John');
+
+    // Momence sends its own: the last name wasn't edited, so that one is taken.
+    const fromMomence = async () => {
+      await db
+        .rpc('newsletter_subscribe', {
+          p_email: email,
+          p_lists: ['newsletter'],
+          p_source: 'momence',
+          p_first_name: 'Jonathan',
+          p_last_name: 'Reid',
+          p_phone: '+17575550100',
+        })
+        .throwOnError();
+      await db
+        .rpc('newsletter_set_from_momence', {
+          p_people: { [email]: { phone: '+17575550100', tags: ['VIP'] } },
+        })
+        .throwOnError();
+      const { data } = await db
+        .from('newsletter_subscribers')
+        .select('first_name, last_name, phone, momence_tags')
+        .eq('email', email)
+        .single();
+      return data;
+    };
+    const kept = { first_name: 'John', last_name: 'Reid', momence_tags: ['vip'] };
+    expect(await fromMomence()).toEqual({ ...kept, phone: '+17575550111' });
+
+    // Emptied, it is Momence's again.
+    const url = `${API}/person`;
+    const emptied = await page.request.patch(url, { data: { email, phone: '' } });
+    expect(emptied.status(), await emptied.text()).toBe(200);
+    expect(await fromMomence()).toEqual({ ...kept, phone: '+17575550100' });
+
+    for (const data of [{ email }, { email, phone: '555' }]) {
+      expect((await page.request.patch(url, { data })).status()).toBe(400);
+    }
+    const nobody = { email: uniqueEmail(testInfo, 'nobody'), firstName: 'No' };
+    expect((await page.request.patch(url, { data: nobody })).status()).toBe(404);
+    // Someone who holds the page and isn't an admin reads it only.
+    const reader = await as(EVERY_PAGE);
+    const seen = await reader.get(`${url}?email=${encodeURIComponent(email)}`);
+    expect(await seen.json()).toMatchObject({ canEdit: false });
+    const refused = await reader.patch(url, { data: { email, firstName: 'X' } });
+    expect(refused.status()).toBe(403);
   });
 
   test('every column sorts, and one search finds people by any of them', async ({
@@ -289,6 +362,23 @@ test.describe('subscribers', { tag: DESKTOP_ONLY_TAG }, () => {
     await expect(rows).toContainText([ann, bo, cy]);
     await sortBy('Phone');
     await expect(rows).toContainText([ann, bo, cy]);
+
+    // Only an email that went out counts, and whoever got none comes last.
+    await db
+      .from('email_sends')
+      .insert(
+        [
+          { email: bo, status: 'sent', sent_at: '2026-12-02T15:00:00Z' },
+          { email: ann, status: 'sent', sent_at: '2026-12-04T15:00:00Z' },
+          { email: bo, status: 'failed', sent_at: '2026-12-06T15:00:00Z' },
+        ].map((send) => ({ template: 'confirmation', kind: 'transactional', ...send }))
+      )
+      .throwOnError();
+    await sortBy('Last contacted');
+    await expect(rows).toContainText([ann, bo, cy]);
+    await expect(rows).toContainText(['Dec 4, 2026', 'Dec 2, 2026', cy]);
+    await sortBy('Last contacted');
+    await expect(rows).toContainText([bo, ann, cy]);
 
     // Every word has to be there, in whichever column.
     for (const [words, found] of [
