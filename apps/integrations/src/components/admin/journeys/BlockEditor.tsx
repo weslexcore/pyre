@@ -1,6 +1,6 @@
 // The email body editor for one journey step: subject, inbox preview line,
-// background, and an ordered list of blocks. Merge-field chips insert
-// {{field}} at the cursor of whichever field was focused last. The coded
+// background, and an ordered list of blocks. Each text input has a menu of the
+// variables that work in it (VariableField). The coded
 // emails moved into the database (/admin/email-templates) use it too, with
 // their own fields, their slots (coded sections that can be moved but not
 // written), and links left untagged.
@@ -47,8 +47,7 @@ import {
   newBlock,
 } from './journeyUi';
 import { DragHandle, SortableList } from './Sortable';
-
-type Inserter = (token: string) => void;
+import { type Variable, VariableField, type VariableGroup } from './VariableField';
 
 /** A block the editor holds: an email block, or a template's slot. */
 type EditorBlock = EmailBlock | SlotBlock;
@@ -91,13 +90,38 @@ const TIPS = {
   logo: 'The logo at the top of the email, linked to pyresauna.com. Upload your own (a PNG with a see-through background works best on the dark header), or leave it off.',
   preview:
     'The grey line most inboxes show after the subject. Use it to add the hook the subject leaves out. Leave empty to let the inbox pick text from the email.',
-  mergeFields:
-    'Fill in details from Momence for each person, like their name or when their credits expire. Add a fallback after a bar - {{firstName|friend}} - for people with no value; without one, the step is skipped for them rather than sending a broken sentence.',
   body: 'The email is built from blocks, top to bottom. Drag a block by its handle to move it. Text supports Markdown: **bold**, *italic*, [link text](https://...), ## headings, - bullet lists, 1. numbered lists and > quotes. Plain links are tracked automatically.',
   plain:
     'Sent exactly as typed, with no formatting: symbols like ** and # stay as they are. Write links out in full, like https://pyresauna.com/events; ours are tagged for the campaign.',
   html: 'The whole email as HTML. Put styles inline, since many inboxes drop stylesheets, and give images a full https address. Scripts and forms are not allowed. Links to our site and Momence are tagged automatically.',
 } as const;
+
+/** Said above a person's variables, for each kind of email that has event blocks. */
+const PERSON_NOTES = {
+  newsletter: 'The words after the bar are used for people with no name on file.',
+  journey:
+    'Add a fallback after a bar, like {{creditsLeft|a few}}, for people with no value. Without one, they skip this email.',
+  template: 'The words after the bar are used for people with no name on file.',
+} as const;
+
+const EVENT_VARIABLES: Variable[] = EVENT_FIELD_KEYS.map((key) => {
+  const field: { label: string; help?: string; sample: string; example?: string } =
+    EVENT_FIELDS[key];
+  return {
+    token: `{{${key}}}`,
+    label: field.label,
+    help: field.help,
+    // Its sample is a sentence about itself, which the help already says.
+    example: key === 'eventDescription' ? undefined : (field.example ?? field.sample) || undefined,
+  };
+});
+/** The ones that are addresses, for a link or an image. */
+const EVENT_ADDRESSES = EVENT_VARIABLES.filter(
+  ({ token }) => token === '{{eventLink}}' || token === '{{eventImage}}'
+);
+
+/** Where an input is, which decides the variables that work in it. */
+type VariablesFor = (where?: { address?: boolean; inEvent?: boolean }) => readonly VariableGroup[];
 
 /** What the footer adds to an email with no layout of its own. */
 const FOOTER_NOTE = 'The Pyre address and an unsubscribe link are added at the end.';
@@ -139,7 +163,7 @@ export function BlockEditor<C extends EditableContent>({
   logoPicker = false,
   formatPicker = false,
   mergeFields = JOURNEY_MERGE_FIELDS,
-  mergeTip = TIPS.mergeFields,
+  mergeTip,
   slots = [],
   trackLinks = true,
   autoBackground,
@@ -154,8 +178,9 @@ export function BlockEditor<C extends EditableContent>({
   logoPicker?: boolean;
   /** Offer plain text and custom HTML (journey and newsletter emails, and templates for them). */
   formatPicker?: boolean;
-  /** The fields the chips insert; the journey merge fields unless given. */
+  /** The fields the menus offer for each person; the journey merge fields unless given. */
   mergeFields?: readonly EditorMergeField[];
+  /** How those fields work, said above them. */
   mergeTip?: string;
   /** Coded sections this email can place (template emails). */
   slots?: readonly EditorSlot[];
@@ -178,8 +203,42 @@ export function BlockEditor<C extends EditableContent>({
   const blockLabel = (block: EditorBlock) =>
     block.type === 'slot' ? (slotMeta(block.name)?.label ?? block.name) : BLOCK_LABELS[block.type];
   const placedSlots = new Set(content.blocks.flatMap((b) => (b.type === 'slot' ? [b.name] : [])));
-  // The last-focused field's insert function, for the merge-field chips.
-  const inserter = useRef<Inserter | null>(null);
+
+  const person: Variable[] = mergeFields.map(({ key, label, sample }) => ({
+    // Anyone can be missing a name, so it starts with something to say instead.
+    token: events && key === 'firstName' ? '{{firstName|there}}' : `{{${key}}}`,
+    label,
+    example: sample,
+  }));
+  const variablesFor: VariablesFor = ({ address = false, inEvent = false } = {}) => {
+    const groups: VariableGroup[] = [];
+    // A person's details don't go in addresses; a coded email's own links do.
+    if (!address || !events) {
+      groups.push({
+        title: events ? 'About the person' : 'From this email',
+        note: mergeTip ?? (events && PERSON_NOTES[events]),
+        variables: person,
+      });
+    }
+    if (hasEvent) {
+      const event = {
+        title: 'About the event',
+        note: inEvent
+          ? "Filled in from this block's event, or from each one it brings in."
+          : 'Filled in from the first event in the email.',
+        variables: address ? EVENT_ADDRESSES : EVENT_VARIABLES,
+      };
+      if (inEvent) groups.unshift(event);
+      else groups.push(event);
+    } else if (events && !html && !address) {
+      groups.push({
+        title: 'About an event',
+        note: "Add an Event block to the email to use its event's title, date and more here.",
+        variables: [],
+      });
+    }
+    return groups;
+  };
 
   // Blocks have no id of their own; drag-and-drop needs one that follows a
   // block when it moves. Kept alongside the list, position for position.
@@ -200,24 +259,6 @@ export function BlockEditor<C extends EditableContent>({
   };
   const items = content.blocks.map((block, i) => ({ id: blockIds.current[i], block }));
 
-  /** Props that make an input/textarea a merge-field insertion target. */
-  const field = (value: string, set: (v: string) => void) => ({
-    value,
-    onChange: (e: { target: { value: string } }) => set(e.target.value),
-    onFocus: (e: { target: HTMLInputElement | HTMLTextAreaElement }) => {
-      const el = e.target;
-      inserter.current = (token) => {
-        const start = el.selectionStart ?? el.value.length;
-        const end = el.selectionEnd ?? start;
-        set(el.value.slice(0, start) + token + el.value.slice(end));
-        requestAnimationFrame(() => {
-          el.focus();
-          el.setSelectionRange(start + token.length, start + token.length);
-        });
-      };
-    },
-  });
-
   return (
     <div className="flex flex-col gap-4">
       {formatPicker && (
@@ -228,13 +269,22 @@ export function BlockEditor<C extends EditableContent>({
         />
       )}
       <div className={designed ? 'grid gap-4 sm:grid-cols-[1fr_10rem]' : ''}>
-        <Field label="Subject line" tip={TIPS.subject}>
-          <input
-            className={`${compactInputClass} w-full`}
-            placeholder="e.g. How was your first session, {{firstName|friend}}?"
-            {...field(content.subject, (subject) => onChange({ ...content, subject } as C))}
-          />
-        </Field>
+        <VariableField
+          label="Subject line"
+          tip={TIPS.subject}
+          size="large"
+          value={content.subject}
+          onChange={(subject) => onChange({ ...content, subject } as C)}
+          groups={variablesFor()}
+        >
+          {(props) => (
+            <input
+              className={`${compactInputClass} w-full`}
+              placeholder="e.g. How was your first session, {{firstName|friend}}?"
+              {...props}
+            />
+          )}
+        </VariableField>
         {designed && (
           <Field label="Background" tip={TIPS.background}>
             <BackgroundPicker
@@ -254,63 +304,29 @@ export function BlockEditor<C extends EditableContent>({
         </Field>
       )}
       {!plain && (
-        <Field label="Inbox preview line" tip={TIPS.preview}>
-          <input
-            className={`${compactInputClass} w-full`}
-            placeholder="The grey text after the subject in most inboxes"
-            {...field(content.preview, (preview) => onChange({ ...content, preview } as C))}
-          />
-        </Field>
+        <VariableField
+          label="Inbox preview line"
+          tip={TIPS.preview}
+          size="large"
+          value={content.preview}
+          onChange={(preview) => onChange({ ...content, preview } as C)}
+          groups={variablesFor()}
+        >
+          {(props) => (
+            <input
+              className={`${compactInputClass} w-full`}
+              placeholder="The grey text after the subject in most inboxes"
+              {...props}
+            />
+          )}
+        </VariableField>
       )}
-
-      <div className="rounded border border-white/10 bg-white/[0.02] p-3">
-        <FieldLabel label="Personalize" tip={mergeTip} />
-        <p className="-mt-0.5 mb-1.5 text-xs text-white/45">
-          Click a field to insert it where your cursor is.
-        </p>
-        <div className="flex flex-wrap gap-1">
-          {mergeFields.map(({ key, label, sample }) => (
-            <button
-              key={key}
-              type="button"
-              title={sample ? `${label} - e.g. ${sample}` : label}
-              className="rounded border border-white/10 bg-white/5 px-1.5 py-0.5 font-mono text-[11px] text-white/70 hover:border-white/30"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => inserter.current?.(`{{${key}}}`)}
-            >
-              {`{{${key}}}`}
-            </button>
-          ))}
-        </div>
-        {hasEvent && (
-          <>
-            <p className="mt-2 mb-1.5 text-xs text-white/45">
-              From the event. In an event block, that block's event; anywhere else, the first event
-              in the email.
-            </p>
-            <div className="flex flex-wrap gap-1">
-              {EVENT_FIELD_KEYS.map((key) => (
-                <button
-                  key={key}
-                  type="button"
-                  title={EVENT_FIELDS[key].label}
-                  className="rounded border border-white/10 bg-white/5 px-1.5 py-0.5 font-mono text-[11px] text-white/70 hover:border-white/30"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => inserter.current?.(`{{${key}}}`)}
-                >
-                  {`{{${key}}}`}
-                </button>
-              ))}
-            </div>
-          </>
-        )}
-      </div>
 
       {html && (
         <HtmlField
           value={content.html ?? ''}
           onChange={(next) => onChange({ ...content, html: next } as C)}
-          field={field}
+          groups={variablesFor()}
         />
       )}
       {!html && (
@@ -371,7 +387,7 @@ export function BlockEditor<C extends EditableContent>({
                     <BlockFields
                       block={item.block}
                       onChange={(b) => updateBlock(i, b)}
-                      field={field}
+                      variablesFor={variablesFor}
                       tracked={tracked}
                       eventNote={events ? EVENT_NOTES[events] : ''}
                       plain={plain}
@@ -432,13 +448,13 @@ export function BlockEditor<C extends EditableContent>({
 function HtmlField({
   value,
   onChange,
-  field,
+  groups,
 }: {
   value: string;
   onChange: (html: string) => void;
-  field: FieldProps;
+  groups: readonly VariableGroup[];
 }) {
-  const box = useRef<HTMLTextAreaElement>(null);
+  const box = useRef<HTMLInputElement | HTMLTextAreaElement>(null);
   const addImage = (url: string) => {
     const at = box.current?.selectionStart ?? value.length;
     const image = `<img src="${url}" alt="" style="display:block;max-width:100%">`;
@@ -446,41 +462,41 @@ function HtmlField({
   };
   return (
     <div>
-      <FieldLabel label="HTML" tip={TIPS.html} />
-      <p className="-mt-0.5 mb-1.5 text-xs text-white/45">{FOOTER_NOTE}</p>
-      <textarea
-        ref={box}
-        rows={24}
-        spellCheck={false}
-        aria-label="HTML"
-        className={`${compactInputClass} mb-1.5 w-full resize-y font-mono text-xs leading-relaxed`}
-        {...field(value, onChange)}
-      />
+      <VariableField
+        label="HTML"
+        tip={TIPS.html}
+        size="large"
+        value={value}
+        onChange={onChange}
+        groups={groups}
+        inputRef={box}
+      >
+        {(props) => (
+          <textarea
+            rows={24}
+            spellCheck={false}
+            className={`${compactInputClass} mb-1.5 w-full resize-y font-mono text-xs leading-relaxed`}
+            {...props}
+          />
+        )}
+      </VariableField>
+      <p className="mb-1.5 text-xs text-white/45">{FOOTER_NOTE}</p>
       <UploadButton label="Insert a picture" onUploaded={addImage} />
     </div>
   );
 }
 
-type FieldProps = (
-  value: string,
-  set: (v: string) => void
-) => {
-  value: string;
-  onChange: (e: { target: { value: string } }) => void;
-  onFocus: (e: { target: HTMLInputElement | HTMLTextAreaElement }) => void;
-};
-
 function BlockFields({
   block,
   onChange,
-  field,
+  variablesFor,
   tracked,
   eventNote,
   plain,
 }: {
   block: EmailBlock;
   onChange: (b: EmailBlock) => void;
-  field: FieldProps;
+  variablesFor: VariablesFor;
   tracked: (label: string, url: string) => ReactNode;
   eventNote: string;
   /** A plain text email: nothing about how it looks. */
@@ -492,36 +508,56 @@ function BlockFields({
     case 'heading':
       return (
         <div className="flex flex-col gap-1.5">
-          <input
-            className={`${compactInputClass} w-full`}
-            {...field(block.text, (text) => onChange({ ...block, text }))}
-          />
+          <VariableField
+            label="Heading"
+            hideLabel
+            value={block.text}
+            onChange={(text) => onChange({ ...block, text })}
+            groups={variablesFor()}
+          >
+            {(props) => <input className={`${compactInputClass} w-full`} {...props} />}
+          </VariableField>
           <AlignPicker value={block.align} onChange={(align) => onChange({ ...block, align })} />
         </div>
       );
     case 'signoff':
       return (
-        <input
-          className={`${compactInputClass} w-full`}
-          {...field(block.text, (text) => onChange({ ...block, text }))}
-        />
+        <VariableField
+          label="Text"
+          hideLabel
+          value={block.text}
+          onChange={(text) => onChange({ ...block, text })}
+          groups={variablesFor()}
+        >
+          {(props) => <input className={`${compactInputClass} w-full`} {...props} />}
+        </VariableField>
       );
     case 'paragraph':
       return (
         <div className="flex flex-col gap-1.5">
-          <textarea
-            rows={Math.min(
-              plain ? 24 : 12,
-              Math.max(plain ? 10 : 3, block.text.split('\n').length + 1)
+          <VariableField
+            label="Text"
+            hideLabel
+            value={block.text}
+            onChange={(text) => onChange({ ...block, text })}
+            groups={variablesFor()}
+          >
+            {(props) => (
+              <textarea
+                rows={Math.min(
+                  plain ? 24 : 12,
+                  Math.max(plain ? 10 : 3, block.text.split('\n').length + 1)
+                )}
+                className={textareaClass}
+                placeholder={
+                  plain
+                    ? 'Write the email as you would type it.'
+                    : 'Write the paragraph. A blank line starts a new one.'
+                }
+                {...props}
+              />
             )}
-            className={textareaClass}
-            placeholder={
-              plain
-                ? 'Write the email as you would type it.'
-                : 'Write the paragraph. A blank line starts a new one.'
-            }
-            {...field(block.text, (text) => onChange({ ...block, text }))}
-          />
+          </VariableField>
           {!plain && (
             <AlignPicker value={block.align} onChange={(align) => onChange({ ...block, align })} />
           )}
@@ -529,32 +565,54 @@ function BlockFields({
       );
     case 'list':
       return (
-        <textarea
-          rows={Math.min(10, Math.max(3, block.items.length + 1))}
-          className={textareaClass}
-          placeholder="One bullet per line"
-          {...field(block.items.join('\n'), (text) =>
-            onChange({ ...block, items: text.split('\n') })
+        <VariableField
+          label="Bullet points"
+          hideLabel
+          value={block.items.join('\n')}
+          onChange={(text) => onChange({ ...block, items: text.split('\n') })}
+          groups={variablesFor()}
+        >
+          {(props) => (
+            <textarea
+              rows={Math.min(10, Math.max(3, block.items.length + 1))}
+              className={textareaClass}
+              placeholder="One bullet per line"
+              {...props}
+            />
           )}
-        />
+        </VariableField>
       );
     case 'button':
       return (
         <div className="grid gap-2 sm:grid-cols-2">
-          <MiniField label="Button text">
-            <input
-              className={`${compactInputClass} w-full`}
-              placeholder="e.g. Book a session"
-              {...field(block.label, (label) => onChange({ ...block, label }))}
-            />
-          </MiniField>
-          <MiniField label="Links to">
-            <input
-              className={`${compactInputClass} w-full font-mono text-xs`}
-              placeholder="https://pyresauna.com/..."
-              {...field(block.url, (url) => onChange({ ...block, url }))}
-            />
-          </MiniField>
+          <VariableField
+            label="Button text"
+            value={block.label}
+            onChange={(label) => onChange({ ...block, label })}
+            groups={variablesFor()}
+          >
+            {(props) => (
+              <input
+                className={`${compactInputClass} w-full`}
+                placeholder="e.g. Book a session"
+                {...props}
+              />
+            )}
+          </VariableField>
+          <VariableField
+            label="Links to"
+            value={block.url}
+            onChange={(url) => onChange({ ...block, url })}
+            groups={variablesFor({ address: true })}
+          >
+            {(props) => (
+              <input
+                className={`${compactInputClass} w-full font-mono text-xs`}
+                placeholder="https://pyresauna.com/..."
+                {...props}
+              />
+            )}
+          </VariableField>
           <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
             <select
               className={compactSelectClass}
@@ -591,32 +649,53 @@ function BlockFields({
     case 'image':
       return (
         <div className="grid gap-2 sm:grid-cols-3">
-          <MiniField label="Image address" className="sm:col-span-2">
-            <div className="flex gap-1.5">
+          <VariableField
+            label="Image address"
+            className="sm:col-span-2"
+            value={block.src}
+            onChange={(src) => onChange({ ...block, src })}
+            groups={variablesFor({ address: true })}
+          >
+            {(props) => (
+              <div className="flex gap-1.5">
+                <input
+                  className={`${compactInputClass} min-w-0 flex-1 font-mono text-xs`}
+                  placeholder="https://... or upload a photo"
+                  {...props}
+                />
+                <UploadButton label="Upload" onUploaded={(src) => onChange({ ...block, src })} />
+              </div>
+            )}
+          </VariableField>
+          <VariableField
+            label="Description (for screen readers)"
+            value={block.alt}
+            onChange={(alt) => onChange({ ...block, alt })}
+            groups={variablesFor()}
+          >
+            {(props) => (
               <input
-                className={`${compactInputClass} min-w-0 flex-1 font-mono text-xs`}
-                placeholder="https://... or upload a photo"
-                {...field(block.src, (src) => onChange({ ...block, src }))}
+                className={`${compactInputClass} w-full`}
+                placeholder="e.g. The sauna at sunset"
+                {...props}
               />
-              <UploadButton label="Upload" onUploaded={(src) => onChange({ ...block, src })} />
-            </div>
-          </MiniField>
-          <MiniField label="Description (for screen readers)">
-            <input
-              className={`${compactInputClass} w-full`}
-              placeholder="e.g. The sauna at sunset"
-              {...field(block.alt, (alt) => onChange({ ...block, alt }))}
-            />
-          </MiniField>
-          <MiniField label="Links to (optional)" className="sm:col-span-3">
-            <input
-              className={`${compactInputClass} w-full font-mono text-xs`}
-              placeholder="https://..."
-              {...field(block.href ?? '', (href) =>
-                onChange({ ...block, ...(href ? { href } : { href: undefined }) })
-              )}
-            />
-          </MiniField>
+            )}
+          </VariableField>
+          <VariableField
+            label="Links to (optional)"
+            className="sm:col-span-3"
+            value={block.href ?? ''}
+            onChange={(href) => onChange({ ...block, ...(href ? { href } : { href: undefined }) })}
+            groups={variablesFor({ address: true })}
+          >
+            {(props) => (
+              <input
+                className={`${compactInputClass} w-full font-mono text-xs`}
+                placeholder="https://..."
+                {...props}
+              />
+            )}
+          </VariableField>
           {block.href && (
             <div className="sm:col-span-3">{tracked(block.alt || 'image', block.href)}</div>
           )}
@@ -636,33 +715,52 @@ function BlockFields({
               Show the event's picture
             </label>
           )}
-          <MiniField label="Title">
-            <input
-              className={`${compactInputClass} w-full`}
-              placeholder="Leave empty for no title"
-              {...field(block.title, (title) => onChange({ ...block, title }))}
-            />
-          </MiniField>
-          <MiniField label="Text">
-            <textarea
-              rows={Math.min(12, Math.max(3, block.text.split('\n').length + 1))}
-              className={textareaClass}
-              {...field(block.text, (text) => onChange({ ...block, text }))}
-            />
-          </MiniField>
+          <VariableField
+            label="Title"
+            value={block.title}
+            onChange={(title) => onChange({ ...block, title })}
+            groups={variablesFor({ inEvent: true })}
+          >
+            {(props) => (
+              <input
+                className={`${compactInputClass} w-full`}
+                placeholder="Leave empty for no title"
+                {...props}
+              />
+            )}
+          </VariableField>
+          <VariableField
+            label="Text"
+            value={block.text}
+            onChange={(text) => onChange({ ...block, text })}
+            groups={variablesFor({ inEvent: true })}
+          >
+            {(props) => (
+              <textarea
+                rows={Math.min(12, Math.max(3, block.text.split('\n').length + 1))}
+                className={textareaClass}
+                {...props}
+              />
+            )}
+          </VariableField>
           <div className="flex flex-wrap items-end gap-2">
-            <MiniField
+            <VariableField
               label={
                 plain ? "Words before the event's link" : "Button text (opens the event's page)"
               }
               className="min-w-0 flex-1"
+              value={block.buttonLabel}
+              onChange={(buttonLabel) => onChange({ ...block, buttonLabel })}
+              groups={variablesFor({ inEvent: true })}
             >
-              <input
-                className={`${compactInputClass} w-full`}
-                placeholder={plain ? 'Leave empty for no link' : 'Leave empty for no button'}
-                {...field(block.buttonLabel, (buttonLabel) => onChange({ ...block, buttonLabel }))}
-              />
-            </MiniField>
+              {(props) => (
+                <input
+                  className={`${compactInputClass} w-full`}
+                  placeholder={plain ? 'Leave empty for no link' : 'Leave empty for no button'}
+                  {...props}
+                />
+              )}
+            </VariableField>
             {!plain && (
               <ColorSwatches
                 legend="Button color"
@@ -687,25 +785,6 @@ function BlockFields({
         </div>
       );
   }
-}
-
-/** A small label above a field inside a block. */
-function MiniField({
-  label,
-  className = '',
-  children,
-}: {
-  label: string;
-  className?: string;
-  children: ReactNode;
-}) {
-  return (
-    // biome-ignore lint/a11y/noLabelWithoutControl: the control is the child
-    <label className={`flex flex-col gap-1 ${className}`}>
-      <span className="text-xs text-white/60">{label}</span>
-      {children}
-    </label>
-  );
 }
 
 /**

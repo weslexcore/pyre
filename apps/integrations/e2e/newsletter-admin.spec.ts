@@ -243,6 +243,82 @@ test.describe('an event block', { tag: DESKTOP_ONLY_TAG }, () => {
   });
 });
 
+test.describe('the variables menu', { tag: DESKTOP_ONLY_TAG }, () => {
+  test.use({ storageState: ADMIN.storageState as string });
+
+  test('explains each variable and puts the one clicked at the cursor', async ({
+    page,
+    db,
+  }, testInfo) => {
+    const { data: issue } = await db
+      .from('newsletters')
+      .insert({
+        campaign: `newsletter-e2e-variables-${Date.now()}`,
+        content: {
+          type: 'blocks',
+          subject: uniqueTag(testInfo, 'E2E variables'),
+          preview: '',
+          background: 'clouds',
+          blocks: [
+            { type: 'heading', text: 'Hi , welcome' },
+            { type: 'button', label: 'Book', url: '' },
+          ],
+        },
+        created_by: ADMIN.email,
+      })
+      .select('id')
+      .single()
+      .throwOnError();
+    try {
+      await open(page, `/admin/newsletters/${issue.id}`);
+      const variables = (field: string) =>
+        page.getByRole('button', { name: `Insert variable: ${field}`, exact: true });
+
+      // Between the words, where the cursor was; then on from there.
+      const heading = page.getByLabel('Heading', { exact: true });
+      await heading.focus();
+      await heading.evaluate((el: HTMLInputElement) => el.setSelectionRange(3, 3));
+      await variables('Heading').click();
+      const menu = page.getByRole('menu');
+      // Only what a newsletter can fill in, until there is an event to draw on.
+      await expect(menu.getByRole('menuitem')).toHaveCount(1);
+      await expect(menu.getByText(/Add an Event block/)).toBeVisible();
+      await menu.getByRole('menuitem', { name: /First name/ }).click();
+      await expect(menu).toBeHidden();
+      await expect(heading).toHaveValue('Hi {{firstName|there}}, welcome');
+      await expect(heading).toBeFocused();
+      // An address takes nothing yet, so it has no menu.
+      await expect(variables('Links to')).toHaveCount(0);
+
+      await page.getByRole('button', { name: '+ Event' }).click();
+      await variables('Links to').click();
+      await expect(menu.getByRole('menuitem')).toHaveCount(2);
+      await menu.getByRole('menuitem', { name: /{{eventLink}}/ }).click();
+      await expect(page.getByLabel('Links to', { exact: true })).toHaveValue('{{eventLink}}');
+      // Focus goes back to the input a frame later; the keys below need it settled.
+      await expect(page.getByLabel('Links to', { exact: true })).toBeFocused();
+
+      // By keyboard, into an input nobody has been in: at the end.
+      await variables('Title').focus();
+      await page.keyboard.press('Enter');
+      await expect(
+        menu.getByText('From its first slot that day to the end of its last.')
+      ).toBeVisible();
+      await expect(menu.getByRole('menuitem', { name: /{{eventTitle}}/ })).toBeFocused();
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('Enter');
+      await expect(page.getByLabel('Title', { exact: true })).toHaveValue(
+        '{{eventTitle}}{{eventDate}}'
+      );
+      await variables('Title').click();
+      await page.keyboard.press('Escape');
+      await expect(menu).toBeHidden();
+    } finally {
+      await db.from('newsletters').delete().eq('id', issue.id);
+    }
+  });
+});
+
 test.describe('a scheduled newsletter', { tag: DESKTOP_ONLY_TAG }, () => {
   test.use({ storageState: ADMIN.storageState as string });
 
@@ -288,6 +364,8 @@ test.describe('a scheduled newsletter', { tag: DESKTOP_ONLY_TAG }, () => {
       const unschedule = page.getByRole('button', { name: 'Unschedule' });
       await expect(unschedule).toBeVisible();
       await expect(page.getByText(when)).toBeVisible();
+      // The preview's answer lands above the button and moves it.
+      await expect(page.getByText('The newsletter has no content yet.')).toBeVisible();
       await unschedule.click();
       await expect(page.getByRole('button', { name: 'Send now' })).toBeVisible();
       await expect(page.getByText(when)).toBeHidden();

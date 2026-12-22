@@ -24,26 +24,57 @@ export const MERGE_FIELDS = {
  * block), the email's first event.
  */
 export const EVENT_FIELDS = {
-  eventTitle: { label: 'Event title', sample: 'Full Moon Sauna' },
-  eventDate: { label: 'Event date', sample: 'Saturday, January 10' },
-  eventTime: { label: 'Time of the one slot', sample: '6:00 PM – 8:00 PM EST' },
+  eventTitle: { label: 'Title', sample: 'Full Moon Sauna' },
+  eventDate: { label: 'Date', sample: 'Saturday, January 10' },
   eventHours: {
-    label: 'Hours it runs that day, across all its slots',
-    sample: '6:00 PM – 8:00 PM EST',
+    label: 'Hours',
+    help: 'From its first slot that day to the end of its last.',
+    sample: '4:00 PM – 8:00 PM EST',
   },
-  eventDuration: { label: 'How long that is in all', sample: '2 hours' },
+  eventDuration: {
+    label: 'Length',
+    help: 'How long those hours come to.',
+    sample: '4 hours',
+  },
+  eventTime: {
+    label: 'Slot time',
+    help: 'Only the one slot. For an event booked in several, use the hours.',
+    sample: '4:00 PM – 5:00 PM EST',
+  },
   eventMoreDates: {
-    label: 'Its other upcoming days, when the block goes by tag and it runs on other days',
+    label: 'Other days',
+    help: 'When else it runs, for events brought in by tag. Blank when there are no more days.',
+    example: 'Also Sunday, January 11, 4:00 PM – 8:00 PM EST',
     sample: '',
   },
-  eventLocation: { label: 'Event location', sample: 'Pyre Sauna' },
+  eventLocation: { label: 'Location', sample: 'Pyre Sauna' },
   eventDescription: {
-    label: 'Event description',
+    label: 'Description',
+    help: 'As written for the event in Momence.',
     sample: 'The description written for the event in Momence goes here.',
   },
-  eventLink: { label: "Link to the event's page", sample: 'https://pyresauna.com/events' },
-  eventImage: { label: "Address of the event's picture (for an image block)", sample: '' },
-} as const;
+  eventLink: {
+    label: 'Link',
+    help: "The event's page, where people book. Works in a link or button address.",
+    sample: 'https://pyresauna.com/events',
+  },
+  eventImage: {
+    label: 'Picture address',
+    help: "For an image block's address.",
+    sample: '',
+  },
+} as const satisfies Record<
+  string,
+  {
+    label: string;
+    /** What it says, where the name isn't enough. */
+    help?: string;
+    /** Shown in previews before an event is picked. */
+    sample: string;
+    /** Shown where the field is explained, when the sample is blank. */
+    example?: string;
+  }
+>;
 
 export type EventFieldKey = keyof typeof EVENT_FIELDS;
 export const EVENT_FIELD_KEYS = Object.keys(EVENT_FIELDS) as EventFieldKey[];

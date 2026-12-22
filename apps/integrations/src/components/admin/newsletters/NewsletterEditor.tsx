@@ -25,6 +25,7 @@ import { iconButtonClass } from '@/components/admin/ui';
 import { slugifyCampaign } from '@/lib/campaigns/slug';
 import { ApiError, sendJson } from '@/lib/client/api';
 import { invalidateJson, useCachedJson } from '@/lib/client/cachedJson';
+import { MERGE_FIELDS } from '@/lib/email/journeys/merge-fields';
 import type { BlockContent } from '@/lib/email/journeys/schema';
 import type {
   AudienceCount,
@@ -65,6 +66,9 @@ function audienceOf(draft: Draft, data: NewsletterDetailResponse): AudienceCount
 
 /** How long after the last change a draft saves itself. */
 const AUTOSAVE_MS = 1500;
+
+/** All that can be filled in for each person here (lib/email/newsletter/content). */
+const NEWSLETTER_FIELDS = [{ key: 'firstName', ...MERGE_FIELDS.firstName }];
 
 // Every unsaved change is also kept in this browser, so a reload, a closed
 // tab or a save the server refused (an empty subject, say) loses nothing.
@@ -449,7 +453,7 @@ export function NewsletterEditor({ newsletterId }: { newsletterId: string }) {
           <Section
             number={2}
             title="The email"
-            description="Only {{firstName|fallback}} can be filled in for each person. Everything else is the same for everyone."
+            description="Only the first name can be filled in for each person. Everything else is the same for everyone."
           >
             {editable && (
               <StarterPicker
@@ -463,6 +467,7 @@ export function NewsletterEditor({ newsletterId }: { newsletterId: string }) {
               stepKey="newsletter"
               logoPicker
               formatPicker
+              mergeFields={NEWSLETTER_FIELDS}
               events="newsletter"
             />
           </Section>

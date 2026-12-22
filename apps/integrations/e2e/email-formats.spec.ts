@@ -125,18 +125,20 @@ test.describe('email formats', { tag: DESKTOP_ONLY_TAG }, () => {
     await page.route('https://events.e2e.test/**', (route) => route.fulfill({ body: '' }));
     try {
       await open(page, `/admin/journeys/${id}`);
-      const format = (name: RegExp) => page.getByRole('radio', { name });
+      // The card itself, not its hidden radio: the starter list loads above it and moves it.
+      const format = (name: RegExp) =>
+        page.locator('label').filter({ has: page.getByRole('radio', { name }) });
       const body = page.getByPlaceholder('Write the email as you would type it.');
       // A picture can't come along, so it asks first.
-      await format(/^Plain text/).click({ force: true });
+      await format(/^Plain text/).click();
       await page.getByRole('button', { name: 'Change to plain text' }).click();
       await expect(body).toHaveValue(
         'Hi {{firstName|there}}\n\nBook: https://pyresauna.com/events'
       );
-      await format(/^Designed/).click({ force: true });
-      await expect(page.getByLabel('Image address')).toHaveValue(/full-moon/);
+      await format(/^Designed/).click();
+      await expect(page.getByLabel('Image address', { exact: true })).toHaveValue(/full-moon/);
 
-      await format(/^Plain text/).click({ force: true });
+      await format(/^Plain text/).click();
       await page.getByRole('button', { name: 'Change to plain text' }).click();
       await expect(
         page
