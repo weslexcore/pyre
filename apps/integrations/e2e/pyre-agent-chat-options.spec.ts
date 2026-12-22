@@ -13,6 +13,7 @@ test.use({ storageState: ADMIN.storageState as string });
 test("a chat's own approvals and tools go with each question, and stay with the conversation", async ({
   page,
   marker,
+  isMobile,
 }) => {
   await eve.script(marker, [{ answer: `First ${marker}.` }, { answer: `Second ${marker}.` }]);
   await open(page, '/admin/ask');
@@ -47,7 +48,8 @@ test("a chat's own approvals and tools go with each question, and stay with the 
   expect(first).toMatchObject({ approval: 'ask', toolsOff: ['schedule'], schedule: false });
   expect(first).toMatchObject({ scheduleManage: false, boards: true });
 
-  // A new chat starts from the defaults.
+  // A new chat starts from the defaults. On a phone its button is in the history drawer.
+  if (isMobile) await main.getByRole('button', { name: 'History', exact: true }).click();
   await main.getByRole('button', { name: 'New chat' }).click();
   await expect(main.getByRole('button', { name: 'Chat options', exact: true })).toBeVisible();
 
