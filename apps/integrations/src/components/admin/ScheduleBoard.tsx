@@ -368,6 +368,7 @@ interface ShiftFormState {
   startsAt: string;
   endsAt: string;
   staffNeeded: string;
+  needsShiftLead: boolean;
   notes: string;
 }
 
@@ -376,6 +377,7 @@ const emptyShiftForm: ShiftFormState = {
   startsAt: '14:30',
   endsAt: '20:30',
   staffNeeded: '2',
+  needsShiftLead: true,
   notes: '',
 };
 
@@ -1059,6 +1061,7 @@ export function ScheduleBoard() {
       startsAt: hhmm(shift.starts_at),
       endsAt: hhmm(shift.ends_at),
       staffNeeded: String(shift.staff_needed),
+      needsShiftLead: shift.needs_shift_lead ?? true,
       notes: shift.notes ?? '',
     });
     setFormTarget(`edit:${shift.id}`);
@@ -1336,6 +1339,7 @@ export function ScheduleBoard() {
       startsAt: form.startsAt,
       endsAt: form.endsAt,
       staffNeeded: Number.isNaN(staffNeeded) ? 2 : staffNeeded,
+      needsShiftLead: form.needsShiftLead,
       notes: form.notes.trim() || null,
     };
     const [mode, target] = formTarget.split(':');
@@ -1972,7 +1976,7 @@ export function ScheduleBoard() {
                       const subs = subsByShift.get(shift.id) ?? [];
                       const hoursChanges = hoursChangesByShift.get(shift.id) ?? [];
                       const noLead =
-                        shift.status === 'active' && missingShiftLead(shift.assignments, staffById);
+                        shift.status === 'active' && missingShiftLead(shift, staffById);
                       const restBreaks = shift.assignments
                         .filter((a) => restNotes.has(a.id))
                         .map(
@@ -2349,6 +2353,15 @@ function ShiftForm({
           aria-label="Staff needed"
         />
       </div>
+      <label className="flex w-fit cursor-pointer items-center gap-2 font-mono text-xs text-white/70">
+        <input
+          type="checkbox"
+          className="h-4 w-4 accent-[var(--pyre-gold)]"
+          checked={form.needsShiftLead}
+          onChange={(e) => setForm({ ...form, needsShiftLead: e.target.checked })}
+        />
+        Needs a shift lead
+      </label>
       {shift?.source === 'momence' && run && (
         <p className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-white/40">
           {shift.staff_needed_manual ? (

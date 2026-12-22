@@ -457,8 +457,7 @@ export function ScheduleCalendar() {
                           .join(', ');
                         const notes = formatShiftNotes(shift);
                         const noLead =
-                          shift.status === 'active' &&
-                          missingShiftLead(shift.assignments, staffById);
+                          shift.status === 'active' && missingShiftLead(shift, staffById);
                         const tentative = isTentativeShift(shift, today, horizonDays);
                         const selfWorks = selfShiftIds.has(shift.id);
                         return (

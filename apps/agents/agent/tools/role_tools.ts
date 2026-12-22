@@ -1050,7 +1050,7 @@ export default defineDynamic({
         }),
         propose_opening_hours: defineTool({
           description:
-            "Propose changes to the opening hours, applied together when the person presses Apply; then the shifts are re-planned from them (staffed shifts are flagged, never moved). Each change is one of: setDay (replace a weekday's core hours with exactly these spans; spans [] closes that day; startsOn/endsOn make it a seasonal timetable beside the regular one), addHours (one more span on a weekday), removeHours (by id), addEvent (a special day: kind open = extra hours with optional staffNeeded, closed = a closure, all day without times, label = a colored marker on the schedule that changes no shifts, like Payday; any of them can repeat weekly, monthly or yearly), updateEvent / removeEvent (by id), addSlot (a shift slot on a weekday: the exact shift to run, with its name, start and end, people needed, and regulars — who usually works it — by name; a day with slots gets its shifts from them instead of from its hours), updateSlot / removeSlot (by id). Shifts run at most eight hours. Times are 24-hour HH:MM when the doors open and close. Read get_opening_hours first. Only for people who manage the schedule.",
+            "Propose changes to the opening hours, applied together when the person presses Apply; then the shifts are re-planned from them (staffed shifts are flagged, never moved). Each change is one of: setDay (replace a weekday's core hours with exactly these spans; spans [] closes that day; startsOn/endsOn make it a seasonal timetable beside the regular one), addHours (one more span on a weekday), removeHours (by id), addEvent (a special day: kind open = extra hours with optional staffNeeded, closed = a closure, all day without times, label = a colored marker on the schedule that changes no shifts, like Payday; any of them can repeat weekly, monthly or yearly), updateEvent / removeEvent (by id), addSlot (a shift slot on a weekday: the exact shift to run, with its name, start and end, people needed, whether it needs a shift lead, and regulars — who usually works it — by name; a day with slots gets its shifts from them instead of from its hours), updateSlot / removeSlot (by id). Shifts run at most eight hours. Times are 24-hour HH:MM when the doors open and close. Read get_opening_hours first. Only for people who manage the schedule.",
           inputSchema: z.object({
             changes: z
               .array(
@@ -1153,6 +1153,10 @@ export default defineDynamic({
                     startsAt: z.string().max(5).optional().describe('24-hour HH:MM the shift starts.'),
                     endsAt: z.string().max(5).optional(),
                     staffNeeded: z.number().int().min(0).max(20).optional(),
+                    needsShiftLead: z
+                      .boolean()
+                      .optional()
+                      .describe('Whether someone on it must be a shift lead; a new slot does unless false.'),
                     regulars: z
                       .array(z.string().max(120))
                       .max(12)
@@ -1170,6 +1174,10 @@ export default defineDynamic({
                     startsAt: z.string().max(5).optional().describe('24-hour HH:MM the shift starts.'),
                     endsAt: z.string().max(5).optional(),
                     staffNeeded: z.number().int().min(0).max(20).optional(),
+                    needsShiftLead: z
+                      .boolean()
+                      .optional()
+                      .describe('Whether someone on it must be a shift lead; a new slot does unless false.'),
                     regulars: z
                       .array(z.string().max(120))
                       .max(12)
@@ -1202,6 +1210,10 @@ export default defineDynamic({
                   startsAt: z.string().max(5).describe('24-hour HH:MM.'),
                   endsAt: z.string().max(5),
                   staffNeeded: z.number().int().min(0).max(20).optional().describe('Default 2.'),
+                  needsShiftLead: z
+                    .boolean()
+                    .optional()
+                    .describe('Default true; false for a shift nobody has to lead, like a set-up.'),
                   notes: z.string().max(500).optional(),
                 })
               )

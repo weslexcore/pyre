@@ -863,7 +863,10 @@ function SlotRow({
         {formatClock(slot.startsAt)}–{formatClock(slot.endsAt)}
         <span className="ml-1 text-white/40">({lengthLabel(slot.startsAt, slot.endsAt)})</span>
       </span>
-      <span className="font-mono text-xs text-white/60">needs {slot.staffNeeded}</span>
+      <span className="font-mono text-xs text-white/60">
+        needs {slot.staffNeeded}
+        {!slot.needsShiftLead && ', no shift lead needed'}
+      </span>
       <span className="font-mono text-xs text-white/60">
         {names.length ? `usually ${names.join(', ')}` : 'no regulars'}
       </span>
@@ -900,6 +903,7 @@ function SlotEditor({
   const [startsAt, setStartsAt] = useState(slot?.startsAt ?? '14:30');
   const [endsAt, setEndsAt] = useState(slot?.endsAt ?? '20:30');
   const [staffNeeded, setStaffNeeded] = useState(String(slot?.staffNeeded ?? 2));
+  const [needsShiftLead, setNeedsShiftLead] = useState(slot?.needsShiftLead ?? true);
   const [regulars, setRegulars] = useState<string[]>(slot?.regularStaffIds ?? []);
   const [notes, setNotes] = useState(slot?.notes ?? '');
   const [startsOn, setStartsOn] = useState(slot?.startsOn ?? '');
@@ -977,6 +981,15 @@ function SlotEditor({
           onChange={(e) => setStaffNeeded(e.target.value)}
         />
       </label>
+      <label className="flex w-fit cursor-pointer items-center gap-2 font-mono text-xs text-white/70">
+        <input
+          type="checkbox"
+          className="h-4 w-4 accent-[var(--pyre-gold)]"
+          checked={needsShiftLead}
+          onChange={(e) => setNeedsShiftLead(e.target.checked)}
+        />
+        Needs a shift lead
+      </label>
       <div>
         <span className={microLabelClass}>Usually worked by</span>
         <div className="mt-1 flex flex-wrap gap-1.5">
@@ -1025,6 +1038,7 @@ function SlotEditor({
               startsAt,
               endsAt,
               staffNeeded: Number(staffNeeded),
+              needsShiftLead,
               regularStaffIds: regulars,
               notes: notes.trim() || null,
               startsOn: startsOn || null,

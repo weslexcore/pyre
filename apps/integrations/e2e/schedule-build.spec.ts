@@ -4,7 +4,7 @@
 import { uniqueTag } from '@pyre/e2e-utils';
 import { addDays, todayEastern } from '@pyre/schedule-core';
 import { MANAGER, STAFF } from './roles';
-import { expect, test } from './schedule-helpers';
+import { boardUrl, expect, test } from './schedule-helpers';
 import { expectSameRowOnceSaved, holdSave, open } from './test';
 
 test.use({ storageState: MANAGER.storageState as string });
@@ -70,4 +70,32 @@ test('a manager adds a shift, puts someone on it, and they see it', async ({
     "you're on"
   );
   await expect(sams.getByRole('button', { name: `Add a shift on ${date}` })).toHaveCount(0);
+});
+
+test('a manager says a shift does not need a shift lead, and its warning goes', async ({
+  page,
+  db,
+  seedShift,
+}) => {
+  // Sam can't lead, so the shift starts out flagged.
+  const seeded = await seedShift({ staff: [STAFF] });
+  await open(page, boardUrl(seeded));
+  const shift = page.getByRole('button', { name: new RegExp(`^${seeded.label}`) });
+  await expect(shift).toContainText('no shift lead');
+
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit shift', exact: true }).click();
+  const needsLead = page.getByRole('checkbox', { name: 'Needs a shift lead' });
+  await expect(needsLead).toBeChecked();
+  await needsLead.uncheck();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+
+  await expect(shift).not.toContainText('no shift lead');
+  const { data } = await db
+    .from('shifts')
+    .select('needs_shift_lead, needs_shift_lead_manual')
+    .eq('id', seeded.id)
+    .single()
+    .throwOnError();
+  expect(data).toEqual({ needs_shift_lead: false, needs_shift_lead_manual: true });
 });

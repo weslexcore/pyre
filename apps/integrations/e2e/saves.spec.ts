@@ -357,8 +357,14 @@ const KINDS: Kind[] = [
       endsAt: '14:00',
     }),
     added: { starts_at: '10:00:00', ends_at: '14:00:00', status: 'active' },
-    change: { startsAt: '11:00', staffNeeded: 3 },
-    changed: { starts_at: '11:00:00', ends_at: '14:00:00', staff_needed: 3 },
+    change: { startsAt: '11:00', staffNeeded: 3, needsShiftLead: false },
+    changed: {
+      starts_at: '11:00:00',
+      ends_at: '14:00:00',
+      staff_needed: 3,
+      needs_shift_lead: false,
+      needs_shift_lead_manual: true,
+    },
   },
 ];
 

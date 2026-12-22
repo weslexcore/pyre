@@ -1162,7 +1162,7 @@ async function clearOpeningHours(
 async function labelledShifts(db: Db, label: string, week: string) {
   const { data, error } = await db
     .from('shifts')
-    .select('id, shift_date, label, starts_at, ends_at, source')
+    .select('id, shift_date, label, starts_at, ends_at, source, needs_shift_lead')
     .eq('label', label)
     .gte('shift_date', week)
     .lte('shift_date', addDays(week, 6))
@@ -1175,6 +1175,7 @@ async function labelledShifts(db: Db, label: string, week: string) {
     starts_at: string;
     ends_at: string;
     source: string;
+    needs_shift_lead: boolean;
   }>;
 }
 
@@ -1268,7 +1269,7 @@ test.describe('opening hours and new shifts', { tag: DESKTOP_ONLY_TAG }, () => {
               changes: [
                 setDay,
                 { op: 'addEvent', date: dayOf(3), kind: 'closed', title: closure },
-                addSlot,
+                { ...addSlot, needsShiftLead: false },
               ],
               rationale: 'Late Wednesday, closed Thursday',
             },
@@ -1321,13 +1322,14 @@ test.describe('opening hours and new shifts', { tag: DESKTOP_ONLY_TAG }, () => {
       expect(events.data).toEqual([{ event_date: dayOf(3), kind: 'closed', title: closure }]);
       const slots = await db
         .from('shift_slots')
-        .select('day_of_week, label, starts_at, ends_at, starts_on, ends_on')
+        .select('day_of_week, label, starts_at, ends_at, starts_on, ends_on, needs_shift_lead')
         .eq('label', label);
       expect(slots.error).toBeNull();
       expect(slots.data).toEqual([
         {
           day_of_week: 3,
           label,
+          needs_shift_lead: false,
           starts_at: expect.stringMatching(/^15:30/),
           ends_at: expect.stringMatching(/^20:30/),
           starts_on: wednesday,
@@ -1335,9 +1337,11 @@ test.describe('opening hours and new shifts', { tag: DESKTOP_ONLY_TAG }, () => {
         },
       ]);
 
-      // Re-planned in the same request: the slot's shift is on Wednesday.
+      // Re-planned in the same request: the slot's shift is on Wednesday,
+      // and needs no shift lead either.
       expect(await labelledShifts(db, label, planned)).toEqual([
         expect.objectContaining({
+          needs_shift_lead: false,
           shift_date: wednesday,
           label,
           starts_at: expect.stringMatching(/^15:30/),

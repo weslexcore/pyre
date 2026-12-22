@@ -303,7 +303,8 @@ person" below).
     Shift slots set a weekday's shifts exactly: "Thursday morning shift
     6:30 to 12:30, needs 2, usually Sarah and Omar" is addSlot (label,
     startsAt, endsAt, staffNeeded, regulars by name). Slot times are staff
-    times, not door times. A day with slots gets exactly its slots as
+    times, not door times. "Set-up shifts don't need a lead" is updateSlot
+    with needsShiftLead false on each of them. A day with slots gets exactly its slots as
     shifts. Regulars are only who usually works it; nobody is put on a
     shift until a draft is confirmed.
 19b. A one-off shift that is not opening hours (a deep clean, a training, a
