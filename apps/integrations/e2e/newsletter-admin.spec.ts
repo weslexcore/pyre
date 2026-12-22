@@ -14,12 +14,7 @@ const PNG = Buffer.from(
 );
 
 test.describe('an admin', { tag: DESKTOP_ONLY_TAG }, () => {
-  test.use({
-    storageState: ADMIN.storageState as string,
-    // The preview frame is sandboxed (a null origin), and the dev server
-    // refuses its image requests; a deployment serves them as static files.
-    consoleAllowlist: allowConsole(/status of 403 .*\/email\//),
-  });
+  test.use({ storageState: ADMIN.storageState as string });
 
   test('writes, tests and sends a newsletter', async ({ page, db }, testInfo) => {
     const reader = uniqueEmail(testInfo, 'reader');

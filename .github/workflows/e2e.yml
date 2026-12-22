@@ -91,8 +91,9 @@ jobs:
     if: ${{ needs.changes.outputs.apps != '[]' && needs.changes.outputs.apps != '' }}
     runs-on: ubuntu-latest
     # The integrations suite pulls Supabase's images and replays every
-    # migration before it starts (a few minutes on a cold runner).
-    timeout-minutes: 45
+    # migration before it starts (a few minutes on a cold runner), and a PR
+    # that changes many specs repeats them all afterwards.
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
