@@ -172,6 +172,30 @@ interface PersonRow {
   left_at: string | null;
 }
 
+const toPerson = (row: PersonRow): PersonDto => ({
+  email: row.email,
+  subscriberId: row.subscriber_id,
+  firstName: row.first_name ?? '',
+  lastName: row.last_name ?? '',
+  phone: row.phone,
+  source: row.source,
+  joinedAt: row.joined_at,
+  status: row.status,
+  leftReason: row.left_reason,
+  leftVia: row.left_via,
+  leftAt: row.left_at,
+});
+
+/** The person at this address, or null when they are on neither list. */
+export async function findPerson(db: SupabaseClient, email: string): Promise<PersonDto | null> {
+  const { data, error } = await db
+    .rpc('newsletter_people_table', { p_segment: null })
+    .eq('email', email)
+    .maybeSingle();
+  if (error) throw new Error(`Could not read the subscriber: ${error.message}`);
+  return data ? toPerson(data as PersonRow) : null;
+}
+
 /** A search term as a LIKE pattern that matches it literally, in lower case. */
 export function likePattern(term: string): string {
   return `%${term.toLowerCase().replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
@@ -224,19 +248,7 @@ export async function listPeople(
   if (error?.code === 'PGRST103') return { people: [], total: count ?? 0 };
   if (error) throw new Error(`Could not read the subscribers: ${error.message}`);
   return {
-    people: ((data ?? []) as PersonRow[]).map((row) => ({
-      email: row.email,
-      subscriberId: row.subscriber_id,
-      firstName: row.first_name ?? '',
-      lastName: row.last_name ?? '',
-      phone: row.phone,
-      source: row.source,
-      joinedAt: row.joined_at,
-      status: row.status,
-      leftReason: row.left_reason,
-      leftVia: row.left_via,
-      leftAt: row.left_at,
-    })),
+    people: ((data ?? []) as PersonRow[]).map(toPerson),
     total: count ?? 0,
   };
 }

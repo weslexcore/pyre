@@ -166,6 +166,80 @@ test.describe('subscribers', { tag: DESKTOP_ONLY_TAG }, () => {
     await expect(page.getByText(`Unsubscribed by ${ADMIN.email}`)).toBeVisible();
   });
 
+  test("a row opens the person's profile, with every email and what became of it", async ({
+    page,
+    db,
+  }, testInfo) => {
+    const email = uniqueEmail(testInfo, 'profile');
+    const source = ownSource();
+    const [id] = await subscribe(db, [
+      { email, first_name: 'Pia', last_name: 'Moss', phone: '+17575550144', source },
+    ]);
+    await db
+      .from('newsletter_subscribers')
+      .update({ momence_tags: ['founding member'] })
+      .eq('id', id)
+      .throwOnError();
+    const name = uniqueTag(testInfo, 'Profile people');
+    await db
+      .from('newsletter_segments')
+      .insert({ name, rules: { sources: [source] } })
+      .throwOnError();
+    const at = (time: string) => `2026-12-01T${time}:00Z`;
+    await db
+      .from('email_sends')
+      .insert([
+        {
+          email,
+          template: 'newsletter',
+          kind: 'marketing',
+          subject: 'Winter hours',
+          status: 'sent',
+          sent_at: at('15:00'),
+          delivered_at: at('15:01'),
+          clicked_at: at('16:30'),
+        },
+        {
+          email,
+          template: 'confirmation',
+          kind: 'transactional',
+          status: 'failed',
+          error: 'No such mailbox',
+          sent_at: at('14:00'),
+        },
+      ])
+      .throwOnError();
+
+    await open(page, '/admin/subscribers');
+    await page.getByLabel('Search people').fill(email);
+    const row = page.getByRole('row').filter({ hasText: email });
+    // Ticking someone is not opening them.
+    await row.getByRole('checkbox').check();
+    const profile = page.getByRole('dialog', { name: 'Pia Moss' });
+    await expect(profile).toBeHidden();
+
+    await row.getByRole('cell', { name: 'Moss', exact: true }).click();
+    for (const text of [email, '(757) 555-0144', 'founding member', name, 'Emails (2)']) {
+      await expect(profile.getByText(text, { exact: true })).toBeVisible();
+    }
+    const newsletter = profile.getByRole('listitem').filter({ hasText: 'Winter hours' });
+    await expect(newsletter).toContainText('SentDec 1, 2026, 10:00 AM');
+    await expect(newsletter).toContainText('DeliveredDec 1, 2026, 10:01 AM');
+    await expect(newsletter).toContainText('ClickedDec 1, 2026, 11:30 AM');
+    await expect(
+      profile.getByRole('listitem').filter({ hasText: 'Booking confirmation' })
+    ).toContainText('No such mailbox');
+
+    await page.keyboard.press('Escape');
+    await expect(profile).toBeHidden();
+    // The keyboard's way in.
+    await row.getByRole('button', { name: email, exact: true }).press('Enter');
+    await expect(profile).toBeVisible();
+
+    const nobody = await page.request.get(`${API}/person?email=nobody-here@e2e.test`);
+    expect(nobody.status()).toBe(404);
+  });
+
   test('every column sorts, and one search finds people by any of them', async ({
     page,
     db,

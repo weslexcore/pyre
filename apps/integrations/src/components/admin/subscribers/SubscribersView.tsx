@@ -1,7 +1,8 @@
 // The Subscribers view of Emails (/admin/subscribers): everyone on the mailing
 // list, and who left it and how; or, with ?segment=<id>, the people in one
 // segment. The list is a table, sorted, searched and paged by the server; people
-// are ticked here to be put in a segment by hand, and added one at a time.
+// are ticked here to be put in a segment by hand, and added one at a time. A row
+// opens the person's profile.
 
 import { type ReactNode, useEffect, useState } from 'react';
 import { BanIcon, CloseIcon, PlusIcon } from '@/components/admin/ChatIcons';
@@ -23,16 +24,12 @@ import type {
 } from '@/lib/email/newsletter/api-types';
 import { sourceLabel } from '@/lib/email/newsletter/segment-rules';
 import { AddPersonDialog } from './AddPersonDialog';
+import { PersonPanel } from './PersonPanel';
+import { fmtDay, howTheyLeft, STATUS_LABELS } from './person';
 import { SegmentDialog } from './SegmentDialog';
 
 const API = '/api/admin/subscribers';
 
-const STATUS_LABELS: Record<PersonStatus, string> = {
-  subscribed: 'Subscribed',
-  unsubscribed: 'Unsubscribed',
-  bounced: 'Bounced',
-  complained: 'Marked as spam',
-};
 const STATUSES = Object.keys(STATUS_LABELS) as PersonStatus[];
 type Showing = PersonStatus | 'everyone';
 
@@ -85,6 +82,7 @@ export function SubscribersView({ segmentId }: { segmentId: string }) {
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [makingSegment, setMakingSegment] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [opened, setOpened] = useState<PersonDto | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -328,6 +326,7 @@ export function SubscribersView({ segmentId }: { segmentId: string }) {
                         return next;
                       });
                     }}
+                    onOpen={() => setOpened(person)}
                     onUnsubscribe={() => void unsubscribe(person)}
                   />
                 ))}
@@ -368,6 +367,7 @@ export function SubscribersView({ segmentId }: { segmentId: string }) {
         </>
       )}
 
+      {opened && <PersonPanel person={opened} onClose={() => setOpened(null)} />}
       {adding && (
         <AddPersonDialog
           onClose={() => setAdding(false)}
@@ -408,18 +408,30 @@ function PersonRow({
   picked,
   busy,
   onPick,
+  onOpen,
   onUnsubscribe,
 }: {
   person: PersonDto;
   picked: boolean;
   busy: boolean;
   onPick: (on: boolean) => void;
+  onOpen: () => void;
   onUnsubscribe: () => void;
 }) {
   const subscribed = person.status === 'subscribed';
   return (
-    <tr className="hover:bg-white/[0.03]">
-      <td className="py-2 text-center">
+    // The address is the button for the keyboard; the rest of the row is a bigger
+    // target for the same thing, apart from the cells with a control of their own.
+    <tr
+      className="cursor-pointer hover:bg-white/[0.03]"
+      onClick={(e) => {
+        if ((e.target as Element).closest('[data-own-click]')) return;
+        // Text being selected to copy is not a click.
+        if (window.getSelection()?.toString()) return;
+        onOpen();
+      }}
+    >
+      <td data-own-click className="cursor-default py-2 text-center">
         <input
           type="checkbox"
           aria-label={`Tick ${person.email}`}
@@ -430,7 +442,16 @@ function PersonRow({
       </td>
       <Cell>{person.firstName}</Cell>
       <Cell>{person.lastName}</Cell>
-      <Cell>{person.email}</Cell>
+      <td data-own-click className="px-2 py-2" title={person.email}>
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          className="block w-full truncate text-left hover:underline"
+          onClick={onOpen}
+        >
+          {person.email}
+        </button>
+      </td>
       <Cell>{person.phone && formatPhone(phoneOf(person.phone) ?? person.phone)}</Cell>
       <Cell>{person.joinedAt && fmtDay(person.joinedAt)}</Cell>
       <Cell>{person.source && sourceLabel(person.source)}</Cell>
@@ -442,7 +463,7 @@ function PersonRow({
           <p className="mt-1 break-words text-xs text-white/45">{howTheyLeft(person)}</p>
         )}
       </td>
-      <td className="py-1 pr-2 text-right">
+      <td data-own-click className="cursor-default py-1 pr-2 text-right">
         {subscribed && (
           <IconTip label="Unsubscribe">
             <button
@@ -470,25 +491,4 @@ function Cell({ children }: { children: ReactNode }) {
       {children}
     </td>
   );
-}
-
-function fmtDay(iso: string): string {
-  return new Date(iso).toLocaleDateString('en-US', {
-    timeZone: 'America/New_York',
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  });
-}
-
-function howTheyLeft({ leftReason, leftVia, leftAt }: PersonDto): string {
-  const by = leftVia?.startsWith('staff:') ? ` by ${leftVia.slice('staff:'.length)}` : '';
-  const how = {
-    unsubscribe: 'Unsubscribed',
-    manual: `Unsubscribed${by || ' by staff'}`,
-    momence: 'Opted out in Momence',
-    bounce: 'Their address bounced',
-    complaint: 'Marked an email as spam',
-  }[leftReason ?? 'unsubscribe'];
-  return leftAt ? `${how}, ${fmtDay(leftAt)}` : how;
 }

@@ -75,6 +75,45 @@ export interface PersonDto {
   leftAt: string | null;
 }
 
+/** One email in someone's profile. Times are null for what hasn't been reported. */
+export interface PersonEmailDto {
+  id: string;
+  /** Its subject where the send log has it, else what kind of email it is. */
+  title: string;
+  /** Newsletter, or the journey or template it came from; null when that is the title. */
+  from: string | null;
+  status: 'sent' | 'skipped' | 'suppressed' | 'failed' | 'pending';
+  error: string | null;
+  sentAt: string;
+  deliveredAt: string | null;
+  openedAt: string | null;
+  clickedAt: string | null;
+  bouncedAt: string | null;
+}
+
+export interface PersonJourneyDto {
+  id: string;
+  name: string;
+  status: 'active' | 'completed' | 'exited';
+  /** Why they left it early, in words. */
+  exitReason: string | null;
+  enrolledAt: string;
+}
+
+/** Someone's profile, opened from the Subscribers table. */
+export interface PersonProfileResponse {
+  person: PersonDto;
+  /** Momence's tag names in lower case. */
+  tags: string[];
+  segments: { id: string; name: string }[];
+  /** Newest first. */
+  journeys: PersonJourneyDto[];
+  /** Newest first, every one in the send log. */
+  emails: PersonEmailDto[];
+  /** Their page in Guests, for someone who can open it. */
+  guestHref: string | null;
+}
+
 /** The columns the Subscribers table sorts by. */
 export type PeopleSort =
   | 'firstName'

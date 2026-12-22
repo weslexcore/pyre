@@ -160,7 +160,7 @@ Monitoring.
 | `/admin/newsletters` | Emails | Newsletters: write, file into sections, schedule and send |
 | `/admin/journeys` | Emails | The automatic email series: file into sections, steps, audiences, on and off |
 | `/admin/email-templates` | Emails | Templates: a card for every email the app sends (preview, words, live or gated, test sends) and every template people made to start a newsletter or journey email from, filed into sections; and the whitelist |
-| `/admin/subscribers` | Emails | Who is on the mailing list, who left and how, as a table to sort and search, and people added by hand. Phone numbers and tags are kept on the list, from Momence |
+| `/admin/subscribers` | Emails | Who is on the mailing list, who left and how, as a table to sort and search, and people added by hand. A row opens the person's profile, with every email they were sent and what became of it. Phone numbers and tags are kept on the list, from Momence |
 | `/admin/segments` | Emails | Parts of the mailing list to send a newsletter to, by rules (sign-up source, Momence tags, dates, clicks) and people added by hand |
 | `/admin/email` | Emails | Performance: sends, errors, deliverability, journeys |
 | `/admin/utm-assist` | Marketing | Tracked-link builder: UTM links, QR codes, short links, shared campaigns |
