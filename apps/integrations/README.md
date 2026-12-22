@@ -158,7 +158,7 @@ Monitoring.
 | `/admin/emails` | Marketing | Opens on the first of its three views the person holds. A grant of `/admin/emails` opens all three; each can also be granted alone |
 | `/admin/newsletters` | Emails | Newsletters: write, file into sections, schedule and send |
 | `/admin/journeys` | Emails | The automatic email series: file into sections, steps, audiences, on and off |
-| `/admin/subscribers` | Emails | Who is on the mailing list, who left and how, as a table to sort and filter, and segments of it. Phone numbers are kept on the list, from Momence |
+| `/admin/subscribers` | Emails | Who is on the mailing list, who left and how, as a table to sort and search, people added by hand, and segments of it. Phone numbers are kept on the list, from Momence |
 | `/admin/email-templates` | Marketing | Every registered template rendered with editable props |
 | `/admin/utm-assist` | Marketing | Tracked-link builder: UTM links, QR codes, short links, shared campaigns |
 | `/admin/campaigns` | Marketing | Campaign performance (short-link clicks + PostHog attribution) |

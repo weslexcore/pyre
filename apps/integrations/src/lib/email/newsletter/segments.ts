@@ -149,15 +149,8 @@ export const isPeopleSort = (value: string): value is PeopleSort => value in SOR
 export interface PeopleFilter {
   status: PersonStatus | null;
   segmentId: string | null;
-  /** Part of each, whatever the case. */
-  firstName: string;
-  lastName: string;
-  email: string;
-  phone: string;
-  source: string | null;
-  /** Days, YYYY-MM-DD, both included. */
-  joinedFrom: string | null;
-  joinedTo: string | null;
+  /** Every word of it has to be in the name, email, phone number or source. */
+  search: string;
   sort: PeopleSort;
   descending: boolean;
   /** From 0. */
@@ -183,6 +176,29 @@ export function likePattern(term: string): string {
   return `%${term.toLowerCase().replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 }
 
+/**
+ * What was typed in the search box, as PostgREST `or` filters: one a word, and
+ * a person has to match them all. A word is found in any column; one that could
+ * be part of a phone number is compared by its digits.
+ */
+export function searchFilters(search: string): string[] {
+  return search
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 8)
+    .map((word) => {
+      // Quoted, so that commas and brackets are only text.
+      const pattern = `"${likePattern(word).replace(/[\\"]/g, (c) => `\\${c}`)}"`;
+      const matches = ['first_key', 'last_key', 'email', 'source'].map(
+        (column) => `${column}.like.${pattern}`
+      );
+      if (/^[\d()+.-]*\d[\d()+.-]*$/.test(word)) {
+        matches.push(`phone_key.like."%${word.replace(/\D/g, '')}%"`);
+      }
+      return matches.join(',');
+    });
+}
+
 /** One page of the table. */
 export async function listPeople(
   db: SupabaseClient,
@@ -194,14 +210,7 @@ export async function listPeople(
     { count: 'exact' }
   );
   if (filter.status) query = query.eq('status', filter.status);
-  if (filter.source) query = query.eq('source', filter.source);
-  if (filter.firstName) query = query.like('first_key', likePattern(filter.firstName));
-  if (filter.lastName) query = query.like('last_key', likePattern(filter.lastName));
-  if (filter.email) query = query.like('email', likePattern(filter.email));
-  // However it is typed, only its digits count.
-  if (filter.phone) query = query.like('phone_key', `%${filter.phone.replace(/\D/g, '')}%`);
-  if (filter.joinedFrom) query = query.gte('joined_on', filter.joinedFrom);
-  if (filter.joinedTo) query = query.lte('joined_on', filter.joinedTo);
+  for (const word of searchFilters(filter.search)) query = query.or(word);
   const from = filter.page * PEOPLE_PER_PAGE;
   const { data, error, count } = await query
     .order(SORT_COLUMNS[filter.sort], { ascending: !filter.descending, nullsFirst: false })

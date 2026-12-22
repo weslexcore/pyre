@@ -304,9 +304,10 @@ describe('isWebsiteSignupSource', () => {
     }
   });
 
-  it('rejects Momence and imported lists', () => {
+  it('rejects Momence, imported lists and people staff added', () => {
     for (const source of [
       'momence',
+      'added_by_staff',
       'mailchimp',
       'mailchimp-import',
       'resend-import',

@@ -168,17 +168,21 @@ const SIGNUP_SOURCE_RE = /^[a-z0-9_-]{1,60}$/;
 // merely contains it (important-co) still enrolls.
 const IMPORT_SOURCE_RE = /(^|[-_])import(ed)?([-_]|$)/;
 
+/** The source of someone staff put on the list by hand (/admin/subscribers). */
+export const ADDED_BY_STAFF = 'added_by_staff';
+
 /**
  * Whether a sign-up came through one of the website's forms. Every Momence
- * customer is added to the newsletter (source momence), and old lists were
- * imported (mailchimp, *-import): neither is someone choosing to join, so
- * neither ever starts a journey, whatever the trigger lists.
+ * customer is added to the newsletter (source momence), old lists were
+ * imported (mailchimp, *-import), and staff add people by hand: none is someone
+ * signing up, so none ever starts a journey, whatever the trigger lists.
  */
 export function isWebsiteSignupSource(source: string): boolean {
   const s = source.toLowerCase();
   return (
     SIGNUP_SOURCE_RE.test(s) &&
     s !== 'momence' &&
+    s !== ADDED_BY_STAFF &&
     !s.startsWith('mailchimp') &&
     !IMPORT_SOURCE_RE.test(s)
   );

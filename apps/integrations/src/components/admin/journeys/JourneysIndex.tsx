@@ -4,9 +4,10 @@
 // New journeys start here (blank or copied), in no section, and open in the
 // editor, switched off and in test mode.
 
-import { type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
-import { CopyIcon, FilterIcon, FolderPlusIcon, PlusIcon } from '@/components/admin/ChatIcons';
+import { type ReactNode, useMemo, useState } from 'react';
+import { CopyIcon, FolderPlusIcon, PlusIcon } from '@/components/admin/ChatIcons';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
+import { FilterMenu } from '@/components/admin/FilterMenu';
 import { IconTip } from '@/components/admin/IconTip';
 import { InfoTip } from '@/components/admin/InfoTip';
 import { Modal, modalPanelClass } from '@/components/admin/Modal';
@@ -17,7 +18,6 @@ import { ApiError, sendJson } from '@/lib/client/api';
 import { invalidateJson, useCachedJson } from '@/lib/client/cachedJson';
 import { timeAgo } from '@/lib/client/format';
 import { optimistic } from '@/lib/client/optimistic';
-import { useDismiss } from '@/lib/client/useDismiss';
 import type { JourneyListResponse, JourneySummaryDto } from '@/lib/email/journeys/api-types';
 import {
   JOURNEY_ID_RE,
@@ -150,7 +150,16 @@ export function JourneysIndex() {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-end gap-2">
-        <FilterMenu filter={filter} counts={counts} onChange={setFilter} />
+        <FilterMenu
+          options={FILTERS.map((value) => ({
+            value,
+            label: FILTER_LABELS[value],
+            count: counts[value],
+          }))}
+          value={filter}
+          usual="all"
+          onChange={setFilter}
+        />
         <input
           type="search"
           className={`${inputClass} min-w-0 flex-1 self-stretch !py-0 sm:max-w-sm`}
@@ -249,66 +258,6 @@ export function JourneysIndex() {
           existingIds={new Set((data?.journeys ?? []).map((j) => j.id))}
           onClose={() => setCreating(null)}
         />
-      )}
-    </div>
-  );
-}
-
-/** Which journeys to show, behind the button beside the search. */
-function FilterMenu({
-  filter,
-  counts,
-  onChange,
-}: {
-  filter: StatusFilter;
-  counts: Record<StatusFilter, number>;
-  onChange: (filter: StatusFilter) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
-  const close = useCallback(() => setOpen(false), []);
-  useDismiss(root, open, close);
-  return (
-    <div ref={root} className="relative flex">
-      <IconTip label={`Filter: ${FILTER_LABELS[filter]}`} off={open}>
-        <button
-          type="button"
-          aria-label={`Filter: ${FILTER_LABELS[filter]}`}
-          aria-haspopup="menu"
-          aria-expanded={open}
-          className={`${iconButtonClass} ${
-            filter === 'all' ? '' : '!border-[var(--pyre-gold)]/50 !text-[var(--pyre-gold)]'
-          }`}
-          onClick={() => setOpen((now) => !now)}
-        >
-          <FilterIcon />
-        </button>
-      </IconTip>
-      {open && (
-        <div
-          role="menu"
-          aria-label="Show"
-          className="absolute top-full left-0 z-20 mt-1 w-44 overflow-hidden rounded border border-white/15 bg-[var(--pyre-black)] py-1 shadow-xl shadow-black/60"
-        >
-          {FILTERS.map((option) => (
-            <button
-              key={option}
-              type="button"
-              role="menuitemradio"
-              aria-checked={filter === option}
-              className={`flex w-full items-center justify-between px-3 py-2 text-left text-sm hover:bg-white/5 ${
-                filter === option ? 'text-[var(--pyre-gold)]' : 'text-[var(--pyre-creme)]'
-              }`}
-              onClick={() => {
-                onChange(option);
-                setOpen(false);
-              }}
-            >
-              {FILTER_LABELS[option]}
-              <span className="font-mono text-xs text-white/45">{counts[option]}</span>
-            </button>
-          ))}
-        </div>
       )}
     </div>
   );

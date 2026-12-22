@@ -1,11 +1,12 @@
 // The Subscribers view of Emails (/admin/subscribers): everyone on the mailing
 // list, who left it and how, and segments of it to send a newsletter to. The
-// list is a table, sorted, filtered and paged by the server; people are ticked
-// here to be put in a segment by hand.
+// list is a table, sorted, searched and paged by the server; people are ticked
+// here to be put in a segment by hand, and added to the list one at a time.
 
 import { type ReactNode, useEffect, useState } from 'react';
 import { BanIcon, EditIcon, PlusIcon, TrashIcon } from '@/components/admin/ChatIcons';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
+import { FilterMenu } from '@/components/admin/FilterMenu';
 import { IconTip } from '@/components/admin/IconTip';
 import { badgeClass, pillClass, sectionHeading } from '@/components/admin/journeys/journeyUi';
 import {
@@ -13,7 +14,7 @@ import {
   cardClass,
   compactSelectClass,
   iconButtonClass,
-  tinyInputClass,
+  inputClass,
 } from '@/components/admin/ui';
 import { formatPhone, phoneOf } from '@/lib/boards/validate';
 import { sendJson } from '@/lib/client/api';
@@ -26,6 +27,7 @@ import type {
   SegmentDto,
 } from '@/lib/email/newsletter/api-types';
 import { describeSegmentRules, sourceLabel } from '@/lib/email/newsletter/segment-rules';
+import { AddPersonDialog } from './AddPersonDialog';
 import { SegmentDialog } from './SegmentDialog';
 
 const API = '/api/admin/subscribers';
@@ -37,46 +39,25 @@ const STATUS_LABELS: Record<PersonStatus, string> = {
   complained: 'Marked as spam',
 };
 const STATUSES = Object.keys(STATUS_LABELS) as PersonStatus[];
-
-/** What is typed into the columns' filters. */
-interface ColumnFilters {
-  firstName: string;
-  lastName: string;
-  email: string;
-  phone: string;
-  from: string;
-  to: string;
-  source: string;
-}
-const NO_FILTERS: ColumnFilters = {
-  firstName: '',
-  lastName: '',
-  email: '',
-  phone: '',
-  from: '',
-  to: '',
-  source: '',
-};
+type Showing = PersonStatus | 'everyone';
 
 interface View {
   status: PersonStatus | '';
   segment: string;
-  columns: ColumnFilters;
+  search: string;
   sort: PeopleSort;
   descending: boolean;
 }
 /** Whoever joined (or left) last comes first. */
 const NEWEST = { sort: 'joined', descending: true } as const;
 const LAST_TO_LEAVE = { sort: 'status', descending: false } as const;
-const START: View = { status: 'subscribed', segment: '', columns: NO_FILTERS, ...NEWEST };
+const START: View = { status: 'subscribed', segment: '', search: '', ...NEWEST };
 
 function urlOf(view: View, page: number): string {
   const params = new URLSearchParams();
   if (view.status) params.set('status', view.status);
   if (view.segment) params.set('segment', view.segment);
-  for (const [name, value] of Object.entries(view.columns)) {
-    if (value.trim()) params.set(name, value.trim());
-  }
+  if (view.search.trim()) params.set('q', view.search.trim());
   params.set('sort', view.sort);
   if (view.descending) params.set('desc', '1');
   if (page > 0) params.set('page', String(page));
@@ -88,7 +69,7 @@ const COLUMNS: { key: PeopleSort; label: string; width: string }[] = [
   { key: 'lastName', label: 'Last name', width: 'w-32' },
   { key: 'email', label: 'Email', width: 'w-60' },
   { key: 'phone', label: 'Phone', width: 'w-36' },
-  { key: 'joined', label: 'Joined', width: 'w-44' },
+  { key: 'joined', label: 'Joined', width: 'w-36' },
   { key: 'source', label: 'Source', width: 'w-36' },
   { key: 'status', label: 'Status', width: 'w-48' },
 ];
@@ -99,31 +80,32 @@ const people = (n: number) => `${count(n)} ${n === 1 ? 'person' : 'people'}`;
 
 export function SubscribersView() {
   const [filters, setFilters] = useState<View>(START);
-  const [typed, setTyped] = useState<ColumnFilters>(NO_FILTERS);
+  const [typed, setTyped] = useState('');
   const [page, setPage] = useState(0);
   const { data, error, refreshing, reload } = useCachedJson<PeopleResponse>(urlOf(filters, page));
   /** Ticked people, by subscriber id; kept across pages and filters. */
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [dialog, setDialog] = useState<{ segment: SegmentDto | null } | null>(null);
+  const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const filter = (change: Partial<View>) => {
     // With what was typed a moment ago, too.
-    setFilters((now) => ({ ...now, columns: typed, ...change }));
+    setFilters((now) => ({ ...now, search: typed, ...change }));
     setPage(0);
   };
 
-  // Filter once typing pauses.
+  // Search once typing pauses.
   useEffect(() => {
-    if (typed === filters.columns) return;
+    if (typed === filters.search) return;
     const timer = setTimeout(() => {
-      setFilters((now) => ({ ...now, columns: typed }));
+      setFilters((now) => ({ ...now, search: typed }));
       setPage(0);
     }, 300);
     return () => clearTimeout(timer);
-  }, [typed, filters.columns]);
+  }, [typed, filters.search]);
 
   /** Runs a change, then shows the list and the newsletters' audiences afresh. */
   const act = async (change: () => Promise<unknown>, done: string) => {
@@ -149,6 +131,7 @@ export function SubscribersView() {
   if (!data) return <p className="text-sm text-white/50">Loading...</p>;
 
   const segment = data.segments.find((s) => s.id === filters.segment) ?? null;
+  const showing = filters.status ? STATUS_LABELS[filters.status] : 'Everyone';
   const pages = Math.max(1, Math.ceil(data.total / data.pageSize));
 
   const addToSegment = async (target: SegmentDto) => {
@@ -265,32 +248,52 @@ export function SubscribersView() {
       </section>
 
       <section className="flex flex-col gap-3" aria-labelledby="people-heading">
-        <h2 id="people-heading" className={sectionHeading}>
-          People
-        </h2>
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            aria-pressed={filters.status === ''}
-            className={pillClass(filters.status === '')}
-            onClick={() => filter({ status: '', ...NEWEST })}
-          >
-            Everyone
-          </button>
-          {STATUSES.map((status) => (
-            <button
-              key={status}
-              type="button"
-              aria-pressed={filters.status === status}
-              className={pillClass(filters.status === status)}
-              onClick={() =>
-                filter({ status, ...(status === 'subscribed' ? NEWEST : LAST_TO_LEAVE) })
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 id="people-heading" className={sectionHeading}>
+            People
+          </h2>
+          <div className="flex w-full items-center gap-2 sm:w-[28rem]">
+            <FilterMenu<Showing>
+              options={[
+                {
+                  value: 'everyone',
+                  label: 'Everyone',
+                  count: STATUSES.reduce((sum, status) => sum + data.counts[status], 0),
+                },
+                ...STATUSES.map((status) => ({
+                  value: status,
+                  label: STATUS_LABELS[status],
+                  count: data.counts[status],
+                })),
+              ]}
+              value={filters.status || 'everyone'}
+              usual="subscribed"
+              onChange={(next) =>
+                filter({
+                  status: next === 'everyone' ? '' : next,
+                  ...(next === 'everyone' || next === 'subscribed' ? NEWEST : LAST_TO_LEAVE),
+                })
               }
-            >
-              {STATUS_LABELS[status]}{' '}
-              <span className="text-white/45">{count(data.counts[status])}</span>
-            </button>
-          ))}
+            />
+            <input
+              type="search"
+              className={`${inputClass} min-w-0 flex-1 self-stretch !py-0`}
+              placeholder="Search people"
+              aria-label="Search people"
+              value={typed}
+              onChange={(e) => setTyped(e.target.value)}
+            />
+            <IconTip label="Add a person">
+              <button
+                type="button"
+                className={`${iconButtonClass} !border-[var(--pyre-gold)]/40 !bg-[var(--pyre-gold)]/10 !text-[var(--pyre-gold)] hover:!border-[var(--pyre-gold)]`}
+                aria-label="Add a person"
+                onClick={() => setAdding(true)}
+              >
+                <PlusIcon />
+              </button>
+            </IconTip>
+          </div>
         </div>
         {picked.size > 0 && (
           <div className="sticky top-16 z-10 flex flex-wrap items-center gap-2 rounded border border-[var(--pyre-gold)]/40 bg-[var(--pyre-black)] px-3 py-2 text-sm">
@@ -331,14 +334,14 @@ export function SubscribersView() {
         {actionError && <ErrorBanner>{actionError}</ErrorBanner>}
         <p role="status" className="text-xs text-white/45">
           {notice ? `${notice} ` : ''}
-          {people(data.total)}
+          {showing}: {people(data.total)}
         </p>
 
         <div className="relative overflow-x-auto rounded border border-white/10">
           <table
             aria-label="People"
             aria-busy={refreshing}
-            className="w-full min-w-[76rem] table-fixed text-left text-sm"
+            className="w-full min-w-[74rem] table-fixed text-left text-sm"
           >
             <colgroup>
               <col className="w-10" />
@@ -356,7 +359,7 @@ export function SubscribersView() {
                   <th
                     key={c.key}
                     scope="col"
-                    className="px-2 pt-2 font-normal"
+                    className="px-2 py-2 font-normal"
                     aria-sort={
                       filters.sort === c.key
                         ? filters.descending
@@ -385,53 +388,6 @@ export function SubscribersView() {
                 <th scope="col">
                   <span className="sr-only">Unsubscribe</span>
                 </th>
-              </tr>
-              <tr className="align-top">
-                <td />
-                <FilterCell label="first name" name="firstName" typed={typed} onType={setTyped} />
-                <FilterCell label="last name" name="lastName" typed={typed} onType={setTyped} />
-                <FilterCell label="email" name="email" typed={typed} onType={setTyped} />
-                <FilterCell label="phone" name="phone" typed={typed} onType={setTyped} />
-                <td className="px-1 py-2">
-                  <DayFilter
-                    label="From"
-                    value={typed.from}
-                    max={typed.to}
-                    onChange={(from) => setTyped({ ...typed, from })}
-                  />
-                  <DayFilter
-                    label="To"
-                    value={typed.to}
-                    min={typed.from}
-                    onChange={(to) => setTyped({ ...typed, to })}
-                  />
-                </td>
-                <td className="px-1 py-2">
-                  <select
-                    aria-label="Filter by source"
-                    className={`${filterClass} [&>option]:bg-[var(--pyre-black)]`}
-                    value={typed.source}
-                    onChange={(e) => setTyped({ ...typed, source: e.target.value })}
-                  >
-                    <option value="">Any</option>
-                    {data.sources.map((source) => (
-                      <option key={source} value={source}>
-                        {sourceLabel(source)}
-                      </option>
-                    ))}
-                  </select>
-                </td>
-                <td className="px-1 py-2" colSpan={2}>
-                  {Object.values(typed).some(Boolean) && (
-                    <button
-                      type="button"
-                      className={buttonClass}
-                      onClick={() => setTyped(NO_FILTERS)}
-                    >
-                      Clear filters
-                    </button>
-                  )}
-                </td>
               </tr>
             </thead>
             <tbody className="divide-y divide-white/5">
@@ -490,6 +446,22 @@ export function SubscribersView() {
         )}
       </section>
 
+      {adding && (
+        <AddPersonDialog
+          onClose={() => setAdding(false)}
+          onAdded={(email) => {
+            setAdding(false);
+            setActionError(null);
+            setNotice(`Added ${email}.`);
+            invalidateJson(API);
+            invalidateJson('/api/admin/newsletters');
+            // The newest first, so they are at the top.
+            setTyped('');
+            if (urlOf(filters, page) === urlOf(START, 0)) void reload();
+            else filter(START);
+          }}
+        />
+      )}
       {dialog && (
         <SegmentDialog
           segment={dialog.segment}
@@ -502,7 +474,7 @@ export function SubscribersView() {
             invalidateJson(API);
             invalidateJson('/api/admin/newsletters');
             // Already looking at it: the address doesn't change, so read it again.
-            setTyped(NO_FILTERS);
+            setTyped('');
             const next = { ...START, segment: id, status: '' as const };
             if (urlOf(filters, page) === urlOf(next, 0)) void reload();
             else filter(next);
@@ -510,63 +482,6 @@ export function SubscribersView() {
         />
       )}
     </div>
-  );
-}
-
-const filterClass = `${tinyInputClass} w-full !px-1.5 !py-1`;
-
-/** The box under a column's name that filters by part of what is in it. */
-function FilterCell({
-  label,
-  name,
-  typed,
-  onType,
-}: {
-  label: string;
-  name: 'firstName' | 'lastName' | 'email' | 'phone';
-  typed: ColumnFilters;
-  onType: (typed: ColumnFilters) => void;
-}) {
-  return (
-    <td className="px-1 py-2">
-      <input
-        type="search"
-        aria-label={`Filter by ${label}`}
-        placeholder="Filter"
-        className={`${filterClass} placeholder-white/30`}
-        value={typed[name]}
-        onChange={(e) => onType({ ...typed, [name]: e.target.value })}
-      />
-    </td>
-  );
-}
-
-function DayFilter({
-  label,
-  value,
-  min,
-  max,
-  onChange,
-}: {
-  label: 'From' | 'To';
-  value: string;
-  min?: string;
-  max?: string;
-  onChange: (day: string) => void;
-}) {
-  return (
-    <label className="mb-1 flex items-center gap-1 text-[10px] text-white/45 last:mb-0">
-      <span className="w-7 shrink-0">{label}</span>
-      <input
-        type="date"
-        aria-label={`Joined ${label.toLowerCase()}`}
-        className={`${filterClass} min-w-0`}
-        value={value}
-        min={min || undefined}
-        max={max || undefined}
-        onChange={(e) => onChange(e.target.value)}
-      />
-    </label>
   );
 }
 

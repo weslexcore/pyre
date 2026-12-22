@@ -2,6 +2,7 @@
 // list and who left, segments of it, and a newsletter sent to a segment
 // reaching those people and nobody else.
 
+import type { Page } from '@playwright/test';
 import { DESKTOP_ONLY_TAG, uniqueEmail, uniqueTag } from '@pyre/e2e-utils';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { SECRETS } from './env';
@@ -24,6 +25,12 @@ async function subscribe(db: SupabaseClient, rows: Record<string, unknown>[]): P
     .throwOnError();
   const ids = new Map((data ?? []).map((row) => [row.email, row.id as string]));
   return rows.map((row) => ids.get(row.email) as string);
+}
+
+/** Who the table shows: everyone, or those who stand one way. */
+async function show(page: Page, who: string) {
+  await page.getByRole('button', { name: /^Filter: / }).click();
+  await page.getByRole('menuitemradio', { name: new RegExp(`^${who}`) }).click();
 }
 
 async function draft(db: SupabaseClient, subject: string, extra: Record<string, unknown> = {}) {
@@ -83,15 +90,15 @@ test.describe('subscribers', { tag: DESKTOP_ONLY_TAG }, () => {
     // Who left, and who didn't.
     const people = page.getByRole('table', { name: 'People' });
     const rows = people.getByRole('row').filter({ has: page.getByRole('checkbox') });
-    const byEmail = page.getByLabel('Filter by email');
-    await byEmail.fill(optedOut);
+    const search = page.getByLabel('Search people');
+    await search.fill(optedOut);
     await expect(people.getByText('Nobody matches.')).toBeVisible();
-    await page.getByRole('button', { name: /^Unsubscribed/ }).click();
+    await show(page, 'Unsubscribed');
     await expect(rows.filter({ hasText: optedOut })).toBeVisible();
 
     // The segment: everyone from one source, and one person ticked by hand.
-    await page.getByRole('button', { name: /^Subscribed/ }).click();
-    await byEmail.fill(ticked);
+    await show(page, 'Subscribed');
+    await search.fill(ticked);
     await page.getByLabel(`Tick ${ticked}`).check();
     await page.getByRole('button', { name: 'New segment' }).last().click();
     const dialog = page.getByRole('dialog', { name: 'New segment' });
@@ -104,7 +111,7 @@ test.describe('subscribers', { tag: DESKTOP_ONLY_TAG }, () => {
     await dialog.getByRole('button', { name: 'Save segment' }).click();
     await expect(dialog).toBeHidden();
     await expect(rows).toHaveCount(3);
-    await page.getByLabel('Filter by first name').fill('MIA');
+    await search.fill('MIA matching');
     await expect(rows).toHaveCount(1);
     await expect(rows.getByText(matching)).toBeVisible();
     await expect(page.getByText('A newsletter to it would reach 2 people.')).toBeVisible();
@@ -130,7 +137,7 @@ test.describe('subscribers', { tag: DESKTOP_ONLY_TAG }, () => {
     const email = uniqueEmail(testInfo, 'asked-us');
     await subscribe(db, [{ email, source: 'e2e' }]);
     await open(page, '/admin/subscribers');
-    await page.getByLabel('Filter by email').fill(email);
+    await page.getByLabel('Search people').fill(email);
     page.once('dialog', (dialog) => void dialog.accept());
     await page.getByRole('button', { name: `Unsubscribe ${email}` }).click();
     await expect(page.getByText(`Unsubscribed ${email}.`)).toBeVisible();
@@ -141,11 +148,11 @@ test.describe('subscribers', { tag: DESKTOP_ONLY_TAG }, () => {
       .eq('email', email);
     expect(data).toEqual([{ reason: 'manual', source: `staff:${ADMIN.email}` }]);
     await expectUnsubscribeMirrored(email);
-    await page.getByRole('button', { name: /^Unsubscribed/ }).click();
+    await show(page, 'Unsubscribed');
     await expect(page.getByText(`Unsubscribed by ${ADMIN.email}`)).toBeVisible();
   });
 
-  test('every column sorts and filters, phone numbers from Momence too', async ({
+  test('every column sorts, and one search finds people by any of them', async ({
     page,
     db,
   }, testInfo) => {
@@ -174,7 +181,8 @@ test.describe('subscribers', { tag: DESKTOP_ONLY_TAG }, () => {
     await open(page, '/admin/subscribers');
     const people = page.getByRole('table', { name: 'People' });
     const rows = people.getByRole('row').filter({ has: page.getByRole('checkbox') });
-    await page.getByLabel('Filter by source').selectOption(source);
+    const search = page.getByLabel('Search people');
+    await search.fill(source);
     // Newest first, until a heading is pressed.
     await expect(rows).toContainText([ann, cy, bo]);
     await expect(rows.first()).toContainText('(212) 555-0188');
@@ -194,16 +202,66 @@ test.describe('subscribers', { tag: DESKTOP_ONLY_TAG }, () => {
     await sortBy('Phone');
     await expect(rows).toContainText([ann, bo, cy]);
 
-    await page.getByLabel('Filter by phone').fill('757-555');
-    await expect(rows).toContainText([bo]);
-    await expect(rows).toHaveCount(1);
-    await page.getByLabel('Filter by phone').fill('');
-    await page.getByLabel('Joined from').fill(daysAgo(60).slice(0, 10));
-    await page.getByLabel('Joined to').fill(daysAgo(40).slice(0, 10));
-    await expect(rows).toHaveCount(1);
-    await expect(rows).toContainText([cy]);
-    await page.getByRole('button', { name: 'Clear filters' }).click();
-    await expect(page.getByLabel('Filter by source')).toHaveValue('');
+    // Every word has to be there, in whichever column.
+    for (const [words, found] of [
+      [`${source} (757) 555-0123`, bo],
+      [`young ANN ${source}`, ann],
+      [cy, cy],
+    ]) {
+      await search.fill(words);
+      await expect(rows).toHaveCount(1);
+      await expect(rows).toContainText([found]);
+    }
+  });
+
+  test('someone is added by hand, once, and never after opting out', async ({
+    page,
+    request,
+    db,
+  }, testInfo) => {
+    const email = uniqueEmail(testInfo, 'by-hand');
+    await open(page, '/admin/subscribers');
+    await page.getByRole('button', { name: 'Add a person' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Add a person' });
+    await dialog.getByLabel('First name').fill('Hana');
+    await dialog.getByLabel('Last name').fill('Bryant');
+    await dialog.getByLabel('Email').fill(email.toUpperCase());
+    await dialog.getByLabel('Phone').fill('(757) 555-0199');
+    await dialog.getByRole('button', { name: 'Add', exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByText(`Added ${email}.`)).toBeVisible();
+    await expect(page.getByRole('row').filter({ hasText: email })).toContainText('Hana');
+
+    const { data } = await db
+      .from('newsletter_subscribers')
+      .select('first_name, last_name, phone, lists, source')
+      .eq('email', email);
+    expect(data).toEqual([
+      {
+        first_name: 'Hana',
+        last_name: 'Bryant',
+        phone: '+17575550199',
+        lists: ['newsletter'],
+        source: 'added_by_staff',
+      },
+    ]);
+
+    const again = await request.post(API, { data: { email, firstName: 'Other' } });
+    expect(again.status()).toBe(409);
+    const left = uniqueEmail(testInfo, 'left');
+    await db
+      .from('email_suppressions')
+      .insert({ email: left, reason: 'unsubscribe', source: 'e2e' })
+      .throwOnError();
+    expect((await request.post(API, { data: { email: left } })).status()).toBe(409);
+    expect((await request.post(API, { data: { email: 'nobody' } })).status()).toBe(400);
+    const badPhone = { email: uniqueEmail(testInfo, 'bad-phone'), phone: '555' };
+    expect((await request.post(API, { data: badPhone })).status()).toBe(400);
+    const { data: kept } = await db
+      .from('newsletter_subscribers')
+      .select('email, first_name')
+      .in('email', [email, left]);
+    expect(kept).toEqual([{ email, first_name: 'Hana' }]);
   });
 
   test('each rule narrows a segment', async ({ request, db }, testInfo) => {
