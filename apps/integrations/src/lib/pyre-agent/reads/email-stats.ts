@@ -7,7 +7,7 @@
 //
 // Gated exactly like GET /api/admin/email-stats: the /admin/email page. It
 // reads the same tables (email_sends, email_suppressions, journey_enrollments)
-// with the same row caps, but never their email or member columns: groups
+// but never their email or member columns: groups
 // are named by template and journey, a failure says which template and what
 // went wrong (with any address in the error text masked), never to whom.
 //
@@ -26,6 +26,7 @@ import {
 } from '@pyre/schedule-core';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { canViewPage, type PageAccess } from '@/components/admin/adminTools';
+import { allRows } from '@/lib/all-rows';
 import { loadJourneys } from '@/lib/email/journeys/store';
 import type { AgentRead, AgentReader, ReadError } from './types';
 
@@ -35,7 +36,7 @@ export const JOURNEYS_HREF = '/admin/journeys';
 /** The dashboard's widest window. */
 export const MAX_DAYS = 90;
 export const DEFAULT_DAYS = 14;
-// The API's caps; `truncated` says when a window held more.
+// The most rows one read goes through; `truncated` says when a window held more.
 const MAX_SEND_ROWS = 10_000;
 const MAX_ENROLLMENT_ROWS = 20_000;
 const DEFAULT_GROUPS = 15;
@@ -541,42 +542,49 @@ export async function readEmailStats(
   const endIso = easternToUtc(addDays(input.to, 1), '00:00');
   const nowIso = new Date().toISOString();
 
-  let sendsQuery = db
-    .from('email_sends')
-    .select(SEND_COLUMNS)
-    .gte('sent_at', startIso)
-    .lt('sent_at', endIso);
-  if (input.kind) sendsQuery = sendsQuery.eq('kind', input.kind);
-  if (journeyIds) sendsQuery = sendsQuery.in('journey_id', [...journeyIds]);
-  // In the query, not only in memory: one newsletter is thousands of rows,
-  // which would otherwise crowd the rest of the window out of the row cap.
-  if (input.campaign) sendsQuery = sendsQuery.ilike('campaign', `%${likeEscape(input.campaign)}%`);
+  const sendsQuery = () => {
+    let q = db
+      .from('email_sends')
+      .select(SEND_COLUMNS)
+      .gte('sent_at', startIso)
+      .lt('sent_at', endIso);
+    if (input.kind) q = q.eq('kind', input.kind);
+    if (journeyIds) q = q.in('journey_id', [...journeyIds]);
+    // In the query, not only in memory: one newsletter is thousands of rows,
+    // which would otherwise crowd the rest of the window out of the row cap.
+    if (input.campaign) q = q.ilike('campaign', `%${likeEscape(input.campaign)}%`);
+    return q.order('sent_at', { ascending: false }).order('id');
+  };
   const wantEnrollments = input.groupBy === 'journey';
   const enrollments = () => {
     const q = db.from('journey_enrollments').select('journey_id, status, next_at');
-    return (journeyIds ? q.in('journey_id', [...journeyIds]) : q).limit(MAX_ENROLLMENT_ROWS);
+    return (journeyIds ? q.in('journey_id', [...journeyIds]) : q).order('id');
   };
 
   const [sendsRes, newSupRes, totalSupRes, enrollRes] = await Promise.all([
-    sendsQuery.order('sent_at', { ascending: false }).limit(MAX_SEND_ROWS),
-    db
-      .from('email_suppressions')
-      .select('reason')
-      .gte('created_at', startIso)
-      .lt('created_at', endIso)
-      .limit(MAX_SEND_ROWS),
+    allRows<SendRow>(sendsQuery, MAX_SEND_ROWS),
+    allRows<{ reason: string }>(() =>
+      db
+        .from('email_suppressions')
+        .select('reason')
+        .gte('created_at', startIso)
+        .lt('created_at', endIso)
+        .order('email')
+    ),
     db.from('email_suppressions').select('id', { count: 'exact', head: true }),
-    wantEnrollments ? enrollments() : Promise.resolve(null),
+    wantEnrollments
+      ? allRows<EnrollmentRow>(enrollments, MAX_ENROLLMENT_ROWS)
+      : Promise.resolve(null),
   ]);
   const failed = sendsRes.error ?? newSupRes.error ?? totalSupRes.error ?? enrollRes?.error;
   if (failed) return { error: `Email stats query failed: ${failed.message}`, status: 500 };
 
-  const sends = (sendsRes.data ?? []) as SendRow[];
+  const sends = sendsRes.data;
   const newSuppressions: Record<string, number> = {};
-  for (const row of (newSupRes.data ?? []) as Array<{ reason: string }>) {
+  for (const row of newSupRes.data) {
     newSuppressions[row.reason] = (newSuppressions[row.reason] ?? 0) + 1;
   }
-  const enrollmentRows = enrollRes ? ((enrollRes.data ?? []) as EnrollmentRow[]) : null;
+  const enrollmentRows = enrollRes?.data ?? null;
 
   return shapeEmailStats(
     {

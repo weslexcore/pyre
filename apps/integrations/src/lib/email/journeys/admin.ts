@@ -1,6 +1,7 @@
 import { render } from '@react-email/components';
 import { createElement } from 'react';
 import { EMAIL_TEMPLATES } from '@/emails/registry';
+import { allRows } from '@/lib/all-rows';
 import type { Db } from '@/lib/http/route';
 import {
   fetchHostMember,
@@ -122,32 +123,33 @@ const emptyStats = (): JourneyStats => ({
 export async function journeyStats(db: Db): Promise<Record<string, JourneyStats>> {
   const since = new Date(Date.now() - 30 * 24 * 3_600_000).toISOString();
   const [enrollments, sends] = await Promise.all([
-    db.from('journey_enrollments').select('journey_id, status').limit(50_000),
-    db
-      .from('email_sends')
-      .select('journey_id, delivered_at, opened_at, clicked_at')
-      .not('journey_id', 'is', null)
-      .eq('status', 'sent')
-      .gte('sent_at', since)
-      .limit(50_000),
+    allRows<{ journey_id: string; status: 'active' | 'completed' | 'exited' }>(() =>
+      db.from('journey_enrollments').select('journey_id, status').order('id')
+    ),
+    allRows<{
+      journey_id: string;
+      delivered_at: string | null;
+      opened_at: string | null;
+      clicked_at: string | null;
+    }>(() =>
+      db
+        .from('email_sends')
+        .select('journey_id, delivered_at, opened_at, clicked_at')
+        .not('journey_id', 'is', null)
+        .eq('status', 'sent')
+        .gte('sent_at', since)
+        .order('id')
+    ),
   ]);
   if (enrollments.error) throw new Error(enrollments.error.message);
   if (sends.error) throw new Error(sends.error.message);
 
   const stats: Record<string, JourneyStats> = {};
-  for (const row of enrollments.data as {
-    journey_id: string;
-    status: 'active' | 'completed' | 'exited';
-  }[]) {
+  for (const row of enrollments.data) {
     stats[row.journey_id] ??= emptyStats();
     stats[row.journey_id][row.status] += 1;
   }
-  for (const row of sends.data as {
-    journey_id: string;
-    delivered_at: string | null;
-    opened_at: string | null;
-    clicked_at: string | null;
-  }[]) {
+  for (const row of sends.data) {
     stats[row.journey_id] ??= emptyStats();
     const s = stats[row.journey_id];
     s.sent30d += 1;

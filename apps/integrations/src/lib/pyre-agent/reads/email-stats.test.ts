@@ -395,7 +395,7 @@ function fakeDb(
   const db = {
     from(table: string) {
       const builder: Record<string, unknown> = {};
-      for (const method of ['select', 'gte', 'lt', 'eq', 'in', 'ilike', 'order', 'limit']) {
+      for (const method of ['select', 'gte', 'lt', 'eq', 'in', 'ilike', 'order', 'range']) {
         builder[method] = (...args: unknown[]) => {
           calls.push({ table, method, args });
           return builder;
