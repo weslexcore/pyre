@@ -29,8 +29,8 @@ describe('segment rules', () => {
 
   it('says them in words', () => {
     expect(describeSegmentRules({ tags: ['vip', 'bft member'], withoutTags: ['staff'] })).toEqual([
-      'Tagged vip or bft member in Momence',
-      'Not tagged staff in Momence',
+      'Tagged vip or bft member',
+      'Not tagged staff',
     ]);
     expect(describeSegmentRules({})).toEqual([]);
     expect(

@@ -50,7 +50,7 @@ export function describeEvent({ kind, detail, actor }: PersonEventDto): EventWor
       const added = list(detail.added);
       const removed = list(detail.removed);
       return {
-        label: 'Tags changed in Momence',
+        label: detail.own ? `Tags changed${by}` : 'Tags changed in Momence',
         notes: [
           ...(added.length > 0 ? [`Added: ${added.join(', ')}`] : []),
           ...(removed.length > 0 ? [`Removed: ${removed.join(', ')}`] : []),

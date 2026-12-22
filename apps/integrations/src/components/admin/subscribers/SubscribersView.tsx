@@ -27,6 +27,7 @@ import { AddPersonDialog } from './AddPersonDialog';
 import { PersonPanel } from './PersonPanel';
 import { fmtDay, howTheyLeft, STATUS_LABELS } from './person';
 import { SegmentDialog } from './SegmentDialog';
+import { TAGS_API, TagForm } from './TagForm';
 
 const API = '/api/admin/subscribers';
 
@@ -136,6 +137,12 @@ export function SubscribersView({ segmentId }: { segmentId: string }) {
     );
     if (added) setPicked(new Set());
   };
+
+  const addTag = (tag: string) =>
+    act(
+      () => sendJson(TAGS_API, 'PATCH', { ids: [...picked], add: [tag] }),
+      `Tagged ${people(picked.size)} ${tag.toLowerCase()}.`
+    );
 
   /** Back to the whole list, also for the next time the page is loaded. */
   const leaveSegment = () => {
@@ -247,6 +254,7 @@ export function SubscribersView({ segmentId }: { segmentId: string }) {
           >
             New segment
           </button>
+          <TagForm busy={busy} onAdd={addTag} />
           <button type="button" className={buttonClass} onClick={() => setPicked(new Set())}>
             Clear
           </button>
@@ -375,6 +383,8 @@ export function SubscribersView({ segmentId }: { segmentId: string }) {
           person={opened}
           onSaved={() => {
             invalidateJson(API);
+            // Whoever is in a segment may have changed with their tags.
+            invalidateJson('/api/admin/newsletters');
             void reload();
           }}
           onClose={() => setOpened(null)}

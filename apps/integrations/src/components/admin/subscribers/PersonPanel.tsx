@@ -32,6 +32,7 @@ import { sourceLabel } from '@/lib/email/newsletter/segment-rules';
 import { EmailTimeline } from './EmailTimeline';
 import { EmailViewer } from './EmailViewer';
 import { PersonForm } from './PersonForm';
+import { PersonTags } from './PersonTags';
 import { fmtDay, howTheyLeft, STATUS_LABELS } from './person';
 import { Timeline } from './Timeline';
 import { useJsonOnce } from './useJsonOnce';
@@ -162,7 +163,17 @@ export function PersonPanel({
             {data && (
               <>
                 <Detail label="Segments">{data.segments.map((s) => s.name).join(', ')}</Detail>
-                <Detail label="Tags">{data.tags.join(', ')}</Detail>
+                <Detail label="Tags">
+                  <PersonTags
+                    subscriberId={person.subscriberId}
+                    momence={data.tags}
+                    own={data.ownTags}
+                    onChanged={() => {
+                      onSaved();
+                      return reload();
+                    }}
+                  />
+                </Detail>
               </>
             )}
           </dl>

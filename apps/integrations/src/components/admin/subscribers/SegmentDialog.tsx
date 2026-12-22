@@ -224,18 +224,18 @@ export function SegmentDialog({
             onChange={(sources) => set({ sources })}
           />
           <Choices
-            title="Tagged in Momence"
+            title="Tagged"
             options={tags}
             chosen={rules.tags ?? []}
             onChange={(next) => set({ tags: next })}
           />
           <Choices
-            title="Not tagged in Momence"
+            title="Not tagged"
             options={tags}
             chosen={rules.withoutTags ?? []}
             onChange={(next) => set({ withoutTags: next })}
           />
-          {options.data?.tags === null && (
+          {options.data?.momenceFailed && (
             <p className="text-xs text-white/45">
               Momence's tags could not be read. Open this again to retry.
             </p>

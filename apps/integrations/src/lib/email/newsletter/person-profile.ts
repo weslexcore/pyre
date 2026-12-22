@@ -82,7 +82,7 @@ export async function loadPersonProfile(
   if (!person) return null;
 
   const [subscriber, segments, enrollments, journeys, history, sends] = await Promise.all([
-    db.from('newsletter_subscribers').select('momence_tags').eq('email', email).maybeSingle(),
+    db.from('newsletter_subscribers').select('momence_tags, tags').eq('email', email).maybeSingle(),
     person.subscriberId ? segmentsOf(db, email) : [],
     db
       .from('journey_enrollments')
@@ -122,6 +122,7 @@ export async function loadPersonProfile(
   return {
     person,
     tags: (subscriber.data?.momence_tags as string[] | undefined) ?? [],
+    ownTags: (subscriber.data?.tags as string[] | undefined) ?? [],
     segments,
     journeys: enrolled.map((row) => {
       const steps = stepNames(journeys.data?.find(({ id }) => id === row.journey_id)?.definition);

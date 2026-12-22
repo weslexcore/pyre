@@ -280,3 +280,10 @@ export async function peopleSummary(
   const sources = [...bySource].sort((a, b) => b[1] - a[1]).map(([source]) => source);
   return { counts, sources };
 }
+
+/** Every tag of our own that someone on the list has. */
+export async function ownTags(db: SupabaseClient): Promise<string[]> {
+  const { data, error } = await db.rpc('newsletter_own_tags');
+  if (error) throw new Error(`Could not read the tags: ${error.message}`);
+  return (data ?? []) as string[];
+}

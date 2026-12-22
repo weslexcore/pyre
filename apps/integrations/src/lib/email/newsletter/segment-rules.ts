@@ -22,7 +22,7 @@ const days = z
   .min(1, 'Days must be at least 1')
   .max(SEGMENT_LIMITS.days, `Days can be at most ${SEGMENT_LIMITS.days}`);
 
-/** Momence tag names, in lower case as the mailing list keeps them. */
+/** Tag names, in lower case as the mailing list keeps them. */
 const tags = z
   .array(z.string().trim().toLowerCase().min(1, 'A tag needs a name').max(200, 'Unknown tag'))
   .min(1)
@@ -38,7 +38,7 @@ export const segmentRulesSchema = z.strictObject({
     .min(1)
     .max(SEGMENT_LIMITS.sources)
     .optional(),
-  /** Has any of these tags in Momence. */
+  /** Has any of these tags, Momence's or our own. */
   tags: tags.optional(),
   /** Has none of these. */
   withoutTags: tags.optional(),
@@ -73,8 +73,8 @@ export function describeSegmentRules(rules: SegmentRules): string[] {
   const lines: string[] = [];
   if (rules.list) lines.push('On the volunteer list');
   if (rules.sources) lines.push(`Joined through ${rules.sources.map(sourceLabel).join(' or ')}`);
-  if (rules.tags) lines.push(`Tagged ${rules.tags.join(' or ')} in Momence`);
-  if (rules.withoutTags) lines.push(`Not tagged ${rules.withoutTags.join(' or ')} in Momence`);
+  if (rules.tags) lines.push(`Tagged ${rules.tags.join(' or ')}`);
+  if (rules.withoutTags) lines.push(`Not tagged ${rules.withoutTags.join(' or ')}`);
   if (rules.joinedWithinDays) lines.push(`Joined in the last ${dayCount(rules.joinedWithinDays)}`);
   if (rules.joinedBeforeDays) {
     lines.push(

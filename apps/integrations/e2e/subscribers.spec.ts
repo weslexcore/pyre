@@ -631,6 +631,62 @@ test.describe('subscribers', { tag: DESKTOP_ONLY_TAG }, () => {
     expect(kept).toEqual([{ email, first_name: 'Hana' }]);
   });
 
+  test('people are tagged here, one or many, and Momence leaves those tags alone', async ({
+    page,
+    db,
+  }, testInfo) => {
+    const [one, two] = ['one', 'two'].map((who) => uniqueEmail(testInfo, who));
+    const source = ownSource();
+    await subscribe(
+      db,
+      [one, two].map((email) => ({ email, source, first_name: 'Tag', momence_tags: ['bft'] }))
+    );
+    const tag = `plunge ${crypto.randomUUID().slice(0, 8)}`;
+    const stored = async () => {
+      const { data } = await db
+        .from('newsletter_subscribers')
+        .select('email, tags, momence_tags')
+        .eq('source', source)
+        .throwOnError();
+      return Object.fromEntries(
+        (data ?? []).map((row) => [row.email, [row.tags, row.momence_tags]])
+      );
+    };
+
+    // Both, from the table.
+    await open(page, '/admin/subscribers');
+    for (const email of [one, two]) {
+      await page.getByLabel('Search people').fill(email);
+      await page.getByLabel(`Tick ${email}`).check();
+    }
+    await page.getByLabel('New tag').fill(tag.toUpperCase());
+    await page.getByRole('button', { name: 'Add tag' }).click();
+    await expect(page.getByText(`Tagged 2 people ${tag}.`)).toBeVisible();
+    await db
+      .rpc('newsletter_set_from_momence', { p_people: { [one]: { tags: ['vip'] } } })
+      .throwOnError();
+    expect(await stored()).toEqual({ [one]: [[tag], ['vip']], [two]: [[tag], ['bft']] });
+    const matching = await page.request.post(`${API}/segment-preview`, {
+      data: { rules: { tags: [tag] } },
+    });
+    expect((await matching.json()).subscribers).toBe(2);
+    await page.getByRole('button', { name: 'Clear', exact: true }).click();
+
+    // One, from their profile.
+    await page.getByRole('button', { name: two, exact: true }).click();
+    const profile = page.getByRole('dialog', { name: 'Tag' });
+    await profile.getByLabel('New tag').fill('regular');
+    await profile.getByRole('button', { name: 'Add tag' }).click();
+    await expect(profile.getByRole('button', { name: 'Remove tag regular' })).toBeVisible();
+    await profile.getByRole('button', { name: `Remove tag ${tag}` }).click();
+    await expect(profile.getByRole('button', { name: `Remove tag ${tag}` })).toBeHidden();
+    expect((await stored())[two]).toEqual([['regular'], ['bft']]);
+    await profile.getByRole('tab', { name: 'History' }).click();
+    await expect(profile.getByRole('tabpanel', { name: 'History' })).toContainText(
+      `Tags changed by ${ADMIN.email}Removed: ${tag}`
+    );
+  });
+
   test('a segment goes by the tags people have in Momence', async ({ page, db }, testInfo) => {
     const [tagged, both, untagged] = ['tagged', 'both', 'untagged'].map((who) =>
       uniqueEmail(testInfo, who)
@@ -668,15 +724,15 @@ test.describe('subscribers', { tag: DESKTOP_ONLY_TAG }, () => {
     const dialog = page.getByRole('dialog', { name: 'New segment' });
     const name = uniqueTag(testInfo, 'Tagged').slice(0, 60);
     await dialog.getByLabel('Name').fill(name);
-    await dialog.getByText('Tagged in Momence', { exact: true }).click();
+    await dialog.getByText('Tagged', { exact: true }).click();
     await dialog
-      .getByRole('group', { name: 'Tagged in Momence', exact: true })
+      .getByRole('group', { name: 'Tagged', exact: true })
       .getByLabel(vip.toLowerCase())
       .check();
     await expect(dialog.getByText(/^2 on the list match now;/)).toBeVisible();
-    await dialog.getByText('Not tagged in Momence', { exact: true }).click();
+    await dialog.getByText('Not tagged', { exact: true }).click();
     await dialog
-      .getByRole('group', { name: 'Not tagged in Momence', exact: true })
+      .getByRole('group', { name: 'Not tagged', exact: true })
       .getByLabel(staff.toLowerCase())
       .check();
     await expect(dialog.getByText(/^1 on the list match now;/)).toBeVisible();
@@ -684,7 +740,7 @@ test.describe('subscribers', { tag: DESKTOP_ONLY_TAG }, () => {
     await expect(dialog).toBeHidden();
 
     const card = page.getByRole('listitem').filter({ has: page.getByRole('heading', { name }) });
-    await expect(card).toContainText(`Tagged ${vip.toLowerCase()} in Momence`);
+    await expect(card).toContainText(`Tagged ${vip.toLowerCase()}`);
     await card.getByRole('link', { name: `1 person in ${name}` }).click();
     const rows = page.getByRole('row').filter({ has: page.getByRole('checkbox') });
     await expect(rows).toHaveCount(1);

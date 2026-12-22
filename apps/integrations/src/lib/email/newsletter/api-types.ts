@@ -142,8 +142,10 @@ export interface SentEmailResponse {
 /** Someone's profile, opened from the Subscribers table. */
 export interface PersonProfileResponse {
   person: PersonDto;
-  /** Momence's tag names in lower case. */
+  /** As Momence has them. */
   tags: string[];
+  /** Added here by staff. */
+  ownTags: string[];
   segments: { id: string; name: string }[];
   /** Newest first. */
   journeys: PersonJourneyDto[];
@@ -191,8 +193,15 @@ export interface PeopleResponse {
 export interface SegmentOptions {
   /** Where people joined, the most common first. */
   sources: string[];
-  /** Momence's tag names in lower case; null when it can't be asked. */
-  tags: string[] | null;
+  /** Tag names in lower case: Momence's and our own. */
+  tags: string[];
+  /** Momence couldn't be asked for its tags, so only our own are there. */
+  momenceFailed: boolean;
+}
+
+export interface OwnTagsResponse {
+  /** Every tag of our own in use. */
+  tags: string[];
 }
 
 export interface NewsletterListResponse {
