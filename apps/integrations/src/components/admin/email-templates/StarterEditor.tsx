@@ -177,6 +177,7 @@ export function StarterEditor({ starterId }: { starterId: string }) {
           mergeFields={FIELDS}
           trackLinks={false}
           logoPicker
+          events="template"
         />
         <div className="min-w-0 xl:sticky xl:top-4 xl:self-start">
           <Preview content={draft.content} />

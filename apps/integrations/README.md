@@ -334,6 +334,24 @@ Templates are React Email components registered in
 component). The Resend tags attached at send time come back on Resend webhook
 events, which lets PostHog attribute opens/clicks to a specific journey step.
 
+### Event blocks
+
+A newsletter, a journey email or a template can hold event blocks
+([src/lib/email/events](src/lib/email/events)): pick a Momence event and the block draws
+its picture, title, date, description and a button to its page. The block's words are
+`{{eventTitle}}`, `{{eventDescription}}` and so on (`EVENT_FIELDS` in
+[merge-fields.ts](src/lib/email/journeys/merge-fields.ts)); outside a block those fields
+mean the email's first event, so a subject can say `{{eventTitle}}` too.
+
+The event's details are saved with the block and brought up to date from Momence for
+every preview and send. If Momence can't be read, the saved ones are used.
+
+- **Newsletter:** an event that was cancelled, unpublished or will have started by the
+  send time stops it, at approval and again as it starts. The details are fixed when the
+  first copies go out, so everyone gets the same email.
+- **Journey:** the block is left out and the rest of the email still sends. An event field
+  outside the block then needs a fallback, or the step is skipped like any missing field.
+
 ### Newsletter segments
 
 A newsletter goes to the whole list, the volunteer list, or a segment

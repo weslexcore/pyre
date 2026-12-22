@@ -55,6 +55,8 @@ export interface JourneyEmailProps extends MarketingEmailBaseProps {
   /** 'pyre' (or unset) for Pyre's logo, 'none' for no logo, or an uploaded image's address. */
   logo?: string;
   blocks: EmailBlockInput[];
+  /** Event details held out of the blocks' Markdown (lib/email/events/fill). */
+  fills?: readonly string[];
   /** utm_campaign for tracked links — the journey's campaign, else its id. */
   campaign: string;
   /** The step's key, prefixed onto each link's utm_content. */
@@ -73,6 +75,8 @@ export interface NewsletterEmailProps {
   /** 'pyre' (or unset) for Pyre's logo, 'none' for no logo, or an uploaded image's address. */
   logo?: string;
   blocks: EmailBlockInput[];
+  /** Event details held out of the blocks' Markdown (lib/email/events/fill). */
+  fills?: readonly string[];
   /** utm_campaign for tracked links: the newsletter campaign's slug. */
   campaign: string;
   unsubscribeUrl: string;

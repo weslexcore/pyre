@@ -175,7 +175,7 @@ export function shapeNewsletter(
             'To suggest a change, send the whole content back with this updatedAt (suggest_newsletter_edit). Only a draft can change.',
           ]
         : ['This issue has gone out (or is going out) and can no longer change.']),
-      'A newsletter fills in only {{firstName}}, always with a fallback ({{firstName|there}}), and never inside a link. The unsubscribe link and postal address are added by the template.',
+      'A newsletter fills in only {{firstName}}, always with a fallback ({{firstName|there}}), and never inside a link, plus the {{event...}} fields when it has an event block. The unsubscribe link and postal address are added by the template.',
       'Opens are not tracked; delivered and clicked are. Site visits and signups are on get_campaign_performance under this campaign.',
     ],
   };

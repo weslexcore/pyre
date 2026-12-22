@@ -1,6 +1,7 @@
 // Render a template someone made, from its saved or unsaved content, the way a
 // newsletter started from it would look. Side-effect free.
 
+import { refreshEvents } from '@/lib/email/events/source';
 import { blockContentSchema } from '@/lib/email/journeys/schema';
 import { personalize, renderNewsletter } from '@/lib/email/newsletter/render';
 import type { StarterPreviewResponse } from '@/lib/email/templates/api-types';
@@ -19,7 +20,8 @@ export const POST: APIRoute = async ({ cookies, request }) => {
     return json({ error: content.error.issues.map((issue) => issue.message).join('; ') }, 400);
   }
   try {
-    const template = await renderNewsletter(content.data, 'template', { allowProblems: true });
+    const events = await refreshEvents(content.data);
+    const template = await renderNewsletter(events.content, 'template', { allowProblems: true });
     const copy = personalize(template, { firstName: 'Julien', unsubscribeUrl: '#unsubscribe' });
     const response: StarterPreviewResponse = { subject: copy.subject, html: copy.html };
     return json(response);

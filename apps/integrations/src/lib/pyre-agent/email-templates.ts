@@ -8,7 +8,8 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { canViewPage, type PageAccess } from '@/components/admin/adminTools';
-import { contentTokens } from '@/lib/email/journeys/merge-fields';
+import { hasEventBlocks } from '@/lib/email/events/fill';
+import { contentTokens, isEventFieldKey } from '@/lib/email/journeys/merge-fields';
 import { type BlockContent, blockContentSchema } from '@/lib/email/journeys/schema';
 import { TEMPLATE_SHELF } from '@/lib/email/sections';
 import { isBuiltInKey, loadArrangement, readDescription } from '@/lib/email/templates/list';
@@ -66,10 +67,13 @@ function checkContent(
       .map((issue) => [issue.path.map(String).join('.'), issue.message].filter(Boolean).join(': '));
     return fail(`content is not valid: ${issues.join('; ')}`);
   }
-  const other = contentTokens(parsed.data).find(({ key }) => key !== 'firstName');
+  const hasEvent = hasEventBlocks(parsed.data);
+  const other = contentTokens(parsed.data).find(
+    ({ key }) => key !== 'firstName' && !(hasEvent && isEventFieldKey(key))
+  );
   if (other) {
     return fail(
-      `{{${other.key}}} can't be used: a template fills in only {{firstName|there}}, the one field newsletters and journeys share`
+      `{{${other.key}}} can't be used: a template fills in only {{firstName|there}}, the one field newsletters and journeys share, and the {{event...}} fields when it has an event block`
     );
   }
   return { ok: true, content: parsed.data };

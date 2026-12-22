@@ -1007,6 +1007,20 @@ export default defineDynamic({
             return readArea(scopeOf(ctx), 'email_templates', input, ctx.abortSignal);
           },
         }),
+        get_email_events: defineTool({
+          description:
+            'The events an email can feature: what is still to come on the public schedule in Momence, special events first, each with its eventId, title, date, time, location, tags, spots left, description, and whether it has a picture. Use it before writing a newsletter, journey email or template that promotes an event ("put the full moon sauna in the January newsletter", "what events could we feature next month?"), then add an event block with the eventId: the email takes the picture, title, description and link from Momence itself.',
+          inputSchema: z.object({
+            query: z.string().max(80).optional().describe('Words from the title, tags or description.'),
+            from: z.string().max(10).optional().describe('First day, YYYY-MM-DD (Eastern).'),
+            to: z.string().max(10).optional().describe('Last day, YYYY-MM-DD (Eastern).'),
+            specialOnly: z.boolean().optional().describe('Only events tagged as special events, not regular sessions.'),
+            limit: z.number().int().min(1).max(50).optional().describe('Max events (default 15).'),
+          }),
+          execute(input, ctx) {
+            return readArea(scopeOf(ctx), 'email_events', input, ctx.abortSignal);
+          },
+        }),
         query_momence: defineTool({
           description: momenceToolDescription(),
           inputSchema: momenceInputSchema,
@@ -1858,7 +1872,7 @@ export default defineDynamic({
         }),
         propose_new_template: defineTool({
           description:
-            'Propose a new template on /admin/email-templates: a starting point staff can begin a newsletter or a journey email from ("save this as a template", "make me a template for event announcements"). It never sends by itself. Give its name, what it is for, and its content ({ type: "blocks", subject, preview, background, blocks }); read a team template, a newsletter or a journey step first and follow its shape. Blocks: heading, paragraph (markdown), list, button { label, url }, image (only Pyre photos or images already used), divider, signoff. Only {{firstName|there}} can be filled in. Only for people with the Email Templates page. Applied only when the person presses Apply (or at once with their auto-approve).',
+            'Propose a new template on /admin/email-templates: a starting point staff can begin a newsletter or a journey email from ("save this as a template", "make me a template for event announcements"). It never sends by itself. Give its name, what it is for, and its content ({ type: "blocks", subject, preview, background, blocks }); read a team template, a newsletter or a journey step first and follow its shape. Blocks: heading, paragraph (markdown), list, button { label, url }, image (only Pyre photos or images already used), event { eventId from get_email_events } (its picture, title, date, description and Book button, from Momence), divider, signoff. Only {{firstName|there}} can be filled in, and the {{event...}} fields when there is an event block. Only for people with the Email Templates page. Applied only when the person presses Apply (or at once with their auto-approve).',
           inputSchema: z.object({
             name: z.string().min(1).max(80),
             description: z
@@ -2075,7 +2089,7 @@ export default defineDynamic({
         }),
         suggest_journey_edit: defineTool({
           description:
-            'Suggest a change to an email journey: subjects, email wording, timing, steps, skip and exit rules, trigger, or its name. Read it with read_journey first, then send its WHOLE definition back with your change made, plus the revision read_journey returned. Keep every step key as it is; to drop a step set archived: true rather than removing it; a new step needs a new key. Merge fields: only the ones the journey already uses or the editor offers ({{firstName|there}} with a fallback). Filed for review and shown step by step; saved as a new revision only when approved, and never turns the journey on or off. If it comes back saying the journey moved on, read it again and redo the change on the new version.',
+            'Suggest a change to an email journey: subjects, email wording, timing, steps, skip and exit rules, trigger, or its name. Read it with read_journey first, then send its WHOLE definition back with your change made, plus the revision read_journey returned. Keep every step key as it is; to drop a step set archived: true rather than removing it; a new step needs a new key. Merge fields: only the ones the journey already uses or the editor offers ({{firstName|there}} with a fallback). To feature an event, add an event block { type: "event", eventId } with an id from get_email_events. Filed for review and shown step by step; saved as a new revision only when approved, and never turns the journey on or off. If it comes back saying the journey moved on, read it again and redo the change on the new version.',
           inputSchema: z.object({
             journeyId: z.string().min(2).max(48).describe('The journey id from read_journey.'),
             baseRevision: z.number().int().min(1).describe('The revision read_journey returned.'),
@@ -2108,7 +2122,7 @@ export default defineDynamic({
         }),
         suggest_new_journey: defineTool({
           description:
-            'Suggest a new email journey: an id (2-48 lowercase letters, numbers and dashes), a name, and a whole definition in the same shape read_journey returns — description, trigger ({ type: "session-booked" | "purchased" | "mailing-list-joined" | "sweep" | "manual", ...its options }), enrollIf, exitIf, reentry, steps (each { key, name, timing: { anchor, offsetHours }, content: { type: "blocks", subject, preview, blocks } }). Read a similar journey first and follow its shape. Approving creates it switched off and in test mode: nobody is emailed until someone turns it on. For people who join the mailing list, most are not Momence customers yet: write steps that read well with no Momence merge fields.',
+            'Suggest a new email journey: an id (2-48 lowercase letters, numbers and dashes), a name, and a whole definition in the same shape read_journey returns — description, trigger ({ type: "session-booked" | "purchased" | "mailing-list-joined" | "sweep" | "manual", ...its options }), enrollIf, exitIf, reentry, steps (each { key, name, timing: { anchor, offsetHours }, content: { type: "blocks", subject, preview, blocks } }). Read a similar journey first and follow its shape. Approving creates it switched off and in test mode: nobody is emailed until someone turns it on. For people who join the mailing list, most are not Momence customers yet: write steps that read well with no Momence merge fields. A step can feature an event with a block { type: "event", eventId } (id from get_email_events).',
           inputSchema: z.object({
             id: z.string().min(2).max(48),
             name: z.string().min(1).max(80),
@@ -2140,7 +2154,7 @@ export default defineDynamic({
         }),
         suggest_new_newsletter: defineTool({
           description:
-            'Suggest a new newsletter draft: a campaign slug (newsletter-YYYY-MM for the monthly issue), the list (newsletter, or volunteer), and its content ({ type: "blocks", subject, preview, background, blocks }); read a past issue with read_newsletter and follow its shape. Blocks: heading, paragraph (markdown), list, button { label, url }, image (only Pyre photos or images already used), divider, signoff. Only {{firstName|there}} can be filled in. Approving saves a draft; it is never sent from here.',
+            'Suggest a new newsletter draft: a campaign slug (newsletter-YYYY-MM for the monthly issue), the list (newsletter, or volunteer), and its content ({ type: "blocks", subject, preview, background, blocks }); read a past issue with read_newsletter and follow its shape. Blocks: heading, paragraph (markdown), list, button { label, url }, image (only Pyre photos or images already used), event { eventId from get_email_events } (its picture, title, date, description and Book button, from Momence), divider, signoff. Only {{firstName|there}} can be filled in, and the {{event...}} fields when there is an event block. Approving saves a draft; it is never sent from here.',
           inputSchema: z.object({
             campaign: z.string().min(1).max(64),
             list: z.enum(['newsletter', 'volunteer']).optional(),

@@ -223,6 +223,8 @@ export interface RenderedStepText {
   subject: string;
   text: string;
   missing: string[];
+  /** Events the email would go out without now, and why. */
+  eventProblems?: string[];
 }
 
 export function shapeJourney(
@@ -272,6 +274,7 @@ export function shapeJourney(
             subject: r.subject,
             text: r.text.length > TEXT_CAP ? `${r.text.slice(0, TEXT_CAP)}…` : r.text,
             ...(r.missing.length > 0 ? { missingMergeFields: r.missing } : {}),
+            ...(r.eventProblems ? { eventProblems: r.eventProblems } : {}),
             note: "Rendered with sample merge values; a real send fills in each person's own.",
           };
   }
@@ -329,7 +332,12 @@ const defaultDeps: JourneyReadDeps = {
   async renderStep(campaign, step) {
     const r = await renderStep(campaign, step.content, { stepKey: step.key, plainText: true });
     if ('error' in r) return { error: r.error };
-    return { subject: r.subject, text: r.text ?? '', missing: r.missing };
+    return {
+      subject: r.subject,
+      text: r.text ?? '',
+      missing: r.missing,
+      ...(r.eventProblems.length > 0 ? { eventProblems: r.eventProblems } : {}),
+    };
   },
 };
 

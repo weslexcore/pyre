@@ -8,6 +8,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { businessOverviewRead } from './business';
 import { campaignPerformanceRead, campaignsRead } from './campaigns';
 import { checklistRunsRead } from './checklists';
+import { emailEventsRead } from './email-events';
 import { emailStatsRead } from './email-stats';
 import { emailTemplatesRead } from './email-templates';
 import { findATimeRead } from './find-a-time';
@@ -44,6 +45,7 @@ export const AGENT_READS: Record<string, AgentRead> = {
   newsletters: newslettersRead,
   newsletter: newsletterRead,
   email_templates: emailTemplatesRead,
+  email_events: emailEventsRead,
   business_overview: businessOverviewRead,
   momence: momenceRead,
   stripe: stripeRead,

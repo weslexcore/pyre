@@ -2,6 +2,7 @@ import { render } from '@react-email/components';
 import { createElement } from 'react';
 import { EMAIL_TEMPLATES } from '@/emails/registry';
 import { allRows } from '@/lib/all-rows';
+import { fillJourneyEvents } from '@/lib/email/events/source';
 import type { Db } from '@/lib/http/route';
 import {
   fetchHostMember,
@@ -25,6 +26,8 @@ export interface RenderedStep {
   text?: string;
   /** Merge fields with no value and no fallback — the step would be skipped. */
   missing: string[];
+  /** Events the email would go out without now, and why. */
+  eventProblems: string[];
   values: MergeValues;
 }
 
@@ -47,6 +50,13 @@ export async function renderStep(
 ): Promise<RenderedStep | { error: string }> {
   if (content.type === 'none') return { error: 'This step sends no email' };
 
+  const events = await fillJourneyEvents(content, { samples: true });
+  const unpicked = content.blocks.flatMap((b, i) =>
+    b.type === 'event' && b.eventId === null
+      ? [`Block ${i + 1} (event) has no event picked yet, so it is left out.`]
+      : []
+  );
+
   let values: MergeValues = sampleMergeValues();
   if (memberId !== undefined || memberEmail) {
     let member: HostMember | null;
@@ -68,10 +78,10 @@ export async function renderStep(
       },
       { member }
     );
-    values = await mergeValues(ctx, usedFields(content));
+    values = await mergeValues(ctx, usedFields(events.content));
   }
 
-  const { content: filled, missing } = fillContent(content, values);
+  const { content: filled, missing } = fillContent(events.content, values);
   const props = {
     firstName: values.firstName ?? '',
     subject: filled.subject,
@@ -79,6 +89,7 @@ export async function renderStep(
     background: filled.background,
     logo: filled.logo,
     blocks: filled.blocks,
+    fills: events.fills,
     campaign,
     stepKey,
     unsubscribeUrl: PREVIEW_UNSUBSCRIBE,
@@ -93,6 +104,7 @@ export async function renderStep(
     html,
     ...(text !== undefined ? { text } : {}),
     missing,
+    eventProblems: [...unpicked, ...events.problems.map((p) => p.message)],
     values,
   };
 }

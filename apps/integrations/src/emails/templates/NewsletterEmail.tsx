@@ -13,6 +13,7 @@ export function NewsletterEmail({
   background,
   logo,
   blocks,
+  fills,
   campaign,
   unsubscribeUrl,
 }: NewsletterEmailProps) {
@@ -24,7 +25,7 @@ export function NewsletterEmail({
       unsubscribeUrl={unsubscribeUrl}
       utmSource="newsletter"
     >
-      <EmailBlocks blocks={blocks} campaign={campaign} utmSource="newsletter" />
+      <EmailBlocks blocks={blocks} fills={fills} campaign={campaign} utmSource="newsletter" />
     </EmailLayout>
   );
 }

@@ -9,6 +9,7 @@ import { newsletterProblems } from '@/lib/email/newsletter/content';
 import { type NewsletterEditPayload, newsletterHref } from '../email-kinds';
 import { PAYLOAD_PARSERS } from '../types';
 import { assertCanApply } from './email-access';
+import { withEventDetails } from './email-events';
 import type { KindHandler } from './handler';
 
 /**
@@ -56,10 +57,13 @@ export const newsletterEdit: KindHandler<'newsletter.edit'> = {
     ) {
       return { ok: false, status: 422, error: 'The edit changes nothing' };
     }
+    const content = await withEventDetails(payload.content);
+    if (!content.ok) return content;
     return {
       ok: true,
       payload: {
         ...payload,
+        content: content.value,
         list,
         baseUpdatedAt: base,
         previousCampaign: issue.campaign,

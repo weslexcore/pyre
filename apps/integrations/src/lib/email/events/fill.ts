@@ -1,0 +1,183 @@
+import {
+  EVENT_FIELDS,
+  type EventFieldKey,
+  isEventFieldKey,
+  TOKEN_RE,
+} from '@/lib/email/journeys/merge-fields';
+import type {
+  BlockContent,
+  EmailBlock,
+  EventBlock,
+  EventDetails,
+} from '@/lib/email/journeys/schema';
+import { markdownFills } from '@/lib/email/templates/markdown';
+
+// Event blocks and {{event...}} fields, turned into the ordinary blocks and
+// words an email is drawn from. Runs before the per-person fields are filled,
+// so an event's button is tracked, and its text drawn, like any other. Works
+// from the details held in each block; ./source brings those up to date.
+// Pure, so the editor can use it too.
+
+type EventValues = Record<EventFieldKey, string>;
+
+/** The details for the event the block names; none if they are for another one. */
+export function detailsOf(block: EventBlock): EventDetails | undefined {
+  return block.event && block.event.id === block.eventId ? block.event : undefined;
+}
+
+export function hasEventBlocks(content: BlockContent): boolean {
+  return content.blocks.some((b) => b.type === 'event');
+}
+
+/**
+ * Text from Momence, safe to put in an email that still has fields to fill:
+ * a description with "{{firstName}}" typed in it must not become one.
+ */
+const clean = (text: string) => text.replace(/[{}]/g, '').replace(/\r\n?/g, '\n').trim();
+
+function valuesOf(event: EventDetails): EventValues {
+  return {
+    eventTitle: clean(event.title),
+    eventDate: clean(event.date),
+    eventTime: clean(event.time),
+    eventLocation: clean(event.location),
+    eventDescription: clean(event.description),
+    eventLink: event.url,
+    eventImage: event.imageUrl ?? '',
+  };
+}
+
+const SAMPLE_VALUES = Object.fromEntries(
+  Object.entries(EVENT_FIELDS).map(([key, field]) => [key, field.sample])
+) as EventValues;
+
+function replaceFields(
+  text: string,
+  values: EventValues,
+  write: (key: EventFieldKey, value: string) => string
+): string {
+  return text.replace(TOKEN_RE, (token, key: string, fallback: string | undefined) => {
+    if (!isEventFieldKey(key)) return token;
+    return values[key] ? write(key, values[key]) : (fallback ?? '').trim();
+  });
+}
+
+export interface FilledEvents {
+  /** No event blocks left, and every event field filled that has an event to fill it. */
+  content: BlockContent;
+  /** Values held out of the Markdown (lib/email/templates/markdown), for the template's `fills`. */
+  fills: string[];
+}
+
+/**
+ * The content with its events written in. A block with no event, or no details
+ * for it, is left out; with `samples` (previews) an unpicked one shows made-up
+ * details instead, so its layout can be judged. Event fields outside a block
+ * stay as they are when the email has no event: a journey then uses their
+ * fallback or skips the step, and a newsletter is refused before it gets here.
+ */
+export function fillEvents(
+  content: BlockContent,
+  { samples = false }: { samples?: boolean } = {}
+): FilledEvents {
+  const { hold, values: fills } = markdownFills();
+  const plain = (text: string, values: EventValues) =>
+    replaceFields(text, values, (_, value) => value.replace(/\s+/g, ' '));
+  const address = (text: string, values: EventValues) =>
+    replaceFields(text, values, (_, value) => value);
+  // Held out of the Markdown so a title reads as written, except the link,
+  // which should work as one. A description keeps its paragraphs.
+  const markdown = (text: string, values: EventValues) =>
+    replaceFields(text, values, (key, value) => {
+      if (key === 'eventLink') return value;
+      return key === 'eventDescription'
+        ? value
+            .split(/\n\s*\n/)
+            .map(hold)
+            .join('\n\n')
+        : hold(value);
+    });
+  const inline = (text: string, values: EventValues) =>
+    replaceFields(text, values, (key, value) => (key === 'eventLink' ? value : hold(value)));
+
+  const valuesFor = (block: EventBlock): EventValues | null => {
+    const event = detailsOf(block);
+    if (event) return valuesOf(event);
+    return samples && block.eventId === null ? SAMPLE_VALUES : null;
+  };
+
+  const expand = (block: EventBlock): EmailBlock[] => {
+    const values = valuesFor(block);
+    if (!values) return [];
+    const title = plain(block.title, values).trim();
+    const text = markdown(block.text, values).trim();
+    const label = plain(block.buttonLabel, values).trim();
+    const out: EmailBlock[] = [];
+    if (block.image && values.eventImage) {
+      out.push({
+        type: 'image',
+        src: values.eventImage,
+        alt: values.eventTitle.slice(0, 200),
+        href: values.eventLink,
+      });
+    }
+    if (title) out.push({ type: 'heading', text: title });
+    if (text) out.push({ type: 'paragraph', text });
+    if (label) {
+      out.push({
+        type: 'button',
+        label,
+        url: values.eventLink,
+        color: block.buttonColor,
+        style: 'filled',
+        fullWidth: false,
+      });
+    }
+    return out;
+  };
+
+  let first: EventValues | null = null;
+  for (const block of content.blocks) {
+    if (block.type === 'event') first ??= valuesFor(block);
+  }
+
+  const outside = (block: Exclude<EmailBlock, EventBlock>): EmailBlock => {
+    if (!first) return block;
+    const values = first;
+    switch (block.type) {
+      case 'heading':
+        return { ...block, text: plain(block.text, values) };
+      case 'paragraph':
+        return { ...block, text: markdown(block.text, values) };
+      case 'signoff':
+        return { ...block, text: inline(block.text, values) };
+      case 'list':
+        return { ...block, items: block.items.map((item) => inline(item, values)) };
+      case 'button':
+        return {
+          ...block,
+          label: plain(block.label, values),
+          url: address(block.url, values),
+        };
+      case 'image':
+        return {
+          ...block,
+          src: address(block.src, values),
+          alt: plain(block.alt, values),
+          ...(block.href !== undefined && { href: address(block.href, values) }),
+        };
+      case 'divider':
+        return block;
+    }
+  };
+
+  return {
+    content: {
+      ...content,
+      subject: first ? plain(content.subject, first) : content.subject,
+      preview: first ? plain(content.preview, first) : content.preview,
+      blocks: content.blocks.flatMap((b) => (b.type === 'event' ? expand(b) : [outside(b)])),
+    },
+    fills,
+  };
+}

@@ -479,6 +479,7 @@ function StepEditor({
               campaign={campaign}
               stepKey={step.key}
               logoPicker
+              events="journey"
             />
             <div className="xl:sticky xl:top-4 xl:self-start">
               <EmailPreview
@@ -582,6 +583,16 @@ function EmailPreview({
               No value for {preview.missing.map((m) => `{{${m}}}`).join(', ')}
               {customer ? ' for this customer' : ''} - this step would be skipped for them. Add a
               fallback ({'{{field|text}}'}) to send anyway.
+            </ErrorBanner>
+          )}
+          {preview.eventProblems.length > 0 && (
+            <ErrorBanner>
+              This email would go out without:
+              <ul className="mt-1 list-disc pl-5">
+                {preview.eventProblems.map((p) => (
+                  <li key={p}>{p}</li>
+                ))}
+              </ul>
             </ErrorBanner>
           )}
           <iframe

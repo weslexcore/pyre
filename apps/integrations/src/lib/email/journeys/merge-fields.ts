@@ -17,6 +17,31 @@ export const MERGE_FIELDS = {
   daysUntilIntroExpiry: { label: 'Days until intro expires', sample: '2' },
 } as const;
 
+/**
+ * Fields an event fills in (lib/email/events/fill). Inside an event block they
+ * are that block's event; anywhere else in the email (the subject, a text
+ * block), the email's first event.
+ */
+export const EVENT_FIELDS = {
+  eventTitle: { label: 'Event title', sample: 'Full Moon Sauna' },
+  eventDate: { label: 'Event date', sample: 'Saturday, January 10' },
+  eventTime: { label: 'Event time', sample: '6:00 PM – 8:00 PM EST' },
+  eventLocation: { label: 'Event location', sample: 'Pyre Sauna' },
+  eventDescription: {
+    label: 'Event description',
+    sample: 'The description written for the event in Momence goes here.',
+  },
+  eventLink: { label: "Link to the event's page", sample: 'https://pyresauna.com/events' },
+  eventImage: { label: "Address of the event's picture (for an image block)", sample: '' },
+} as const;
+
+export type EventFieldKey = keyof typeof EVENT_FIELDS;
+export const EVENT_FIELD_KEYS = Object.keys(EVENT_FIELDS) as EventFieldKey[];
+
+export function isEventFieldKey(key: string): key is EventFieldKey {
+  return (EVENT_FIELD_KEYS as string[]).includes(key);
+}
+
 export type MergeFieldKey = keyof typeof MERGE_FIELDS;
 export type MergeValues = Partial<Record<MergeFieldKey, string>>;
 
@@ -26,7 +51,7 @@ export function sampleMergeValues(): MergeValues {
   return Object.fromEntries(MERGE_FIELD_KEYS.map((k) => [k, MERGE_FIELDS[k].sample]));
 }
 
-const TOKEN_RE = /\{\{\s*([a-zA-Z]+)\s*(?:\|([^}]*))?\}\}/g;
+export const TOKEN_RE = /\{\{\s*([a-zA-Z]+)\s*(?:\|([^}]*))?\}\}/g;
 
 export function isMergeFieldKey(key: string): key is MergeFieldKey {
   return key in MERGE_FIELDS;
@@ -92,6 +117,8 @@ function blockStrings(anyBlock: AnyBlock): string[] {
       return [block.label, block.url];
     case 'image':
       return [block.src, block.alt, block.href ?? ''];
+    case 'event':
+      return [block.title, block.text, block.buttonLabel];
     default:
       return [];
   }
@@ -111,11 +138,12 @@ export function contentTokens(content: FillableContent): { key: string; hasFallb
 
 /**
  * Unknown field names — the editor refuses to save these. `known` is the
- * list of fields the content may use: the journey merge fields unless given.
+ * list of fields the content may use: the journey merge fields and the event
+ * fields unless given.
  */
 export function unknownTokens(
   content: FillableContent,
-  known: readonly string[] = MERGE_FIELD_KEYS
+  known: readonly string[] = [...MERGE_FIELD_KEYS, ...EVENT_FIELD_KEYS]
 ): string[] {
   return [...new Set(contentTokens(content).map((t) => t.key))].filter((k) => !known.includes(k));
 }
@@ -134,6 +162,7 @@ export function usedFields(content: FillableContent): Set<MergeFieldKey> {
  * no fallback. `markdown` stands in for each value filled into Markdown text
  * (paragraphs, list items, sign-offs): templates hold the value out of the
  * Markdown so a name or a note reads as written (lib/email/templates/markdown).
+ * Event blocks are passed over: fillEvents turns them into ordinary ones first.
  */
 export function fillContent<C extends FillableContent>(
   content: C,

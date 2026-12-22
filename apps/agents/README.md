@@ -158,7 +158,9 @@ suggesting. Both go through `agent/lib/media/look.ts`:
   (`find_a_time`), campaigns (`get_campaigns`, `get_campaign_performance`),
   email stats (`get_email_stats`), journeys (`get_journeys`, `read_journey`),
   newsletters (`get_newsletters`, `read_newsletter`), the email templates
-  (`get_email_templates`) and the business numbers (`get_business_numbers`:
+  (`get_email_templates`), the events an email can feature
+  (`get_email_events`; an event block needs only the `eventId`, and the
+  integrations app fills in the rest from Momence) and the business numbers (`get_business_numbers`:
   revenue, costs, profit, attendance and members by day, week or month). Each is one op on the integrations app's
   `POST /api/agent/pyre`, implemented in `lib/pyre-agent/reads/` there: every
   read declares the page grant it needs (`canRead`, the same check the

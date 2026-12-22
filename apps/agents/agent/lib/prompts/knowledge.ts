@@ -526,14 +526,33 @@ directly, and never through \`send_email\`.
   \`suggest_newsletter_edit\` with its whole content and the
   \`updatedAt\` you read; for a new issue, \`suggest_new_newsletter\`
   with the campaign slug \`newsletter-YYYY-MM\`. Only a draft can change.
-  A newsletter fills in only \`{{firstName|there}}\`, never inside a link.
+  A newsletter fills in only \`{{firstName|there}}\`, never inside a link,
+  and the event fields below.
   Approving saves a draft; only an admin sends it, from its page.
   Arranging the page is different, since no customer sees it: to add,
   rename, remove or reorder its sections, or move and reorder issues ("file
   last year's under 2025"), read \`get_newsletters\` for its
   \`arrangement\`, then call \`propose_newsletter_sections\` once with every
   change. That is a proposal like a board change (see 9).
-- Images: you cannot upload. Use only Pyre's photos or image addresses
+- Events in a newsletter, journey or template: find the event with
+  \`get_email_events\` and add an event block,
+  \`{ "type": "event", "eventId": <eventId> }\`. That alone draws its
+  picture, title, date, time, description and a Book button, all from
+  Momence and checked again when the email sends, so never copy those
+  details into a text block, and never make up an event or an id. To change
+  the wording, set the block's \`title\`, \`text\` (markdown) or
+  \`buttonLabel\` (empty leaves it out), \`image: false\` for no picture,
+  or \`buttonColor\` (red, sky, gold, sage, creme). In those and anywhere
+  else in the email, subject included, \`{{eventTitle}}\`,
+  \`{{eventDate}}\`, \`{{eventTime}}\`, \`{{eventLocation}}\`,
+  \`{{eventDescription}}\`, \`{{eventLink}}\` and \`{{eventImage}}\` are
+  filled in: from its own event inside an event block, from the email's first
+  event elsewhere. Leave out the block's \`event\` details: they are filled
+  in for you. In a template, \`eventId: null\` leaves the event to be picked
+  each time. A newsletter won't send with an event that was cancelled or has
+  started; a journey drops the block, so say when a journey features an event
+  that will pass, and give event fields outside the block a fallback there.
+- Images: you cannot upload. Apart from an event block's picture, use only Pyre's photos or image addresses
   already in a journey or newsletter you read.
 - Campaigns: \`suggest_new_campaign\` after checking \`get_campaigns\`
   that it does not exist; \`suggest_campaign_edit\` with only the fields
@@ -1149,6 +1168,7 @@ const AREA_READ_TOOLS: Record<string, string> = {
   newsletters: 'get_newsletters',
   newsletter: 'read_newsletter',
   email_templates: 'get_email_templates',
+  email_events: 'get_email_events',
   business_overview: 'get_business_numbers',
   momence: 'query_momence',
   stripe: 'query_stripe',

@@ -6,9 +6,17 @@
 // written), and links left untagged.
 
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { TrashIcon } from '@/components/admin/ChatIcons';
+import { IconTip } from '@/components/admin/IconTip';
+import { iconButtonClass } from '@/components/admin/ui';
 import { isTaggedHost, journeyLink, journeyLinkContent } from '@/emails/components/utm';
 import { uploadEmailImage } from '@/lib/client/emailMedia';
-import { MERGE_FIELD_KEYS, MERGE_FIELDS } from '@/lib/email/journeys/merge-fields';
+import {
+  EVENT_FIELD_KEYS,
+  EVENT_FIELDS,
+  MERGE_FIELD_KEYS,
+  MERGE_FIELDS,
+} from '@/lib/email/journeys/merge-fields';
 import {
   BUTTON_COLOR_KEYS,
   BUTTON_COLORS,
@@ -25,6 +33,7 @@ import {
   type TextAlign,
 } from '@/lib/email/journeys/schema';
 import type { SlotBlock } from '@/lib/email/templates/schema';
+import { EventPicker } from './EventFields';
 import { Field, FieldLabel } from './Field';
 import {
   BLOCK_LABELS,
@@ -94,8 +103,19 @@ const BLOCK_HINTS: Record<EmailBlockType, string> = {
   button: 'A tappable button or text link.',
   divider: 'A thin line between sections, in one of the brand colors.',
   image: 'A picture, optionally linked.',
+  event:
+    'An event from Momence: its picture, title, date, description and a button to book. Pick the event and the block fills itself in.',
   signoff: 'Who the email is from, e.g. "Wes + Julien".',
 };
+
+/** Where an event block can go, and what becomes of it if the event changes. */
+const EVENT_NOTES = {
+  newsletter:
+    'Checked against Momence again when this sends. It will not send if the event was cancelled or has started.',
+  journey:
+    'Checked against Momence each time this sends. Once the event starts or is cancelled, the email goes out without this block.',
+  template: 'Leave this empty to have the event picked each time the template is used.',
+} as const;
 
 const textareaClass = `${compactInputClass} w-full font-sans leading-relaxed`;
 
@@ -110,6 +130,7 @@ export function BlockEditor<C extends EditableContent>({
   slots = [],
   trackLinks = true,
   autoBackground,
+  events,
 }: {
   content: C;
   onChange: (next: C) => void;
@@ -127,7 +148,10 @@ export function BlockEditor<C extends EditableContent>({
   trackLinks?: boolean;
   /** Offer "set by the email" as the background, described by this. */
   autoBackground?: string;
+  /** Offer event blocks, for this kind of email. The coded emails don't have them. */
+  events?: keyof typeof EVENT_NOTES;
 }) {
+  const hasEvent = content.blocks.some((b) => b.type === 'event');
   const tracked = (label: string, url: string) =>
     trackLinks ? (
       <TrackedLink url={url} label={label} campaign={campaign} stepKey={stepKey} />
@@ -229,6 +253,28 @@ export function BlockEditor<C extends EditableContent>({
             </button>
           ))}
         </div>
+        {hasEvent && (
+          <>
+            <p className="mt-2 mb-1.5 text-xs text-white/45">
+              From the event. In an event block, that block's event; anywhere else, the first event
+              in the email.
+            </p>
+            <div className="flex flex-wrap gap-1">
+              {EVENT_FIELD_KEYS.map((key) => (
+                <button
+                  key={key}
+                  type="button"
+                  title={EVENT_FIELDS[key].label}
+                  className="rounded border border-white/10 bg-white/5 px-1.5 py-0.5 font-mono text-[11px] text-white/70 hover:border-white/30"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => inserter.current?.(`{{${key}}}`)}
+                >
+                  {`{{${key}}}`}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
       </div>
 
       <div>
@@ -262,9 +308,16 @@ export function BlockEditor<C extends EditableContent>({
                 {item.block.type === 'slot' && slotMeta(item.block.name)?.required ? (
                   <span className="text-[11px] text-white/40">Can be moved, not removed</span>
                 ) : (
-                  <button type="button" className={buttonClass} onClick={() => removeBlock(i)}>
-                    Remove
-                  </button>
+                  <IconTip label="Remove">
+                    <button
+                      type="button"
+                      className={`${iconButtonClass} hover:!border-[var(--pyre-red)]/60 hover:!text-[var(--pyre-red)]`}
+                      aria-label={`Remove ${blockLabel(item.block)}`}
+                      onClick={() => removeBlock(i)}
+                    >
+                      <TrashIcon />
+                    </button>
+                  </IconTip>
                 )}
               </div>
               {item.block.type === 'slot' ? (
@@ -279,6 +332,7 @@ export function BlockEditor<C extends EditableContent>({
                   onChange={(b) => updateBlock(i, b)}
                   field={field}
                   tracked={tracked}
+                  eventNote={events ? EVENT_NOTES[events] : ''}
                 />
               )}
             </div>
@@ -289,17 +343,19 @@ export function BlockEditor<C extends EditableContent>({
       <div>
         <p className="mb-1.5 text-xs text-white/50">Add to the email</p>
         <div className="flex flex-wrap gap-1">
-          {(Object.keys(BLOCK_LABELS) as EmailBlockType[]).map((type) => (
-            <button
-              key={type}
-              type="button"
-              className={buttonClass}
-              title={BLOCK_HINTS[type]}
-              onClick={() => setBlocks([...content.blocks, newBlock(type)])}
-            >
-              + {BLOCK_LABELS[type]}
-            </button>
-          ))}
+          {(Object.keys(BLOCK_LABELS) as EmailBlockType[])
+            .filter((type) => type !== 'event' || events)
+            .map((type) => (
+              <button
+                key={type}
+                type="button"
+                className={buttonClass}
+                title={BLOCK_HINTS[type]}
+                onClick={() => setBlocks([...content.blocks, newBlock(type)])}
+              >
+                + {BLOCK_LABELS[type]}
+              </button>
+            ))}
           {slots
             .filter((slot) => !placedSlots.has(slot.name))
             .map((slot) => (
@@ -333,11 +389,13 @@ function BlockFields({
   onChange,
   field,
   tracked,
+  eventNote,
 }: {
   block: EmailBlock;
   onChange: (b: EmailBlock) => void;
   field: FieldProps;
   tracked: (label: string, url: string) => ReactNode;
+  eventNote: string;
 }) {
   // Names the color radio group per block.
   const id = useId();
@@ -464,6 +522,53 @@ function BlockFields({
           {block.href && (
             <div className="sm:col-span-3">{tracked(block.alt || 'image', block.href)}</div>
           )}
+        </div>
+      );
+    case 'event':
+      return (
+        <div className="flex flex-col gap-2">
+          <EventPicker
+            block={block}
+            note={eventNote}
+            onPick={(event) => onChange({ ...block, eventId: event.id, event })}
+          />
+          <label className="flex items-center gap-1.5 text-xs text-white/60">
+            <input
+              type="checkbox"
+              checked={block.image}
+              onChange={(e) => onChange({ ...block, image: e.target.checked })}
+            />
+            Show the event's picture
+          </label>
+          <MiniField label="Title">
+            <input
+              className={`${compactInputClass} w-full`}
+              placeholder="Leave empty for no title"
+              {...field(block.title, (title) => onChange({ ...block, title }))}
+            />
+          </MiniField>
+          <MiniField label="Text">
+            <textarea
+              rows={Math.min(12, Math.max(3, block.text.split('\n').length + 1))}
+              className={textareaClass}
+              {...field(block.text, (text) => onChange({ ...block, text }))}
+            />
+          </MiniField>
+          <div className="flex flex-wrap items-end gap-2">
+            <MiniField label="Button text (opens the event's page)" className="min-w-0 flex-1">
+              <input
+                className={`${compactInputClass} w-full`}
+                placeholder="Leave empty for no button"
+                {...field(block.buttonLabel, (buttonLabel) => onChange({ ...block, buttonLabel }))}
+              />
+            </MiniField>
+            <ColorSwatches
+              legend="Button color"
+              name={`event-color-${id}`}
+              value={block.buttonColor}
+              onChange={(buttonColor) => onChange({ ...block, buttonColor })}
+            />
+          </div>
         </div>
       );
     case 'divider':

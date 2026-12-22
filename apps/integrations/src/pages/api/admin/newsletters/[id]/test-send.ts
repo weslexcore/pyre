@@ -5,6 +5,7 @@
 // using them unsubscribes that address.
 
 import type { APIRoute } from 'astro';
+import { refreshEvents } from '@/lib/email/events/source';
 import { blockContentSchema } from '@/lib/email/journeys/schema';
 import { CAMPAIGN_RE } from '@/lib/email/newsletter/admin';
 import { NEWSLETTER_TEMPLATE } from '@/lib/email/newsletter/batch';
@@ -46,7 +47,10 @@ export const POST: APIRoute = async ({ cookies, request }) => {
 
   let copy: ReturnType<typeof personalize>;
   try {
-    copy = personalize(await renderNewsletter(content.data, campaign), {
+    const events = await refreshEvents(content.data);
+    const unknown = events.problems.filter((p) => p.reason === 'unknown');
+    if (unknown.length > 0) return json({ error: unknown.map((p) => p.message).join(' ') }, 502);
+    copy = personalize(await renderNewsletter(events.content, campaign), {
       firstName,
       unsubscribeUrl,
     });

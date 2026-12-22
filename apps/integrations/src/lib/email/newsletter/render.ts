@@ -2,6 +2,7 @@ import { render } from '@react-email/components';
 import { createElement } from 'react';
 import { MAILING_ADDRESS } from '@/emails/components/EmailFooter';
 import { NewsletterEmail } from '@/emails/templates/NewsletterEmail';
+import { fillEvents } from '@/lib/email/events/fill';
 import type { BlockContent } from '@/lib/email/journeys/schema';
 import {
   fillPlaceholders,
@@ -53,13 +54,15 @@ export async function renderNewsletter(
   const problems = newsletterProblems(content);
   if (problems.length > 0 && !allowProblems) throw new NewsletterContentError(problems);
 
-  const body = toTemplateContent(content);
+  const events = fillEvents(content, { samples: allowProblems });
+  const body = toTemplateContent(events.content);
   const element = createElement(NewsletterEmail, {
     subject: body.subject,
     preview: body.preview,
     background: body.background,
     logo: body.logo,
     blocks: body.blocks,
+    fills: events.fills,
     campaign,
     unsubscribeUrl: UNSUBSCRIBE_PLACEHOLDER,
   });

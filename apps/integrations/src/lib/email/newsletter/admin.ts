@@ -1,5 +1,6 @@
 import { utcToEastern } from '@pyre/schedule-core';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { refreshEvents } from '@/lib/email/events/source';
 import { type BlockContent, blockContentSchema } from '@/lib/email/journeys/schema';
 import { isUuidParam } from '@/lib/http/json';
 import { loadSuppressedEmails } from '../resend-sync';
@@ -267,7 +268,8 @@ export async function deleteDraft(db: SupabaseClient, id: string): Promise<Store
 
 /**
  * Approves a draft for sending: now, or from `sendAfter`. Refuses content
- * the send would refuse, so problems show up here and not an hour later.
+ * the send would refuse, so problems show up here and not an hour later: an
+ * event that will have started by `sendAfter` included.
  */
 export async function approveSend(
   db: SupabaseClient,
@@ -277,7 +279,10 @@ export async function approveSend(
   const issue = await getIssue(db, id);
   if (!issue) return { ok: false, status: 404, error: 'This newsletter no longer exists.' };
   if (issue.status !== 'draft') return notDraft(db, id);
-  const problems = newsletterProblems(issue.content);
+  const events = await refreshEvents(issue.content, {
+    at: sendAfter ? new Date(sendAfter) : new Date(),
+  });
+  const problems = [...newsletterProblems(issue.content), ...events.problems.map((p) => p.message)];
   if (problems.length > 0) return { ok: false, status: 400, error: problems.join(' ') };
 
   const { data, error } = await db

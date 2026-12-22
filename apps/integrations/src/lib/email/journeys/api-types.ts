@@ -133,6 +133,8 @@ export interface PreviewResponse {
   subject: string;
   html: string;
   missing: string[];
+  /** Events the email would go out without, and why. */
+  eventProblems: string[];
   values: Record<string, string>;
 }
 

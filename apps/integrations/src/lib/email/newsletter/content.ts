@@ -1,4 +1,4 @@
-import { isMergeFieldKey, tokensIn } from '@/lib/email/journeys/merge-fields';
+import { isEventFieldKey, isMergeFieldKey, tokensIn } from '@/lib/email/journeys/merge-fields';
 import type { BlockContent } from '@/lib/email/journeys/schema';
 
 // Newsletter content is written in the same blocks as a journey email. It is
@@ -10,6 +10,8 @@ import type { BlockContent } from '@/lib/email/journeys/schema';
 //     every field needs a fallback ({{firstName|there}});
 //   - no fields inside link or image addresses, where a name would need URL
 //     encoding and could break the link.
+// Event fields ({{eventTitle}}) are the same for everyone, so they are written
+// in before that (lib/email/events) and only need the email to have an event.
 // Pure, so the editor can show the same problems the send would refuse.
 
 /** Where each person's unsubscribe link goes in the shared render. */
@@ -98,6 +100,11 @@ function locate(content: BlockContent): Located[] {
         out.push({ where: `${where} image address`, text: block.src, isAddress: true });
         if (block.href) out.push({ where: `${where} link`, text: block.href, isAddress: true });
         break;
+      case 'event':
+        out.push({ where, text: block.title });
+        out.push(...markdownParts(where, block.text));
+        out.push({ where, text: block.buttonLabel });
+        break;
       case 'divider':
         break;
     }
@@ -110,10 +117,24 @@ export function newsletterProblems(content: BlockContent): string[] {
   const problems: string[] = [];
   if (content.blocks.length === 0) problems.push('The newsletter has no content yet.');
   if (!content.subject.trim()) problems.push('The newsletter needs a subject.');
+  content.blocks.forEach((block, i) => {
+    if (block.type === 'event' && block.eventId === null) {
+      problems.push(`Block ${i + 1} (event) has no event picked yet.`);
+    }
+  });
+  const hasEvent = content.blocks.some((b) => b.type === 'event');
   for (const { where, text, isAddress } of locate(content)) {
     for (const { key, hasFallback } of tokensIn(text)) {
       const field = `{{${key}}}`;
-      if (!isMergeFieldKey(key)) {
+      if (isEventFieldKey(key)) {
+        if (!hasEvent) {
+          problems.push(`${field} in ${where} needs an event: add an Event block to the email.`);
+        } else if (isAddress && key !== 'eventLink' && key !== 'eventImage') {
+          problems.push(
+            `${field} can't go in ${where}. Use {{eventLink}} or {{eventImage}} there.`
+          );
+        }
+      } else if (!isMergeFieldKey(key)) {
         problems.push(`${field} in ${where} is not a merge field.`);
       } else if (key !== 'firstName') {
         problems.push(

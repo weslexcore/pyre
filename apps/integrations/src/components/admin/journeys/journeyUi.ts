@@ -7,6 +7,7 @@ import {
   describeCondition,
   type EmailBlock,
   type EmailBlockType,
+  eventBlockSchema,
   type JourneyDefinition,
   type JourneyStep,
   type PurchaseTriggerKind,
@@ -152,6 +153,7 @@ export const BLOCK_LABELS: Record<EmailBlockType, string> = {
   button: 'Button',
   divider: 'Divider',
   image: 'Image',
+  event: 'Event',
   signoff: 'Sign-off',
 };
 
@@ -176,6 +178,8 @@ export function newBlock(type: EmailBlockType): EmailBlock {
       return { type };
     case 'image':
       return { type, src: '', alt: '' };
+    case 'event':
+      return eventBlockSchema.parse({ type });
     case 'signoff':
       return { type, text: 'Wes + Julien' };
   }

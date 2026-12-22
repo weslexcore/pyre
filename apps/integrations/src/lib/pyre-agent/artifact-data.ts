@@ -31,9 +31,10 @@ import { type AgentReader, isReadError } from './reads/types';
  * out a signed link to a private file, which is for pyre-agents alone.
  * momence is a live call to that service per read with the owner's admin
  * reach, which a shared page would make on every view; a page reads
- * business_overview or the guest reads instead.
+ * business_overview or the guest reads instead. email_events is for writing
+ * emails, and the schedule it lists is already public.
  */
-const NOT_FOR_ARTIFACTS = new Set(['photos', 'media', 'momence']);
+const NOT_FOR_ARTIFACTS = new Set(['photos', 'media', 'momence', 'email_events']);
 
 /** Every source a page may read, by name. */
 export function artifactSources(): string[] {

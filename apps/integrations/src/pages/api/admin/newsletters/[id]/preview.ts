@@ -2,6 +2,7 @@
 // content, with what would stop it being sent. Side-effect free.
 
 import type { APIRoute } from 'astro';
+import { refreshEvents } from '@/lib/email/events/source';
 import { blockContentSchema } from '@/lib/email/journeys/schema';
 import { CAMPAIGN_RE } from '@/lib/email/newsletter/admin';
 import type { NewsletterPreviewResponse } from '@/lib/email/newsletter/api-types';
@@ -28,13 +29,14 @@ export const POST: APIRoute = async ({ cookies, request }) => {
   const firstName = typeof body.firstName === 'string' ? body.firstName : undefined;
 
   try {
-    const template = await renderNewsletter(content.data, campaign, { allowProblems: true });
+    const events = await refreshEvents(content.data);
+    const template = await renderNewsletter(events.content, campaign, { allowProblems: true });
     // The preview's unsubscribe link goes nowhere; a test send carries a real one.
     const copy = personalize(template, { firstName, unsubscribeUrl: '#unsubscribe' });
     const response: NewsletterPreviewResponse = {
       subject: copy.subject,
       html: copy.html,
-      problems: newsletterProblems(content.data),
+      problems: [...newsletterProblems(content.data), ...events.problems.map((p) => p.message)],
     };
     return json(response);
   } catch (e) {

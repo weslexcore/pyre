@@ -24,6 +24,10 @@ test.describe('an admin', { tag: DESKTOP_ONLY_TAG }, () => {
       .throwOnError();
     const subject = uniqueTag(testInfo, 'E2E issue');
     const tester = uniqueEmail(testInfo, 'tester');
+    // The event's picture lives at Momence.
+    await page.route('https://events.e2e.test/**', (route) =>
+      route.fulfill({ contentType: 'image/png', body: PNG })
+    );
 
     await open(page, '/admin/newsletters');
     await page.getByRole('button', { name: 'New newsletter' }).click();
@@ -46,6 +50,13 @@ test.describe('an admin', { tag: DESKTOP_ONLY_TAG }, () => {
     const preview = page.frameLocator('iframe[title="Newsletter preview"]');
     await expect(preview.getByText('Hello from the e2e newsletter.')).toBeVisible();
     await expect(preview.getByText('Hi there,')).toBeVisible();
+
+    // An event from Momence, which writes itself from the one picked.
+    await page.getByRole('button', { name: '+ Event' }).click();
+    await page.getByLabel('Which event').fill('full moon');
+    await page.getByRole('option', { name: /E2E Full Moon Sauna/ }).click();
+    await expect(preview.getByText('E2E Full Moon Sauna', { exact: true })).toBeVisible();
+    await expect(preview.getByText('Drums, tea and a long, slow heat.')).toBeVisible();
 
     // Their own photo behind the header: uploaded, shown, and in the email.
     await page.getByLabel('Background', { exact: true }).selectOption('own');
@@ -106,6 +117,9 @@ test.describe('an admin', { tag: DESKTOP_ONLY_TAG }, () => {
     expect(copies).toHaveLength(1);
     expect(copies[0].html).toMatch(/<hr[^>]*style="[^"]*#dbb155/);
     expect(copies[0].html).toMatch(/<p[^>]*style="[^"]*text-align:center[^"]*"[^>]*>Hi Rae,/);
+    expect(copies[0].html).toContain('src="https://events.e2e.test/full-moon.png"');
+    expect(copies[0].html).toContain('Bring a towel.');
+    expect(copies[0].html).toMatch(/href="[^"]*\/events\/900003[^"]*"/);
     expect(copies[0].html).toContain(`url(${photo})`);
     expect(copies[0].html).toContain(`src="${logo}"`);
     expect(copies[0].html).not.toContain('logo-header-creme.png');
@@ -113,10 +127,17 @@ test.describe('an admin', { tag: DESKTOP_ONLY_TAG }, () => {
     const id = page.url().split('/').pop();
     const { data } = await db
       .from('newsletters')
-      .select('status, created_by')
+      .select('status, created_by, content')
       .eq('id', id)
       .single();
-    expect(data).toEqual({ status: 'sent', created_by: ADMIN.email });
+    expect(data).toMatchObject({ status: 'sent', created_by: ADMIN.email });
+    // Sent with the details as they were when it started.
+    expect(data?.content.blocks).toContainEqual(
+      expect.objectContaining({
+        type: 'event',
+        event: expect.objectContaining({ id: 900003, title: 'E2E Full Moon Sauna' }),
+      })
+    );
   });
 });
 
@@ -205,8 +226,11 @@ test.describe('a scheduled newsletter', { tag: DESKTOP_ONLY_TAG }, () => {
       }
       await row.click();
 
+      // The editor, not the list, which can hold other issues for that time.
+      const unschedule = page.getByRole('button', { name: 'Unschedule' });
+      await expect(unschedule).toBeVisible();
       await expect(page.getByText(when)).toBeVisible();
-      await page.getByRole('button', { name: 'Unschedule' }).click();
+      await unschedule.click();
       await expect(page.getByRole('button', { name: 'Send now' })).toBeVisible();
       await expect(page.getByText(when)).toBeHidden();
     } finally {

@@ -373,7 +373,8 @@ export type TextAlign = (typeof TEXT_ALIGNS)[number];
 /** How a heading or text block lines up; unset is left. */
 const textAlignSchema = z.enum(TEXT_ALIGNS).optional();
 
-export const blockSchema = z.discriminatedUnion('type', [
+/** The blocks every email can use, the coded ones (lib/email/templates) included. */
+export const basicBlockSchemas = [
   z.object({ type: z.literal('heading'), text: z.string().max(200), align: textAlignSchema }),
   /** Markdown (GFM): headings, lists, quotes, bold/italic, links, images. */
   z.object({ type: z.literal('paragraph'), text: z.string().max(5000), align: textAlignSchema }),
@@ -401,7 +402,58 @@ export const blockSchema = z.discriminatedUnion('type', [
     href: z.string().max(1000).optional(),
   }),
   z.object({ type: z.literal('signoff'), text: z.string().max(200) }),
-]);
+] as const;
+
+/**
+ * A Momence event's details as an email last saw them (lib/email/events). Kept
+ * with the block so an email still reads right when Momence can't be reached,
+ * and so every batch of one newsletter says the same thing.
+ */
+export const eventDetailsSchema = z.object({
+  /** The event these are for; details left over from another event are ignored. */
+  id: z.number().int().positive(),
+  title: z.string().max(300),
+  /** Plain text, as written in Momence. */
+  description: z.string().max(10_000),
+  /** ISO start time. */
+  startsAt: z.string().max(40),
+  /** As a guest reads them, in the bathhouse's time: "Saturday, January 10", "6:00 PM – 8:00 PM EST". */
+  date: z.string().max(80),
+  time: z.string().max(80),
+  location: z.string().max(300),
+  /** The event's page on pyresauna.com. */
+  url: z.string().max(1000),
+  imageUrl: z.string().max(1000).regex(EMAIL_IMAGE_URL_RE).optional(),
+});
+
+export type EventDetails = z.infer<typeof eventDetailsSchema>;
+
+/**
+ * A Momence event: its picture, title, details and a button to its page. The
+ * words hold {{eventTitle}} and the other event fields (EVENT_FIELDS in
+ * ./merge-fields), so the block says whatever Momence says until someone
+ * rewrites it.
+ */
+export const eventBlockSchema = z.object({
+  type: z.literal('event'),
+  /** The Momence event's id; null until one is picked (a template can leave it open). */
+  eventId: z.number().int().positive().nullable().default(null),
+  /** Show the event's picture, when it has one. */
+  image: z.boolean().default(true),
+  /** Empty leaves the title out. */
+  title: z.string().max(200).default('{{eventTitle}}'),
+  /** Markdown. */
+  text: z.string().max(5000).default('**{{eventDate}}**\n{{eventTime}}\n\n{{eventDescription}}'),
+  /** Empty leaves the button out. It opens the event's page. */
+  buttonLabel: z.string().max(80).default('Book now'),
+  buttonColor: z.enum(BUTTON_COLOR_KEYS).default('red'),
+  /** Filled in by the server or the editor's picker, never written by hand. */
+  event: eventDetailsSchema.optional(),
+});
+
+export type EventBlock = z.infer<typeof eventBlockSchema>;
+
+export const blockSchema = z.discriminatedUnion('type', [...basicBlockSchemas, eventBlockSchema]);
 
 export type EmailBlock = z.infer<typeof blockSchema>;
 /** A block before defaults are filled in (older saved buttons have no color/style). */

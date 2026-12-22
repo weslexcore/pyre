@@ -8,6 +8,7 @@ import { newsletterProblems } from '@/lib/email/newsletter/content';
 import { newsletterHref } from '../email-kinds';
 import { PAYLOAD_PARSERS } from '../types';
 import { assertCanApply } from './email-access';
+import { withEventDetails } from './email-events';
 import type { KindHandler } from './handler';
 
 export const newsletterCreate: KindHandler<'newsletter.create'> = {
@@ -21,7 +22,9 @@ export const newsletterCreate: KindHandler<'newsletter.create'> = {
       p.includes('is not a merge field')
     );
     if (unknown.length > 0) return { ok: false, status: 422, error: unknown.join(' ') };
-    return { ok: true, payload, target: null };
+    const content = await withEventDetails(payload.content);
+    if (!content.ok) return content;
+    return { ok: true, payload: { ...payload, content: content.value }, target: null };
   },
 
   async apply(db, payload, context) {
