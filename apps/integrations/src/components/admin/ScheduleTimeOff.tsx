@@ -22,6 +22,7 @@ import { shortNameOf } from '@/lib/staff/name';
 import { EmergencyChip, EmergencyToggle } from './EmergencyChip';
 import { PersonFilter, staffAsPeople } from './PersonFilter';
 import { ScheduleShiftPrefs } from './ScheduleShiftPrefs';
+import { StaffAvatar } from './StaffAvatar';
 
 interface BoardData {
   staff: StaffRow[];
@@ -269,7 +270,14 @@ export function ScheduleTimeOff() {
           : 'bg-white/5'
       }`}
     >
-      <span className="font-medium">{shortNameOf(staffById.get(entry.staff_id)) ?? '?'}</span>
+      <span className="flex items-center gap-2 font-medium">
+        <StaffAvatar
+          email={staffById.get(entry.staff_id)?.email}
+          staff={staffById.get(entry.staff_id)}
+          name={shortNameOf(staffById.get(entry.staff_id))}
+        />
+        {shortNameOf(staffById.get(entry.staff_id)) ?? '?'}
+      </span>
       <span className="font-mono text-xs text-white/60">{describeEntry(entry)}</span>
       <EmergencyChip emergency={entry.is_emergency} />
       {entry.note && <span className="font-mono text-xs text-white/40">{entry.note}</span>}
@@ -503,7 +511,6 @@ export function ScheduleTimeOff() {
 
       {canManage && (
         <div className="flex items-center gap-2">
-          <span className="font-mono text-xs uppercase tracking-wide text-white/40">Viewing</span>
           <PersonFilter
             people={staffAsPeople(data?.staff ?? [], data?.selfStaffId)}
             selected={staffFilter}

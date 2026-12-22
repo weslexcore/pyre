@@ -1,7 +1,8 @@
 // The people filter, wherever a page can be narrowed to some of the team: the
 // schedule, shift notes, boards, tasks, goals, checklist runs, the question
 // log. A chip with only a people icon, or the photos of whoever is picked (their
-// names are its tooltip), and a list to tick them in. An empty selection means everyone: it only narrows, never hides it all.
+// names are its tooltip), and a list to tick them in. An empty selection means
+// everyone: it only narrows, never hides it all.
 
 import type { StaffRow } from '@/lib/db';
 import { shortNameOf } from '@/lib/staff/name';
