@@ -31,7 +31,6 @@ import type { ShiftAssignmentRow, ShiftRow, StaffRow, TimeOffRow } from '@/lib/d
 import { shortNameOf } from '@/lib/staff/name';
 import { PersonFilter, staffAsPeople } from './PersonFilter';
 import { dayEventLabel, eventsOn, partClosuresOn, ScheduleDayEvents } from './ScheduleDayEvents';
-import { filterChipClass } from './scheduleUi';
 import { useScheduleFilter } from './useScheduleFilter';
 
 interface BoardShift extends ShiftRow {
@@ -153,10 +152,6 @@ export function ScheduleCalendar() {
       `${window.location.pathname}?${params}${window.location.hash}`
     );
   }, [monthStart]);
-  // Days already behind us are noise on a forward-looking calendar, so their
-  // shift blocks hide until asked for. Deliberately not persisted — every
-  // visit starts upcoming-only.
-  const [showPast, setShowPast] = useState(false);
 
   // The visible grid runs from the Monday on/before the 1st through the
   // Sunday on/after the month's last day.
@@ -271,9 +266,6 @@ export function ScheduleCalendar() {
   }
 
   const today = todayLocal();
-  // A month wholly behind us has nothing upcoming — hiding its shifts would
-  // blank the grid, so history months always show everything (no toggle).
-  const monthIsPast = monthStart < monthStartOf(today);
   // The commitment boundary (schedule-core): every Monday locks the admin's
   // confirmed-horizon setting worth of days (two weeks by default). Shift
   // blocks on later dates render dashed, and the banner explains it when the
@@ -300,26 +292,13 @@ export function ScheduleCalendar() {
           {refreshing && <span className="font-mono text-xs text-white/40">Loading…</span>}
         </div>
 
-        {(!monthIsPast || data) && (
+        {data && (
           <div className="flex flex-wrap items-center gap-2">
-            {!monthIsPast && (
-              <button
-                type="button"
-                className={filterChipClass(showPast)}
-                aria-pressed={showPast}
-                title="Show shifts earlier in the month"
-                onClick={() => setShowPast((v) => !v)}
-              >
-                Past shifts
-              </button>
-            )}
-            {data && (
-              <PersonFilter
-                people={staffAsPeople(data.staff, selfId)}
-                selected={staffFilter}
-                onChange={setStaffFilter}
-              />
-            )}
+            <PersonFilter
+              people={staffAsPeople(data.staff, selfId)}
+              selected={staffFilter}
+              onChange={setStaffFilter}
+            />
           </div>
         )}
       </div>
@@ -361,14 +340,12 @@ export function ScheduleCalendar() {
               {week.map((date) => {
                 const inMonth = date.slice(0, 7) === monthStart.slice(0, 7);
                 let shifts = shiftsByDate.get(date) ?? [];
-                if (!showPast && !monthIsPast && date < today) shifts = [];
                 if (staffFilter.size > 0) {
                   shifts = shifts.filter((s) =>
                     s.assignments.some((a) => staffFilter.has(a.staff_id))
                   );
                 }
                 let duties = dutiesByDate.get(date) ?? [];
-                if (!showPast && !monthIsPast && date < today) duties = [];
                 if (staffFilter.size > 0) {
                   duties = duties.filter((d) => d.staffId && staffFilter.has(d.staffId));
                 }
