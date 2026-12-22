@@ -1200,6 +1200,26 @@ export function SopAsk({
 
   /** Local ids whose store request is in flight, so none is stored twice. */
   const storing = useRef(new Set<string>());
+  /**
+   * The server id each stored message was given, by its local id. Whoever
+   * holds a message may have read it a render before it was stored: taken off
+   * the queue by its local id alone, it stayed there under the other one and
+   * was sent again.
+   */
+  const storedAs = useRef(new Map<string, string>());
+  const currentId = useCallback((id: string) => storedAs.current.get(id) ?? id, []);
+  /** Drop a message from the queue, whichever of its ids it is there under. */
+  const dropQueued = useCallback(
+    (id: string) => {
+      const without = (list: QueuedMessage[]) =>
+        list.filter((m) => currentId(m.id) !== currentId(id));
+      // At once as well as on the next render: a store that answers in between
+      // has to see that it is gone.
+      queueRef.current = without(queueRef.current);
+      setQueue(without);
+    },
+    [currentId]
+  );
 
   /** Store a local message in the conversation's queue and adopt its server id. */
   const storeQueued = useCallback(
@@ -1214,6 +1234,7 @@ export function SopAsk({
         });
         if (!res.ok) throw new Error(await readError(res));
         const { item } = (await res.json()) as { item: QueuedMessage };
+        storedAs.current.set(message.id, item.id);
         // Taken off the queue (sent, removed, or edited) meanwhile: follow it.
         const local = queueRef.current.find((m) => m.id === message.id);
         if (!local) {
@@ -1262,10 +1283,11 @@ export function SopAsk({
    */
   const claimQueued = useCallback(
     async (message: QueuedMessage): Promise<boolean> => {
-      setQueue((prev) => prev.filter((m) => m.id !== message.id));
-      if (isLocalId(message.id)) return true;
+      const id = currentId(message.id);
+      dropQueued(id);
+      if (isLocalId(id)) return true;
       try {
-        const res = await fetch(`${QUEUE_URL}?id=${encodeURIComponent(message.id)}`, {
+        const res = await fetch(`${QUEUE_URL}?id=${encodeURIComponent(id)}`, {
           method: 'DELETE',
         });
         if (!res.ok) throw new Error(await readError(res));
@@ -1275,7 +1297,7 @@ export function SopAsk({
       } catch (error) {
         // Could not claim it: put it back rather than risk sending it twice,
         // and pause, so the queue does not retry in a loop.
-        setQueue((prev) => [message, ...prev]);
+        setQueue((prev) => [{ ...message, id }, ...prev]);
         setQueuePaused('failed');
         setNotice(
           `Could not send a queued message: ${error instanceof Error ? error.message : 'unknown error'}`
@@ -1283,7 +1305,7 @@ export function SopAsk({
         return false;
       }
     },
-    [loadQueue]
+    [currentId, dropQueued, loadQueue]
   );
 
   // Which model answers, as chosen when a question goes out: one that waited
@@ -1493,36 +1515,41 @@ export function SopAsk({
     [resizeComposer, storeQueued, noteTyping]
   );
 
-  const removeQueued = useCallback((message: QueuedMessage) => {
-    setQueue((prev) => prev.filter((m) => m.id !== message.id));
-    setEditing((e) => (e?.id === message.id ? null : e));
-    if (!isLocalId(message.id)) {
-      void fetch(`${QUEUE_URL}?id=${encodeURIComponent(message.id)}`, { method: 'DELETE' });
-    }
-  }, []);
+  const removeQueued = useCallback(
+    (message: QueuedMessage) => {
+      const id = currentId(message.id);
+      dropQueued(id);
+      setEditing((e) => (e && currentId(e.id) === id ? null : e));
+      if (!isLocalId(id)) {
+        void fetch(`${QUEUE_URL}?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+      }
+    },
+    [currentId, dropQueued]
+  );
 
   const saveQueuedEdit = useCallback(async () => {
     if (!editing) return;
     const text = editing.text.trim().slice(0, MAX_QUESTION_LENGTH);
     setEditing(null);
     if (!text) return;
-    setQueue((prev) => prev.map((m) => (m.id === editing.id ? { ...m, text } : m)));
-    if (isLocalId(editing.id)) return;
+    const id = currentId(editing.id);
+    setQueue((prev) => prev.map((m) => (currentId(m.id) === id ? { ...m, text } : m)));
+    if (isLocalId(id)) return;
     try {
       const res = await fetch(QUEUE_URL, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: editing.id, text }),
+        body: JSON.stringify({ id, text }),
       });
       // Sent or removed in another tab meanwhile: show the queue as it is.
       if (res.status === 404 && conversationRef.current) {
-        setQueue((prev) => prev.filter((m) => m.id !== editing.id));
+        setQueue((prev) => prev.filter((m) => m.id !== id));
         void loadQueue(conversationRef.current);
       }
     } catch {
       // This tab still sends the edited text.
     }
-  }, [editing, loadQueue]);
+  }, [currentId, editing, loadQueue]);
 
   /** Stop the answer being written. What it already wrote stays; the queue pauses. */
   const stop = useCallback(async () => {
@@ -2956,7 +2983,7 @@ export function SopAsk({
                       aria-label={`Queued message ${index + 1}`}
                       className="flex items-start gap-2 rounded-lg border border-dashed border-white/15 bg-white/[0.03] px-3 py-1.5"
                     >
-                      {editing?.id === message.id ? (
+                      {editing && currentId(editing.id) === currentId(message.id) ? (
                         <textarea
                           aria-label="Edit queued message"
                           className="min-h-[1.5rem] flex-1 resize-none bg-transparent text-sm leading-6 text-[var(--pyre-creme)] focus:outline-none"
@@ -2981,7 +3008,7 @@ export function SopAsk({
                         </p>
                       )}
                       <div className="flex shrink-0 gap-1">
-                        {editing?.id === message.id ? (
+                        {editing && currentId(editing.id) === currentId(message.id) ? (
                           <button
                             type="button"
                             aria-label="Save"
