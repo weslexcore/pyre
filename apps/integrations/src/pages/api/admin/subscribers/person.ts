@@ -24,7 +24,7 @@ export const GET: APIRoute = async ({ cookies, url }) => {
   const email = normalizeEmail(url.searchParams.get('email'));
   if (!email) return json({ error: 'email is required' }, 400);
   try {
-    const profile = await loadPersonProfile(ready.db, email);
+    const profile = await loadPersonProfile(ready.db, email, ready.gate.access.isAdmin);
     if (!profile) return json(NOBODY, 404);
     const { memberId, ...rest } = profile;
     const body: PersonProfileResponse = {
@@ -73,6 +73,7 @@ export const PATCH: APIRoute = async ({ cookies, request }) => {
     const { data: found, error } = await ready.db.rpc('newsletter_edit_person', {
       p_email: email,
       p_changes: changes,
+      p_actor: ready.email,
     });
     if (error) throw new Error(error.message);
     if (!found) return json(NOBODY, 404);

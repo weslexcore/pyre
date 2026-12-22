@@ -181,6 +181,26 @@ await runMockServer({
         return { json };
       },
     },
+    // An email it still has: ids a spec seeds as `e2e-kept-…`. Any other is past
+    // the 30 days Resend keeps them.
+    {
+      path: /^\/resend\/emails\/[^/]+$/,
+      handler: ({ headers, path }) => {
+        if (headers.authorization !== `Bearer ${RESEND_KEY}`) return missingKey;
+        const id = path.split('/').pop() ?? '';
+        return id.startsWith('e2e-kept-')
+          ? {
+              json: {
+                object: 'email',
+                id,
+                subject: `Kept ${id}`,
+                html: `<p>As it was sent, ${id}</p><a href="https://pyre.test/unsubscribe">Unsubscribe</a>`,
+                text: null,
+              },
+            }
+          : { status: 404, json: { name: 'not_found', message: 'Email not found' } };
+      },
+    },
     // The suppression path marks contacts created before the mailing list
     // moved to Supabase as unsubscribed.
     {

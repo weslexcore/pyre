@@ -91,6 +91,8 @@ export interface PersonEmailDto {
   openedAt: string | null;
   clickedAt: string | null;
   bouncedAt: string | null;
+  /** It went out, and this viewer may read it. */
+  viewable: boolean;
 }
 
 export interface PersonJourneyDto {
@@ -100,6 +102,26 @@ export interface PersonJourneyDto {
   /** Why they left it early, in words. */
   exitReason: string | null;
   enrolledAt: string;
+}
+
+/** Something that happened to someone on the list; person-events.ts says it in words. */
+export interface PersonEventDto {
+  id: number;
+  at: string;
+  kind: 'joined' | 'removed' | 'edited' | 'tags' | 'opted_out' | 'opted_in';
+  detail: Record<string, unknown>;
+  /** The staff member who did it. */
+  actor: string | null;
+}
+
+/** One email as it went out, with its links taken off. */
+export interface SentEmailResponse {
+  subject: string;
+  /** Null for an email that was text only. */
+  html: string | null;
+  text: string | null;
+  /** Resend no longer had it, so it was made again from the newsletter. */
+  rebuilt: boolean;
 }
 
 /** Someone's profile, opened from the Subscribers table. */
@@ -112,6 +134,10 @@ export interface PersonProfileResponse {
   journeys: PersonJourneyDto[];
   /** Newest first, every one in the send log. */
   emails: PersonEmailDto[];
+  /** Newest first. */
+  history: PersonEventDto[];
+  /** There is more history than this. */
+  historyCut: boolean;
   /** Their page in Guests, for someone who can open it. */
   guestHref: string | null;
   /** Admins only, and only someone on the list: the others have nothing to edit. */

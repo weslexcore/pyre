@@ -7,8 +7,12 @@ import { allRows } from '@/lib/all-rows';
 import type { EmailSendRow, JourneyEnrollmentRow } from '@/lib/db';
 import { describeReason } from '@/lib/email/journeys/reasons';
 import { isEditableTemplateKey, TEMPLATE_CATALOG } from '@/lib/email/templates/catalog';
-import type { PersonEmailDto, PersonProfileResponse } from './api-types';
+import type { PersonEmailDto, PersonEventDto, PersonProfileResponse } from './api-types';
 import { findPerson, loadSegments } from './segments';
+import { mayReadEmail } from './sent-email';
+
+/** More than anyone scrolls through; under the 1000 a request returns. */
+const HISTORY_MAX = 300;
 
 type Send = Pick<
   EmailSendRow,
@@ -49,14 +53,15 @@ export function nameEmail(
 /** Null when nobody on the list, or off it, has this address (in lower case). */
 export async function loadPersonProfile(
   db: SupabaseClient,
-  email: string
+  email: string,
+  isAdmin: boolean
 ): Promise<
   (Omit<PersonProfileResponse, 'guestHref' | 'canEdit'> & { memberId: number | null }) | null
 > {
   const person = await findPerson(db, email);
   if (!person) return null;
 
-  const [subscriber, segments, enrollments, journeys, sends] = await Promise.all([
+  const [subscriber, segments, enrollments, journeys, history, sends] = await Promise.all([
     db.from('newsletter_subscribers').select('momence_tags').eq('email', email).maybeSingle(),
     person.subscriberId ? segmentsOf(db, email) : [],
     db
@@ -65,6 +70,13 @@ export async function loadPersonProfile(
       .eq('email', email)
       .order('enrolled_at', { ascending: false }),
     db.from('journeys').select('id, name'),
+    db
+      .from('newsletter_person_events')
+      .select('id, at, kind, detail, actor')
+      .eq('email', email)
+      .order('at', { ascending: false })
+      .order('id', { ascending: false })
+      .limit(HISTORY_MAX + 1),
     allRows<Send>(() =>
       db
         .from('email_sends')
@@ -76,7 +88,8 @@ export async function loadPersonProfile(
         .order('id')
     ),
   ]);
-  const failed = subscriber.error ?? enrollments.error ?? journeys.error ?? sends.error;
+  const failed =
+    subscriber.error ?? enrollments.error ?? journeys.error ?? history.error ?? sends.error;
   if (failed) throw new Error(`Could not read the profile: ${failed.message}`);
 
   const journeyNames = new Map(
@@ -104,7 +117,10 @@ export async function loadPersonProfile(
       openedAt: row.opened_at,
       clickedAt: row.clicked_at,
       bouncedAt: row.bounced_at,
+      viewable: row.status === 'sent' && mayReadEmail(row.template, isAdmin),
     })),
+    history: ((history.data ?? []) as PersonEventDto[]).slice(0, HISTORY_MAX),
+    historyCut: (history.data ?? []).length > HISTORY_MAX,
     memberId: [...sends.data, ...enrolled].find((row) => row.member_id !== null)?.member_id ?? null,
   };
 }

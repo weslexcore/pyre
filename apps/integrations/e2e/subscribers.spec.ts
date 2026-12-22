@@ -313,6 +313,106 @@ test.describe('subscribers', { tag: DESKTOP_ONLY_TAG }, () => {
     expect(refused.status()).toBe(403);
   });
 
+  test('an email can be read as it was sent, from Resend or made again', async ({
+    page,
+    db,
+    as,
+  }, testInfo) => {
+    const email = uniqueEmail(testInfo, 'reader');
+    await subscribe(db, [{ email, first_name: 'Rea', source: 'e2e' }]);
+    const kept = `e2e-kept-${crypto.randomUUID().slice(0, 8)}`;
+    const issue = await draft(db, 'An old issue', { status: 'sent' });
+    const sent = (row: Record<string, unknown>) => ({
+      email,
+      kind: 'transactional',
+      status: 'sent',
+      resend_id: 'e2e-gone',
+      subject: null,
+      send_key: null,
+      ...row,
+    });
+    const { data } = await db
+      .from('email_sends')
+      .insert([
+        sent({ template: 'journey', subject: 'Hello there', resend_id: kept }),
+        sent({
+          template: 'newsletter',
+          subject: 'An old issue',
+          send_key: `newsletter:${issue.id}:${email}`,
+        }),
+        sent({ template: 'confirmation' }),
+        sent({ template: 'incident-reported', resend_id: kept }),
+      ])
+      .select('id, template')
+      .throwOnError();
+    const idOf = (template: string) => data?.find((row) => row.template === template)?.id;
+
+    await open(page, '/admin/subscribers');
+    await page.getByLabel('Search people').fill(email);
+    await page.getByRole('button', { name: email, exact: true }).click();
+    const profile = page.getByRole('dialog', { name: 'Rea' });
+    await profile.getByRole('button', { name: 'View email: Hello there' }).click();
+    const viewer = page.getByRole('dialog', { name: `Kept ${kept}` });
+    const body = viewer.frameLocator('iframe');
+    await expect(body.getByText(`As it was sent, ${kept}`)).toBeVisible();
+    // Pressing it would unsubscribe the person it was sent to.
+    await expect(body.getByText('Unsubscribe')).not.toHaveAttribute('href');
+    // Escape closes the email and leaves the profile.
+    await page.keyboard.press('Escape');
+    await expect(viewer).toBeHidden();
+    await expect(profile).toBeVisible();
+
+    await profile.getByRole('button', { name: 'View email: An old issue' }).click();
+    const old = page.getByRole('dialog', { name: 'An old issue' });
+    await expect(old.frameLocator('iframe').getByText('Only for some of you.')).toBeVisible();
+    await expect(old.getByText('made again from the newsletter')).toBeVisible();
+
+    const url = `${API}/email?id=`;
+    const gone = await page.request.get(`${url}${idOf('confirmation')}`);
+    expect(gone.status()).toBe(404);
+    expect((await gone.json()).error).toContain('30 days');
+    // Staff mail is for admins, whoever holds the page.
+    const reader = await as(EVERY_PAGE);
+    expect((await reader.get(`${url}${idOf('incident-reported')}`)).status()).toBe(403);
+    expect((await reader.get(`${url}${idOf('journey')}`)).status()).toBe(200);
+  });
+
+  test("a profile's history says what changed, when and by whom", async ({
+    page,
+    db,
+  }, testInfo) => {
+    const email = uniqueEmail(testInfo, 'history');
+    await subscribe(db, [{ email, first_name: 'Hal', source: 'website_form' }]);
+    await db
+      .rpc('newsletter_set_from_momence', {
+        p_people: { [email]: { phone: '+17575550122', tags: ['bft'] } },
+      })
+      .throwOnError();
+    const edited = await page.request.patch(`${API}/person`, {
+      data: { email, firstName: 'Hank' },
+    });
+    expect(edited.status(), await edited.text()).toBe(200);
+    const left = await page.request.post(`${API}/unsubscribe`, { data: { email } });
+    expect(left.status(), await left.text()).toBe(200);
+
+    await open(page, '/admin/subscribers');
+    await show(page, 'Everyone');
+    await page.getByLabel('Search people').fill(email);
+    await page.getByRole('button', { name: email, exact: true }).click();
+    const profile = page.getByRole('dialog', { name: 'Hank' });
+    await profile.getByRole('button', { name: 'History' }).click();
+    // The newest first.
+    await expect(
+      profile.getByRole('region', { name: 'History' }).getByRole('listitem')
+    ).toContainText([
+      `Unsubscribed by ${ADMIN.email}`,
+      `Details changed by ${ADMIN.email}First name: Hal → Hank`,
+      'Tags changed in MomenceAdded: bft',
+      'Details changed in MomencePhone: none → (757) 555-0122',
+      'Subscribed: website form',
+    ]);
+  });
+
   test('every column sorts, and one search finds people by any of them', async ({
     page,
     db,

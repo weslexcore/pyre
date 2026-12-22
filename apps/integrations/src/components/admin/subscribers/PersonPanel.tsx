@@ -1,25 +1,31 @@
 // Someone's profile, opened from their row in the Subscribers table: what we
 // hold on them, which an admin can edit, and every email they were sent with
-// what became of it.
+// what became of it, to be read as it was sent; and the history of their details.
 
 import { type ReactNode, useId, useState } from 'react';
-import { EditIcon } from '@/components/admin/ChatIcons';
+import { EditIcon, EyeIcon } from '@/components/admin/ChatIcons';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
+import { IconTip } from '@/components/admin/IconTip';
 import { InfoTip } from '@/components/admin/InfoTip';
-import { badgeClass, sectionHeading } from '@/components/admin/journeys/journeyUi';
+import { badgeClass, pillClass, sectionHeading } from '@/components/admin/journeys/journeyUi';
 import { SideDrawer } from '@/components/admin/SideDrawer';
 import { iconButtonClass } from '@/components/admin/ui';
 import { formatPhone, phoneOf } from '@/lib/boards/validate';
 import { useCachedJson } from '@/lib/client/cachedJson';
 import type {
   PersonDto,
+  PersonEmailDto,
+  PersonEventDto,
   PersonJourneyDto,
   PersonProfileResponse,
 } from '@/lib/email/newsletter/api-types';
+import { describeEvent } from '@/lib/email/newsletter/person-events';
 import { sourceLabel } from '@/lib/email/newsletter/segment-rules';
 import { EmailTimeline } from './EmailTimeline';
+import { EmailViewer } from './EmailViewer';
 import { PersonForm } from './PersonForm';
 import { fmtDay, howTheyLeft, STATUS_LABELS } from './person';
+import { Timeline } from './Timeline';
 
 const JOURNEY_LABELS: Record<PersonJourneyDto['status'], string> = {
   active: 'In it now',
@@ -40,6 +46,8 @@ export function PersonPanel({
 }) {
   const headingId = useId();
   const [editing, setEditing] = useState(false);
+  const [view, setView] = useState<'emails' | 'history'>('emails');
+  const [viewing, setViewing] = useState<PersonEmailDto | null>(null);
   const { data, error, reload } = useCachedJson<PersonProfileResponse>(
     `/api/admin/subscribers/person?email=${encodeURIComponent(row.email)}`,
     { freshMs: 0 }
@@ -80,7 +88,8 @@ export function PersonPanel({
         )
       }
       canClose={() => {
-        // Escape leaves the form first.
+        // Escape closes an open email, which sees to itself, or leaves the form first.
+        if (viewing) return false;
         if (editing) setEditing(false);
         return !editing;
       }}
@@ -150,33 +159,91 @@ export function PersonPanel({
         )}
 
         {data && (
-          <section aria-labelledby={`${headingId}-emails`}>
+          <section aria-label={view === 'emails' ? 'Emails' : 'History'}>
             <div className="flex items-center gap-2">
-              <h3 id={`${headingId}-emails`} className={sectionHeading}>
+              <button
+                type="button"
+                className={pillClass(view === 'emails')}
+                aria-pressed={view === 'emails'}
+                onClick={() => setView('emails')}
+              >
                 Emails ({data.emails.length})
-              </h3>
-              <InfoTip
-                label="opened"
-                text="Opens aren't tracked on their own: an email counts as opened once a link in it is clicked."
-              />
+              </button>
+              {view === 'emails' && (
+                <InfoTip
+                  label="opened"
+                  text="Opens aren't tracked on their own: an email counts as opened once a link in it is clicked."
+                />
+              )}
+              <button
+                type="button"
+                className={pillClass(view === 'history')}
+                aria-pressed={view === 'history'}
+                onClick={() => setView('history')}
+              >
+                History
+              </button>
             </div>
-            {data.emails.length === 0 ? (
-              <p className="mt-2 text-sm text-white/50">No emails yet.</p>
+            {view === 'emails' ? (
+              <Emails emails={data.emails} onView={setViewing} />
             ) : (
-              <ul className="mt-2 divide-y divide-white/5">
-                {data.emails.map((email) => (
-                  <li key={email.id} className="py-3 text-sm">
-                    <p className="break-words">{email.title}</p>
-                    {email.from && <p className="text-xs text-white/45">{email.from}</p>}
-                    <EmailTimeline email={email} />
-                  </li>
-                ))}
-              </ul>
+              <History events={data.history} cut={data.historyCut} />
             )}
           </section>
         )}
+        {viewing && <EmailViewer email={viewing} onClose={() => setViewing(null)} />}
       </div>
     </SideDrawer>
+  );
+}
+
+function Emails({
+  emails,
+  onView,
+}: {
+  emails: PersonEmailDto[];
+  onView: (email: PersonEmailDto) => void;
+}) {
+  if (emails.length === 0) return <p className="mt-3 text-sm text-white/50">No emails yet.</p>;
+  return (
+    <ul className="mt-2 divide-y divide-white/5">
+      {emails.map((email) => (
+        <li key={email.id} className="py-3 text-sm">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="break-words">{email.title}</p>
+              {email.from && <p className="text-xs text-white/45">{email.from}</p>}
+            </div>
+            {email.viewable && (
+              <IconTip label="View email" className="shrink-0">
+                <button
+                  type="button"
+                  aria-label={`View email: ${email.title}`}
+                  className={iconButtonClass}
+                  onClick={() => onView(email)}
+                >
+                  <EyeIcon />
+                </button>
+              </IconTip>
+            )}
+          </div>
+          <EmailTimeline email={email} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function History({ events, cut }: { events: PersonEventDto[]; cut: boolean }) {
+  if (events.length === 0) return <p className="mt-3 text-sm text-white/50">Nothing yet.</p>;
+  return (
+    <div className="mt-3">
+      <Timeline
+        labelClassName="min-w-0 flex-1"
+        moments={events.map((event) => ({ key: event.id, at: event.at, ...describeEvent(event) }))}
+      />
+      {cut && <p className="mt-3 text-xs text-white/45">Older changes aren't shown.</p>}
+    </div>
   );
 }
 

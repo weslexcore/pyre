@@ -1,9 +1,11 @@
 // Edits someone's name and phone number, inside their profile.
 
 import { useEffect, useId, useRef, useState } from 'react';
+import { CloseIcon, SaveIcon } from '@/components/admin/ChatIcons';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
+import { IconTip } from '@/components/admin/IconTip';
 import { Field } from '@/components/admin/journeys/Field';
-import { buttonClass, goldButtonClass, inputClass } from '@/components/admin/ui';
+import { iconButtonClass, inputClass } from '@/components/admin/ui';
 import { formatPhone, phoneOf } from '@/lib/boards/validate';
 import { sendJson } from '@/lib/client/api';
 import type { PersonDto } from '@/lib/email/newsletter/api-types';
@@ -83,12 +85,28 @@ export function PersonForm({
       </div>
       {error && <ErrorBanner>{error}</ErrorBanner>}
       <div className="flex justify-end gap-2">
-        <button type="button" className={buttonClass} disabled={saving} onClick={onCancel}>
-          Cancel
-        </button>
-        <button type="submit" className={goldButtonClass} disabled={saving || changed.length === 0}>
-          {saving ? 'Saving...' : 'Save'}
-        </button>
+        <IconTip label="Cancel">
+          <button
+            type="button"
+            aria-label="Cancel"
+            className={iconButtonClass}
+            disabled={saving}
+            onClick={onCancel}
+          >
+            <CloseIcon />
+          </button>
+        </IconTip>
+        <IconTip label={saving ? 'Saving' : 'Save'}>
+          <button
+            type="submit"
+            aria-label="Save"
+            aria-busy={saving}
+            className={`${iconButtonClass} !border-[var(--pyre-gold)]/40 !bg-[var(--pyre-gold)]/10 !text-[var(--pyre-gold)] hover:!border-[var(--pyre-gold)]`}
+            disabled={saving || changed.length === 0}
+          >
+            <SaveIcon />
+          </button>
+        </IconTip>
       </div>
     </form>
   );
