@@ -31,5 +31,16 @@ export function momenceEvents() {
       location: 'Pyre Sauna',
       image1: 'https://events.e2e.test/full-moon.png',
     },
+    // The same event again, later.
+    {
+      id: 900004,
+      title: 'E2E Full Moon Sauna',
+      description: 'Drums, tea and a long, slow heat.\n\nBring a towel.',
+      dateTime: daysFromNow(16, 23),
+      duration: 120,
+      tags: ['Special Event'],
+      location: 'Pyre Sauna',
+      image1: 'https://events.e2e.test/full-moon.png',
+    },
   ];
 }

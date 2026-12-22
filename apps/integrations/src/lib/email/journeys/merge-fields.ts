@@ -26,7 +26,16 @@ export const MERGE_FIELDS = {
 export const EVENT_FIELDS = {
   eventTitle: { label: 'Event title', sample: 'Full Moon Sauna' },
   eventDate: { label: 'Event date', sample: 'Saturday, January 10' },
-  eventTime: { label: 'Event time', sample: '6:00 PM – 8:00 PM EST' },
+  eventTime: { label: 'Time of the one slot', sample: '6:00 PM – 8:00 PM EST' },
+  eventHours: {
+    label: 'Hours it runs that day, across all its slots',
+    sample: '6:00 PM – 8:00 PM EST',
+  },
+  eventDuration: { label: 'How long that is in all', sample: '2 hours' },
+  eventMoreDates: {
+    label: 'Its other upcoming days, when the block goes by tag and it runs on other days',
+    sample: '',
+  },
   eventLocation: { label: 'Event location', sample: 'Pyre Sauna' },
   eventDescription: {
     label: 'Event description',

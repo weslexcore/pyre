@@ -160,14 +160,18 @@ function TagSource({
                 <p>Right now that is:</p>
                 <ul className="my-1 list-disc pl-4">
                   {found.map((e) => (
-                    <li key={e.id}>{eventLabel(e)}</li>
+                    <li key={e.id}>
+                      {`${e.title} (${e.date}, ${e.hours ?? e.time})`}
+                      {e.moreDates && `. ${e.moreDates}`}
+                    </li>
                   ))}
                 </ul>
               </>
             )}
             <p>
-              Looked up again each time this sends. Events the email already features are skipped,
-              and with none to show, the block is left out.
+              Looked up again each time this sends. An event with several slots or days is shown
+              once. Events the email already features are skipped, and with none to show, the block
+              is left out.
             </p>
           </>
         )}

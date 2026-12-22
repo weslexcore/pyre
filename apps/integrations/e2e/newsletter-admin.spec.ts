@@ -55,7 +55,10 @@ test.describe('an admin', { tag: DESKTOP_ONLY_TAG }, () => {
     // An event from Momence, which writes itself from the one picked.
     await page.getByRole('button', { name: '+ Event' }).click();
     await page.getByLabel('Which event').fill('full moon');
-    await page.getByRole('option', { name: /E2E Full Moon Sauna/ }).click();
+    await page
+      .getByRole('option', { name: /E2E Full Moon Sauna/ })
+      .first()
+      .click();
     await expect(preview.getByText('E2E Full Moon Sauna', { exact: true })).toBeVisible();
     await expect(preview.getByText('Drums, tea and a long, slow heat.')).toBeVisible();
 
@@ -220,7 +223,9 @@ test.describe('an event block', { tag: DESKTOP_ONLY_TAG }, () => {
       await page.getByRole('button', { name: 'Upcoming by tag' }).click();
       await page.getByRole('button', { name: 'Special Event', exact: true }).click();
       await page.getByLabel('Show up to').selectOption('2');
+      // Once, though it is on the schedule twice.
       await expect(preview.getByText('E2E Full Moon Sauna', { exact: true })).toBeVisible();
+      await expect(preview.getByText(/Also \w+, \w+ \d+, \d+:\d\d PM/)).toBeVisible();
       await expect(page.getByText('All changes saved')).toBeVisible();
       const { data } = await db.from('newsletters').select('content').eq('id', issue.id).single();
       expect(data?.content.blocks[1]).toMatchObject({ tags: ['Special Event'], limit: 2 });

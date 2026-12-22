@@ -362,6 +362,8 @@ mean the email's first event, so a subject can say `{{eventTitle}}` too.
 
 A block can go by Momence tag instead of naming one event: it repeats for the next few
 upcoming events with any of its tags (1 to 10, 3 unless changed), looked up at each send,
+showing one with several slots or days once (`{{eventHours}}` and `{{eventDuration}}` cover
+all its slots that day, `{{eventMoreDates}}` lists its other days; slots are matched by title) and
 skipping events the email already features. When there are none the block is left out and
 the email still sends. That suits journeys and templates, which outlive any one event.
 

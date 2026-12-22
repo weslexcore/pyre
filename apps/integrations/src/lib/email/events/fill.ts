@@ -40,18 +40,52 @@ export const isUnpicked = (block: EventBlock) =>
 
 const tagKey = (tag: string) => tag.trim().toLowerCase();
 
-/** The soonest events with any of the block's tags, leaving out `taken` ones. */
+/**
+ * What makes two rows of the schedule the same event at different times.
+ * Momence gives each time its own id, so it goes by the title.
+ */
+export const eventKey = (title: string) => title.trim().replace(/\s+/g, ' ').toLowerCase();
+
+/** Other days named before the rest are only counted. */
+const MORE_DATES_SHOWN = 4;
+
+/** Its hours that day, or just its own time when they were never worked out. */
+const hoursOf = (event: EventDetails) => event.hours ?? event.time;
+
+/** "Also Friday, January 9, 4:00 PM – 8:00 PM EST; Saturday, January 10, ...; and 3 more". */
+function moreDates(soonest: EventDetails, others: readonly EventDetails[]): string {
+  const days = new Map<string, string>();
+  for (const event of others) {
+    if (event.date !== soonest.date && !days.has(event.date)) days.set(event.date, hoursOf(event));
+  }
+  const parts = [...days].slice(0, MORE_DATES_SHOWN).map(([date, hours]) => `${date}, ${hours}`);
+  if (days.size > MORE_DATES_SHOWN) parts.push(`and ${days.size - MORE_DATES_SHOWN} more`);
+  return parts.length > 0 ? `Also ${parts.join('; ')}` : '';
+}
+
+/**
+ * The next events with any of the block's tags, leaving out `taken` ones
+ * (eventKey). Each is there once, at its soonest slot, with its other days.
+ */
 export function eventsByTag(
   upcoming: readonly { details: EventDetails; tags: readonly string[] }[],
   { tags, limit }: Pick<EventBlock, 'tags' | 'limit'>,
-  taken: ReadonlySet<number> = new Set()
+  taken: ReadonlySet<string> = new Set()
 ): EventDetails[] {
   const wanted = new Set((tags ?? []).map(tagKey));
-  return upcoming
-    .filter((e) => !taken.has(e.details.id) && e.tags.some((tag) => wanted.has(tagKey(tag))))
+  const times = new Map<string, EventDetails[]>();
+  const matching = upcoming
+    .filter((e) => e.tags.some((tag) => wanted.has(tagKey(tag))))
     .map((e) => e.details)
-    .sort((a, b) => a.startsAt.localeCompare(b.startsAt))
-    .slice(0, limit);
+    .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+  for (const event of matching) {
+    const key = eventKey(event.title);
+    if (!taken.has(key)) times.set(key, [...(times.get(key) ?? []), event]);
+  }
+  return [...times.values()].slice(0, limit).map(([soonest, ...others]) => {
+    const more = moreDates(soonest, others);
+    return more ? { ...soonest, moreDates: more } : soonest;
+  });
 }
 
 export function hasEventBlocks(content: BlockContent): boolean {
@@ -69,6 +103,9 @@ function valuesOf(event: EventDetails): EventValues {
     eventTitle: clean(event.title),
     eventDate: clean(event.date),
     eventTime: clean(event.time),
+    eventHours: clean(hoursOf(event)),
+    eventDuration: clean(event.duration ?? ''),
+    eventMoreDates: clean(event.moreDates ?? ''),
     eventLocation: clean(event.location),
     eventDescription: clean(event.description),
     eventLink: event.url,
@@ -145,7 +182,10 @@ export function fillEvents(
 
   const expand = (block: EventBlock, values: EventValues): EmailBlock[] => {
     const title = plain(block.title, values).trim();
-    const text = markdown(isText ? markdownToPlain(block.text) : block.text, values).trim();
+    // A field with nothing to say leaves its line empty: close the gap.
+    const text = markdown(isText ? markdownToPlain(block.text) : block.text, values)
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
     const label = plain(block.buttonLabel, values).trim();
     const out: EmailBlock[] = [];
     if (block.image && values.eventImage) {

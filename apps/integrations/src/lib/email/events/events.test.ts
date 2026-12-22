@@ -224,6 +224,75 @@ describe('a block that goes by tag', () => {
     ).toEqual(['Open Hours', 'Special 1']);
   });
 
+  it('shows an event that runs more than once only once, with its other times', async () => {
+    const weekly = (id: number, dateTime: string, title = 'Sound Bath') =>
+      special(id, 11, { title, dateTime });
+    fetchMomenceEvents.mockResolvedValue([
+      weekly(22, '2027-01-08T23:00:00Z', ' sound  bath'),
+      weekly(21, '2027-01-07T23:00:00Z'),
+      weekly(23, '2027-01-09T01:00:00Z'),
+      special(1, 11),
+      weekly(24, '2027-01-14T23:00:00Z'),
+      weekly(25, '2027-01-21T23:00:00Z'),
+      weekly(26, '2027-01-28T23:00:00Z'),
+      weekly(27, '2027-02-04T23:00:00Z'),
+    ]);
+    const { content } = await source.refreshEvents(email([byTag({ limit: 2 })]));
+    expect(headings(content)).toEqual(['Sound Bath', 'Special 1']);
+    const [block] = content.blocks;
+    expect(block.type === 'event' && block.events?.map((e) => e.moreDates)).toEqual([
+      'Also Friday, January 8, 6:00 PM – 10:00 PM EST; Thursday, January 14, 6:00 PM – 8:00 PM EST; Thursday, January 21, 6:00 PM – 8:00 PM EST; Thursday, January 28, 6:00 PM – 8:00 PM EST; and 1 more',
+      undefined,
+    ]);
+    const copy = await html(content);
+    expect(copy.html).toContain('/events/21');
+    expect(copy.html).toContain('Also Friday, January 8, 6:00 PM – 10:00 PM EST');
+    // Featured on its own already, at another time.
+    expect(await found(email([byTag({ limit: 1 }), { type: 'event', eventId: 24 }]))).toEqual([
+      'Special 1',
+      'Sound Bath',
+    ]);
+  });
+
+  it('reads an event booked in slots as one, over all its hours', async () => {
+    // Men's night: four one-hour slots from 4 to 8, and an evening one the next week.
+    const slot = (id: number, dateTime: string, extra: Partial<MomenceEvent> = {}) =>
+      special(id, 11, { title: "Men's Night", dateTime, duration: 60, ...extra });
+    fetchMomenceEvents.mockResolvedValue([
+      slot(33, '2027-01-11T23:00:00Z'),
+      slot(31, '2027-01-11T21:00:00Z'),
+      slot(32, '2027-01-11T22:00:00Z'),
+      slot(34, '2027-01-12T00:00:00Z'),
+      slot(35, '2027-01-12T01:00:00Z', { isCancelled: true }),
+    ]);
+    const text = '{{eventHours}} | {{eventDuration}} | {{eventTime}} | {{eventMoreDates|-}}';
+    const said = async (content: BlockContent) => {
+      const { content: fresh } = await source.refreshEvents(content);
+      const copy = await html(fresh);
+      return copy.text.match(/\d+:\d\d PM.*\|.*/)?.[0];
+    };
+    const tagged = email([byTag({ text })]);
+    expect(await found(tagged)).toEqual(["Men's Night"]);
+    expect(await said(tagged)).toBe('4:00 PM – 8:00 PM EST | 4 hours | 4:00 PM – 5:00 PM EST | -');
+    // The same for one slot picked on its own.
+    expect(await said(email([{ type: 'event', eventId: 32, text }]))).toBe(
+      '4:00 PM – 8:00 PM EST | 4 hours | 5:00 PM – 6:00 PM EST | -'
+    );
+  });
+
+  it('keeps slots far apart separate', async () => {
+    const slot = (id: number, dateTime: string, duration: number) =>
+      special(id, 11, { title: 'Sound Bath', dateTime, duration });
+    fetchMomenceEvents.mockResolvedValue([
+      slot(41, '2027-01-11T15:00:00Z', 45),
+      slot(42, '2027-01-11T23:00:00Z', 60),
+    ]);
+    expect((await source.listEmailEvents())?.[0].details).toMatchObject({
+      hours: '10:00 AM – 10:45 AM, 6:00 PM – 7:00 PM EST',
+      duration: '1 hour 45 minutes',
+    });
+  });
+
   it('counts from when the email goes out', async () => {
     expect(await found(email([byTag()]), new Date('2027-01-12T23:00:00Z'))).toEqual([
       'Special 4',

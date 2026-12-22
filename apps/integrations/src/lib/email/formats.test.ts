@@ -107,7 +107,7 @@ describe('a plain text email', () => {
     expect(plain).toMatchObject({ format: 'plain', preview: '' });
     expect(plain.blocks.map((b) => ('text' in b ? b.text : b.type))).toEqual([
       'Hi {{firstName|there}}\n\nNew evening sessions (https://pyresauna.com/events).\n\n- One\n- Two',
-      '{{eventDate}}\n{{eventTime}}\n\n{{eventDescription}}',
+      '{{eventDate}}\n{{eventHours}}\n{{eventMoreDates}}\n\n{{eventDescription}}',
       'Wes + Julien',
     ]);
   });

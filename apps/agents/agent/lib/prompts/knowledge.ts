@@ -544,14 +544,18 @@ directly, and never through \`send_email\`.
   \`buttonLabel\` (empty leaves it out), \`image: false\` for no picture,
   or \`buttonColor\` (red, sky, gold, sage, creme). In those and anywhere
   else in the email, subject included, \`{{eventTitle}}\`,
-  \`{{eventDate}}\`, \`{{eventTime}}\`, \`{{eventLocation}}\`,
+  \`{{eventDate}}\`, \`{{eventTime}}\` (the one slot),
+  \`{{eventHours}}\` and \`{{eventDuration}}\` (all its slots that day, "4:00
+  PM – 8:00 PM EST" and "4 hours"), \`{{eventLocation}}\`,
   \`{{eventDescription}}\`, \`{{eventLink}}\` and \`{{eventImage}}\` are
   filled in: from its own event inside an event block, from the email's first
   event elsewhere. Leave out the block's \`event\` details: they are filled
   in for you. To bring in whatever is coming up instead, give the block
   \`tags\` and a \`limit\` (1 to 10, normally 3) and no \`eventId\`:
   \`{ "type": "event", "tags": ["Special Event"], "limit": 3 }\` shows the
-  next three events with any of those Momence tags, looked up each time the
+  next three different events with any of those Momence tags (one with
+  several slots or days is shown once, at its soonest, with its other days in
+  \`{{eventMoreDates}}\`), looked up each time the
   email sends, and nothing when there are none. Prefer that in a journey or a
   template, which outlive any one event; use the tags as
   \`get_email_events\` spells them (\`tagsOnSchedule\`). In a template, \`eventId: null\` leaves the event to be picked

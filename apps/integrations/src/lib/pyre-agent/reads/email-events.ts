@@ -50,6 +50,7 @@ export function shapeEmailEvents(
       day: dayOf(details.startsAt),
       date: details.date,
       time: details.time,
+      ...(details.hours && { hoursThatDay: details.hours, durationThatDay: details.duration }),
       location: details.location,
       special,
       tags,

@@ -422,6 +422,14 @@ export const eventDetailsSchema = z.object({
   /** As a guest reads them, in the bathhouse's time: "Saturday, January 10", "6:00 PM – 8:00 PM EST". */
   date: z.string().max(80),
   time: z.string().max(80),
+  /**
+   * An event booked in slots is several rows in Momence. These cover all of
+   * its slots that day: "4:00 PM – 8:00 PM EST", "4 hours".
+   */
+  hours: z.string().max(300).optional(),
+  duration: z.string().max(80).optional(),
+  /** Found by tag: its other days, "Also Friday, January 9, 4:00 PM – 8:00 PM EST". */
+  moreDates: z.string().max(1000).optional(),
   location: z.string().max(300),
   /** The event's page on pyresauna.com. */
   url: z.string().max(1000),
@@ -445,7 +453,8 @@ export const eventBlockSchema = z.object({
   eventId: z.number().int().positive().nullable().default(null),
   /**
    * Instead of one event, the next `limit` upcoming ones with any of these
-   * Momence tags, looked up each time the email goes out. The block is left out
+   * Momence tags, looked up each time the email goes out. One that runs at
+   * several times counts once, at its soonest. The block is left out
    * when there are none. Null for a block that features the event picked above.
    */
   tags: z.array(z.string().trim().min(1).max(100)).max(20).nullable().default(null),
@@ -455,7 +464,10 @@ export const eventBlockSchema = z.object({
   /** Empty leaves the title out. */
   title: z.string().max(200).default('{{eventTitle}}'),
   /** Markdown. */
-  text: z.string().max(5000).default('**{{eventDate}}**\n{{eventTime}}\n\n{{eventDescription}}'),
+  text: z
+    .string()
+    .max(5000)
+    .default('**{{eventDate}}**\n{{eventHours}}\n{{eventMoreDates}}\n\n{{eventDescription}}'),
   /** Empty leaves the button out. It opens the event's page. */
   buttonLabel: z.string().max(80).default('Book now'),
   buttonColor: z.enum(BUTTON_COLOR_KEYS).default('red'),

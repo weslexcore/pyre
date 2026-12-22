@@ -17,6 +17,7 @@ import {
 import { siteOrigin } from '@/lib/origins';
 import {
   detailsOf,
+  eventKey,
   eventsByTag,
   type FilledEvents,
   fillEvents,
@@ -95,6 +96,53 @@ export function toEventDetails(event: MomenceEvent): EventDetails | null {
   };
 }
 
+/** Slots this close together are one stretch: time to turn the room over between them. */
+const SLOT_GAP_MS = 60 * 60_000;
+
+function inWords(ms: number): string {
+  const minutes = Math.round(ms / 60_000);
+  const count = (n: number, unit: string) => (n > 0 ? [`${n} ${unit}${n === 1 ? '' : 's'}`] : []);
+  return [...count(Math.floor(minutes / 60), 'hour'), ...count(minutes % 60, 'minute')].join(' ');
+}
+
+/**
+ * The event's hours that day across every slot of it on the schedule: four
+ * one-hour slots from 4 read "4:00 PM – 8:00 PM EST", "4 hours". Slots far
+ * apart stay separate, and the length leaves the time between them out.
+ */
+function withHours(details: EventDetails, events: readonly MomenceEvent[]): EventDetails {
+  const dayOf = (at: Date) => at.toLocaleDateString('en-CA', { timeZone: TIME_ZONE });
+  const key = eventKey(details.title);
+  const day = dayOf(new Date(details.startsAt));
+  const slots = events
+    .flatMap((e) => {
+      const start = new Date(e.dateTime);
+      const minutes = Number(e.duration);
+      return !Number.isNaN(start.getTime()) &&
+        minutes > 0 &&
+        isListed(e) &&
+        eventKey(String(e.title ?? '')) === key &&
+        dayOf(start) === day
+        ? [{ start: start.getTime(), end: start.getTime() + minutes * 60_000 }]
+        : [];
+    })
+    .sort((a, b) => a.start - b.start);
+  const stretches: { start: number; end: number }[] = [];
+  for (const slot of slots) {
+    const last = stretches.at(-1);
+    if (last && slot.start - last.end <= SLOT_GAP_MS) last.end = Math.max(last.end, slot.end);
+    else stretches.push({ ...slot });
+  }
+  if (stretches.length === 0) return details;
+  const clock = (ms: number) => formatClockTime(new Date(ms));
+  const ranges = stretches.map(({ start, end }) => `${clock(start)} – ${clock(end)}`);
+  return {
+    ...details,
+    hours: `${ranges.join(', ')} ${formatZoneAbbrev(new Date(details.startsAt))}`.slice(0, 300),
+    duration: inWords(stretches.reduce((sum, { start, end }) => sum + end - start, 0)),
+  };
+}
+
 /** One event to choose from: what the block will hold, and what helps pick it. */
 export interface EmailEventOption {
   details: EventDetails;
@@ -116,7 +164,7 @@ export async function listEmailEvents(now = new Date()): Promise<EmailEventOptio
       const tags = tagsOf(event);
       return [
         {
-          details,
+          details: withHours(details, events),
           tags,
           special: sessionTypeForTags(tags) === SPECIAL_EVENT_TYPE,
           spotsLeft: typeof event.spotsRemaining === 'number' ? event.spotsRemaining : null,
@@ -143,8 +191,8 @@ export interface EventProblem {
  * is wrong with any event as of `at` (when the email goes out). When Momence
  * can't be read, the details saved with the block stand.
  *
- * A block that goes by tag gets the next events with one, skipping any the
- * email already features. Finding none is not a problem: it is left out.
+ * A block that goes by tag gets the next events with one, each once however
+ * often it runs, skipping any the email already features. Finding none is not a problem: it is left out.
  */
 export async function refreshEvents(
   content: BlockContent,
@@ -160,7 +208,11 @@ export async function refreshEvents(
   const upcoming = await listEmailEvents(at);
   const problems: EventProblem[] = [];
   const featured = new Set(
-    content.blocks.flatMap((b) => (b.type === 'event' && !b.tags && b.eventId ? [b.eventId] : []))
+    content.blocks.flatMap((b) => {
+      if (b.type !== 'event' || b.tags || b.eventId === null) return [];
+      const title = events?.find((e) => Number(e.id) === b.eventId)?.title ?? detailsOf(b)?.title;
+      return title ? [eventKey(title)] : [];
+    })
   );
   const blocks = content.blocks.map((block, index) => {
     if (block.type !== 'event' || isUnpicked(block)) return block;
@@ -168,11 +220,12 @@ export async function refreshEvents(
       const found = upcoming
         ? eventsByTag(upcoming, block, featured)
         : (block.events ?? []).filter((e) => Date.parse(e.startsAt) > at.getTime());
-      for (const e of found) featured.add(e.id);
+      for (const e of found) featured.add(eventKey(e.title));
       return { ...block, events: found };
     }
     const live = events?.find((e) => Number(e.id) === block.eventId);
-    const event = (live && toEventDetails(live)) ?? detailsOf(block);
+    const now = live && toEventDetails(live);
+    const event = now && events ? withHours(now, events) : detailsOf(block);
     const name = event ? `"${event.title}"` : `event ${block.eventId}`;
     const problem = (reason: EventProblem['reason'], what: string) =>
       problems.push({ index, reason, message: `Block ${index + 1} (event): ${name} ${what}` });
