@@ -194,7 +194,9 @@ test(
       page.getByRole('button', { name: 'Export CSV' }).click(),
     ]);
     expect(download.suggestedFilename()).toMatch(/^water-log-.*filter.*\.csv$/);
-    const csv = readFileSync(await download.path(), 'utf8');
+    const saved = testInfo.outputPath('water-log.csv');
+    await download.saveAs(saved);
+    const csv = readFileSync(saved, 'utf8');
     expect(csv).toContain(filterNote);
     expect(csv).not.toContain(testNote);
   }
