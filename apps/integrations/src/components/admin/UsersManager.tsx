@@ -14,7 +14,7 @@ import { ErrorBanner } from '@/components/admin/ErrorBanner';
 import { buttonClass, inputClass } from '@/components/admin/ui';
 import { readError, sendJson } from '@/lib/client/api';
 import { invalidateJson, useCachedJson } from '@/lib/client/cachedJson';
-import { optimistic, tempId } from '@/lib/client/optimistic';
+import { optimistic, rowKey, settleRow, tempId } from '@/lib/client/optimistic';
 import type { StaffRow, StaffStipendRow } from '@/lib/db';
 import { joinName, namePartsOf } from '@/lib/staff/name';
 import {
@@ -836,7 +836,7 @@ export function UsersManager() {
       () => sendJson<{ person: StaffRow; momenceMatch: boolean }>(USERS_URL, 'POST', fields),
       {
         reconcile: (prev, { person }) =>
-          prev && { ...prev, staff: prev.staff.map((p) => (p.id === pending.id ? person : p)) },
+          prev && { ...prev, staff: settleRow(prev.staff, pending.id, person) },
         onError: setError,
       }
     );
@@ -1134,7 +1134,7 @@ export function UsersManager() {
             setDrafts({ ...drafts, [person.id]: { ...draft, ...fields } });
 
           return (
-            <li key={person.id} className={open ? 'bg-white/[0.04]' : ''}>
+            <li key={rowKey(person.id)} className={open ? 'bg-white/[0.04]' : ''}>
               <button
                 type="button"
                 className={`flex w-full flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5 text-left hover:bg-white/[0.04] ${

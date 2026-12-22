@@ -52,7 +52,7 @@ import { newViewDefaults } from '@/lib/boards/views';
 import { sendJson } from '@/lib/client/api';
 import { invalidateJson, useCachedJson } from '@/lib/client/cachedJson';
 import { useLoadingBar } from '@/lib/client/loadingBar';
-import { isTempId, optimistic, tempId } from '@/lib/client/optimistic';
+import { isTempId, optimistic, rowKey, settleRow, tempId } from '@/lib/client/optimistic';
 import { useBroadcastTopic } from '@/lib/client/realtime';
 import type {
   BoardCardRow,
@@ -266,9 +266,6 @@ export function BoardView({ slug }: { slug: string }) {
   // A new card is on the board the moment it is typed: a pending row at the
   // end of its column, swapped for the server's row when that lands, and
   // withdrawn with the API's message if the server refuses it.
-  // The row keeps the key it was typed under: given a new one when the save
-  // lands, it would be a new element, and a tap on the old one would be lost.
-  const rowKeys = useRef(new Map<string, string>());
   const addCard = async (title: string, columnId?: string) => {
     if (!bundle) return;
     const column =
@@ -312,15 +309,8 @@ export function BoardView({ slug }: { slug: string }) {
           columnId,
         }),
       {
-        reconcile: (current, { card }) => {
-          rowKeys.current.set(card.id, pendingId);
-          return current
-            ? {
-                ...current,
-                cards: current.cards.map((row) => (row.id === pendingId ? card : row)),
-              }
-            : current;
-        },
+        reconcile: (current, { card }) =>
+          current ? { ...current, cards: settleRow(current.cards, pendingId, card) } : current,
         onError: setActionError,
       }
     );
@@ -524,8 +514,8 @@ export function BoardView({ slug }: { slug: string }) {
 
   // A renamed or added column shows at once — the payload's rows are matched
   // to the board's by key, and a column the board has not got yet is drawn
-  // under a pending id — and the server's answer (real ids, the board row
-  // it touched) is read behind it.
+  // under a pending id until the answer names it — and the rest the server
+  // changed (the board row it touched) is read behind it.
   const saveColumns = async (next: ReturnType<typeof renameColumn>) => {
     setActionError(null);
     const nowIso = new Date().toISOString();
@@ -556,8 +546,25 @@ export function BoardView({ slug }: { slug: string }) {
           }),
         };
       },
-      () => sendJson('/api/admin/boards', 'PATCH', { slug, columns: next }),
-      { onError: setActionError }
+      () =>
+        sendJson<{ columns: BoardColumnRow[] }>('/api/admin/boards', 'PATCH', {
+          slug,
+          columns: next,
+        }),
+      {
+        reconcile: (current, saved) => {
+          if (!current) return current;
+          const pending = current.columns.filter((column) => isTempId(column.id));
+          return {
+            ...current,
+            columns: pending.reduce((columns, column) => {
+              const row = saved.columns.find((entry) => entry.key === column.key);
+              return row ? settleRow(columns, column.id, row) : columns;
+            }, current.columns),
+          };
+        },
+        onError: setActionError,
+      }
     );
     if (result !== null) {
       void reload();
@@ -794,7 +801,11 @@ export function BoardView({ slug }: { slug: string }) {
         >
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
             {grouped.map(({ column, cards: columnCards }) => (
-              <DroppableColumn key={column.id} column={column} className={`${cardClass} min-w-0`}>
+              <DroppableColumn
+                key={rowKey(column.id)}
+                column={column}
+                className={`${cardClass} min-w-0`}
+              >
                 <ColumnHeader
                   column={column}
                   count={columnCards.length}
@@ -810,7 +821,7 @@ export function BoardView({ slug }: { slug: string }) {
                   )}
                   <SortableColumn cardIds={columnCards.map((card) => card.id)}>
                     {columnCards.map((card) => (
-                      <DraggableCard key={rowKeys.current.get(card.id) ?? card.id} card={card}>
+                      <DraggableCard key={rowKey(card.id)} card={card}>
                         {({ listeners, attributes }) => (
                           <CardRow
                             card={card}

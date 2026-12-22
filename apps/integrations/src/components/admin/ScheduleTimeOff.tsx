@@ -16,7 +16,7 @@ import { ErrorBanner } from '@/components/admin/ErrorBanner';
 import { buttonClass, inputClass } from '@/components/admin/ui';
 import { sendJson } from '@/lib/client/api';
 import { invalidateJson, useCachedJson } from '@/lib/client/cachedJson';
-import { optimistic, tempId } from '@/lib/client/optimistic';
+import { optimistic, rowKey, settleRow, tempId } from '@/lib/client/optimistic';
 import type { ShiftAssignmentRow, ShiftRow, StaffRow, TimeOffRow } from '@/lib/db';
 import { shortNameOf } from '@/lib/staff/name';
 import { EmergencyChip, EmergencyToggle } from './EmergencyChip';
@@ -241,9 +241,7 @@ export function ScheduleTimeOff() {
         ),
       {
         reconcile: (prev, { entry }) =>
-          prev
-            ? { ...prev, timeOff: prev.timeOff.map((e) => (e.id === pendingId ? entry : e)) }
-            : prev,
+          prev ? { ...prev, timeOff: settleRow(prev.timeOff, pendingId, entry) } : prev,
         onError: setError,
       }
     );
@@ -264,7 +262,7 @@ export function ScheduleTimeOff() {
 
   const entryRow = (entry: TimeOffRow) => (
     <li
-      key={entry.id}
+      key={rowKey(entry.id)}
       className={`flex flex-wrap items-center gap-x-3 gap-y-1 rounded px-3 py-2 ${
         entry.id === editingId
           ? 'bg-[var(--pyre-red)]/10 outline outline-1 outline-[var(--pyre-red)]/40'

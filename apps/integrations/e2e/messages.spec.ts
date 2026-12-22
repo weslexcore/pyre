@@ -5,7 +5,7 @@
 import { DESKTOP_ONLY_TAG, uniqueTag } from '@pyre/e2e-utils';
 import { ADMIN, SHIFT_LEAD, STAFF, STAFF_2 } from './roles';
 import { postMessage } from './sops-helpers';
-import { clickAndHydrate, expect, open, test } from './test';
+import { clickAndHydrate, expect, expectSameRowOnceSaved, holdSave, open, test } from './test';
 import { upstreamRequests } from './upstream';
 
 test.describe('reading a message', () => {
@@ -64,8 +64,18 @@ test.describe('reading a message', () => {
       .getByRole('option', { name: new RegExp(STAFF_2.displayName) })
       .click();
     await expect(box).toHaveValue(new RegExp(`@${STAFF_2.email}`));
+    // The saved reply looks like the pending one, so its words are changed on the way.
+    const { save } = await holdSave(page, '/api/admin/message-replies', ({ reply }) => {
+      reply.body_md = `Saved. ${reply.body_md}`;
+    });
     await page.getByRole('button', { name: 'Reply', exact: true }).click();
     await expect(page.getByText('Got it,')).toBeVisible();
+    // Its Edit and Delete can be pressed from the start.
+    await expectSameRowOnceSaved(
+      page.getByRole('button', { name: 'Edit', exact: true }),
+      save,
+      () => expect(page.getByText('Saved. Got it,')).toBeVisible()
+    );
 
     const { data: acks, error: acksError } = await db
       .from('admin_message_acks')
