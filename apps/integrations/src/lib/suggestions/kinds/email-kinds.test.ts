@@ -253,10 +253,24 @@ describe('newsletter.edit', () => {
     const applied = await newsletterEdit.apply(DB, payload, context());
     expect(newsletters.saveDraft).toHaveBeenCalledWith(DB, ID, {
       campaign: 'newsletter-2026-12',
-      list: 'newsletter',
+      audience: { list: 'newsletter', segmentId: null },
       content: content('December at Pyre'),
     });
     expect(applied).toMatchObject({ resultType: 'newsletter', href: `/admin/newsletters/${ID}` });
+  });
+
+  it('never moves a draft for a segment onto a whole list', async () => {
+    newsletters.issue = { ...issue('draft'), list: 'segment' };
+    newsletters.saveDraft.mockResolvedValue({ ok: true, issue: issue('draft') });
+    expect(await newsletterEdit.validate(DB, payload)).toMatchObject({
+      ok: true,
+      payload: { list: 'segment', previousList: 'segment' },
+    });
+    await newsletterEdit.apply(DB, payload, context());
+    expect(newsletters.saveDraft).toHaveBeenCalledWith(DB, ID, {
+      campaign: 'newsletter-2026-12',
+      content: content('December at Pyre'),
+    });
   });
 
   it('needs the Newsletters page to apply', async () => {

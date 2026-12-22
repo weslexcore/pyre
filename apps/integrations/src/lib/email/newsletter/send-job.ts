@@ -95,6 +95,7 @@ interface NewsletterRow {
   id: string;
   campaign: string;
   list: string;
+  segment_id: string | null;
   content: unknown;
   cursor_email: string | null;
   sent_count: number;
@@ -165,7 +166,7 @@ export async function runNewsletterSends(
   let dueQuery = db
     .from('newsletters')
     .select(
-      'id, campaign, list, content, cursor_email, sent_count, suppressed_count, failed_count, started_at'
+      'id, campaign, list, segment_id, content, cursor_email, sent_count, suppressed_count, failed_count, started_at'
     )
     .eq('status', 'sending')
     .or(`send_after.is.null,send_after.lte.${new Date().toISOString()}`);
@@ -313,14 +314,17 @@ async function sendIssue(row: NewsletterRow, deps: SendDeps): Promise<IssueSumma
 
   const round = BATCH_SIZE * PARALLEL_BATCHES;
   while (ctx.timeRemainingMs() >= RESERVE_MS) {
-    let query = db
-      .from('newsletter_subscribers')
-      .select('email, first_name')
-      .contains('lists', [row.list])
-      .order('email')
-      .limit(round);
+    // A segment is worked out afresh each round, so someone who comes to match
+    // it mid-send is included only if the cursor has yet to reach them.
+    const audience = row.segment_id
+      ? db
+          .rpc('newsletter_segment_members', { p_segment: row.segment_id })
+          .select('email, first_name')
+      : db.from('newsletter_subscribers').select('email, first_name').contains('lists', [row.list]);
+    let query = audience.order('email').limit(round);
     if (cursor) query = query.gt('email', cursor);
-    const { data: page, error } = await query;
+    const { data, error } = await query;
+    const page = data as { email: string; first_name: string | null }[] | null;
     if (error) return stop(`Could not read the mailing list: ${error.message}`);
     if (!page || page.length === 0) {
       issue.finished = true;

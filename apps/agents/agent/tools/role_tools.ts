@@ -964,7 +964,7 @@ export default defineDynamic({
         }),
         get_newsletters: defineTool({
           description:
-            'The newsletter issues (/admin/newsletters): each issue\'s subject, campaign slug, list (newsletter or volunteer), state (draft, scheduled, sending, sent, cancelled), and once it went out, how many were sent, suppressed and failed; the section each is filed under and the whole page in order (`arrangement`: each section top to bottom, null for no section, with its issues); plus how many people each list reaches. For "has the December newsletter gone out?", "how many people are on the mailing list?". Then read_newsletter for one issue.',
+            'The newsletter issues (/admin/newsletters): each issue\'s subject, campaign slug, list (newsletter, volunteer, or segment with the segment named), state (draft, scheduled, sending, sent, cancelled), and once it went out, how many were sent, suppressed and failed; the section each is filed under and the whole page in order (`arrangement`: each section top to bottom, null for no section, with its issues); plus how many people each list and segment reaches. For "has the December newsletter gone out?", "how many people are on the mailing list?". Then read_newsletter for one issue.',
           inputSchema: z.object({
             status: z.enum(['draft', 'sending', 'sent', 'cancelled']).optional(),
             limit: z.number().int().min(1).max(50).optional().describe('Max issues (default 12).'),
@@ -1951,7 +1951,9 @@ export default defineDynamic({
             newsletterId: z.string().uuid().describe('The issue id from read_newsletter.'),
             baseUpdatedAt: z.string().min(1).max(40).describe('The updatedAt read_newsletter returned.'),
             campaign: z.string().min(1).max(64).describe('The campaign slug (keep it unless asked).'),
-            list: z.enum(['newsletter', 'volunteer']),
+            list: z
+              .enum(['newsletter', 'volunteer', 'segment'])
+              .describe('The list read_newsletter returned, unless asked to change it. A draft for a segment stays with that segment: only its page can change that.'),
             content: z
               .record(z.string(), z.unknown())
               .describe('The whole content from read_newsletter ({ type: "blocks", subject, preview, background, blocks }), changed.'),

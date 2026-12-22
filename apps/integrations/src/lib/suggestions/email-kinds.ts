@@ -112,11 +112,16 @@ export interface NewsletterCreatePayload {
 }
 
 /** New content for a draft, made against its `baseUpdatedAt`. Approving never sends it. */
-export interface NewsletterEditPayload extends NewsletterCreatePayload {
+export interface NewsletterEditPayload extends Omit<NewsletterCreatePayload, 'list'> {
   newsletterId: string;
+  /**
+   * 'segment' for a draft that goes to one. An edit never moves a draft to or
+   * from a segment: that is done on its page, so this one is kept as it is.
+   */
+  list: NewsletterListKey | 'segment';
   baseUpdatedAt: string;
   previousCampaign: string;
-  previousList: NewsletterListKey;
+  previousList: NewsletterListKey | 'segment';
   previousContent: BlockContent | null;
 }
 
@@ -302,16 +307,19 @@ function parseNewsletterEdit(raw: unknown): Parsed<NewsletterEditPayload> {
   if (!/^[0-9a-f-]{36}$/i.test(newsletterId)) {
     return fail('newsletterId must be an issue id from get_newsletters');
   }
-  const base = parseNewsletterCreate(o);
+  const toSegment = o.list === 'segment';
+  const base = parseNewsletterCreate(toSegment ? { ...o, list: 'newsletter' } : o);
   if (!base.ok) return base;
   return {
     ok: true,
     value: {
       newsletterId,
       ...base.value,
+      ...(toSegment && { list: 'segment' as const }),
       baseUpdatedAt: str(o.baseUpdatedAt, 40),
       previousCampaign: str(o.previousCampaign, 64),
-      previousList: parseList(o.previousList) ?? 'newsletter',
+      previousList:
+        o.previousList === 'segment' ? 'segment' : (parseList(o.previousList) ?? 'newsletter'),
       previousContent: looseContent(o.previousContent),
     },
   };

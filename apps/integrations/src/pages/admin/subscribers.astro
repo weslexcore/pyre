@@ -1,0 +1,12 @@
+---
+// The Subscribers view of Emails: the mailing list, who left it, and segments
+// of it. The /api/admin/subscribers routes re-check access on every request.
+import EmailTabs from '@/components/admin/EmailTabs.astro';
+import { SubscribersView } from '@/components/admin/subscribers/SubscribersView';
+import AdminLayout from '@/layouts/AdminLayout.astro';
+---
+
+<AdminLayout title="Emails" wide>
+  <EmailTabs current="/admin/subscribers" />
+  <SubscribersView client:load />
+</AdminLayout>

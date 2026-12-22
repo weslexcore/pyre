@@ -21,6 +21,7 @@ import {
   journeyStepChanges,
   NEWSLETTER_LISTS,
   type NewsletterCreatePayload,
+  type NewsletterEditPayload,
   type StepChange,
 } from '@/lib/suggestions/email-kinds';
 import { SopDiff } from '../SopDiff';
@@ -263,6 +264,8 @@ export function JourneyCreateEditor({
   );
 }
 
+type NewsletterValue = Omit<NewsletterCreatePayload, 'list'> & Pick<NewsletterEditPayload, 'list'>;
+
 function NewsletterFields({
   value,
   onChange,
@@ -270,8 +273,8 @@ function NewsletterFields({
   idPrefix,
   previous,
 }: {
-  value: NewsletterCreatePayload;
-  onChange: (next: NewsletterCreatePayload) => void;
+  value: NewsletterValue;
+  onChange: (next: NewsletterValue) => void;
   disabled?: boolean;
   idPrefix: string;
   previous?: { campaign: string; content: BlockContent | null };
@@ -316,11 +319,14 @@ function NewsletterFields({
             id={`${idPrefix}-list`}
             className={`${compactSelectClass} w-full`}
             value={value.list}
-            disabled={disabled}
+            disabled={disabled || value.list === 'segment'}
             onChange={(e) =>
               onChange({ ...value, list: e.target.value as NewsletterCreatePayload['list'] })
             }
           >
+            {value.list === 'segment' && (
+              <option value="segment">A segment (set on its page)</option>
+            )}
             {NEWSLETTER_LISTS.map((list) => (
               <option key={list} value={list}>
                 {list === 'newsletter' ? 'Newsletter' : 'Volunteer list'}
@@ -361,7 +367,13 @@ export function NewsletterCreateEditor({
 }: EditorProps<'newsletter.create'>) {
   return (
     <div className="space-y-3">
-      <NewsletterFields value={value} onChange={onChange} disabled={disabled} idPrefix={idPrefix} />
+      <NewsletterFields
+        value={value}
+        // A new draft is only ever for a whole list.
+        onChange={(next) => onChange({ ...value, ...next, list: next.list as typeof value.list })}
+        disabled={disabled}
+        idPrefix={idPrefix}
+      />
       <span className={hintClass}>
         Approving saves a draft on the Newsletters page. It is never sent from here: an admin sends
         it from the issue&apos;s page.

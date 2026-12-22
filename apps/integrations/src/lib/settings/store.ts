@@ -67,12 +67,23 @@ function fallbackFor(key: SettingKey): { value: AnySettingValue; source: 'env' |
   return { value: structuredClone(SETTINGS[key].default) as AnySettingValue, source: 'default' };
 }
 
+/**
+ * Hidden pages, less any that are no longer pages of their own (Journeys and
+ * Newsletters became Emails): one of those left in the list would have the
+ * whole of it ignored below, and every hidden page back in the menu.
+ */
+function stillOffered(key: SettingKey, value: unknown): unknown {
+  if (key !== 'navigation.hiddenTools' || !Array.isArray(value)) return value;
+  const offered = new Set<unknown>(SETTINGS[key].options.map((option) => option.value));
+  return value.filter((href) => offered.has(href));
+}
+
 function resolve(key: SettingKey, rows: Map<string, Row>): SettingView {
   const fallback = fallbackFor(key);
   const row = rows.get(key);
   // A saved value that no longer fits the definition (an option since
   // removed) is ignored rather than trusted.
-  const saved = row ? parseSettingValue(key, row.value) : null;
+  const saved = row ? parseSettingValue(key, stillOffered(key, row.value)) : null;
   if (row && saved?.ok) {
     return {
       key,

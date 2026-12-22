@@ -24,6 +24,8 @@ import { ApiError, sendJson } from '@/lib/client/api';
 import { invalidateJson, useCachedJson } from '@/lib/client/cachedJson';
 import type { BlockContent } from '@/lib/email/journeys/schema';
 import type {
+  AudienceCount,
+  NewsletterAudience,
   NewsletterDetailResponse,
   NewsletterDto,
   NewsletterList,
@@ -36,15 +38,27 @@ const errorText = (e: unknown) =>
 
 interface Draft {
   campaign: string;
-  list: NewsletterList;
+  list: NewsletterAudience;
+  segmentId: string | null;
   content: BlockContent;
 }
 
 const draftOf = (issue: NewsletterDto): Draft => ({
   campaign: issue.campaign,
   list: issue.list,
+  segmentId: issue.segmentId,
   content: issue.content,
 });
+
+function audienceOf(draft: Draft, data: NewsletterDetailResponse): AudienceCount {
+  if (draft.list !== 'segment') return data.audience[draft.list];
+  return (
+    data.segments.find((segment) => segment.id === draft.segmentId) ?? {
+      subscribers: 0,
+      reachable: 0,
+    }
+  );
+}
 
 /** How long after the last change a draft saves itself. */
 const AUTOSAVE_MS = 1500;
@@ -75,7 +89,11 @@ function readBackup(id: string): Backup | null {
     ) {
       return null;
     }
-    return backup as Backup;
+    // One kept before segments existed has none.
+    return {
+      base: backup.base,
+      draft: { ...(draft as Draft), segmentId: draft.segmentId ?? null },
+    };
   } catch {
     return null;
   }
@@ -202,7 +220,13 @@ export function NewsletterEditor({ newsletterId }: { newsletterId: string }) {
   if (error) return <ErrorBanner>{error}</ErrorBanner>;
   if (!data || !issue || !draft) return <p className="text-sm text-white/50">Loading...</p>;
 
-  const reach = data.audience[draft.list].reachable;
+  const audience = audienceOf(draft, data);
+  const reach = audience.reachable;
+  // What a sent issue went to may since have been removed from the page.
+  const removedSegment =
+    issue.segmentId && !data.segments.some((s) => s.id === issue.segmentId)
+      ? { id: issue.segmentId, name: data.segmentName ?? 'A segment' }
+      : null;
   const status = statusLabel(issue);
   const scheduled = scheduledFor(issue);
 
@@ -338,21 +362,45 @@ export function NewsletterEditor({ newsletterId }: { newsletterId: string }) {
         <fieldset disabled={!editable} className="flex min-w-0 flex-col gap-4">
           <Section number={1} title="Who it goes to">
             <Field
-              label="List"
+              label="List or segment"
               htmlFor="newsletter-list"
-              hint={`${data.audience[draft.list].subscribers} on the list; ${reach} will get it. The rest have unsubscribed, bounced or complained.`}
+              hint={
+                draft.list === 'segment'
+                  ? `${audience.subscribers} in the segment now; ${reach} would get it. Who is in it is worked out again when it sends.`
+                  : `${audience.subscribers} on the list; ${reach} will get it. The rest have unsubscribed, bounced or complained.`
+              }
             >
               <select
                 id="newsletter-list"
                 className={selectClass}
-                value={draft.list}
-                onChange={(e) => setDraft({ ...draft, list: e.target.value as NewsletterList })}
+                value={draft.segmentId ?? draft.list}
+                onChange={(e) => {
+                  const { value } = e.target;
+                  setDraft({
+                    ...draft,
+                    ...(value in LIST_LABELS
+                      ? { list: value as NewsletterList, segmentId: null }
+                      : { list: 'segment', segmentId: value }),
+                  });
+                }}
               >
                 {(Object.keys(LIST_LABELS) as NewsletterList[]).map((list) => (
                   <option key={list} value={list}>
                     {LIST_LABELS[list]}
                   </option>
                 ))}
+                {(data.segments.length > 0 || removedSegment) && (
+                  <optgroup label="Segments">
+                    {data.segments.map((segment) => (
+                      <option key={segment.id} value={segment.id}>
+                        {segment.name}
+                      </option>
+                    ))}
+                    {removedSegment && (
+                      <option value={removedSegment.id}>{removedSegment.name} (removed)</option>
+                    )}
+                  </optgroup>
+                )}
               </select>
             </Field>
             <Field

@@ -153,6 +153,10 @@ Monitoring.
 | `/admin/water` | Operations | Cold tub water log — test results, chemical doses, dosing recommendations |
 | `/admin/schedule-lint` | Operations | The checks run against the Momence schedule: switch built-in rules off or tune them, add opening-hours / required-tag / expected-capacity / duration-variants rules, preview what they catch, mark a finding resolved so it stops being emailed, run the email by hand |
 | `/admin/guests` | Operations | Guest profiles — staff-facing preferences and notes per Momence member, beside their live Momence account; `/admin/guests/sessions` shows who is booked into each session |
+| `/admin/emails` | Marketing | Opens on the first of its three views the person holds. A grant of `/admin/emails` opens all three; each can also be granted alone |
+| `/admin/newsletters` | Emails | Newsletters: write, file into sections, schedule and send |
+| `/admin/journeys` | Emails | The automatic email series: steps, audiences, on and off |
+| `/admin/subscribers` | Emails | Who is on the mailing list, who left and how, and segments of it |
 | `/admin/email-templates` | Marketing | Every registered template rendered with editable props |
 | `/admin/utm-assist` | Marketing | Tracked-link builder: UTM links, QR codes, short links, shared campaigns |
 | `/admin/campaigns` | Marketing | Campaign performance (short-link clicks + PostHog attribution) |
@@ -324,6 +328,16 @@ Templates are React Email components registered in
 [src/emails/registry.ts](src/emails/registry.ts) (template key → subject builder +
 component). The Resend tags attached at send time come back on Resend webhook
 events, which lets PostHog attribute opens/clicks to a specific journey step.
+
+### Newsletter segments
+
+A newsletter goes to the whole list, the volunteer list, or a segment
+([src/lib/email/newsletter/segments.ts](src/lib/email/newsletter/segments.ts)): everyone
+on the list who matches all of its rules, plus people added by hand. Who that is gets
+worked out in the database when it is asked for, so a segment keeps itself up to date.
+Suppressed people are skipped at send time, as for any newsletter. A segment's rules
+and people can't change while a newsletter is scheduled or sending to it, and it can't
+be deleted while a draft is addressed to it.
 
 ### Journeys
 

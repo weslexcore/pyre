@@ -3,12 +3,20 @@
 // top). Client-bundle-safe pure functions shared by the dashboard island and
 // the nav menu; the server read side lives in ./toolPins.
 
+import { EMAILS_HREF, JOURNEYS_HREF, NEWSLETTERS_HREF } from '@/components/admin/adminTools';
+
 /**
  * CustomEvent fired on `document` by the dashboard island after a saved pin
  * change (detail: the saved href list), so the AdminNav menu on the same page
  * updates without a navigation.
  */
 export const TOOL_PINS_EVENT = 'pyre:tool-pins';
+
+/** Pages that became views of one tool: a pin on the old page is a pin on the tool. */
+const MERGED_INTO: Record<string, string> = {
+  [NEWSLETTERS_HREF]: EMAILS_HREF,
+  [JOURNEYS_HREF]: EMAILS_HREF,
+};
 
 /** Dedupe (first occurrence wins) and drop hrefs not in `validHrefs`,
  * preserving pin order — scrubs stale rows for tools that were renamed,
@@ -17,7 +25,8 @@ export function normalizePins(pinned: string[], validHrefs: string[]): string[] 
   const valid = new Set(validHrefs);
   const seen = new Set<string>();
   const next: string[] = [];
-  for (const href of pinned) {
+  for (const pin of pinned) {
+    const href = valid.has(pin) ? pin : (MERGED_INTO[pin] ?? pin);
     if (!valid.has(href) || seen.has(href)) continue;
     seen.add(href);
     next.push(href);

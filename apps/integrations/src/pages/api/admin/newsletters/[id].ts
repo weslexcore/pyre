@@ -13,6 +13,7 @@ import {
 } from '@/lib/email/newsletter/admin';
 import type { NewsletterDetailResponse } from '@/lib/email/newsletter/api-types';
 import { NEWSLETTER_TEMPLATE } from '@/lib/email/newsletter/batch';
+import { loadSegmentNames, loadSegments } from '@/lib/email/newsletter/segments';
 import { beginDelete, beginMutation, beginRead, isUuid, json, storeError } from '@/lib/http/route';
 
 export const prerender = false;
@@ -24,9 +25,11 @@ export const GET: APIRoute = async ({ cookies, params }) => {
   if (ready instanceof Response) return ready;
   if (!isUuid(params.id)) return json({ error: 'Not found' }, 404);
   try {
-    const [issue, audience, gate, campaigns] = await Promise.all([
+    const [issue, audience, segments, segmentNames, gate, campaigns] = await Promise.all([
       getIssue(ready.db, params.id),
       audienceCounts(ready.db),
+      loadSegments(ready.db),
+      loadSegmentNames(ready.db),
       getEmailGate(),
       listCampaignOptions(),
     ]);
@@ -34,6 +37,8 @@ export const GET: APIRoute = async ({ cookies, params }) => {
     const body: NewsletterDetailResponse = {
       issue,
       audience,
+      segments,
+      segmentName: (issue.segmentId && segmentNames[issue.segmentId]) || null,
       templateLive: gate.isLive(NEWSLETTER_TEMPLATE),
       canSend: ready.gate.access.isAdmin,
       campaigns: campaigns.filter((c) => !c.archived).map((c) => c.slug),

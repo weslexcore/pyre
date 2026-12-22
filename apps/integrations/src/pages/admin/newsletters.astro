@@ -2,10 +2,12 @@
 // The monthly newsletter: the issues, and the size of the mailing list. The
 // /api/admin/newsletters routes re-check access on every request; this page
 // gate is UX, the API gate is the security boundary.
+import EmailTabs from '@/components/admin/EmailTabs.astro';
 import { NewslettersIndex } from '@/components/admin/newsletters/NewslettersIndex';
 import AdminLayout from '@/layouts/AdminLayout.astro';
 ---
 
-<AdminLayout title="Newsletters" wide>
+<AdminLayout title="Emails" wide>
+  <EmailTabs current="/admin/newsletters" />
   <NewslettersIndex client:load />
 </AdminLayout>

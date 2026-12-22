@@ -151,6 +151,57 @@ export const SETTINGS_TOOL: AdminTool = {
   keywords: ['features', 'toggles', 'flags', 'configuration', 'preferences'],
 };
 
+// Email to customers: one tool in the menu, three views. They keep the
+// addresses and grants they had as separate pages, because a person can be
+// given one view and not the others: a grant for the tool opens all three, a
+// grant for a view opens that one (canViewPage). /admin/emails itself goes to
+// the first view the person may open.
+export const EMAILS_HREF = '/admin/emails';
+export const NEWSLETTERS_HREF = '/admin/newsletters';
+export const JOURNEYS_HREF = '/admin/journeys';
+export const SUBSCRIBERS_HREF = '/admin/subscribers';
+
+export const EMAIL_VIEWS = [
+  {
+    href: NEWSLETTERS_HREF,
+    title: 'Newsletters',
+    hint: 'Write newsletters, preview them and send a test. Sending one to the list takes an admin.',
+    keywords: ['mailing list', 'mailchimp', 'monthly', 'broadcast', 'issue'],
+  },
+  {
+    href: JOURNEYS_HREF,
+    title: 'Journeys',
+    hint: 'Automated email sequences: build each step, turn them on and off, see who is in them.',
+    keywords: ['drip', 'sequence', 'automation', 'follow-up', 'win-back', 'intro'],
+  },
+  {
+    href: SUBSCRIBERS_HREF,
+    title: 'Subscribers',
+    hint: 'Everyone on the mailing list by name and email, who unsubscribed, and segments. Admins with Newsletters have this already.',
+    keywords: ['mailing list', 'unsubscribed', 'segments', 'audience', 'opt out', 'bounced'],
+  },
+] as const;
+
+export const isEmailView = (href: string): boolean =>
+  EMAIL_VIEWS.some((view) => view.href === href);
+
+/** The tool a pathname belongs to in the menu: a view of Emails is Emails. */
+export function menuPath(pathname: string): string {
+  return EMAIL_VIEWS.some(({ href }) => pathname === href || pathname.startsWith(`${href}/`))
+    ? EMAILS_HREF
+    : pathname;
+}
+
+const EMAILS_TOOL: AdminTool = {
+  href: EMAILS_HREF,
+  title: 'Emails',
+  navLabel: 'Emails',
+  description:
+    'Newsletters, automated journeys, and the mailing list behind them: who is subscribed, who left, and segments to send to.',
+  section: 'marketing',
+  keywords: ['email', 'newsletters', 'journeys', 'subscribers', 'mailing list', 'mailchimp'],
+};
+
 // Every page on the dashboard, each one granted per person on /admin/users.
 export const ADMIN_TOOLS: AdminTool[] = [
   {
@@ -309,24 +360,7 @@ export const ADMIN_TOOLS: AdminTool[] = [
       'lint',
     ],
   },
-  {
-    href: '/admin/journeys',
-    title: 'Journeys',
-    navLabel: 'Journeys',
-    description:
-      'Automated email sequences: build each step, turn journeys on and off, and see who is enrolled and what they received.',
-    section: 'marketing',
-    keywords: ['email', 'drip', 'sequence', 'automation', 'follow-up', 'win-back', 'intro'],
-  },
-  {
-    href: '/admin/newsletters',
-    title: 'Newsletters',
-    navLabel: 'Newsletters',
-    description:
-      'Write the monthly newsletter, preview it, send yourself a test, and send it to the mailing list.',
-    section: 'marketing',
-    keywords: ['email', 'mailing list', 'mailchimp', 'monthly', 'subscribers', 'broadcast'],
-  },
+  EMAILS_TOOL,
   {
     href: '/admin/email-templates',
     title: 'Email Templates',
@@ -546,6 +580,14 @@ export function canViewPage(access: PageAccess, href: string): boolean {
   // slug against the grant (lib/boards/access). Without this the community
   // manager would hold a board they could not navigate to.
   if (href === BOARDS_HREF && access.pages.some(isBoardGrantKey)) return true;
+  if (isEmailView(href)) {
+    // The list of names and addresses is the manage side of Newsletters.
+    return (
+      access.pages.includes(EMAILS_HREF) ||
+      (href === SUBSCRIBERS_HREF && access.isAdmin && access.pages.includes(NEWSLETTERS_HREF))
+    );
+  }
+  if (href === EMAILS_HREF) return access.pages.some(isEmailView);
   if (LEGACY_PAGE_GRANTS[href]?.some((legacy) => access.pages.includes(legacy))) return true;
   return (CAPABILITIES_BY_PAGE[href] ?? []).some((key) => access.pages.includes(key));
 }
@@ -571,6 +613,8 @@ export function canViewPath(access: PageAccess, pathname: string): boolean {
   if (pathname === '/admin' || pathname === '/admin/') return true;
   if (isStaffPagePath(pathname)) return true;
   if (pathname === ACCOUNT_HREF) return true;
+  const view = EMAIL_VIEWS.find(({ href }) => pathname === href || pathname.startsWith(`${href}/`));
+  if (view) return canViewPage(access, view.href);
   return ADMIN_TOOLS.some(
     (tool) =>
       canViewPage(access, tool.href) &&
@@ -611,6 +655,13 @@ const adminOnly = (access: PageAccess) => access.isAdmin;
 // Pages nested under a tool. They inherit the tool's view grant (AdminLayout's
 // prefix rule), except the ones with canView, whose pages redirect the rest.
 const ADMIN_SUBPAGES: AdminSubpage[] = [
+  ...EMAIL_VIEWS.map((view) => ({
+    href: view.href,
+    title: view.title,
+    parent: EMAILS_HREF,
+    keywords: [...view.keywords],
+    canView: (access: PageAccess) => canViewPage(access, view.href),
+  })),
   { href: '/admin/schedule/calendar', title: 'Calendar', parent: '/admin/schedule' },
   {
     href: '/admin/schedule/timesheet',

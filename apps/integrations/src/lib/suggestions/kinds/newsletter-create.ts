@@ -45,7 +45,7 @@ export const newsletterCreate: KindHandler<'newsletter.create'> = {
     }
     const saved = await saveDraft(db, id, {
       campaign: payload.campaign,
-      list: payload.list,
+      audience: { list: payload.list, segmentId: null },
       content: payload.content,
     });
     if (!saved.ok) throw new Error(saved.error);

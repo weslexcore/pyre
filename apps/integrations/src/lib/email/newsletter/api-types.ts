@@ -1,14 +1,19 @@
 // What the /api/admin/newsletters routes answer with. Client-bundle-safe.
 
 import type { BlockContent } from '@/lib/email/journeys/schema';
+import type { SegmentRules } from './segment-rules';
 
 export type NewsletterStatus = 'draft' | 'sending' | 'sent' | 'cancelled';
 export type NewsletterList = 'newsletter' | 'volunteer';
+/** Who an issue goes to: a list, or the segment its segmentId names. */
+export type NewsletterAudience = NewsletterList | 'segment';
 
 export interface NewsletterDto {
   id: string;
   campaign: string;
-  list: NewsletterList;
+  list: NewsletterAudience;
+  /** The segment it goes to; null unless list is 'segment'. */
+  segmentId: string | null;
   content: BlockContent;
   status: NewsletterStatus;
   sendAfter: string | null;
@@ -40,10 +45,56 @@ export interface AudienceCount {
   reachable: number;
 }
 
+/** A segment of the mailing list, with its size now. */
+export interface SegmentDto extends AudienceCount {
+  id: string;
+  name: string;
+  rules: SegmentRules;
+  /** How many of them were added by hand. */
+  addedByHand: number;
+}
+
+export interface SegmentPersonDto {
+  id: string;
+  email: string;
+  name: string;
+}
+
+export type PersonStatus = 'subscribed' | 'unsubscribed' | 'bounced' | 'complained';
+
+/** Someone on the mailing list, or on the suppression list, or both. */
+export interface PersonDto {
+  email: string;
+  /** Null for someone who opted out or bounced without ever joining the list. */
+  subscriberId: string | null;
+  name: string;
+  volunteer: boolean;
+  source: string | null;
+  joinedAt: string | null;
+  status: PersonStatus;
+  leftReason: 'unsubscribe' | 'complaint' | 'bounce' | 'momence' | 'manual' | null;
+  /** What reported it; staff:<email> when someone did it on the page. */
+  leftVia: string | null;
+  leftAt: string | null;
+}
+
+export interface PeopleResponse {
+  people: PersonDto[];
+  /** How many match the filters, over every page. */
+  total: number;
+  pageSize: number;
+  /** Everyone, whatever the filters. */
+  counts: Record<PersonStatus, number>;
+  sources: string[];
+  segments: SegmentDto[];
+}
+
 export interface NewsletterListResponse {
   /** Newest first; issuesInOrder (./sections) puts them as the page shows them. */
   issues: NewsletterDto[];
   sections: NewsletterSectionDto[];
+  /** Segment names by id, for the issues sent to one. */
+  segmentNames: Record<string, string>;
   audience: Record<NewsletterList, AudienceCount>;
   /** The send job does nothing until the 'newsletter' template is live. */
   templateLive: boolean;
@@ -52,6 +103,10 @@ export interface NewsletterListResponse {
 export interface NewsletterDetailResponse {
   issue: NewsletterDto;
   audience: Record<NewsletterList, AudienceCount>;
+  /** The segments it can be sent to. */
+  segments: SegmentDto[];
+  /** The name of the one it goes to, which may since have been removed. */
+  segmentName: string | null;
   templateLive: boolean;
   /** Sending and cancelling are admin-only. */
   canSend: boolean;

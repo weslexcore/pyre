@@ -1,0 +1,230 @@
+// The store behind the Subscribers view (/admin/subscribers): segments of the
+// mailing list, and everyone on it or off it. Who a segment holds is worked out
+// in Postgres each time (see the newsletter_segments migration). Server-only.
+
+import type { PostgrestError, SupabaseClient } from '@supabase/supabase-js';
+import { isUuid } from '@/lib/http/json';
+import type {
+  AudienceCount,
+  PeopleResponse,
+  PersonDto,
+  PersonStatus,
+  SegmentDto,
+  SegmentPersonDto,
+} from './api-types';
+import { SEGMENT_LIMITS, type SegmentRules } from './segment-rules';
+
+export const PEOPLE_PER_PAGE = 50;
+
+export async function loadSegments(db: SupabaseClient): Promise<SegmentDto[]> {
+  const { data, error } = await db.rpc('newsletter_segment_list');
+  if (error) throw new Error(`Could not read the segments: ${error.message}`);
+  type Row = Omit<SegmentDto, 'addedByHand'> & { added_by_hand: number };
+  return ((data ?? []) as Row[]).map(({ added_by_hand, ...row }) => ({
+    ...row,
+    addedByHand: added_by_hand,
+  }));
+}
+
+/** Every segment's name by id, removed ones too: a sent issue still names its segment. */
+export async function loadSegmentNames(db: SupabaseClient): Promise<Record<string, string>> {
+  const { data, error } = await db.from('newsletter_segments').select('id, name');
+  if (error) throw new Error(`Could not read the segments: ${error.message}`);
+  return Object.fromEntries((data ?? []).map((row) => [row.id as string, row.name as string]));
+}
+
+/** Whether an issue may be pointed at this segment: it exists and wasn't removed. */
+export async function isLiveSegment(db: SupabaseClient, id: string): Promise<boolean> {
+  const { data, error } = await db
+    .from('newsletter_segments')
+    .select('id')
+    .eq('id', id)
+    .is('archived_at', null)
+    .maybeSingle();
+  if (error) throw new Error(`Could not read the segment: ${error.message}`);
+  return data !== null;
+}
+
+/**
+ * Why a segment can't be changed (or removed) now, or null when it can. An
+ * admin approved a scheduled send for the people it had then, so it stays as
+ * it is until that issue has gone out or been unscheduled. Removing one is
+ * also refused while a draft is pointed at it.
+ */
+export async function segmentInUse(
+  db: SupabaseClient,
+  id: string,
+  change: 'edit' | 'remove'
+): Promise<string | null> {
+  const { data, error } = await db
+    .from('newsletters')
+    .select('status, subject:content->>subject')
+    .eq('segment_id', id)
+    .in('status', change === 'remove' ? ['draft', 'sending'] : ['sending'])
+    .limit(1);
+  if (error) throw new Error(`Could not check the segment's newsletters: ${error.message}`);
+  const issue = data?.[0] as { status: string; subject: string | null } | undefined;
+  if (!issue) return null;
+  const subject = `"${issue.subject || 'Untitled'}"`;
+  return issue.status === 'draft'
+    ? `The draft ${subject} goes to this segment. Choose another audience for it first.`
+    : `${subject} is scheduled or sending to this segment. Unschedule it first, or wait until it has gone out.`;
+}
+
+/** How many a set of rules matches, with those added by hand to `segmentId`. */
+export async function audienceSize(
+  db: SupabaseClient,
+  rules: SegmentRules,
+  segmentId: string | null
+): Promise<AudienceCount> {
+  const { data, error } = await db
+    .rpc('newsletter_audience_size', { p_rules: rules, p_segment: segmentId })
+    .single();
+  if (error) throw new Error(`Could not count the segment: ${error.message}`);
+  return data as AudienceCount;
+}
+
+/** Subscriber ids from a request, or null when they aren't a list of ids. */
+export function readSubscriberIds(value: unknown): string[] | null {
+  return Array.isArray(value) && value.length <= SEGMENT_LIMITS.addAtOnce && value.every(isUuid)
+    ? [...new Set(value)]
+    : null;
+}
+
+/** Adds people by hand; anyone already added stays as they were. Returns what went wrong, if anything. */
+export async function addPeople(
+  db: SupabaseClient,
+  segmentId: string,
+  subscriberIds: string[],
+  actor: string
+): Promise<PostgrestError | null> {
+  if (subscriberIds.length === 0) return null;
+  const { error } = await db.from('newsletter_segment_people').upsert(
+    subscriberIds.map((id) => ({
+      segment_id: segmentId,
+      subscriber_id: id,
+      added_by: actor,
+    })),
+    { onConflict: 'segment_id,subscriber_id', ignoreDuplicates: true }
+  );
+  return error;
+}
+
+/** The people added to a segment by hand, by email. */
+export async function peopleAddedByHand(
+  db: SupabaseClient,
+  segmentId: string
+): Promise<SegmentPersonDto[]> {
+  const { data, error } = await db
+    .from('newsletter_segment_people')
+    .select('newsletter_subscribers!inner(id, email, first_name, last_name)')
+    .eq('segment_id', segmentId)
+    .order('newsletter_subscribers(email)')
+    .limit(1000);
+  if (error) throw new Error(`Could not read the segment: ${error.message}`);
+  type Person = { id: string; email: string; first_name: string | null; last_name: string | null };
+  return ((data ?? []) as unknown as { newsletter_subscribers: Person }[]).map(
+    ({ newsletter_subscribers: p }) => ({ id: p.id, email: p.email, name: fullName(p) })
+  );
+}
+
+function fullName(p: { first_name: string | null; last_name: string | null }): string {
+  return [p.first_name, p.last_name].filter(Boolean).join(' ');
+}
+
+export interface PeopleFilter {
+  status: PersonStatus | null;
+  list: 'volunteer' | null;
+  source: string | null;
+  segmentId: string | null;
+  search: string;
+  /** From 0. */
+  page: number;
+}
+
+interface PersonRow {
+  email: string;
+  subscriber_id: string | null;
+  first_name: string | null;
+  last_name: string | null;
+  lists: string[];
+  source: string | null;
+  joined_at: string | null;
+  status: PersonStatus;
+  left_reason: PersonDto['leftReason'];
+  left_via: string | null;
+  left_at: string | null;
+}
+
+/** A search term as an ILIKE pattern that matches it literally. */
+export function likePattern(term: string): string {
+  return `%${term.toLowerCase().replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+}
+
+/** One page of people, most recent change first (joined, or left). */
+export async function listPeople(
+  db: SupabaseClient,
+  filter: PeopleFilter
+): Promise<Pick<PeopleResponse, 'people' | 'total'>> {
+  // changed_at and search too, though only sorted and searched by: what a
+  // function returns can't be sorted or filtered by a column left out here.
+  const COLUMNS =
+    'email, subscriber_id, first_name, last_name, lists, source, joined_at, status, left_reason, left_via, left_at, changed_at, search';
+  let query = filter.segmentId
+    ? db
+        .rpc('newsletter_people_in_segment', { p_segment: filter.segmentId }, { count: 'exact' })
+        .select(COLUMNS)
+    : db.from('newsletter_people').select(COLUMNS, { count: 'exact' });
+  if (filter.status) query = query.eq('status', filter.status);
+  if (filter.list) query = query.contains('lists', [filter.list]);
+  if (filter.source) query = query.eq('source', filter.source);
+  if (filter.search) query = query.like('search', likePattern(filter.search));
+  const from = filter.page * PEOPLE_PER_PAGE;
+  const { data, error, count } = await query
+    .order('changed_at', { ascending: false })
+    .order('email')
+    .range(from, from + PEOPLE_PER_PAGE - 1);
+  // A page past the end (people left since) is an empty one.
+  if (error?.code === 'PGRST103') return { people: [], total: count ?? 0 };
+  if (error) throw new Error(`Could not read the subscribers: ${error.message}`);
+  return {
+    people: ((data ?? []) as unknown as PersonRow[]).map((row) => ({
+      email: row.email,
+      subscriberId: row.subscriber_id,
+      name: fullName(row),
+      volunteer: row.lists.includes('volunteer'),
+      source: row.source,
+      joinedAt: row.joined_at,
+      status: row.status,
+      leftReason: row.left_reason,
+      leftVia: row.left_via,
+      leftAt: row.left_at,
+    })),
+    total: count ?? 0,
+  };
+}
+
+/** How many stand where, and every source people joined through (commonest first). */
+export async function peopleSummary(
+  db: SupabaseClient
+): Promise<Pick<PeopleResponse, 'counts' | 'sources'>> {
+  const { data, error } = await db.rpc('newsletter_people_summary');
+  if (error) throw new Error(`Could not count the subscribers: ${error.message}`);
+  const counts: PeopleResponse['counts'] = {
+    subscribed: 0,
+    unsubscribed: 0,
+    bounced: 0,
+    complained: 0,
+  };
+  const bySource = new Map<string, number>();
+  for (const row of (data ?? []) as {
+    status: PersonStatus;
+    source: string | null;
+    people: number;
+  }[]) {
+    counts[row.status] += row.people;
+    if (row.source) bySource.set(row.source, (bySource.get(row.source) ?? 0) + row.people);
+  }
+  const sources = [...bySource].sort((a, b) => b[1] - a[1]).map(([source]) => source);
+  return { counts, sources };
+}

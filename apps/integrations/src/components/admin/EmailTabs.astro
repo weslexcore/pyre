@@ -1,0 +1,18 @@
+---
+// Sub-nav shared by the views of Emails. Each view is its own grant, so only
+// the ones this person may open are linked; with one, there is no sub-nav.
+import { canViewPage, EMAIL_VIEWS } from '@/components/admin/adminTools';
+import SubNav from './SubNav.astro';
+
+interface Props {
+  current: string;
+}
+const { current } = Astro.props;
+
+const access = Astro.locals.adminAccess ?? null;
+const tabs = EMAIL_VIEWS.filter((view) => access && canViewPage(access, view.href)).map(
+  ({ href, title }) => ({ href, label: title })
+);
+---
+
+{tabs.length > 1 && <SubNav tabs={tabs} current={current} />}

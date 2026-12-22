@@ -7,6 +7,7 @@ import { audienceCounts, createIssue, listIssues } from '@/lib/email/newsletter/
 import type { NewsletterListResponse } from '@/lib/email/newsletter/api-types';
 import { NEWSLETTER_TEMPLATE } from '@/lib/email/newsletter/batch';
 import { loadNewsletterSections } from '@/lib/email/newsletter/sections';
+import { loadSegmentNames } from '@/lib/email/newsletter/segments';
 import { beginMutation, beginRead, json, storeError } from '@/lib/http/route';
 
 export const prerender = false;
@@ -17,15 +18,17 @@ export const GET: APIRoute = async ({ cookies }) => {
   const ready = await beginRead(cookies, PAGE);
   if (ready instanceof Response) return ready;
   try {
-    const [issues, sections, audience, gate] = await Promise.all([
+    const [issues, sections, segmentNames, audience, gate] = await Promise.all([
       listIssues(ready.db),
       loadNewsletterSections(ready.db),
+      loadSegmentNames(ready.db),
       audienceCounts(ready.db),
       getEmailGate(),
     ]);
     const body: NewsletterListResponse = {
       issues,
       sections,
+      segmentNames,
       audience,
       templateLive: gate.isLive(NEWSLETTER_TEMPLATE),
     };

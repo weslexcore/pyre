@@ -31,6 +31,7 @@ function issue(extra: Partial<Issue>): Issue {
     id: '11111111-1111-4111-8111-111111111111',
     campaign: 'newsletter-2026-12',
     list: 'newsletter',
+    segmentId: null,
     content: {
       type: 'blocks',
       subject: 'December at Pyre',
@@ -78,6 +79,16 @@ function deps(extra: Partial<Deps> = {}): Deps {
       volunteer: { subscribers: 40, reachable: 39 },
     }),
     render: async (i) => ({ subject: i.content.subject, text: 'Hi there, news from the sauna.' }),
+    segments: async () => [
+      {
+        id: 'g1',
+        name: 'Locals',
+        rules: { list: 'volunteer' },
+        addedByHand: 0,
+        subscribers: 60,
+        reachable: 55,
+      },
+    ],
     reception: async () => ({ delivered: 390, clicked: 40, bounced: 3 }),
     ...extra,
   };
@@ -133,6 +144,21 @@ describe('the issue list', () => {
       count: number;
     };
     expect(sentOnly.count).toBe(1);
+  });
+});
+
+describe('an issue for a segment', () => {
+  const toLocals = issue({ list: 'segment', segmentId: 'g1' });
+
+  it('says which segment, and who that reaches', async () => {
+    const extra = deps({ list: async () => [toLocals], get: async () => toLocals });
+    const list = (await readNewsletterList(DB, READER, {}, extra)) as Record<string, unknown>;
+    expect(list.issues).toMatchObject([{ list: 'segment', segment: 'Locals' }]);
+    expect(list.segments).toEqual([{ name: 'Locals', subscribers: 60, reachable: 55 }]);
+    expect(await readNewsletter(DB, READER, { id: toLocals.id }, extra)).toMatchObject({
+      segment: 'Locals',
+      audience: { subscribers: 60, reachable: 55 },
+    });
   });
 });
 

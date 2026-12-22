@@ -37,6 +37,9 @@ const SECTIONS: Record<string, RegExp> = {
   '/admin/ask/settings': /^Voice$/i,
 };
 
+/** A tool with no page of its own: it opens on its first view. */
+const OPENS_ON: Record<string, string> = { '/admin/emails': '/admin/newsletters' };
+
 /** A page still fetching, or one whose fetch failed. */
 const LOADING = /^Loading\b/;
 const LOAD_FAILED = /^(Failed to load|Couldn.t load|Could not load|Something went wrong)/;
@@ -54,7 +57,7 @@ for (const href of HREFS) {
       expect(response?.status()).toBe(200);
       // Still on this page: a redirect to another admin page would pass the
       // rest. (Some pages put their view in the query string, like ?month=.)
-      await expect(page).toHaveURL((url) => url.pathname === href);
+      await expect(page).toHaveURL((url) => url.pathname === (OPENS_ON[href] ?? href));
       await expect(page.getByRole('heading', { name: 'Unauthorized' })).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'Open admin menu' })).toBeVisible();
       // Its own heading, the one its title names. Home has neither.

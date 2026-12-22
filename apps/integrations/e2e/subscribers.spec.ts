@@ -1,0 +1,264 @@
+// The Subscribers view of Emails (/admin/subscribers): who is on the mailing
+// list and who left, segments of it, and a newsletter sent to a segment
+// reaching those people and nobody else.
+
+import { DESKTOP_ONLY_TAG, uniqueEmail, uniqueTag } from '@pyre/e2e-utils';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { ADMIN, NEWSLETTER_EDITOR } from './roles';
+import { expect, open, test } from './test';
+import { expectUnsubscribeMirrored, type SentEmail, upstreamRequests } from './upstream';
+
+const API = '/api/admin/subscribers';
+const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+
+/** A sign-up source only this test uses, so a segment by source holds only its people. */
+const ownSource = () => `e2e-${crypto.randomUUID().slice(0, 12)}`;
+
+async function subscribe(db: SupabaseClient, rows: Record<string, unknown>[]): Promise<string[]> {
+  const { data } = await db
+    .from('newsletter_subscribers')
+    .insert(rows)
+    .select('id, email')
+    .throwOnError();
+  const ids = new Map((data ?? []).map((row) => [row.email, row.id as string]));
+  return rows.map((row) => ids.get(row.email) as string);
+}
+
+async function draft(db: SupabaseClient, subject: string, extra: Record<string, unknown> = {}) {
+  const campaign = `newsletter-e2e-segment-${crypto.randomUUID().slice(0, 8)}`;
+  const { data } = await db
+    .from('newsletters')
+    .insert({
+      campaign,
+      content: {
+        type: 'blocks',
+        subject,
+        preview: '',
+        background: 'clouds',
+        blocks: [{ type: 'paragraph', text: 'Only for some of you.' }],
+      },
+      ...extra,
+    })
+    .select('id')
+    .single()
+    .throwOnError();
+  return { id: (data as { id: string }).id, campaign };
+}
+
+test.describe('subscribers', { tag: DESKTOP_ONLY_TAG }, () => {
+  test.use({ storageState: ADMIN.storageState as string });
+
+  test('a segment is made on the page, and a newsletter to it reaches only its people', async ({
+    page,
+    db,
+  }, testInfo) => {
+    const source = ownSource();
+    const matching = uniqueEmail(testInfo, 'matching');
+    const optedOut = uniqueEmail(testInfo, 'opted-out');
+    const ticked = uniqueEmail(testInfo, 'ticked');
+    const outsider = uniqueEmail(testInfo, 'outsider');
+    await subscribe(db, [
+      { email: matching, first_name: 'Mia', source },
+      { email: optedOut, source },
+      { email: ticked, source: 'e2e' },
+      { email: outsider, source: 'e2e' },
+    ]);
+    await db
+      .from('email_suppressions')
+      .insert({ email: optedOut, reason: 'unsubscribe', source: 'e2e' })
+      .throwOnError();
+    const name = uniqueTag(testInfo, 'Seg').slice(0, 60);
+    const subject = uniqueTag(testInfo, 'E2E to a segment');
+    const issue = await draft(db, subject);
+
+    // One tool, three views.
+    await open(page, '/admin/emails');
+    await expect(page).toHaveURL(/\/admin\/newsletters$/);
+    await expect(page.getByRole('link', { name: 'Journeys', exact: true })).toBeVisible();
+    await page.getByRole('link', { name: 'Subscribers', exact: true }).click();
+    await expect(page).toHaveURL(/\/admin\/subscribers$/);
+
+    // Who left, and who didn't.
+    const people = page.getByRole('list', { name: 'People' });
+    await page.getByLabel('Search by name or email').fill(optedOut);
+    await expect(people.getByText('Nobody matches.')).toBeVisible();
+    await page.getByRole('button', { name: /^Unsubscribed/ }).click();
+    await expect(people.getByRole('listitem').filter({ hasText: optedOut })).toBeVisible();
+
+    // The segment: everyone from one source, and one person ticked by hand.
+    await page.getByRole('button', { name: /^Subscribed/ }).click();
+    await page.getByLabel('Search by name or email').fill(ticked);
+    await page.getByLabel(`Tick ${ticked}`).check();
+    await page.getByRole('button', { name: 'New segment' }).last().click();
+    const dialog = page.getByRole('dialog', { name: 'New segment' });
+    await dialog.getByLabel('Name').fill(name);
+    await dialog.getByText('Joined through', { exact: true }).click();
+    await dialog.getByLabel(source.replace(/-/g, ' ')).check();
+    await expect(
+      dialog.getByText(/^2 on the list match now; a newsletter would reach 1\.$/)
+    ).toBeVisible();
+    await dialog.getByRole('button', { name: 'Save segment' }).click();
+    await expect(dialog).toBeHidden();
+    await page.getByLabel('Search by name or email').fill('');
+    await expect(people.getByRole('listitem')).toHaveCount(3);
+    await page.getByLabel('Search by name or email').fill('MIA');
+    await expect(people.getByRole('listitem')).toHaveCount(1);
+    await expect(people.getByText(matching)).toBeVisible();
+    await expect(page.getByText('A newsletter to it would reach 2 people.')).toBeVisible();
+
+    // The newsletter goes to it.
+    await open(page, `/admin/newsletters/${issue.id}`);
+    await page.getByLabel('List or segment').selectOption({ label: name });
+    await expect(page.getByText(/^3 in the segment now; 2 would get it\./)).toBeVisible();
+    await page.getByRole('button', { name: 'Send now' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Send to 2' }).click();
+    await expect(page.getByText('Sent', { exact: true })).toBeVisible({ timeout: 60_000 });
+
+    const recipients = (await upstreamRequests('POST', '/resend/emails/batch', issue.campaign))
+      .flatMap((r) => r.body as SentEmail[])
+      .flatMap((e) => e.to);
+    expect([...new Set(recipients)].sort()).toEqual([matching, ticked].sort());
+
+    await open(page, '/admin/newsletters');
+    await expect(page.getByRole('link', { name: subject })).toContainText(`to ${name}`);
+  });
+
+  test('someone is unsubscribed on request', async ({ page, db }, testInfo) => {
+    const email = uniqueEmail(testInfo, 'asked-us');
+    await subscribe(db, [{ email, source: 'e2e' }]);
+    await open(page, '/admin/subscribers');
+    await page.getByLabel('Search by name or email').fill(email);
+    page.once('dialog', (dialog) => void dialog.accept());
+    await page.getByRole('button', { name: `Unsubscribe ${email}` }).click();
+    await expect(page.getByText(`Unsubscribed ${email}.`)).toBeVisible();
+
+    const { data } = await db
+      .from('email_suppressions')
+      .select('reason, source')
+      .eq('email', email);
+    expect(data).toEqual([{ reason: 'manual', source: `staff:${ADMIN.email}` }]);
+    await expectUnsubscribeMirrored(email);
+    await page.getByRole('button', { name: /^Unsubscribed/ }).click();
+    await expect(page.getByText(`Unsubscribed by ${ADMIN.email}`)).toBeVisible();
+  });
+
+  test('each rule narrows a segment', async ({ request, db }, testInfo) => {
+    const source = ownSource();
+    const recent = uniqueEmail(testInfo, 'recent');
+    const longAgo = uniqueEmail(testInfo, 'long-ago');
+    const clicker = uniqueEmail(testInfo, 'clicker');
+    await subscribe(db, [
+      { email: recent, source, lists: ['newsletter', 'volunteer'], created_at: daysAgo(2) },
+      { email: longAgo, source, lists: ['newsletter'], created_at: daysAgo(200) },
+      { email: clicker, source, lists: ['newsletter'], created_at: daysAgo(201) },
+    ]);
+    await db
+      .from('email_sends')
+      .insert([
+        { email: clicker, template: 'newsletter', status: 'sent', clicked_at: daysAgo(10) },
+        { email: longAgo, template: 'newsletter', status: 'sent', clicked_at: daysAgo(100) },
+      ])
+      .throwOnError();
+
+    const size = async (rules: Record<string, unknown>) => {
+      const response = await request.post(`${API}/segment-preview`, {
+        data: { rules: { sources: [source], ...rules } },
+      });
+      expect(response.status(), await response.text()).toBe(200);
+      return ((await response.json()) as { subscribers: number }).subscribers;
+    };
+    expect(await size({})).toBe(3);
+    expect(await size({ list: 'volunteer' })).toBe(1);
+    expect(await size({ joinedWithinDays: 30 })).toBe(1);
+    expect(await size({ joinedBeforeDays: 30 })).toBe(2);
+    expect(await size({ clickedWithinDays: 30 })).toBe(1);
+    expect(await size({ notClickedWithinDays: 30 })).toBe(2);
+    expect(await size({ joinedBeforeDays: 30, notClickedWithinDays: 30 })).toBe(1);
+
+    // No rules is nobody, not everybody.
+    const none = await request.post(`${API}/segment-preview`, { data: { rules: {} } });
+    expect(await none.json()).toEqual({ subscribers: 0, reachable: 0 });
+  });
+
+  test('a segment stays as it is while a newsletter is scheduled to it', async ({
+    request,
+    db,
+  }, testInfo) => {
+    const [first, second] = await subscribe(db, [
+      { email: uniqueEmail(testInfo, 'first'), source: 'e2e' },
+      { email: uniqueEmail(testInfo, 'second'), source: 'e2e' },
+    ]);
+    const name = uniqueTag(testInfo, 'Held').slice(0, 60);
+    const made = await request.post(`${API}/segments`, { data: { name, subscriberIds: [first] } });
+    expect(made.status(), await made.text()).toBe(201);
+    const { id } = (await made.json()) as { id: string };
+    const issue = await draft(db, uniqueTag(testInfo, 'E2E held'), {
+      list: 'segment',
+      segment_id: id,
+      status: 'sending',
+      send_after: '2099-01-05T14:00:00Z',
+    });
+    const people = async () => {
+      const { data } = await db
+        .from('newsletter_segment_people')
+        .select('subscriber_id')
+        .eq('segment_id', id);
+      return (data ?? []).map((row) => row.subscriber_id);
+    };
+    const addSecond = () =>
+      request.patch(`${API}/segment-people`, { data: { segmentId: id, add: [second] } });
+    const widen = () =>
+      request.patch(`${API}/segments`, { data: { id, rules: { joinedWithinDays: 30 } } });
+
+    expect((await addSecond()).status()).toBe(409);
+    expect((await widen()).status()).toBe(409);
+    expect((await request.delete(`${API}/segments?id=${id}`)).status()).toBe(409);
+    expect(await people()).toEqual([first]);
+
+    // Unscheduled: free to change, but not to remove while the draft names it.
+    await db.from('newsletters').update({ status: 'draft' }).eq('id', issue.id).throwOnError();
+    expect((await addSecond()).status()).toBe(200);
+    expect((await people()).sort()).toEqual([first, second].sort());
+    expect((await widen()).status()).toBe(200);
+    const swap = await request.patch(`${API}/segment-people`, {
+      data: { segmentId: id, remove: [first] },
+    });
+    expect(swap.status()).toBe(200);
+    expect(await people()).toEqual([second]);
+    expect((await request.delete(`${API}/segments?id=${id}`)).status()).toBe(409);
+
+    const toEveryone = await request.patch(`/api/admin/newsletters/${issue.id}`, {
+      data: { list: 'newsletter' },
+    });
+    expect(toEveryone.status(), await toEveryone.text()).toBe(200);
+    expect((await request.delete(`${API}/segments?id=${id}`)).status()).toBe(200);
+    const { data: kept } = await db
+      .from('newsletter_segments')
+      .select('rules, archived_at')
+      .eq('id', id)
+      .single();
+    expect(kept).toEqual({ rules: { joinedWithinDays: 30 }, archived_at: expect.any(String) });
+
+    // A removed segment can't be chosen again.
+    const back = await request.patch(`/api/admin/newsletters/${issue.id}`, {
+      data: { list: 'segment', segmentId: id },
+    });
+    expect(back.status()).toBe(400);
+  });
+});
+
+test.describe('someone with only the Newsletters view', { tag: DESKTOP_ONLY_TAG }, () => {
+  test.use({ storageState: NEWSLETTER_EDITOR.storageState as string });
+
+  test('gets that view of Emails, and not the subscribers', async ({ page, request }) => {
+    await open(page, '/admin/emails');
+    await expect(page).toHaveURL(/\/admin\/newsletters$/);
+    await expect(page.getByRole('button', { name: 'New newsletter' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Subscribers', exact: true })).toHaveCount(0);
+    for (const path of ['', '/segment-people?segment=x']) {
+      expect((await request.get(`${API}${path}`)).status()).toBe(403);
+    }
+    const segment = await request.post(`${API}/segments`, { data: { name: 'Mine' } });
+    expect(segment.status()).toBe(403);
+  });
+});

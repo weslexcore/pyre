@@ -168,7 +168,13 @@ export function NewslettersIndex() {
           busy={false}
           looseFirst
           addButton={false}
-          renderItem={({ issue }, handle) => <IssueRow issue={issue} handle={handle} />}
+          renderItem={({ issue }, handle) => (
+            <IssueRow
+              issue={issue}
+              segment={(issue.segmentId && data.segmentNames[issue.segmentId]) || null}
+              handle={handle}
+            />
+          )}
           onChanged={reload}
           onError={setCreateError}
         />
@@ -177,7 +183,16 @@ export function NewslettersIndex() {
   );
 }
 
-function IssueRow({ issue, handle }: { issue: NewsletterDto; handle: ReactNode }) {
+function IssueRow({
+  issue,
+  segment,
+  handle,
+}: {
+  issue: NewsletterDto;
+  /** The segment it goes to, if it isn't for a whole list. */
+  segment: string | null;
+  handle: ReactNode;
+}) {
   const status = statusLabel(issue);
   const scheduled = scheduledFor(issue);
   return (
@@ -189,7 +204,10 @@ function IssueRow({ issue, handle }: { issue: NewsletterDto; handle: ReactNode }
       >
         <div className="min-w-0">
           <p className="truncate font-medium">{issue.content.subject}</p>
-          <p className="font-mono text-xs text-white/45">{issue.campaign}</p>
+          <p className="font-mono text-xs text-white/45">
+            {issue.campaign}
+            {segment && ` · to ${segment}`}
+          </p>
         </div>
         <div className="flex flex-wrap items-center gap-3 text-xs text-white/55">
           {scheduled ? (

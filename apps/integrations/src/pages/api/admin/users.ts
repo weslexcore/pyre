@@ -24,7 +24,12 @@
 // removes the login. Best effort: a failure never blocks the staff row.
 
 import type { APIRoute } from 'astro';
-import { ADMIN_TOOLS, CAPABILITIES_BY_PAGE, USERS_HREF } from '@/components/admin/adminTools';
+import {
+  ADMIN_TOOLS,
+  CAPABILITIES_BY_PAGE,
+  EMAIL_VIEWS,
+  USERS_HREF,
+} from '@/components/admin/adminTools';
 import { getEnvAllowlist, invalidateAccessCache, listStaff } from '@/lib/auth/access';
 import { requirePage } from '@/lib/auth/admin';
 import { removeAuthUser, syncAuthUser } from '@/lib/auth/users';
@@ -47,6 +52,8 @@ const MANAGE_IMPLIED_PAGE: Record<string, string> = Object.fromEntries(
 
 const GRANTABLE_PAGES = new Set([
   ...ADMIN_TOOLS.map((t) => t.href),
+  // One view of Emails, without the rest of it.
+  ...EMAIL_VIEWS.map((view) => view.href),
   ...Object.keys(MANAGE_IMPLIED_PAGE),
 ]);
 
