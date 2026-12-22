@@ -5,7 +5,8 @@
 import { DESKTOP_ONLY_TAG, uniqueTag } from '@pyre/e2e-utils';
 import { ADMIN, SHIFT_LEAD, STAFF, STAFF_2 } from './roles';
 import { postMessage } from './sops-helpers';
-import { clickAndHydrate, expect, mock, open, test } from './test';
+import { clickAndHydrate, expect, open, test } from './test';
+import { upstreamRequests } from './upstream';
 
 test.describe('reading a message', () => {
   test.use({ storageState: STAFF.storageState as string });
@@ -291,8 +292,7 @@ test.describe('email', { tag: DESKTOP_ONLY_TAG }, () => {
       const sent = await postMessage(admin, { title, audienceEmails: [recipient], email: true });
       expect(sent.emailed).toBe(1);
 
-      const emails = (await mock.requests()).filter((r) => r.path === '/resend/emails');
-      const delivered = emails.find((r) => JSON.stringify(r.body).includes(title));
+      const [delivered] = await upstreamRequests('POST', '/resend/emails', title);
       expect(delivered, 'the message email at Resend').toBeTruthy();
       expect(JSON.stringify((delivered?.body as { to?: unknown })?.to)).toContain(recipient);
     } finally {

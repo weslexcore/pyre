@@ -80,7 +80,7 @@ test.describe('an admin', { tag: DESKTOP_ONLY_TAG }, () => {
     await page.getByLabel('Send a test to').fill(tester);
     await page.getByRole('button', { name: 'Send test' }).click();
     await expect(page.getByText(`Sent to ${tester}`)).toBeVisible();
-    const tests = (await upstreamRequests('POST', '/resend/emails'))
+    const tests = (await upstreamRequests('POST', '/resend/emails', tester))
       .map((r) => r.body as SentEmail)
       .filter((e) => [e.to].flat().includes(tester));
     expect(tests.map((e) => e.subject)).toEqual([`[TEST] ${subject}`]);
@@ -94,7 +94,7 @@ test.describe('an admin', { tag: DESKTOP_ONLY_TAG }, () => {
     // One copy: a batch asked for twice under one Idempotency-Key (this send
     // and another spec's send job, both working the issue) is delivered once.
     const keys = new Set<string>();
-    const copies = (await upstreamRequests('POST', '/resend/emails/batch'))
+    const copies = (await upstreamRequests('POST', '/resend/emails/batch', subject))
       .filter((r) => {
         if (!r.idempotencyKey) return true;
         if (keys.has(r.idempotencyKey)) return false;

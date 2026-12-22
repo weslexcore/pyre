@@ -69,7 +69,8 @@ suite.
   real against fixtures. Prefer this for the app's own form handlers too:
   stubbing an app's `/api/*` in the browser skips its validation, bot checks
   and upstream call, and a handler that silently drops a bot answers just like
-  a success. Check the mock's request log (`mockServerClient(url).requests()`)
+  a success. Check the mock's request log (`mockServerClient(url).requests({ path, includes })`, narrowed to
+  something only that test sends: the log holds the whole run)
   to prove the upstream call happened. The env passed to the app's webServer must also blank
   every credential (`KV_REST_API_URL: ''`, …), because variables set in the
   process take priority over `.env` files.

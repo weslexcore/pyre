@@ -67,7 +67,7 @@ test('naming the owner later emails only them', async ({ page, db, isMobile }, t
   };
   /** Every "is this yours?" email about this item, whoever it went to. */
   const foundEmails = async () =>
-    (await upstreamRequests('POST', '/resend/emails'))
+    (await upstreamRequests('POST', '/resend/emails', item.reference))
       .map((r) => r.body as SentEmail)
       .filter(
         (e) =>
