@@ -382,7 +382,7 @@ function ReferrersSection({
         }}
       >
         <input
-          className={`${inputClass} w-64`}
+          className={`${inputClass} w-64 min-w-0`}
           placeholder="Search code, name, email, slug"
           value={search}
           onChange={(e) => setSearch(e.target.value)}

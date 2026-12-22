@@ -60,6 +60,29 @@
   }
 }
 
+/* No page slides sideways: on a phone, a swipe that catches the page instead
+ * of a row on it would push the content off the screen.
+ *
+ * First, a box that scrolls sideways holds everything inside it. Without a
+ * position of its own it lets absolutely placed children (an sr-only label,
+ * say) out, and one of those past the right edge widens the whole page.
+ *
+ * Second, the page itself never scrolls sideways, whatever is on it. On the
+ * body, not html: the body's overflow is what the browser applies to the page
+ * while html sets none, so the header stays sticky, and the drawers and chat
+ * pages that set overflow: hidden on the body still stop the page scrolling.
+ * This hides what sticks out rather than making it fit, so content too wide
+ * for a phone still needs fixing (expectNoSidewaysScroll in the e2e suite
+ * still sees it). */
+@layer base {
+  .overflow-x-auto {
+    position: relative;
+  }
+  body {
+    overflow-x: hidden;
+  }
+}
+
 /* No pinch-zoom. The admin is a phone-first tool with nothing that needs
  * magnifying, and a stray pinch leaves the board zoomed in and scrolling
  * sideways. The viewport meta (maximum-scale=1, user-scalable=no) covers

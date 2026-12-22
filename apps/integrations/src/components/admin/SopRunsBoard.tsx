@@ -160,10 +160,10 @@ export function SopRunsBoard({ isAdmin }: { isAdmin: boolean }) {
       </div>
 
       <div className="flex flex-wrap items-center gap-3 rounded border border-white/10 bg-white/5 p-3">
-        <label className="flex items-center gap-2 font-mono text-xs text-white/60">
+        <label className="flex min-w-0 items-center gap-2 font-mono text-xs text-white/60">
           SOP
           <select
-            className={compactSelectClass}
+            className={`${compactSelectClass} min-w-0`}
             value={sopFilter}
             onChange={(e) => setSopFilter(e.target.value)}
           >
