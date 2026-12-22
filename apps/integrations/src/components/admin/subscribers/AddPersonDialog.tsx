@@ -72,7 +72,8 @@ export function AddPersonDialog({
           </Field>
         ))}
         <p className="text-xs text-white/45">
-          They will get every newsletter from now on. Only add people who asked to hear from us.
+          They will get the welcome email, if its journey is on, and every newsletter from now on.
+          Only add people who asked to hear from us.
         </p>
         {error && <ErrorBanner>{error}</ErrorBanner>}
         <div className="flex justify-end gap-2">

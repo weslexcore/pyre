@@ -2,7 +2,8 @@
 // sign-up (relayed by the landing page to /api/mailing-list/subscribe) with an
 // address new to the list enrolls it, by email (the Momence mock has no
 // customer at these addresses), and the journey's first step goes out once.
-// A repeat sign-up starts nothing, and a suppressed address gets nothing.
+// So does someone staff add on the Subscribers page. A repeat sign-up starts
+// nothing, and a suppressed address gets nothing.
 //
 // The journey email is not live under test (EMAIL_LIVE_TEMPLATES is blank)
 // and new journeys start in test mode, so every address here is whitelisted
@@ -33,6 +34,7 @@ test.describe('a mailing-list journey', { tag: DESKTOP_ONLY_TAG }, () => {
     const subject = uniqueTag(testInfo, 'Welcome to Pyre');
     const id = `e2e-welcome-${Date.now().toString(36)}`;
     const fresh = uniqueEmail(testInfo, 'fresh');
+    const byHand = uniqueEmail(testInfo, 'by-hand');
     const optedOut = uniqueEmail(testInfo, 'opted-out');
     const admin = page.request;
     const gate = (action: string, email: string) =>
@@ -63,7 +65,7 @@ test.describe('a mailing-list journey', { tag: DESKTOP_ONLY_TAG }, () => {
     expect(created.status(), await created.text()).toBe(201);
 
     try {
-      for (const email of [fresh, optedOut]) {
+      for (const email of [fresh, byHand, optedOut]) {
         expect((await gate('add-whitelist', email)).status()).toBe(200);
       }
       const enabled = await admin.patch(`/api/admin/journeys/${id}`, { data: { enabled: true } });
@@ -71,7 +73,9 @@ test.describe('a mailing-list journey', { tag: DESKTOP_ONLY_TAG }, () => {
 
       // The editor shows the trigger it was built with.
       await open(page, `/admin/journeys/${id}`);
-      await expect(page.getByText('Joins the mailing list on the website')).toBeVisible();
+      await expect(
+        page.getByText('Joins the mailing list on the website or added by staff')
+      ).toBeVisible();
       await page.getByRole('button', { name: 'Settings' }).click();
       await expect(page.getByRole('radio', { name: /Joins the mailing list/ })).toBeChecked();
 
@@ -100,6 +104,13 @@ test.describe('a mailing-list journey', { tag: DESKTOP_ONLY_TAG }, () => {
       // The same address again, from another form: already on the list, so
       // nothing starts.
       expect((await subscribe(request, fresh, 'promo_popup')).status()).toBe(200);
+
+      // Someone staff add by hand gets it too.
+      const added = await admin.post('/api/admin/subscribers', {
+        data: { email: byHand, firstName: 'Hana' },
+      });
+      expect(added.status(), await added.text()).toBe(201);
+      await expect.poll(async () => (await sentTo(byHand)).length, { timeout: 15_000 }).toBe(1);
 
       // A suppressed address: turned away before anything is sent.
       await db
@@ -146,7 +157,7 @@ test.describe('a mailing-list journey', { tag: DESKTOP_ONLY_TAG }, () => {
         .throwOnError();
       expect(sends).toEqual([{ email: fresh, send_key: `journey:${id}:email:${fresh}:welcome` }]);
     } finally {
-      for (const email of [fresh, optedOut]) await gate('remove-whitelist', email);
+      for (const email of [fresh, byHand, optedOut]) await gate('remove-whitelist', email);
       await db.from('journey_step_events').delete().eq('journey_id', id);
       await db.from('journey_enrollments').delete().eq('journey_id', id);
       await db.from('journey_revisions').delete().eq('journey_id', id);

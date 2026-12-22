@@ -37,7 +37,7 @@ import {
 } from './context';
 import { fillContent, usedFields } from './merge-fields';
 import {
-  isWebsiteSignupSource,
+  isSignupSource,
   type JourneyAction,
   type JourneyRecord,
   type JourneyStep,
@@ -482,7 +482,7 @@ async function enrollFromPurchase(event: PurchaseTriggerEvent): Promise<void> {
  */
 async function enrollFromMailingList(event: MailingListTriggerEvent): Promise<void> {
   const source = event.source.toLowerCase();
-  if (!isWebsiteSignupSource(source)) return;
+  if (!isSignupSource(source)) return;
 
   const journeys = (await loadJourneys()).filter((j) => {
     const trigger = j.definition.trigger;

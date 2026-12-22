@@ -4,7 +4,7 @@ import { fillContent, fillText, unknownTokens } from './merge-fields';
 import {
   type BlockContent,
   definitionSchema,
-  isWebsiteSignupSource,
+  isSignupSource,
   type JourneyStep,
   stepSchema,
 } from './schema';
@@ -291,23 +291,23 @@ describe('definition validation', () => {
   });
 });
 
-describe('isWebsiteSignupSource', () => {
-  it('accepts the website forms and partner slugs', () => {
+describe('isSignupSource', () => {
+  it('accepts the website forms, partner slugs and people staff added', () => {
     for (const source of [
       'website_form',
+      'added_by_staff',
       'promo_popup',
       'humble-haven',
       'important-co',
       'imports-r-us',
     ]) {
-      expect(isWebsiteSignupSource(source)).toBe(true);
+      expect(isSignupSource(source)).toBe(true);
     }
   });
 
-  it('rejects Momence, imported lists and people staff added', () => {
+  it('rejects Momence and imported lists', () => {
     for (const source of [
       'momence',
-      'added_by_staff',
       'mailchimp',
       'mailchimp-import',
       'resend-import',
@@ -318,7 +318,7 @@ describe('isWebsiteSignupSource', () => {
       'csv-import-v2',
       'old_imported_list',
     ]) {
-      expect(isWebsiteSignupSource(source)).toBe(false);
+      expect(isSignupSource(source)).toBe(false);
     }
   });
 });

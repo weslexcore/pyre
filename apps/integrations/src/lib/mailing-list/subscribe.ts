@@ -1,6 +1,6 @@
 import { waitUntil } from '@vercel/functions';
 import { getDb } from '@/lib/db';
-import { isWebsiteSignupSource } from '@/lib/email/journeys/schema';
+import { isSignupSource } from '@/lib/email/journeys/schema';
 import { dispatchTrigger } from '@/lib/triggers/dispatch';
 import { storedPhone } from './phones';
 
@@ -19,7 +19,8 @@ import { storedPhone } from './phones';
 // An address new to a list fires the mailing-list-joined trigger, which can
 // start a journey (a welcome email). It runs after the answer has gone out
 // (waitUntil), so the form never waits on Momence or Resend, and its outcome
-// never changes the answer. A repeat sign-up fires nothing, and neither do
+// never changes the answer. Someone staff add on the Subscribers page counts as
+// a sign-up (source added_by_staff). A repeat sign-up fires nothing, and neither do
 // Momence customers (source momence) or imports: they didn't sign up.
 
 export const MAILING_LISTS = ['newsletter', 'volunteer'] as const;
@@ -77,7 +78,7 @@ export async function subscribeToMailingList({
 
   // The lists this sign-up added; none for a repeat sign-up.
   const added = Array.isArray(data) ? data.filter(isMailingList) : [];
-  if (added.length > 0 && isWebsiteSignupSource(source)) {
+  if (added.length > 0 && isSignupSource(source)) {
     waitUntil(
       dispatchTrigger({
         type: 'mailing-list-joined',

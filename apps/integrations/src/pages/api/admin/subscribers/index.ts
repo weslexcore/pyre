@@ -6,9 +6,9 @@
 //   &q=<words in the name, email, phone number or source>
 //   &sort=<column> &desc=1 &page=<from 0>
 //
-// POST { email, firstName?, lastName?, phone? } adds someone by hand. They get
-// newsletters from then on, but no journey starts: they didn't sign up on the
-// website. Someone who opted out can't be put back.
+// POST { email, firstName?, lastName?, phone? } adds someone by hand. Like a
+// website sign-up it starts any journey waiting on the mailing list, so they
+// get the welcome email. Someone who opted out can't be put back.
 
 import { emailOf, KIND_PROBLEMS, phoneOf } from '@/lib/boards/validate';
 import { ADDED_BY_STAFF } from '@/lib/email/journeys/schema';

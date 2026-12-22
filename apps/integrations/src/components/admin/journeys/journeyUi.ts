@@ -64,7 +64,7 @@ export function describeTrigger(trigger: Trigger): string {
       const list = trigger.list === 'volunteer' ? 'the volunteer list' : 'the mailing list';
       return trigger.sources.length
         ? `Joins ${list} via ${trigger.sources.join(', ')}`
-        : `Joins ${list} on the website`;
+        : `Joins ${list} on the website or added by staff`;
     }
     case 'sweep': {
       const parts: string[] = [];

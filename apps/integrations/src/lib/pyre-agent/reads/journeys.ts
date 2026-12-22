@@ -65,7 +65,9 @@ export function describeTrigger(trigger: Trigger): string {
     case 'mailing-list-joined': {
       const parts = [MAILING_LIST_TRIGGER_LIST_LABELS[trigger.list]];
       parts.push(
-        trigger.sources.length > 0 ? `sources: ${trigger.sources.join(', ')}` : 'any website form'
+        trigger.sources.length > 0
+          ? `sources: ${trigger.sources.join(', ')}`
+          : 'any website form, or added by staff'
       );
       return `${label} (${parts.join('; ')}). Most are not Momence customers yet: conditions read as "no", Momence merge fields are empty, and tag actions wait until they are.`;
     }

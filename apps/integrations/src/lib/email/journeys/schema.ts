@@ -149,8 +149,11 @@ export const MAILING_LIST_TRIGGER_LIST_LABELS: Record<MailingListTriggerList, st
   volunteer: 'Volunteer list',
 };
 
-/** The sign-up sources the website forms send, offered as suggestions in the editor. */
-export const WEBSITE_SIGNUP_SOURCES = [
+/** The source of someone staff put on the list by hand (/admin/subscribers). */
+export const ADDED_BY_STAFF = 'added_by_staff';
+
+/** What the website forms send, and staff's own, offered as suggestions in the editor. */
+export const SIGNUP_SOURCES = [
   'website_form',
   'promo_popup',
   'volunteer',
@@ -160,6 +163,7 @@ export const WEBSITE_SIGNUP_SOURCES = [
   'bft',
   'embody',
   'humble-haven',
+  ADDED_BY_STAFF,
 ] as const;
 
 const SIGNUP_SOURCE_RE = /^[a-z0-9_-]{1,60}$/;
@@ -168,21 +172,18 @@ const SIGNUP_SOURCE_RE = /^[a-z0-9_-]{1,60}$/;
 // merely contains it (important-co) still enrolls.
 const IMPORT_SOURCE_RE = /(^|[-_])import(ed)?([-_]|$)/;
 
-/** The source of someone staff put on the list by hand (/admin/subscribers). */
-export const ADDED_BY_STAFF = 'added_by_staff';
-
 /**
- * Whether a sign-up came through one of the website's forms. Every Momence
- * customer is added to the newsletter (source momence), old lists were
- * imported (mailchimp, *-import), and staff add people by hand: none is someone
- * signing up, so none ever starts a journey, whatever the trigger lists.
+ * Whether joining the list this way can start a journey: through one of the
+ * website's forms, or added by staff. Every Momence customer is added to the
+ * newsletter (source momence), and old lists were imported (mailchimp,
+ * *-import): neither is someone choosing to join, so neither ever starts one,
+ * whatever the trigger lists.
  */
-export function isWebsiteSignupSource(source: string): boolean {
+export function isSignupSource(source: string): boolean {
   const s = source.toLowerCase();
   return (
     SIGNUP_SOURCE_RE.test(s) &&
     s !== 'momence' &&
-    s !== ADDED_BY_STAFF &&
     !s.startsWith('mailchimp') &&
     !IMPORT_SOURCE_RE.test(s)
   );
@@ -218,7 +219,7 @@ export const triggerSchema = z.discriminatedUnion('type', [
     type: z.literal('mailing-list-joined'),
     /** The list they joined (a volunteer joins the newsletter too). */
     list: z.enum(MAILING_LIST_TRIGGER_LISTS).default('newsletter'),
-    /** Only sign-ups from these sources enroll; empty means any website form. */
+    /** Only sign-ups from these sources enroll; empty means any of them. */
     sources: z
       .array(
         z
@@ -249,7 +250,7 @@ export const TRIGGERS: Record<TriggerType, { label: string; description: string 
   'mailing-list-joined': {
     label: 'Joins the mailing list',
     description:
-      'Enrolls the moment someone signs up on the website with an address new to the list. Most are not Momence customers yet: Momence conditions read as "no" for them, and tag actions wait until they are.',
+      'Enrolls the moment someone signs up on the website, or staff add them on the Subscribers page, with an address new to the list. Most are not Momence customers yet: Momence conditions read as "no" for them, and tag actions wait until they are.',
   },
   sweep: {
     label: 'Matches an audience',
