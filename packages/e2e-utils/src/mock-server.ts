@@ -6,7 +6,9 @@
 // that server code run for real against fixture data.
 //
 // Besides the app's routes it serves a small control API:
-//   GET  /__health            readiness probe for Playwright's webServer
+//   GET  /__health/<version>  readiness probe for Playwright's webServer: 200
+//                             only from a server started from the code as it
+//                             is now (mock-version.ts)
 //   GET  /__requests          requests received since the last reset, narrowed
 //                             by ?method=, ?path= (or ?pattern=, a RegExp)
 //                             and ?includes= (text in the body, as sent)
@@ -25,6 +27,7 @@
 // stop). Without either it answers every matching request until removed.
 
 import { createServer, type IncomingMessage, type Server } from 'node:http';
+import { mockVersion } from './mock-version';
 
 export interface MockRequest {
   method: string;
@@ -60,6 +63,8 @@ export interface MockRoute {
 
 export interface MockServerOptions {
   port: number;
+  /** The file that starts the server: tells a later run whether it is out of date. */
+  entry: string;
   routes: MockRoute[];
   /** Log each request to stdout (visible with DEBUG=pw:webserver). */
   log?: boolean;
@@ -128,6 +133,7 @@ export function createMockServer(options: MockServerOptions) {
   let overrideSeq = 0;
   const requests: LoggedRequest[] = [];
   const unexpected: RecordedRequest[] = [];
+  const health = `/__health/${mockVersion(options.entry)}`;
 
   const findOverride = (method: string, path: string, haystack: string) =>
     overrides.find(
@@ -197,7 +203,9 @@ export function createMockServer(options: MockServerOptions) {
     };
 
     // -- Control API ---------------------------------------------------------
-    if (url.pathname === '/__health') return send({ json: { ok: true } });
+    if (url.pathname.startsWith('/__health')) {
+      return send({ status: url.pathname === health ? 200 : 404, json: { version: health } });
+    }
     if (url.pathname === '/__requests') return send({ json: received(url.searchParams) });
     if (url.pathname === '/__unexpected') {
       if (method === 'DELETE') unexpected.length = 0;
@@ -295,7 +303,15 @@ export function createMockServer(options: MockServerOptions) {
  */
 export async function runMockServer(options: MockServerOptions): Promise<void> {
   const mock = createMockServer(options);
-  await mock.start();
+  try {
+    await mock.start();
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw error;
+    console.error(
+      `Port ${options.port} is taken, most likely by a mock server left from an earlier run, started from older code. Stop it and run again:\n  kill $(lsof -ti tcp:${options.port} -sTCP:LISTEN)`
+    );
+    process.exit(1);
+  }
   console.log(`[mock] listening on ${mock.url}`);
   const shutdown = () => {
     void mock.stop().finally(() => process.exit(0));

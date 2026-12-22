@@ -31,6 +31,7 @@ export {
   type RecordedRequest,
   runMockServer,
 } from './mock-server';
+export { mockVersion } from './mock-version';
 export { stubJson, stubMailchimpJsonp, stubTurnstile, TURNSTILE_SOLVED } from './routes';
 export {
   type AuthUserInput,

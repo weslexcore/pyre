@@ -1,4 +1,5 @@
-import { astroServer, definePyreConfig } from '@pyre/e2e-utils';
+import { fileURLToPath } from 'node:url';
+import { astroServer, definePyreConfig, mockVersion } from '@pyre/e2e-utils';
 import { APP_ENV, APP_PORT, MOCK_PORT } from './e2e/env';
 
 // Loading e2e/env starts (or reuses) the e2e Supabase stack and migrates it,
@@ -6,6 +7,10 @@ import { APP_ENV, APP_PORT, MOCK_PORT } from './e2e/env';
 //
 // The app runs as its production build (astroServer); E2E_DEV=1 uses `astro dev`.
 // auth.setup.ts runs first: it seeds the staff roster and signs each role in.
+const MOCK_VERSION = mockVersion(
+  fileURLToPath(new URL('./e2e/mock-server/server.ts', import.meta.url))
+);
+
 export default definePyreConfig({
   port: APP_PORT,
   overrides: {
@@ -29,7 +34,7 @@ export default definePyreConfig({
     {
       name: 'mock upstreams',
       command: 'yarn tsx e2e/mock-server/server.ts',
-      url: `http://localhost:${MOCK_PORT}/__health`,
+      url: `http://localhost:${MOCK_PORT}/__health/${MOCK_VERSION}`,
       // The mock Eve app writes the Pyre Agent audit log, as pyre-agents does.
       env: {
         SUPABASE_URL: APP_ENV.SUPABASE_URL,

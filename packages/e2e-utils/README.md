@@ -112,6 +112,12 @@ that many requests, then stand down). `override` resolves to an id; remove it
 with `removeOverride(id)` when the test ends. An unscoped override answers
 every request on that route, so keep those for specs that run alone.
 
+### A mock server left running
+
+Outside CI, Playwright reuses a server it finds on its port. The readiness URL
+names the version of the mock's code (`mockVersion`), so one started before a
+pull or an edit is not reused: the run stops and says how to stop the old one.
+
 ### Unexpected upstream requests
 
 A request no route or override answers gets a 404 and is kept in
@@ -130,11 +136,13 @@ guard as `page`. Use it rather than `browser.newContext()`.
 1. `yarn workspace @pyre/<app> add -D @playwright/test "@pyre/e2e-utils@workspace:^"`
 2. Write `apps/<app>/playwright.config.ts`:
    ```ts
-   import { astroServer, definePyreConfig } from '@pyre/e2e-utils';
+   import { fileURLToPath } from 'node:url';
+   import { astroServer, definePyreConfig, mockVersion } from '@pyre/e2e-utils';
+   const MOCK_VERSION = mockVersion(fileURLToPath(new URL('./e2e/mock-server/server.ts', import.meta.url)));
    export default definePyreConfig({
      port: 4339,
      webServers: [
-       { name: 'mock upstreams', command: 'yarn tsx e2e/mock-server/server.ts', url: 'http://localhost:4340/__health' },
+       { name: 'mock upstreams', command: 'yarn tsx e2e/mock-server/server.ts', url: `http://localhost:4340/__health/${MOCK_VERSION}` },
        { name: '<app>', command: astroServer(4339), url: 'http://localhost:4339', env: APP_ENV },
      ],
    });

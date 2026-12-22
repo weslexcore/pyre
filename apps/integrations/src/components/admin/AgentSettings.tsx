@@ -42,7 +42,12 @@ export function AgentSettings() {
     run.current += 1;
     const sample = playing.current;
     playing.current = null;
-    sample?.audio?.pause();
+    if (sample?.audio) {
+      sample.audio.pause();
+      // Safari may still be loading it: let go of the sample before its URL goes.
+      sample.audio.removeAttribute('src');
+      sample.audio.load();
+    }
     if (sample?.url) URL.revokeObjectURL(sample.url);
     setPreview(null);
   };

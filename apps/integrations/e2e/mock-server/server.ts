@@ -25,6 +25,7 @@
 // Supabase is not mocked: the suite runs against a real local stack.
 // Run on its own with `yarn workspace @pyre/integrations e2e:mock`.
 
+import { fileURLToPath } from 'node:url';
 import { type MockRequest, type MockResponse, runMockServer } from '@pyre/e2e-utils/server';
 import { MOCK_PORT } from '../ports';
 import { eveRoutes } from './eve';
@@ -112,6 +113,7 @@ const batchesByKey = new Map<string, { body: string; json: unknown }>();
 
 await runMockServer({
   port: MOCK_PORT,
+  entry: fileURLToPath(import.meta.url),
   log: Boolean(process.env.MOCK_LOG),
   routes: [
     // -- Momence -------------------------------------------------------------

@@ -221,6 +221,12 @@ const ASKING: Record<string, { query?: string; data?: Record<string, unknown> }>
   'GET mention-people': { query: '?page=/admin/shift-notes' },
 };
 
+/**
+ * How many to ask at once. macOS queues 128 connections and refuses the rest,
+ * for every test running beside this one too.
+ */
+const AT_ONCE = 10;
+
 /** Call each endpoint with nothing in it, and say which did not answer `status`. */
 async function notAnswering(
   status: number,
@@ -228,20 +234,22 @@ async function notAnswering(
   api: APIRequestContext,
   headers: Record<string, string> = {}
 ): Promise<string[]> {
-  const wrong = await Promise.all(
-    endpoints.map(async (endpoint) => {
-      const [method, route] = endpoint.split(' ');
-      const path = route.replace(/\[[^\]]+\]/g, '00000000-0000-4000-8000-000000000000');
-      const { query = '', data = {} } = ASKING[endpoint] ?? {};
-      const response = await api.fetch(`/api/admin/${path}${query}`, {
-        method,
-        headers,
-        maxRedirects: 0,
-        ...(method !== 'GET' && { data }),
-      });
-      return response.status() === status ? null : `${endpoint} answered ${response.status()}`;
-    })
-  );
+  const ask = async (endpoint: string): Promise<string | null> => {
+    const [method, route] = endpoint.split(' ');
+    const path = route.replace(/\[[^\]]+\]/g, '00000000-0000-4000-8000-000000000000');
+    const { query = '', data = {} } = ASKING[endpoint] ?? {};
+    const response = await api.fetch(`/api/admin/${path}${query}`, {
+      method,
+      headers,
+      maxRedirects: 0,
+      ...(method !== 'GET' && { data }),
+    });
+    return response.status() === status ? null : `${endpoint} answered ${response.status()}`;
+  };
+  const wrong: (string | null)[] = [];
+  for (let i = 0; i < endpoints.length; i += AT_ONCE) {
+    wrong.push(...(await Promise.all(endpoints.slice(i, i + AT_ONCE).map(ask))));
+  }
   return wrong.filter((line) => line !== null);
 }
 

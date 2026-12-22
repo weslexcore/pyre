@@ -436,29 +436,47 @@ export function ShiftNotes() {
   // Notes whose whole thread someone asked for (history opened, earlier
   // replies shown): a re-read of the log leaves those threads whole.
   const wholeThreadsRef = useRef(new Set<string>());
-  const refreshThread = useCallback(async (noteId: string, options?: { keepWhole?: boolean }) => {
-    if (options?.keepWhole) wholeThreadsRef.current.add(noteId);
-    try {
-      const res = await fetch(`/api/admin/shift-note-replies?noteId=${encodeURIComponent(noteId)}`);
-      if (!res.ok) return;
-      const data = (await res.json()) as {
-        note: ShiftNoteRow;
-        replies: ShiftNoteReplyRow[];
-        people: PeopleNames;
-      };
-      setNames((prev) => ({ ...prev, ...data.people }));
-      setNotes((prev) => prev.map((n) => (n.id === noteId ? data.note : n)));
-      setReplies((prev) => ({ ...prev, [noteId]: data.replies }));
-      // The thread is whole now: nothing of it is left to count.
-      setThreadInfo((prev) => {
-        if (!prev[noteId]) return prev;
-        const { [noteId]: _whole, ...rest } = prev;
-        return rest;
-      });
-    } catch {
-      // The entry is saved; it shows on the next load.
-    }
+  // Replies being saved. A read that overlaps one may or may not have it, and
+  // would swap the row on screen for a new one (a tap in progress is lost) or
+  // drop it: that read is set aside, and taken again once the save is in.
+  const replySaves = useRef({ out: 0, begun: 0, readAgain: new Map<string, () => void>() });
+  const metReplySave = useCallback((begun: number, key: string, again: () => void): boolean => {
+    const saves = replySaves.current;
+    if (saves.out > 0) saves.readAgain.set(key, again);
+    else if (saves.begun !== begun) again();
+    else return false;
+    return true;
   }, []);
+  const refreshThread = useCallback(
+    async (noteId: string, options?: { keepWhole?: boolean }) => {
+      if (options?.keepWhole) wholeThreadsRef.current.add(noteId);
+      const { begun } = replySaves.current;
+      try {
+        const res = await fetch(
+          `/api/admin/shift-note-replies?noteId=${encodeURIComponent(noteId)}`
+        );
+        if (!res.ok) return;
+        const data = (await res.json()) as {
+          note: ShiftNoteRow;
+          replies: ShiftNoteReplyRow[];
+          people: PeopleNames;
+        };
+        if (metReplySave(begun, noteId, () => void refreshThread(noteId))) return;
+        setNames((prev) => ({ ...prev, ...data.people }));
+        setNotes((prev) => prev.map((n) => (n.id === noteId ? data.note : n)));
+        setReplies((prev) => ({ ...prev, [noteId]: data.replies }));
+        // The thread is whole now: nothing of it is left to count.
+        setThreadInfo((prev) => {
+          if (!prev[noteId]) return prev;
+          const { [noteId]: _whole, ...rest } = prev;
+          return rest;
+        });
+      } catch {
+        // The entry is saved; it shows on the next load.
+      }
+    },
+    [metReplySave]
+  );
 
   // What the suggestion agent proposes per note — admins only, like the
   // signals. A decision is recorded in the note's history, so re-read it.
@@ -621,6 +639,7 @@ export function ShiftNotes() {
   const refreshLoaded = useCallback(async () => {
     const forUrl = urlRef.current;
     const seq = ++refreshSeq.current;
+    const { begun } = replySaves.current;
     const limit = Math.min(LOG_PAGE_MAX, Math.max(LOG_PAGE, sliceRef.current.notes.length));
     try {
       const res = await fetch(logUrl(LOG_URL, filtersRef.current, { include, limit }));
@@ -629,11 +648,12 @@ export function ShiftNotes() {
       // New filters, or a newer read, superseded this one.
       if (urlRef.current !== forUrl || hydratedUrlRef.current !== forUrl) return;
       if (seq !== refreshSeq.current) return;
+      if (metReplySave(begun, 'log', () => refreshLoadedRef.current())) return;
       applyPage(data, 'refresh');
     } catch {
       // The next change, or the next visit, reads it again.
     }
-  }, [applyPage, include]);
+  }, [applyPage, include, metReplySave]);
   refreshLoadedRef.current = () => void refreshLoaded();
 
   /** Read the next page of older notes. */
@@ -988,6 +1008,9 @@ export function ShiftNotes() {
       created_at: now,
       updated_at: now,
     };
+    const saves = replySaves.current;
+    saves.out += 1;
+    saves.begun += 1;
     await optimistic(
       setReplies,
       (prev) => ({ ...prev, [note.id]: [...(prev[note.id] ?? []), pending] }),
@@ -1021,6 +1044,11 @@ export function ShiftNotes() {
         },
       }
     );
+    saves.out -= 1;
+    if (saves.out > 0) return;
+    const reads = [...saves.readAgain.values()];
+    saves.readAgain.clear();
+    for (const read of reads) read();
   };
 
   const saveReplyEdit = async () => {
