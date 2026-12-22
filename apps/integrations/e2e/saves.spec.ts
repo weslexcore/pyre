@@ -47,7 +47,10 @@ interface Kind {
 const PLAIN_BOARD = {
   cardNoun: 'task',
   includeInAllTasks: false,
-  columns: [{ key: 'todo', label: 'To do', kind: 'open' }],
+  columns: [
+    { key: 'todo', label: 'To do', kind: 'open' },
+    { key: 'done', label: 'Done', kind: 'done' },
+  ],
 };
 
 /** A board of the test's own; global-setup.ts sweeps any a stopped run leaves. */
@@ -487,6 +490,42 @@ test.describe('saved and kept', { tag: DESKTOP_ONLY_TAG }, () => {
     }
   });
 
+  test('a repeating task comes back when it is finished, due the next time', async ({
+    as,
+    db,
+  }, testInfo) => {
+    const admin = await as(ADMIN);
+    const { board, columns } = await addBoard({ admin, slug: uniqueSlug(testInfo, 'repeat') });
+    try {
+      const [open, done] = columns;
+      const due = todayEastern();
+      const made = await admin.post('/api/admin/board-cards', {
+        data: {
+          board: board.slug,
+          title: 'Scrub the plunge',
+          columnId: open.id,
+          dueDate: due,
+          repeat: { every: 1, unit: 'week' },
+        },
+      });
+      expect(made.status(), await made.text()).toBe(201);
+      const { id } = (await made.json()).card;
+      const finished = await admin.patch('/api/admin/board-cards', {
+        data: { id, columnId: done.id },
+      });
+      expect(finished.ok(), await finished.text()).toBe(true);
+      const { data } = await db
+        .from('board_cards')
+        .select('column_id, completed_at, due_date')
+        .eq('id', id)
+        .single()
+        .throwOnError();
+      expect(data).toEqual({ column_id: open.id, completed_at: null, due_date: addDays(due, 7) });
+    } finally {
+      await db.from('boards').delete().eq('id', board.id);
+    }
+  });
+
   test('a day’s event in the opening hours', async ({ as, db, days }, testInfo) => {
     const admin = await as(ADMIN);
     const title = uniqueSlug(testInfo, 'event');
@@ -571,6 +610,11 @@ test.describe('saved and kept', { tag: DESKTOP_ONLY_TAG }, () => {
       expect((await admin.delete(`/api/admin/shift-duties?key=${key}`)).ok()).toBe(false);
       const taken = await admin.delete(`/api/admin/duty-assignments?id=${id}`);
       expect(taken.ok(), await taken.text()).toBe(true);
+      const untrained = await admin.put('/api/admin/duty-training', {
+        data: { key, staffIds: [] },
+      });
+      expect(untrained.ok(), await untrained.text()).toBe(true);
+      expect((await give()).status(), 'no longer trained').toBe(400);
       const changed = await admin.patch('/api/admin/shift-duties', {
         data: { key, detail: 'Before noon' },
       });
