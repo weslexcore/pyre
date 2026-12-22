@@ -30,8 +30,8 @@ import { useCachedJson } from '@/lib/client/cachedJson';
 import type { ShiftAssignmentRow, ShiftRow, StaffRow, TimeOffRow } from '@/lib/db';
 import { shortNameOf } from '@/lib/staff/name';
 import { readMyShiftsPref, writeMyShiftsPref } from './myShiftsPref';
+import { PersonFilter, staffAsPeople } from './PersonFilter';
 import { dayEventLabel, eventsOn, partClosuresOn, ScheduleDayEvents } from './ScheduleDayEvents';
-import { StaffMultiSelect } from './StaffMultiSelect';
 import { filterChipClass, toolbarCaptionClass } from './scheduleUi';
 
 interface BoardShift extends ShiftRow {
@@ -334,8 +334,8 @@ export function ScheduleCalendar() {
               </button>
             )}
             {data?.canManage && (
-              <StaffMultiSelect
-                staff={data?.staff ?? []}
+              <PersonFilter
+                people={staffAsPeople(data?.staff ?? [])}
                 selected={staffFilter}
                 onChange={setStaffFilter}
               />

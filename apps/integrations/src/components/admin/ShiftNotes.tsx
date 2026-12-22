@@ -134,6 +134,7 @@ import {
 import { ComposerField, composerToolClass } from './ComposerField';
 import { FilterMultiSelect } from './FilterMultiSelect';
 import { MentionTextarea } from './MentionTextarea';
+import { emailsAsPeople, PersonFilter } from './PersonFilter';
 import {
   buttonClass,
   type CreatedShiftNote,
@@ -1159,9 +1160,9 @@ export function ShiftNotes() {
   // Author options for the filter, ordered by display name.
   const authorOptions = useMemo(() => {
     const set = new Set([...allAuthors, ...notes.map((n) => n.author_email)]);
-    return [...set]
-      .map((email) => ({ value: email, label: personName(email, names) }))
-      .sort((a, b) => a.label.localeCompare(b.label));
+    return emailsAsPeople([...set], (email) => personName(email, names)).sort((a, b) =>
+      a.name.localeCompare(b.name)
+    );
   }, [allAuthors, notes, names]);
 
   // The trimmed term drives both the filter and the highlight, so what marks
@@ -1279,13 +1280,7 @@ export function ShiftNotes() {
 
       {(notes.length > 0 || filtering) && (
         <div className="flex flex-wrap items-center gap-3">
-          <FilterMultiSelect
-            placeholder="Person"
-            options={authorOptions}
-            selected={personFilter}
-            onChange={setPersonFilter}
-            className={compactSelectClass}
-          />
+          <PersonFilter people={authorOptions} selected={personFilter} onChange={setPersonFilter} />
           <FilterMultiSelect
             placeholder="Status"
             options={STATUS_OPTIONS}

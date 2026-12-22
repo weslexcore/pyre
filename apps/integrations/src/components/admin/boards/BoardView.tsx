@@ -68,7 +68,8 @@ import { BackLink } from '../BackLink';
 import { Confetti } from '../Confetti';
 import { confirmAction } from '../ConfirmDialog';
 import { ActivityFeed } from '../goals/ActivityFeed';
-import { cardClass, QuietChip, selectBaseClass } from '../goalsUi';
+import { cardClass, QuietChip } from '../goalsUi';
+import { matchesOwners, PersonFilter, UNASSIGNED } from '../PersonFilter';
 import { pillClass } from '../scheduleUi';
 import { BoardCalendar, boardHasCalendar } from './BoardCalendar';
 import { BoardGoal } from './BoardGoal';
@@ -176,7 +177,7 @@ export function BoardView({ slug }: { slug: string }) {
   // The id of the view being edited, or null with the editor shut.
   const [editing, setEditing] = useState<string | null>(null);
   const settingsRef = useRef<BoardSettingsHandle>(null);
-  const [ownerFilter, setOwnerFilter] = useState('all');
+  const [ownerFilter, setOwnerFilter] = useState<ReadonlySet<string>>(new Set());
   const [query, setQuery] = useState('');
   // Bumped when the goal is called met. A counter rather than a boolean so
   // reopening a goal and completing it again pops again — the Confetti
@@ -220,14 +221,7 @@ export function BoardView({ slug }: { slug: string }) {
     const terms = searchTerms(query);
     const people = bundle.people ?? {};
     return bundle.cards.filter((card) => {
-      if (ownerFilter === 'none' && card.assignee_emails.length > 0) return false;
-      if (
-        ownerFilter !== 'all' &&
-        ownerFilter !== 'none' &&
-        !card.assignee_emails.includes(ownerFilter)
-      ) {
-        return false;
-      }
+      if (!matchesOwners(ownerFilter, card.assignee_emails)) return false;
       return cardMatches(card, terms, bundle.fields, people, links);
     });
   }, [bundle, ownerFilter, query, links]);
@@ -657,25 +651,14 @@ export function BoardView({ slug }: { slug: string }) {
         {/* One row, never wrapped: the shared select class is full-width by
             default, so the controls here are sized from the base class and
             the group as a whole drops under the link on a phone instead. */}
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 max-w-full items-center gap-2">
           <SearchField id="board-search" value={query} onChange={setQuery} />
-          <label className="sr-only" htmlFor="board-owner-filter">
-            Filter by owner
-          </label>
-          <select
-            id="board-owner-filter"
-            className={`${selectBaseClass} h-10 w-auto max-w-40 shrink-0`}
-            value={ownerFilter}
-            onChange={(e) => setOwnerFilter(e.target.value)}
-          >
-            <option value="all">Everyone</option>
-            <option value="none">Unassigned</option>
-            {ownerOptions.map((owner) => (
-              <option key={owner.email} value={owner.email}>
-                {owner.name}
-              </option>
-            ))}
-          </select>
+          <PersonFilter
+            people={[UNASSIGNED, ...ownerOptions.map((o) => ({ value: o.email, ...o }))]}
+            selected={ownerFilter}
+            onChange={setOwnerFilter}
+            className="h-10"
+          />
           {canManage && (
             <IconTip label={settingsOpen ? 'Close board settings' : 'Board settings'}>
               <button

@@ -11,6 +11,8 @@ const EDGE_MARGIN = 8;
 export interface FilterOption<T extends string> {
   value: T;
   label: string;
+  /** Drawn before the label in the list, such as a person's photo. */
+  icon?: ReactNode;
 }
 
 export function FilterMultiSelect<T extends string>({
@@ -23,6 +25,7 @@ export function FilterMultiSelect<T extends string>({
   renderLabel,
   title,
   clearLabel = 'Clear',
+  emptyLabel = 'Nothing to pick yet.',
   panelClassName = 'min-w-[180px]',
 }: {
   placeholder: string;
@@ -37,6 +40,8 @@ export function FilterMultiSelect<T extends string>({
   renderLabel?: (picked: readonly FilterOption<T>[]) => ReactNode;
   title?: string;
   clearLabel?: string;
+  /** Said in the list when there is nothing to pick. */
+  emptyLabel?: string;
   panelClassName?: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -76,7 +81,7 @@ export function FilterMultiSelect<T extends string>({
   };
 
   return (
-    <div ref={rootRef} className="relative">
+    <div ref={rootRef} className="relative min-w-0">
       <button
         type="button"
         className={
@@ -105,6 +110,9 @@ export function FilterMultiSelect<T extends string>({
           ref={positionPanel}
           className={`absolute left-0 top-full z-20 mt-1 max-h-[60vh] ${panelClassName} max-w-[calc(100vw-1rem)] space-y-1 overflow-y-auto overscroll-contain rounded border border-white/15 bg-[var(--pyre-black)] p-2 shadow-lg`}
         >
+          {options.length === 0 && (
+            <p className="px-1.5 py-1 font-mono text-xs text-white/50">{emptyLabel}</p>
+          )}
           {options.map((o) => (
             <label
               key={o.value}
@@ -116,6 +124,7 @@ export function FilterMultiSelect<T extends string>({
                 checked={selected.has(o.value)}
                 onChange={() => toggle(o.value)}
               />
+              {o.icon}
               {o.label}
             </label>
           ))}

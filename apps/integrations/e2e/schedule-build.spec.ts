@@ -3,7 +3,7 @@
 
 import { uniqueTag } from '@pyre/e2e-utils';
 import { addDays, todayEastern } from '@pyre/schedule-core';
-import { MANAGER, STAFF } from './roles';
+import { MANAGER, STAFF, STAFF_2 } from './roles';
 import { boardUrl, expect, test } from './schedule-helpers';
 import { expectSameRowOnceSaved, holdSave, open } from './test';
 
@@ -98,4 +98,32 @@ test('a manager says a shift does not need a shift lead, and its warning goes', 
     .single()
     .throwOnError();
   expect(data).toEqual({ needs_shift_lead: false, needs_shift_lead_manual: true });
+});
+
+test('a manager narrows the board to some of the team', async ({ page, days, seedShift }) => {
+  const sams = await seedShift({ staff: [STAFF] });
+  const caseys = await seedShift({ staff: [STAFF_2], daysAhead: days.ahead(1) });
+  const nobodys = await seedShift({ daysAhead: days.ahead(2) });
+  await open(page, boardUrl(sams));
+  const shift = ({ label }: { label: string }) =>
+    page.getByRole('button', { name: new RegExp(`^${label}`) });
+  await expect(shift(nobodys)).toBeVisible();
+
+  const filter = page.getByRole('button', { name: 'Filter by person' });
+  await expect(filter).toHaveText('Everyone');
+  await filter.click();
+  await page.getByRole('checkbox', { name: 'Sam', exact: true }).check();
+  await expect(filter).toContainText('Sam');
+  await expect(shift(sams)).toBeVisible();
+  await expect(shift(caseys)).toHaveCount(0);
+  await expect(shift(nobodys)).toHaveCount(0);
+
+  await page.getByRole('checkbox', { name: 'Casey', exact: true }).check();
+  await expect(filter).toContainText('2 people');
+  await expect(shift(caseys)).toBeVisible();
+  await expect(shift(nobodys)).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Show everyone' }).click();
+  await expect(filter).toHaveText('Everyone');
+  await expect(shift(nobodys)).toBeVisible();
 });

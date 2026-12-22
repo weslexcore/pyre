@@ -99,10 +99,10 @@ import { shortNameOf } from '@/lib/staff/name';
 import { EmergencyChip, EmergencyToggle } from './EmergencyChip';
 import { readMyShiftsPref, writeMyShiftsPref } from './myShiftsPref';
 import { OffShiftDuties } from './OffShiftDuties';
+import { PersonFilter, staffAsPeople } from './PersonFilter';
 import { ClosureRow, eventsOn, partClosuresOn, ScheduleDayEvents } from './ScheduleDayEvents';
 import { WeekHoursSheet, WeekHoursSidebar, weekHoursRows } from './ScheduleWeekHours';
 import { StaffAvatar } from './StaffAvatar';
-import { StaffMultiSelect } from './StaffMultiSelect';
 import { filterChipClass, pillClass, toolbarCaptionClass } from './scheduleUi';
 
 interface BoardShift extends ShiftRow {
@@ -1559,8 +1559,8 @@ export function ScheduleBoard() {
               </button>
             )}
             {showStaffFilter && (
-              <StaffMultiSelect
-                staff={data?.staff ?? []}
+              <PersonFilter
+                people={staffAsPeople(data?.staff ?? [])}
                 selected={staffFilter}
                 onChange={setStaffFilter}
               />
