@@ -40,6 +40,8 @@ test('a new person signs in and has the pages they were given', async ({
     await open(page, '/admin/water');
     await page.getByLabel('Email').fill(email);
     await page.getByRole('button', { name: 'Send sign-in link' }).click();
+    // The answer brings the cookie that remembers this page, and the email can beat it.
+    await expect(page.getByText(`Sent to ${email}`)).toBeVisible();
     const message = await mailpit.waitForMessage(email, { since });
     const link = emailLinks(message).find((href) => href.includes('/api/auth/callback'));
     await page.goto(link as string);

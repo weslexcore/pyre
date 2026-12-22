@@ -108,16 +108,22 @@ test.describe('an admin', { tag: DESKTOP_ONLY_TAG }, () => {
 
     // One copy: a batch asked for twice under one Idempotency-Key (this send
     // and another spec's send job, both working the issue) is delivered once.
-    const keys = new Set<string>();
-    const copies = (await upstreamRequests('POST', '/resend/emails/batch', subject))
-      .filter((r) => {
-        if (!r.idempotencyKey) return true;
-        if (keys.has(r.idempotencyKey)) return false;
-        keys.add(r.idempotencyKey);
-        return true;
-      })
-      .flatMap((r) => r.body as SentEmail[])
-      .filter((e) => [e.to].flat().includes(reader) && e.subject === subject);
+    const received = async () => {
+      const keys = new Set<string>();
+      return (await upstreamRequests('POST', '/resend/emails/batch', subject))
+        .filter((r) => {
+          if (!r.idempotencyKey) return true;
+          if (keys.has(r.idempotencyKey)) return false;
+          keys.add(r.idempotencyKey);
+          return true;
+        })
+        .flatMap((r) => r.body as SentEmail[])
+        .filter((e) => [e.to].flat().includes(reader) && e.subject === subject);
+    };
+    // That other job can still be handing over its batches when this send, which
+    // found them taken, says the issue is sent. (The app's lock is in Redis.)
+    await expect.poll(async () => (await received()).length).toBeGreaterThan(0);
+    const copies = await received();
     expect(copies).toHaveLength(1);
     expect(copies[0].html).toMatch(/<hr[^>]*style="[^"]*#dbb155/);
     expect(copies[0].html).toMatch(/<p[^>]*style="[^"]*text-align:center[^"]*"[^>]*>Hi Rae,/);

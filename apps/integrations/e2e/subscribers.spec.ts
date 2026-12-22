@@ -138,10 +138,16 @@ test.describe('subscribers', { tag: DESKTOP_ONLY_TAG }, () => {
     await page.getByRole('dialog').getByRole('button', { name: 'Send to 2' }).click();
     await expect(page.getByText('Sent', { exact: true })).toBeVisible({ timeout: 60_000 });
 
-    const recipients = (await upstreamRequests('POST', '/resend/emails/batch', issue.campaign))
-      .flatMap((r) => r.body as SentEmail[])
-      .flatMap((e) => e.to);
-    expect([...new Set(recipients)].sort()).toEqual([matching, ticked].sort());
+    // Polled: another spec's send job can be the one handing the batch over,
+    // and still at it when the page says the issue is sent.
+    await expect
+      .poll(async () => {
+        const recipients = (await upstreamRequests('POST', '/resend/emails/batch', issue.campaign))
+          .flatMap((r) => r.body as SentEmail[])
+          .flatMap((e) => e.to);
+        return [...new Set(recipients)].sort();
+      })
+      .toEqual([matching, ticked].sort());
 
     await open(page, '/admin/newsletters');
     await expect(page.getByRole('link', { name: subject })).toContainText(`to ${name}`);

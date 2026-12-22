@@ -194,6 +194,7 @@ export const mock = mockServerClient(MOCK_URL);
 
 /** Open the dashboard's tool menu (the same control on desktop and phones). */
 export async function openAdminMenu(page: Page) {
+  await waitForHydration(page);
   await page.getByRole('button', { name: 'Open admin menu' }).click();
   const menu = page.locator('#admin-menu');
   await expect(menu).toBeVisible();
