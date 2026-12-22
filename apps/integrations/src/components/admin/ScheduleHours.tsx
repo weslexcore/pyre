@@ -45,6 +45,7 @@ import type {
   TimeOffRow,
 } from '@/lib/db';
 import { shortNameOf } from '@/lib/staff/name';
+import { formatYmd } from './campaigns/campaignUi';
 
 interface BoardData {
   staff: StaffRow[];
@@ -100,20 +101,21 @@ const defaultRange = () => {
   return { start: addDays(period, -28), end: addDays(period, 27) };
 };
 
+/** "Nov 23, 2026 - Dec 6, 2026": `days` days from `from`. */
+const rangeLabel = (from: string, days: number) =>
+  `${formatYmd(from)} - ${formatYmd(addDays(from, days - 1))}`;
+
 /** "Jump to" choices: recent weeks and pay periods, newest first. */
 const jumpOptions = () => {
   const week = weekStartOf(todayLocal());
   const period = payPeriodStartOf(todayLocal());
   const weeks = [0, 1, 2, 3].map((n) => {
     const s = addDays(week, -7 * n);
-    const name = n === 0 ? 'This week' : n === 1 ? 'Last week' : `Week of ${s}`;
-    return { value: `week:${s}`, label: n < 2 ? `${name} (${s})` : name };
+    return { value: `week:${s}`, label: rangeLabel(s, 7) };
   });
   const periods = [-1, 0, 1, 2, 3, 4, 5].map((n) => {
     const s = addDays(period, -14 * n);
-    const name = n === -1 ? 'Next' : n === 0 ? 'Current' : n === 1 ? 'Last' : null;
-    const dates = `${s} – ${addDays(s, 13)}, paid ${addDays(s, 14)}`;
-    return { value: `period:${s}`, label: name ? `${name}: ${dates}` : dates };
+    return { value: `period:${s}`, label: rangeLabel(s, 14) };
   });
   return { weeks, periods };
 };
@@ -428,7 +430,7 @@ export function ScheduleHours() {
           {/* Keep a picked week / period outside the recent list selectable. */}
           {jumpValue && !jump.periods.concat(jump.weeks).some((o) => o.value === jumpValue) && (
             <option value={jumpValue}>
-              {jumpValue.startsWith('week:') ? 'Week of' : 'Pay period'} {start}
+              {rangeLabel(start, jumpValue.startsWith('week:') ? 7 : 14)}
             </option>
           )}
         </select>
