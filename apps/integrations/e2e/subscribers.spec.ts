@@ -400,10 +400,10 @@ test.describe('subscribers', { tag: DESKTOP_ONLY_TAG }, () => {
     await page.getByLabel('Search people').fill(email);
     await page.getByRole('button', { name: email, exact: true }).click();
     const profile = page.getByRole('dialog', { name: 'Hank' });
-    await profile.getByRole('button', { name: 'History' }).click();
+    await profile.getByRole('tab', { name: 'History' }).click();
     // The newest first.
     await expect(
-      profile.getByRole('region', { name: 'History' }).getByRole('listitem')
+      profile.getByRole('tabpanel', { name: 'History' }).getByRole('listitem')
     ).toContainText([
       `Unsubscribed by ${ADMIN.email}`,
       `Details changed by ${ADMIN.email}First name: Hal → Hank`,

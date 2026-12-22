@@ -1,15 +1,20 @@
-// Someone's profile, opened from their row in the Subscribers table: what we
-// hold on them, which an admin can edit, and every email they were sent with
-// what became of it, to be read as it was sent; and the history of their details.
+// Someone's profile, opened from their row in the Subscribers table: who they
+// are, their contact info, which an admin can edit, and under tabs the emails
+// they were sent, the journeys they went through and the history of their details.
 
 import { type ReactNode, useId, useState } from 'react';
-import { EditIcon, EyeIcon } from '@/components/admin/ChatIcons';
+import {
+  EditIcon,
+  EyeIcon,
+  HistoryIcon,
+  JourneyIcon,
+  MailIcon,
+} from '@/components/admin/ChatIcons';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
 import { IconTip } from '@/components/admin/IconTip';
-import { InfoTip } from '@/components/admin/InfoTip';
-import { badgeClass, pillClass, sectionHeading } from '@/components/admin/journeys/journeyUi';
+import { badgeClass, sectionHeading } from '@/components/admin/journeys/journeyUi';
 import { SideDrawer } from '@/components/admin/SideDrawer';
-import { iconButtonClass } from '@/components/admin/ui';
+import { cardClass, iconButtonClass } from '@/components/admin/ui';
 import { formatPhone, phoneOf } from '@/lib/boards/validate';
 import { useCachedJson } from '@/lib/client/cachedJson';
 import type {
@@ -33,6 +38,13 @@ const JOURNEY_LABELS: Record<PersonJourneyDto['status'], string> = {
   exited: 'Left early',
 };
 
+const TABS = {
+  emails: { label: 'Emails', Icon: MailIcon },
+  journeys: { label: 'Journeys', Icon: JourneyIcon },
+  history: { label: 'History', Icon: HistoryIcon },
+} as const;
+type Tab = keyof typeof TABS;
+
 export function PersonPanel({
   person: row,
   onSaved,
@@ -44,9 +56,9 @@ export function PersonPanel({
   onSaved: () => void;
   onClose: () => void;
 }) {
-  const headingId = useId();
+  const id = useId();
   const [editing, setEditing] = useState(false);
-  const [view, setView] = useState<'emails' | 'history'>('emails');
+  const [tab, setTab] = useState<Tab>('emails');
   const [viewing, setViewing] = useState<PersonEmailDto | null>(null);
   const { data, error, reload } = useCachedJson<PersonProfileResponse>(
     `/api/admin/subscribers/person?email=${encodeURIComponent(row.email)}`,
@@ -73,20 +85,6 @@ export function PersonPanel({
           )}
         </>
       }
-      actions={
-        data?.canEdit &&
-        !editing && (
-          <button
-            type="button"
-            aria-label="Edit details"
-            title="Edit details"
-            className={iconButtonClass}
-            onClick={() => setEditing(true)}
-          >
-            <EditIcon />
-          </button>
-        )
-      }
       canClose={() => {
         // Escape closes an open email, which sees to itself, or leaves the form first.
         if (viewing) return false;
@@ -95,105 +93,156 @@ export function PersonPanel({
       }}
       onClose={onClose}
     >
-      <div className="flex flex-col gap-5">
-        {editing && (
-          <PersonForm
-            person={person}
-            onCancel={() => setEditing(false)}
-            onSaved={async () => {
-              onSaved();
-              await reload();
-              setEditing(false);
-            }}
-          />
-        )}
-        <dl className="grid grid-cols-[6rem_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm">
-          <Detail label="Email">
-            <a href={`mailto:${person.email}`} className="hover:underline">
-              {person.email}
-            </a>
-          </Detail>
-          {!editing && (
-            <Detail label="Phone">
-              {person.phone && (
-                <a
-                  href={`tel:${phoneOf(person.phone) ?? person.phone}`}
-                  className="hover:underline"
+      <div className="flex flex-col gap-5 border-t border-white/10 pt-4">
+        <section aria-labelledby={`${id}-contact`} className={cardClass}>
+          <div className="mb-3 flex min-h-[1.875rem] items-center justify-between gap-3">
+            <h3 id={`${id}-contact`} className={sectionHeading}>
+              Contact info
+            </h3>
+            {data?.canEdit && !editing && (
+              <IconTip label="Edit details">
+                <button
+                  type="button"
+                  aria-label="Edit details"
+                  className={iconButtonClass}
+                  onClick={() => setEditing(true)}
                 >
-                  {formatPhone(phoneOf(person.phone) ?? person.phone)}
-                </a>
-              )}
+                  <EditIcon />
+                </button>
+              </IconTip>
+            )}
+          </div>
+          {editing && (
+            <PersonForm
+              person={person}
+              onCancel={() => setEditing(false)}
+              onSaved={async () => {
+                onSaved();
+                await reload();
+                setEditing(false);
+              }}
+            />
+          )}
+          <dl className="grid grid-cols-[6rem_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm">
+            <Detail label="Email">
+              <a href={`mailto:${person.email}`} className="hover:underline">
+                {person.email}
+              </a>
             </Detail>
-          )}
-          <Detail label="Joined">{person.joinedAt && fmtDay(person.joinedAt)}</Detail>
-          <Detail label="Source">{person.source && sourceLabel(person.source)}</Detail>
-          {data && (
-            <>
-              <Detail label="Segments">{data.segments.map((s) => s.name).join(', ')}</Detail>
-              <Detail label="Tags">{data.tags.join(', ')}</Detail>
-            </>
-          )}
-        </dl>
+            {!editing && (
+              <Detail label="Phone">
+                {person.phone && (
+                  <a
+                    href={`tel:${phoneOf(person.phone) ?? person.phone}`}
+                    className="hover:underline"
+                  >
+                    {formatPhone(phoneOf(person.phone) ?? person.phone)}
+                  </a>
+                )}
+              </Detail>
+            )}
+            <Detail label="Joined">{person.joinedAt && fmtDay(person.joinedAt)}</Detail>
+            <Detail label="Source">{person.source && sourceLabel(person.source)}</Detail>
+            {data && (
+              <>
+                <Detail label="Segments">{data.segments.map((s) => s.name).join(', ')}</Detail>
+                <Detail label="Tags">{data.tags.join(', ')}</Detail>
+              </>
+            )}
+          </dl>
+        </section>
 
         {error && <ErrorBanner>{error}</ErrorBanner>}
         {!data && !error && <p className="text-sm text-white/50">Loading...</p>}
 
-        {data && data.journeys.length > 0 && (
-          <section aria-labelledby={`${headingId}-journeys`}>
-            <h3 id={`${headingId}-journeys`} className={sectionHeading}>
-              Journeys
-            </h3>
-            <ul className="mt-2 divide-y divide-white/5 text-sm">
-              {data.journeys.map((journey) => (
-                <li key={journey.id} className="py-2">
-                  <p className="break-words">{journey.name}</p>
-                  <p className="text-xs text-white/45">
-                    {JOURNEY_LABELS[journey.status]}
-                    {journey.exitReason && `: ${journey.exitReason}`} · started{' '}
-                    {fmtDay(journey.enrolledAt)}
-                  </p>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-
         {data && (
-          <section aria-label={view === 'emails' ? 'Emails' : 'History'}>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                className={pillClass(view === 'emails')}
-                aria-pressed={view === 'emails'}
-                onClick={() => setView('emails')}
-              >
-                Emails ({data.emails.length})
-              </button>
-              {view === 'emails' && (
-                <InfoTip
-                  label="opened"
-                  text="Opens aren't tracked on their own: an email counts as opened once a link in it is clicked."
-                />
-              )}
-              <button
-                type="button"
-                className={pillClass(view === 'history')}
-                aria-pressed={view === 'history'}
-                onClick={() => setView('history')}
-              >
-                History
-              </button>
-            </div>
-            {view === 'emails' ? (
-              <Emails emails={data.emails} onView={setViewing} />
-            ) : (
-              <History events={data.history} cut={data.historyCut} />
-            )}
-          </section>
+          <div>
+            <Tabs id={id} current={tab} onChange={setTab} />
+            <section
+              role="tabpanel"
+              id={`${id}-panel`}
+              aria-labelledby={`${id}-${tab}`}
+              className="pt-4"
+            >
+              <h3 className={sectionHeading}>
+                {TABS[tab].label}
+                {tab !== 'history' && ` (${data[tab].length})`}
+              </h3>
+              {tab === 'emails' && <Emails emails={data.emails} onView={setViewing} />}
+              {tab === 'journeys' && <Journeys journeys={data.journeys} />}
+              {tab === 'history' && <History events={data.history} cut={data.historyCut} />}
+            </section>
+          </div>
         )}
         {viewing && <EmailViewer email={viewing} onClose={() => setViewing(null)} />}
       </div>
     </SideDrawer>
+  );
+}
+
+/** Icons only: the heading under them names the one that is open. */
+function Tabs({
+  id,
+  current,
+  onChange,
+}: {
+  id: string;
+  current: Tab;
+  onChange: (tab: Tab) => void;
+}) {
+  const keys = Object.keys(TABS) as Tab[];
+  return (
+    <div role="tablist" aria-label="Profile" className="flex border-b border-white/10">
+      {keys.map((key, i) => {
+        const { label, Icon } = TABS[key];
+        return (
+          <IconTip key={key} label={label}>
+            <button
+              type="button"
+              role="tab"
+              id={`${id}-${key}`}
+              aria-label={label}
+              aria-selected={key === current}
+              aria-controls={`${id}-panel`}
+              // The arrow keys move between tabs; Tab goes on to what is in it.
+              tabIndex={key === current ? 0 : -1}
+              className={`-mb-px flex h-10 w-14 items-center justify-center border-b-2 transition-colors ${
+                key === current
+                  ? 'border-[var(--pyre-gold)] text-[var(--pyre-gold)]'
+                  : 'border-transparent text-white/50 hover:text-white'
+              }`}
+              onClick={() => onChange(key)}
+              onKeyDown={(e) => {
+                const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+                if (!step) return;
+                const next = keys[(i + step + keys.length) % keys.length];
+                onChange(next);
+                document.getElementById(`${id}-${next}`)?.focus();
+              }}
+            >
+              <Icon className="h-5 w-5" />
+            </button>
+          </IconTip>
+        );
+      })}
+    </div>
+  );
+}
+
+function Journeys({ journeys }: { journeys: PersonJourneyDto[] }) {
+  if (journeys.length === 0) return <p className="mt-3 text-sm text-white/50">No journeys yet.</p>;
+  return (
+    <ul className="mt-2 divide-y divide-white/5 text-sm">
+      {journeys.map((journey) => (
+        <li key={journey.id} className="py-3">
+          <p className="break-words">{journey.name}</p>
+          <p className="text-xs text-white/45">
+            {JOURNEY_LABELS[journey.status]}
+            {journey.exitReason && `: ${journey.exitReason}`} · started {fmtDay(journey.enrolledAt)}
+          </p>
+        </li>
+      ))}
+    </ul>
   );
 }
 

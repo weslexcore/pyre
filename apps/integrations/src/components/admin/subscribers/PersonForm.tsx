@@ -61,7 +61,7 @@ export function PersonForm({
   return (
     <form
       aria-label="Edit details"
-      className="flex flex-col gap-4 rounded border border-white/10 bg-white/[0.03] p-4"
+      className="mb-4 flex flex-col gap-4 border-b border-white/10 pb-4"
       onSubmit={(e) => {
         e.preventDefault();
         void save();

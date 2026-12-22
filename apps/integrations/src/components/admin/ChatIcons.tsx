@@ -535,6 +535,27 @@ export function SearchIcon({ className = 'h-4 w-4' }: IconProps) {
   );
 }
 
+/** An envelope: emails. */
+export function MailIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <rect x="2" y="3.5" width="12" height="9" rx="1.2" />
+      <path d="m2.5 4.5 5.5 4.2 5.5-4.2" />
+    </svg>
+  );
+}
+
+/** Two stops on a winding way: journeys. */
+export function JourneyIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <circle cx="4" cy="12" r="1.7" />
+      <circle cx="12" cy="4" r="1.7" />
+      <path d="M5.7 12h4.8a2 2 0 0 0 0-4h-5a2 2 0 0 1 0-4h4.8" />
+    </svg>
+  );
+}
+
 /** A clock with an arrow turning back: what has happened so far. */
 export function HistoryIcon({ className = 'h-4 w-4' }: IconProps) {
   return (
