@@ -18,6 +18,7 @@ import {
   type APIRoute,
   beginDelete,
   beginMutation,
+  type Db,
   dbError,
   isUuidParam,
   json,
@@ -135,7 +136,9 @@ function uniqueIds(
 
 export function orderRoute(
   shelf: EmailShelf,
-  isItemId: (id: unknown) => id is string = isUuidParam
+  isItemId: (id: unknown) => id is string = isUuidParam,
+  /** Runs before an order is written, for a page whose items may not have rows yet. */
+  prepare?: (db: Db) => Promise<void>
 ): APIRoute {
   return async ({ cookies, request }) => {
     const ready = await beginMutation(cookies, request, shelf.page);
@@ -177,6 +180,7 @@ export function orderRoute(
       }
     }
     if (hasItems) {
+      await prepare?.(db);
       const inGroup = db.from(shelf.itemTable).select('id');
       const { data, error: readError } = await (sectionId === null
         ? inGroup.is('section_id', null)

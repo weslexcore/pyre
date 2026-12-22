@@ -86,7 +86,7 @@ test.describe('subscribers', { tag: DESKTOP_ONLY_TAG }, () => {
     await expect(page.getByRole('link', { name: 'Journeys', exact: true })).toBeVisible();
     await clickAndHydrate(page.getByRole('link', { name: 'Templates', exact: true }));
     await expect(page).toHaveURL(/\/admin\/email-templates$/);
-    await expect(page.getByTitle('Email preview')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'New template' })).toBeVisible();
     await clickAndHydrate(page.getByRole('link', { name: 'Subscribers', exact: true }));
     await expect(page).toHaveURL(/\/admin\/subscribers$/);
 

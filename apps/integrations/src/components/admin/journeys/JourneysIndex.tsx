@@ -202,7 +202,7 @@ export function JourneysIndex() {
         <ErrorBanner>
           The shared <span className="font-mono">journey</span> email template is not live, so
           dashboard-built emails only reach whitelisted addresses. Switch it on in{' '}
-          <a href="/admin/email-templates" className="underline">
+          <a href="/admin/email-templates#journey" className="underline">
             Email Templates
           </a>{' '}
           when you are ready to send to customers.

@@ -1,6 +1,6 @@
-// The sections the Newsletters and Journeys pages file their things under, and
+// The sections the Newsletters, Journeys and Templates pages file their things under, and
 // the order the pages show them in: the unnamed group first (where a new one
-// starts), then each section by position. What differs between the two pages
+// starts), then each section by position. What differs between the pages
 // is an EmailShelf; the routes (./section-routes), the drag and drop
 // (components/admin/SectionShelf) and Pyre Agent (lib/pyre-agent/email-sections)
 // all work from it. Client-safe.
@@ -61,6 +61,20 @@ export const JOURNEY_SHELF: EmailShelf = {
   order: '/api/admin/journey-order',
   itemIds: 'journeyIds',
   notEmptyNote: 'Archived ones count too.',
+};
+
+/** What it files are places (email_template_places): a coded template has no row of its own. */
+export const TEMPLATE_SHELF: EmailShelf = {
+  page: '/admin/email-templates',
+  title: 'Templates',
+  noun: 'template',
+  plural: 'templates',
+  sectionTable: 'email_template_sections',
+  itemTable: 'email_template_places',
+  tie: { column: 'id', ascending: true },
+  sections: '/api/admin/email-template-sections',
+  order: '/api/admin/email-template-order',
+  itemIds: 'templateIds',
 };
 
 /** Every section of a page, in position order. */

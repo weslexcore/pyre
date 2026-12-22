@@ -159,7 +159,7 @@ export function NewslettersIndex() {
         <ErrorBanner>
           The newsletter template is not live here, so nothing can be sent yet. Turn on "newsletter"
           in{' '}
-          <a href="/admin/email-templates" className="underline">
+          <a href="/admin/email-templates#newsletter" className="underline">
             Email Templates
           </a>{' '}
           when the first issue is ready.

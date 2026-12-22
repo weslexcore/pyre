@@ -7,6 +7,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { SaveIcon, TrashIcon } from '@/components/admin/ChatIcons';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
+import { StarterPicker } from '@/components/admin/email-templates/StarterPicker';
 import { IconTip } from '@/components/admin/IconTip';
 import { BlockEditor } from '@/components/admin/journeys/BlockEditor';
 import { Field, Section } from '@/components/admin/journeys/Field';
@@ -429,6 +430,11 @@ export function NewsletterEditor({ newsletterId }: { newsletterId: string }) {
             title="The email"
             description="Only {{firstName|fallback}} can be filled in for each person. Everything else is the same for everyone."
           >
+            {editable && (
+              <StarterPicker
+                onPick={(content) => setDraft((now) => (now ? { ...now, content } : now))}
+              />
+            )}
             <BlockEditor
               content={draft.content}
               onChange={(content) => setDraft({ ...draft, content })}
@@ -458,7 +464,7 @@ export function NewsletterEditor({ newsletterId }: { newsletterId: string }) {
                 <ErrorBanner>
                   The newsletter template is not live, so nothing would go out. Turn on "newsletter"
                   in{' '}
-                  <a href="/admin/email-templates" className="underline">
+                  <a href="/admin/email-templates#newsletter" className="underline">
                     Email Templates
                   </a>{' '}
                   first.

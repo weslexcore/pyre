@@ -45,7 +45,6 @@
   "POST /api/admin/board-link-options": "No test yet.",
   "POST /api/admin/board-media": "No test yet.",
   "POST /api/admin/calendar-feed": "No test yet.",
-  "POST /api/admin/email-test-send": "No test yet.",
   "POST /api/admin/journeys/[id]/audience": "No test yet.",
   "POST /api/admin/journeys/[id]/enrollments": "No test yet.",
   "POST /api/admin/journeys/[id]/preview": "No test yet.",

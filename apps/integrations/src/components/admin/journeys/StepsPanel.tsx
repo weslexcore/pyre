@@ -5,6 +5,7 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
+import { StarterPicker } from '@/components/admin/email-templates/StarterPicker';
 import { InfoTip } from '@/components/admin/InfoTip';
 import { ApiError, sendJson } from '@/lib/client/api';
 import type { PreviewResponse } from '@/lib/email/journeys/api-types';
@@ -467,6 +468,9 @@ function StepEditor({
           ))}
         </div>
 
+        {step.content.type === 'blocks' && (
+          <StarterPicker onPick={(content) => onChange({ content })} />
+        )}
         {step.content.type === 'blocks' && (
           <div className="grid gap-4 xl:grid-cols-2">
             <BlockEditor
