@@ -49,7 +49,8 @@ to record its trace. A flaky test fails the job too (`failOnFlakyTests`).
 `.github/workflows/e2e.yml` uploads the HTML report and `test-results/` after
 every run, and `scripts/report-flaky.mjs` names the flaky tests in annotations
 and the job summary, from the JSON report. The workflow then repeats the specs
-the PR changed (`scripts/stress.mjs`). `scripts/check-specs.mjs`
+the PR changed (`scripts/stress.mjs`), keeping a trace of any
+failure. `scripts/check-specs.mjs`
 (`yarn e2e:check`) refuses fixed waits and the like.
 
 The workflow runs a suite only on PRs that touch its app or what it depends on,
