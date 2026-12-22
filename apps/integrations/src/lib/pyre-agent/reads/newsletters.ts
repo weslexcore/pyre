@@ -18,7 +18,6 @@ import type {
   AudienceCount,
   NewsletterDto,
   NewsletterList,
-  NewsletterSectionDto,
   SegmentDto,
 } from '@/lib/email/newsletter/api-types';
 import { NEWSLETTER_TEMPLATE } from '@/lib/email/newsletter/batch';
@@ -26,6 +25,7 @@ import { newsletterProblems } from '@/lib/email/newsletter/content';
 import { renderNewsletter } from '@/lib/email/newsletter/render';
 import { issuesInOrder, loadNewsletterSections } from '@/lib/email/newsletter/sections';
 import { loadSegments } from '@/lib/email/newsletter/segments';
+import type { EmailSection } from '@/lib/email/sections';
 import { isUuid } from '@/lib/http/json';
 import type { AgentRead, AgentReader, ReadError } from './types';
 
@@ -87,7 +87,7 @@ function segmentOf(issue: NewsletterDto, segments: SegmentDto[]): { segment?: st
 
 export function shapeNewsletterList(
   issues: NewsletterDto[],
-  sections: NewsletterSectionDto[],
+  sections: EmailSection[],
   audience: Record<NewsletterList, AudienceCount>,
   segments: SegmentDto[],
   input: { status: string; limit: number }
@@ -185,7 +185,7 @@ export function shapeNewsletter(
 
 export interface NewsletterReadDeps {
   list: (db: SupabaseClient) => Promise<NewsletterDto[]>;
-  sections: (db: SupabaseClient) => Promise<NewsletterSectionDto[]>;
+  sections: (db: SupabaseClient) => Promise<EmailSection[]>;
   get: (db: SupabaseClient, id: string) => Promise<NewsletterDto | null>;
   audience: (db: SupabaseClient) => Promise<Record<NewsletterList, AudienceCount>>;
   segments: (db: SupabaseClient) => Promise<SegmentDto[]>;

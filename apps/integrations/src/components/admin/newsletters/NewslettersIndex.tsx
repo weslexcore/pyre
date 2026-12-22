@@ -13,19 +13,11 @@ import { iconButtonClass } from '@/components/admin/ui';
 import { sendJson } from '@/lib/client/api';
 import { invalidateJson, useCachedJson } from '@/lib/client/cachedJson';
 import type { NewsletterDto, NewsletterListResponse } from '@/lib/email/newsletter/api-types';
-import {
-  issuesInOrder,
-  NEWSLETTER_ORDER_API,
-  NEWSLETTER_SECTIONS_API,
-} from '@/lib/email/newsletter/sections';
+import { issuesInOrder } from '@/lib/email/newsletter/sections';
+import { NEWSLETTER_SHELF } from '@/lib/email/sections';
 import { fmtWhen, scheduledFor, statusLabel } from './newsletterUi';
 
 const LIST_URL = '/api/admin/newsletters';
-const SHELF_API = {
-  sections: NEWSLETTER_SECTIONS_API,
-  order: NEWSLETTER_ORDER_API,
-  itemIds: 'newsletterIds',
-};
 
 export function NewslettersIndex() {
   const { data, error, reload } = useCachedJson<NewsletterListResponse>(LIST_URL);
@@ -54,7 +46,7 @@ export function NewslettersIndex() {
     setSavingSection(true);
     setCreateError(null);
     try {
-      await sendJson(NEWSLETTER_SECTIONS_API, 'POST', { name });
+      await sendJson(NEWSLETTER_SHELF.sections, 'POST', { name });
       setAddingSection(false);
       await reload();
     } catch (e) {
@@ -134,7 +126,7 @@ export function NewslettersIndex() {
         <SectionShelf
           sections={data.sections}
           items={items}
-          api={SHELF_API}
+          api={NEWSLETTER_SHELF}
           words={{
             loose: data.sections.length > 0 ? 'Not in a section' : null,
             empty: 'No newsletters here.',

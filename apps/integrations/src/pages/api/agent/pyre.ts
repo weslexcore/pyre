@@ -150,6 +150,7 @@ import {
   ACTION_KINDS,
   type ActionKind,
   INVENTORY_ACTION_KINDS,
+  JOURNEY_ACTION_KINDS,
   MEMORY_ACTION_KINDS,
   NEWSLETTER_ACTION_KINDS,
   PYRE_AGENT_HREF,
@@ -172,6 +173,8 @@ import { applyAction, runAsCaller } from '../admin/agent-actions';
 const NO_BOARDS = 'This person has no boards; there are no goals or tasks to show them';
 const NO_NEWSLETTERS =
   'This person does not hold the Newsletters page; its sections are not theirs to arrange';
+const NO_JOURNEYS =
+  'This person does not hold the Journeys page; its sections are not theirs to arrange';
 const NO_INVENTORY = 'This person does not hold the Inventory page; the list is not theirs to see';
 const NO_SCHEDULE =
   'This person cannot manage the schedule, so they cannot draft or confirm one; a schedule manager or an admin can';
@@ -372,8 +375,12 @@ export const POST: APIRoute = async (context) => {
         if (onNewsletters && !canViewPage(access, '/admin/newsletters')) {
           return json({ error: NO_NEWSLETTERS }, 403);
         }
-        const onBoards =
-          !onInventory && !onSchedule && !onOwnSchedule && !onMemory && !onNewsletters;
+        const onJourneys = (JOURNEY_ACTION_KINDS as readonly string[]).includes(kind);
+        if (onJourneys && !canViewPage(access, '/admin/journeys')) {
+          return json({ error: NO_JOURNEYS }, 403);
+        }
+        const onEmails = onNewsletters || onJourneys;
+        const onBoards = !onInventory && !onSchedule && !onOwnSchedule && !onMemory && !onEmails;
         if (onBoards && !boards) {
           return json({ error: NO_BOARDS }, 403);
         }

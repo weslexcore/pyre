@@ -62,6 +62,7 @@ function entry(
     updated_by: 'someone@pyresauna.com',
     created_at: '2026-11-01T00:00:00Z',
     updated_at: '2026-12-01T00:00:00Z',
+    section_id: null,
     sort_order: 0,
     ...row,
   };
@@ -111,6 +112,7 @@ const BROKEN: Entry = {
 function deps(extra: Partial<Deps> = {}): Deps {
   return {
     rows: async () => [WELCOME, WIN_BACK, OLD, BROKEN],
+    sections: async () => [{ id: 's1', name: 'Lifecycle', sort_order: 0 }],
     stats: async () => ({
       welcome: {
         active: 12,
@@ -228,6 +230,27 @@ describe('the journey list', () => {
       journeys: Array<{ id: string; status: string }>;
     };
     expect(all.journeys.find((j) => j.id === 'old-promo')?.status).toBe('archived');
+  });
+
+  it('shows the page top to bottom, whatever the filter', async () => {
+    const filed = { ...WIN_BACK, row: { ...WIN_BACK.row, section_id: 's1' } as never };
+    const out = (await readJourneyList(
+      DB,
+      READER,
+      { query: 'win back' },
+      deps({ rows: async () => [WELCOME, filed, OLD] })
+    )) as Record<string, unknown>;
+    expect(out.journeys).toMatchObject([{ id: 'win-back', section: 'Lifecycle' }]);
+    expect(out.arrangement).toEqual([
+      {
+        section: null,
+        journeys: [
+          { id: 'old-promo', name: 'Old promo', archived: true },
+          { id: 'welcome', name: 'Welcome series' },
+        ],
+      },
+      { section: 'Lifecycle', journeys: [{ id: 'win-back', name: 'Win back lapsed guests' }] },
+    ]);
   });
 });
 

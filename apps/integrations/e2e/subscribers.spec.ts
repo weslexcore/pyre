@@ -4,6 +4,7 @@
 
 import { DESKTOP_ONLY_TAG, uniqueEmail, uniqueTag } from '@pyre/e2e-utils';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { momence } from './momence';
 import { ADMIN, NEWSLETTER_EDITOR } from './roles';
 import { expect, open, test } from './test';
 import { expectUnsubscribeMirrored, type SentEmail, upstreamRequests } from './upstream';
@@ -79,15 +80,17 @@ test.describe('subscribers', { tag: DESKTOP_ONLY_TAG }, () => {
     await expect(page).toHaveURL(/\/admin\/subscribers$/);
 
     // Who left, and who didn't.
-    const people = page.getByRole('list', { name: 'People' });
-    await page.getByLabel('Search by name or email').fill(optedOut);
+    const people = page.getByRole('table', { name: 'People' });
+    const rows = people.getByRole('row').filter({ has: page.getByRole('checkbox') });
+    const byEmail = page.getByLabel('Filter by email');
+    await byEmail.fill(optedOut);
     await expect(people.getByText('Nobody matches.')).toBeVisible();
     await page.getByRole('button', { name: /^Unsubscribed/ }).click();
-    await expect(people.getByRole('listitem').filter({ hasText: optedOut })).toBeVisible();
+    await expect(rows.filter({ hasText: optedOut })).toBeVisible();
 
     // The segment: everyone from one source, and one person ticked by hand.
     await page.getByRole('button', { name: /^Subscribed/ }).click();
-    await page.getByLabel('Search by name or email').fill(ticked);
+    await byEmail.fill(ticked);
     await page.getByLabel(`Tick ${ticked}`).check();
     await page.getByRole('button', { name: 'New segment' }).last().click();
     const dialog = page.getByRole('dialog', { name: 'New segment' });
@@ -99,11 +102,10 @@ test.describe('subscribers', { tag: DESKTOP_ONLY_TAG }, () => {
     ).toBeVisible();
     await dialog.getByRole('button', { name: 'Save segment' }).click();
     await expect(dialog).toBeHidden();
-    await page.getByLabel('Search by name or email').fill('');
-    await expect(people.getByRole('listitem')).toHaveCount(3);
-    await page.getByLabel('Search by name or email').fill('MIA');
-    await expect(people.getByRole('listitem')).toHaveCount(1);
-    await expect(people.getByText(matching)).toBeVisible();
+    await expect(rows).toHaveCount(3);
+    await page.getByLabel('Filter by first name').fill('MIA');
+    await expect(rows).toHaveCount(1);
+    await expect(rows.getByText(matching)).toBeVisible();
     await expect(page.getByText('A newsletter to it would reach 2 people.')).toBeVisible();
 
     // The newsletter goes to it.
@@ -127,7 +129,7 @@ test.describe('subscribers', { tag: DESKTOP_ONLY_TAG }, () => {
     const email = uniqueEmail(testInfo, 'asked-us');
     await subscribe(db, [{ email, source: 'e2e' }]);
     await open(page, '/admin/subscribers');
-    await page.getByLabel('Search by name or email').fill(email);
+    await page.getByLabel('Filter by email').fill(email);
     page.once('dialog', (dialog) => void dialog.accept());
     await page.getByRole('button', { name: `Unsubscribe ${email}` }).click();
     await expect(page.getByText(`Unsubscribed ${email}.`)).toBeVisible();
@@ -140,6 +142,58 @@ test.describe('subscribers', { tag: DESKTOP_ONLY_TAG }, () => {
     await expectUnsubscribeMirrored(email);
     await page.getByRole('button', { name: /^Unsubscribed/ }).click();
     await expect(page.getByText(`Unsubscribed by ${ADMIN.email}`)).toBeVisible();
+  });
+
+  test('every column sorts and filters, phone numbers from Momence too', async ({
+    page,
+    db,
+  }, testInfo) => {
+    const source = ownSource();
+    const [ann, bo, cy] = ['ann', 'bo', 'cy'].map((who) => uniqueEmail(testInfo, who));
+    await subscribe(db, [
+      { email: ann, first_name: 'Ann', last_name: 'Young', source, created_at: daysAgo(3) },
+      { email: bo, first_name: 'bo', last_name: 'Adams', source, created_at: daysAgo(100) },
+      { email: cy, source, created_at: daysAgo(50) },
+    ]);
+    const inMomence = { firstName: 'E2E', lastName: 'Phone' };
+    await momence.addMember({ ...inMomence, email: ann, phoneNumber: '+12125550188' });
+    await momence.addMember({ ...inMomence, email: bo.toUpperCase(), phoneNumber: '7575550123' });
+    // Read again: another test may have had them read before these were added.
+    expect((await page.request.get(`${API}/phones?fresh=1`)).status()).toBe(200);
+
+    await open(page, '/admin/subscribers');
+    const people = page.getByRole('table', { name: 'People' });
+    const rows = people.getByRole('row').filter({ has: page.getByRole('checkbox') });
+    await page.getByLabel('Filter by source').selectOption(source);
+    // Newest first, until a heading is pressed.
+    await expect(rows).toContainText([ann, cy, bo]);
+    await expect(rows.first()).toContainText('(212) 555-0188');
+
+    const sortBy = (name: string) => people.getByRole('button', { name }).click();
+    await sortBy('First name');
+    await expect(rows).toContainText([ann, bo, cy]);
+    await sortBy('Last name');
+    await expect(rows).toContainText([bo, ann, cy]);
+    await expect(people.getByRole('columnheader', { name: 'Last name' })).toHaveAttribute(
+      'aria-sort',
+      'ascending'
+    );
+    // The other way round, with no name still last.
+    await sortBy('Last name');
+    await expect(rows).toContainText([ann, bo, cy]);
+    await sortBy('Phone');
+    await expect(rows).toContainText([ann, bo, cy]);
+
+    await page.getByLabel('Filter by phone').fill('757-555');
+    await expect(rows).toContainText([bo]);
+    await expect(rows).toHaveCount(1);
+    await page.getByLabel('Filter by phone').fill('');
+    await page.getByLabel('Joined from').fill(daysAgo(60).slice(0, 10));
+    await page.getByLabel('Joined to').fill(daysAgo(40).slice(0, 10));
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toContainText([cy]);
+    await page.getByRole('button', { name: 'Clear filters' }).click();
+    await expect(page.getByLabel('Filter by source')).toHaveValue('');
   });
 
   test('each rule narrows a segment', async ({ request, db }, testInfo) => {
@@ -255,7 +309,7 @@ test.describe('someone with only the Newsletters view', { tag: DESKTOP_ONLY_TAG 
     await expect(page).toHaveURL(/\/admin\/newsletters$/);
     await expect(page.getByRole('button', { name: 'New newsletter' })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Subscribers', exact: true })).toHaveCount(0);
-    for (const path of ['', '/segment-people?segment=x']) {
+    for (const path of ['', '/phones', '/segment-people?segment=x']) {
       expect((await request.get(`${API}${path}`)).status()).toBe(403);
     }
     const segment = await request.post(`${API}/segments`, { data: { name: 'Mine' } });

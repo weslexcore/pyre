@@ -7,6 +7,7 @@ import { isUuid } from '@/lib/http/json';
 import type {
   AudienceCount,
   PeopleResponse,
+  PeopleSort,
   PersonDto,
   PersonStatus,
   SegmentDto,
@@ -132,12 +133,33 @@ function fullName(p: { first_name: string | null; last_name: string | null }): s
   return [p.first_name, p.last_name].filter(Boolean).join(' ');
 }
 
+/** The table's columns, and what each sorts by. */
+const SORT_COLUMNS = {
+  firstName: 'first_key',
+  lastName: 'last_key',
+  email: 'email',
+  phone: 'phone_key',
+  joined: 'joined_at',
+  source: 'source',
+  status: 'status',
+} as const satisfies Record<PeopleSort, string>;
+
+export const isPeopleSort = (value: string): value is PeopleSort => value in SORT_COLUMNS;
+
 export interface PeopleFilter {
   status: PersonStatus | null;
-  list: 'volunteer' | null;
-  source: string | null;
   segmentId: string | null;
-  search: string;
+  /** Part of each, whatever the case. */
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone: string;
+  source: string | null;
+  /** Days, YYYY-MM-DD, both included. */
+  joinedFrom: string | null;
+  joinedTo: string | null;
+  sort: PeopleSort;
+  descending: boolean;
   /** From 0. */
   page: number;
 }
@@ -147,7 +169,7 @@ interface PersonRow {
   subscriber_id: string | null;
   first_name: string | null;
   last_name: string | null;
-  lists: string[];
+  phone: string | null;
   source: string | null;
   joined_at: string | null;
   status: PersonStatus;
@@ -156,43 +178,49 @@ interface PersonRow {
   left_at: string | null;
 }
 
-/** A search term as an ILIKE pattern that matches it literally. */
+/** A search term as a LIKE pattern that matches it literally, in lower case. */
 export function likePattern(term: string): string {
   return `%${term.toLowerCase().replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 }
 
-/** One page of people, most recent change first (joined, or left). */
+/** One page of the table. `phones` are Momence's, by email (lib/momence/phones). */
 export async function listPeople(
   db: SupabaseClient,
-  filter: PeopleFilter
+  filter: PeopleFilter,
+  phones: Record<string, string>
 ): Promise<Pick<PeopleResponse, 'people' | 'total'>> {
-  // changed_at and search too, though only sorted and searched by: what a
-  // function returns can't be sorted or filtered by a column left out here.
-  const COLUMNS =
-    'email, subscriber_id, first_name, last_name, lists, source, joined_at, status, left_reason, left_via, left_at, changed_at, search';
-  let query = filter.segmentId
-    ? db
-        .rpc('newsletter_people_in_segment', { p_segment: filter.segmentId }, { count: 'exact' })
-        .select(COLUMNS)
-    : db.from('newsletter_people').select(COLUMNS, { count: 'exact' });
+  let query = db.rpc(
+    'newsletter_people_table',
+    { p_segment: filter.segmentId, p_phones: phones },
+    { count: 'exact' }
+  );
   if (filter.status) query = query.eq('status', filter.status);
-  if (filter.list) query = query.contains('lists', [filter.list]);
   if (filter.source) query = query.eq('source', filter.source);
-  if (filter.search) query = query.like('search', likePattern(filter.search));
+  if (filter.firstName) query = query.like('first_key', likePattern(filter.firstName));
+  if (filter.lastName) query = query.like('last_key', likePattern(filter.lastName));
+  if (filter.email) query = query.like('email', likePattern(filter.email));
+  // However it is typed, only its digits count.
+  if (filter.phone) query = query.like('phone_key', `%${filter.phone.replace(/\D/g, '')}%`);
+  if (filter.joinedFrom) query = query.gte('joined_on', filter.joinedFrom);
+  if (filter.joinedTo) query = query.lte('joined_on', filter.joinedTo);
   const from = filter.page * PEOPLE_PER_PAGE;
   const { data, error, count } = await query
-    .order('changed_at', { ascending: false })
+    .order(SORT_COLUMNS[filter.sort], { ascending: !filter.descending, nullsFirst: false })
+    // Within a tie, whoever left or joined last comes first.
+    .order('left_at', { ascending: false, nullsFirst: false })
+    .order('joined_at', { ascending: false, nullsFirst: false })
     .order('email')
     .range(from, from + PEOPLE_PER_PAGE - 1);
   // A page past the end (people left since) is an empty one.
   if (error?.code === 'PGRST103') return { people: [], total: count ?? 0 };
   if (error) throw new Error(`Could not read the subscribers: ${error.message}`);
   return {
-    people: ((data ?? []) as unknown as PersonRow[]).map((row) => ({
+    people: ((data ?? []) as PersonRow[]).map((row) => ({
       email: row.email,
       subscriberId: row.subscriber_id,
-      name: fullName(row),
-      volunteer: row.lists.includes('volunteer'),
+      firstName: row.first_name ?? '',
+      lastName: row.last_name ?? '',
+      phone: row.phone,
       source: row.source,
       joinedAt: row.joined_at,
       status: row.status,

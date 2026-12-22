@@ -92,6 +92,7 @@ export const ARTIFACT_WRITES: Record<Exclude<ProposalKind, MemoryKind>, string> 
   'schedule_request.decide': 'propose_request_decisions',
   'schedule_availability.change': 'propose_availability',
   'newsletter_section.change': 'propose_newsletter_sections',
+  'journey_section.change': 'propose_journey_sections',
 };
 
 const WRITE_LIST = Object.entries(ARTIFACT_WRITES)

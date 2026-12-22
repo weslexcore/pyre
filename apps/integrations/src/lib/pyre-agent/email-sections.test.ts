@@ -1,53 +1,44 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { NewsletterDto, NewsletterSectionDto } from '@/lib/email/newsletter/api-types';
+import { type EmailSection, JOURNEY_SHELF, NEWSLETTER_SHELF } from '@/lib/email/sections';
 import type { ApplyStep } from './types';
 
 vi.mock('@/lib/db', () => ({ getDb: () => null }));
 
-let sections: NewsletterSectionDto[] = [];
-let issues: NewsletterDto[] = [];
-
-vi.mock('@/lib/email/newsletter/admin', () => ({ listIssues: async () => issues }));
-vi.mock('@/lib/email/newsletter/sections', async (original) => ({
-  ...(await original<typeof import('@/lib/email/newsletter/sections')>()),
-  loadNewsletterSections: async () => sections,
-}));
-
-const { checkNewsletterSectionChange, orderBody, replayNewsletterSectionChange } = await import(
-  './newsletter-sections'
+const { checkEmailSectionChange, orderBody, replayEmailSectionChange } = await import(
+  './email-sections'
 );
+type ArrangedPage = import('./email-sections').ArrangedPage;
 const { readRequest } = await import('./actions');
+
+let sections: EmailSection[] = [];
+let items: { id: string; name: string; sectionId: string | null }[] = [];
+const load = async () => ({ sections, items });
+const PAGE: ArrangedPage = { shelf: NEWSLETTER_SHELF, readTool: 'get_newsletters', load };
+const JOURNEYS: ArrangedPage = { shelf: JOURNEY_SHELF, readTool: 'get_journeys', load };
 
 const HOLDER = { isAdmin: false, pages: ['/admin/newsletters'] };
 const db = {} as never;
 
-const issue = (id: string, sectionId: string | null, sortOrder: number, day: number) =>
-  ({
-    id,
-    sectionId,
-    sortOrder,
-    createdAt: `2026-12-${String(day).padStart(2, '0')}T00:00:00Z`,
-    content: { subject: id.toUpperCase() },
-  }) as NewsletterDto;
+const item = (id: string, sectionId: string | null) => ({ id, name: id.toUpperCase(), sectionId });
 
 beforeEach(() => {
   sections = [
     { id: 's-monthly', name: 'Monthly', sort_order: 0 },
     { id: 's-events', name: 'Events', sort_order: 1 },
   ];
-  issues = [
-    issue('new', null, 0, 9),
-    issue('old', null, 0, 1),
-    issue('nov', 's-monthly', 10, 3),
-    issue('dec', 's-monthly', 20, 4),
+  items = [
+    item('new', null),
+    item('old', null),
+    item('nov', 's-monthly'),
+    item('dec', 's-monthly'),
   ];
 });
 
 async function check(input: Record<string, unknown>) {
-  return checkNewsletterSectionChange(db, HOLDER, input);
+  return checkEmailSectionChange(db, PAGE, HOLDER, input);
 }
 
-describe('checkNewsletterSectionChange', () => {
+describe('checkEmailSectionChange', () => {
   it('makes a section, files issues in it, and puts it first', async () => {
     const result = await check({
       createSections: ['Archive'],
@@ -73,9 +64,9 @@ describe('checkNewsletterSectionChange', () => {
     });
     if (!result.ok) throw new Error(result.error);
     expect(result.proposal.details[1]).toBe('First in Every month: DEC');
-    expect(result.proposal.steps[1].resolveNewsletterOrder).toEqual({
+    expect(result.proposal.steps[1].resolveShelfOrder).toEqual({
       section: 'Every month',
-      newsletters: ['dec'],
+      items: ['dec'],
     });
   });
 
@@ -93,8 +84,9 @@ describe('checkNewsletterSectionChange', () => {
   });
 
   it('refuses what cannot be done, and what changes nothing', async () => {
-    const without = await checkNewsletterSectionChange(
+    const without = await checkEmailSectionChange(
       db,
+      PAGE,
       { isAdmin: false, pages: ['/admin/boards'] },
       { createSections: ['X'] }
     );
@@ -114,39 +106,57 @@ describe('checkNewsletterSectionChange', () => {
   });
 });
 
-describe('orderBody', () => {
-  it('sends the whole list, what was placed first', async () => {
-    expect(await orderBody(db, { section: 'Monthly', newsletters: ['old', 'dec'] })).toEqual({
-      sectionId: 's-monthly',
-      newsletterIds: ['old', 'dec', 'nov'],
+describe('the journeys page', () => {
+  it('is arranged the same way, by whoever holds it', async () => {
+    const input = { place: [{ section: 'Events', journeys: ['nov'] }] };
+    expect(await checkEmailSectionChange(db, JOURNEYS, HOLDER, input)).toMatchObject({ ok: false });
+    const holder = { isAdmin: false, pages: ['/admin/journeys'] };
+    const result = await checkEmailSectionChange(db, JOURNEYS, holder, input);
+    if (!result.ok) throw new Error(result.error);
+    expect(result.proposal.steps).toMatchObject([{ method: 'PUT', path: JOURNEY_SHELF.order }]);
+    expect(readRequest({ request: { steps: result.proposal.steps } })).not.toBeNull();
+    expect(await orderBody(db, JOURNEYS, { section: 'Events', items: ['nov'] })).toEqual({
+      sectionId: 's-events',
+      journeyIds: ['nov'],
     });
-    expect(await orderBody(db, { section: null, newsletters: ['nov'] })).toEqual({
-      sectionId: null,
-      newsletterIds: ['nov', 'new', 'old'],
-    });
-    expect(await orderBody(db, { sections: ['Events'] })).toEqual({
-      sectionIds: ['s-events', 's-monthly'],
-    });
-    expect(await orderBody(db, { section: 'Gone', newsletters: ['nov'] })).toBeNull();
   });
 });
 
-describe('replayNewsletterSectionChange', () => {
+describe('orderBody', () => {
+  it('sends the whole list, what was placed first', async () => {
+    expect(await orderBody(db, PAGE, { section: 'Monthly', items: ['old', 'dec'] })).toEqual({
+      sectionId: 's-monthly',
+      newsletterIds: ['old', 'dec', 'nov'],
+    });
+    expect(await orderBody(db, PAGE, { section: null, items: ['nov'] })).toEqual({
+      sectionId: null,
+      newsletterIds: ['nov', 'new', 'old'],
+    });
+    expect(await orderBody(db, PAGE, { sections: ['Events'] })).toEqual({
+      sectionIds: ['s-events', 's-monthly'],
+    });
+    expect(await orderBody(db, PAGE, { section: 'Gone', items: ['nov'] })).toBeNull();
+  });
+});
+
+describe('replayEmailSectionChange', () => {
   const place = (section: string): ApplyStep => ({
     method: 'PUT',
     path: '/api/admin/newsletter-order',
     body: {},
-    resolveNewsletterOrder: { section, newsletters: ['new'] },
+    resolveShelfOrder: { section, items: ['new'] },
   });
 
   it('runs what it can and says what did not go', async () => {
     const run = vi.fn(async () => ({ status: 200, body: {} }));
-    expect(await replayNewsletterSectionChange(db, [place('Events'), place('Gone')], run)).toEqual({
-      ok: true,
-      failed: ['placing issues in Gone'],
-    });
+    expect(await replayEmailSectionChange(db, PAGE, [place('Events'), place('Gone')], run)).toEqual(
+      {
+        ok: true,
+        failed: ['placing newsletters in Gone'],
+      }
+    );
     expect(run).toHaveBeenCalledTimes(1);
-    expect(await replayNewsletterSectionChange(db, [place('Gone')], run)).toMatchObject({
+    expect(await replayEmailSectionChange(db, PAGE, [place('Gone')], run)).toMatchObject({
       ok: false,
     });
   });

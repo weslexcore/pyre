@@ -16,6 +16,7 @@ import {
   type AgentPreferences,
   BOARD_ACTION_KINDS,
   INVENTORY_ACTION_KINDS,
+  JOURNEY_ACTION_KINDS,
   MEMORY_ACTION_KINDS,
   NEWSLETTER_ACTION_KINDS,
 } from '@/lib/pyre-agent/types';
@@ -31,9 +32,11 @@ const GROUPS: { label: string; has: (kind: ActionKind) => boolean }[] = [
       !BOARD_ACTION_KINDS.includes(kind) &&
       !INVENTORY_ACTION_KINDS.includes(kind) &&
       !NEWSLETTER_ACTION_KINDS.includes(kind) &&
+      !JOURNEY_ACTION_KINDS.includes(kind) &&
       !MEMORY_ACTION_KINDS.includes(kind),
   },
   { label: 'Newsletters', has: (kind) => NEWSLETTER_ACTION_KINDS.includes(kind) },
+  { label: 'Journeys', has: (kind) => JOURNEY_ACTION_KINDS.includes(kind) },
   { label: 'Memory', has: (kind) => MEMORY_ACTION_KINDS.includes(kind) },
 ];
 

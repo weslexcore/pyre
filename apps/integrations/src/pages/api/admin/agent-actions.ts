@@ -65,6 +65,8 @@ import * as hoursChangeRequests from './hours-change-requests';
 import * as inventory from './inventory';
 import * as inventoryOrderReceipts from './inventory-order-receipts';
 import * as inventoryOrders from './inventory-orders';
+import * as journeyOrder from './journey-order';
+import * as journeySections from './journey-sections';
 import * as newsletterOrder from './newsletter-order';
 import * as newsletterSections from './newsletter-sections';
 import * as openingHours from './opening-hours';
@@ -123,6 +125,12 @@ export const ROUTES: Record<string, Partial<Record<ApplyStep['method'], APIRoute
     DELETE: newsletterSections.DELETE,
   },
   '/api/admin/newsletter-order': { PUT: newsletterOrder.PUT },
+  '/api/admin/journey-sections': {
+    POST: journeySections.POST,
+    PATCH: journeySections.PATCH,
+    DELETE: journeySections.DELETE,
+  },
+  '/api/admin/journey-order': { PUT: journeyOrder.PUT },
   // Not a step a proposal can hold: run after a partly applied opening hours change.
   [SHIFT_SYNC_API]: { POST: syncShifts.POST },
 };

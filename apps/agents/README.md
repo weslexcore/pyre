@@ -309,7 +309,8 @@ suggesting. Both go through `agent/lib/media/look.ts`:
   through the same suggestion pipeline as SOPs and messages (`op: 'suggest'`,
   `agent/lib/knowledge/suggest.ts`): `suggest_journey_edit` (the whole
   definition against the revision it read), `suggest_new_journey` (created
-  off and in test mode), `suggest_newsletter_edit` / `suggest_new_newsletter`
+  off and in test mode; `propose_journey_sections` arranges the page's
+  sections and journeys, as a proposal), `suggest_newsletter_edit` / `suggest_new_newsletter`
   (drafts only, never sent by approving; `propose_newsletter_sections`
   arranges the page's sections and issues, as a proposal) and `suggest_campaign_edit` /
   `suggest_new_campaign`, and with the Email Templates page,

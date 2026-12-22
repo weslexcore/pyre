@@ -51,7 +51,6 @@
   "POST /api/admin/journeys/[id]/enrollments": "No test yet.",
   "POST /api/admin/journeys/[id]/preview": "No test yet.",
   "POST /api/admin/journeys/[id]/test-send": "No test yet.",
-  "POST /api/admin/journeys/order": "No test yet.",
   "POST /api/admin/push-subscriptions": "No test yet.",
   "POST /api/admin/referrals": "No test yet.",
   "POST /api/admin/sop-media": "No test yet.",

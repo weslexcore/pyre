@@ -30,6 +30,7 @@ export type ProposalKind =
   | 'schedule_request.decide'
   | 'schedule_availability.change'
   | 'newsletter_section.change'
+  | 'journey_section.change'
   | MemoryKind;
 
 /** What the agent remembers about the person (./memories). */
@@ -82,6 +83,14 @@ export const SCHEDULE_READ_OPS: readonly PyreOp[] = [
   'schedule_changes',
 ];
 
+/** The email pages it can arrange, by the read that says the person holds each. */
+const EMAIL_AREAS = {
+  newsletters: 'Newsletters',
+  journeys: 'Journeys',
+} as const;
+type EmailArea = keyof typeof EMAIL_AREAS;
+const isEmailArea = (area: string): area is EmailArea => area in EMAIL_AREAS;
+
 /**
  * Which page an op or proposal needs the person to hold. Messages,
  * suggestions and email need none beyond Pyre Agent itself: everyone reads
@@ -92,7 +101,7 @@ export const SCHEDULE_READ_OPS: readonly PyreOp[] = [
 export function areaOf(
   op: PyreOp,
   kind?: ProposalKind
-): 'boards' | 'inventory' | 'schedule' | 'schedule_read' | 'schedule_changes' | 'newsletters' | 'any' {
+): 'boards' | 'inventory' | 'schedule' | 'schedule_read' | 'schedule_changes' | EmailArea | 'any' {
   if (op === 'messages' || op === 'message' || op === 'suggest' || op === 'email' || op === 'push') {
     return 'any';
   }
@@ -106,6 +115,7 @@ export function areaOf(
   if (op === 'routines') return 'any';
   if (op === 'propose' && kind && MEMORY_KINDS.includes(kind)) return 'any';
   if (kind === 'newsletter_section.change') return 'newsletters';
+  if (kind === 'journey_section.change') return 'journeys';
   if (op === 'schedule_changes') return 'schedule_changes';
   if (SCHEDULE_READ_OPS.includes(op)) return 'schedule_read';
   // Deciding requests and entering time off or preferences need only the
@@ -133,7 +143,7 @@ export function areaOf(
 
 /** The refusal for an area the person switched off for this chat, or null. */
 function switchedOff(scope: KnowledgeScope, area: ReturnType<typeof areaOf>): string | null {
-  if (area === 'any' || area === 'newsletters') return null;
+  if (area === 'any' || isEmailArea(area)) return null;
   const group: ToolGroup =
     area === 'boards' ? 'boards' : area === 'inventory' ? 'inventory' : 'schedule';
   if (!scope.toolsOff.includes(group)) return null;
@@ -159,9 +169,9 @@ export async function callPyre(
   if (area === 'boards' && !scope.boards) {
     return { error: 'This person has no boards, so there are no goals or tasks to show them.' };
   }
-  if (area === 'newsletters' && !scope.reads.includes('newsletters')) {
+  if (isEmailArea(area) && !scope.reads.includes(area)) {
     return {
-      error: 'This person does not hold the Newsletters page, so they cannot arrange it.',
+      error: `This person does not hold the ${EMAIL_AREAS[area]} page, so they cannot arrange it.`,
     };
   }
   if (area === 'inventory' && !scope.inventory) {

@@ -29,6 +29,7 @@ export const ACTION_KINDS = [
   'memory.update',
   'memory.delete',
   'newsletter_section.change',
+  'journey_section.change',
 ] as const;
 export type ActionKind = (typeof ACTION_KINDS)[number];
 
@@ -76,8 +77,9 @@ export const MEMORY_ACTION_KINDS: readonly ActionKind[] = [
   'memory.delete',
 ];
 
-/** Arranging /admin/newsletters (lib/pyre-agent/newsletter-sections), for whoever holds the page. */
+/** Arranging /admin/newsletters and /admin/journeys (./email-sections), each for whoever holds the page. */
 export const NEWSLETTER_ACTION_KINDS: readonly ActionKind[] = ['newsletter_section.change'];
+export const JOURNEY_ACTION_KINDS: readonly ActionKind[] = ['journey_section.change'];
 
 export type ActionStatus = 'pending' | 'applying' | 'applied' | 'dismissed';
 
@@ -144,6 +146,8 @@ export const ACTION_KIND_DESCRIPTIONS: Record<ActionKind, string> = {
   'memory.delete': 'Forget something it remembers about you',
   'newsletter_section.change':
     'Add, rename, remove or reorder newsletter sections, and move issues between them',
+  'journey_section.change':
+    'Add, rename, remove or reorder journey sections, and move journeys between them',
 };
 
 export const ACTION_KIND_LABELS: Record<ActionKind, string> = {
@@ -168,6 +172,7 @@ export const ACTION_KIND_LABELS: Record<ActionKind, string> = {
   'memory.update': 'Memory change',
   'memory.delete': 'Forget a memory',
   'newsletter_section.change': 'Newsletter sections',
+  'journey_section.change': 'Journey sections',
 };
 
 /**
@@ -187,10 +192,8 @@ export interface ApplyStep {
   resolveColumn?: { board: string; key: string };
   /** A board filed into a section by name: its board-order call is worked out at apply time (./board-sections). */
   resolveSectionMove?: { board: string; section: string | null };
-  /** Newsletter sections, or the issues in one, put first in this order: worked out at apply time (./newsletter-sections). */
-  resolveNewsletterOrder?:
-    | { sections: string[] }
-    | { section: string | null; newsletters: string[] };
+  /** Newsletter or journey sections, or what is in one, put first in this order: worked out at apply time (./email-sections). */
+  resolveShelfOrder?: { sections: string[] } | { section: string | null; items: string[] };
   after?: number;
 }
 

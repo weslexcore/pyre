@@ -1,6 +1,7 @@
 // What the /api/admin/newsletters routes answer with. Client-bundle-safe.
 
 import type { BlockContent } from '@/lib/email/journeys/schema';
+import type { EmailSection } from '@/lib/email/sections';
 import type { SegmentRules } from './segment-rules';
 
 export type NewsletterStatus = 'draft' | 'sending' | 'sent' | 'cancelled';
@@ -32,12 +33,6 @@ export interface NewsletterDto {
   updatedAt: string;
 }
 
-export interface NewsletterSectionDto {
-  id: string;
-  name: string;
-  sort_order: number;
-}
-
 export interface AudienceCount {
   /** Everyone on the list. */
   subscribers: number;
@@ -67,8 +62,10 @@ export interface PersonDto {
   email: string;
   /** Null for someone who opted out or bounced without ever joining the list. */
   subscriberId: string | null;
-  name: string;
-  volunteer: boolean;
+  firstName: string;
+  lastName: string;
+  /** From Momence; null when they have none there, or it hasn't been read yet. */
+  phone: string | null;
   source: string | null;
   joinedAt: string | null;
   status: PersonStatus;
@@ -78,8 +75,20 @@ export interface PersonDto {
   leftAt: string | null;
 }
 
+/** The columns the Subscribers table sorts by. */
+export type PeopleSort =
+  | 'firstName'
+  | 'lastName'
+  | 'email'
+  | 'phone'
+  | 'joined'
+  | 'source'
+  | 'status';
+
 export interface PeopleResponse {
   people: PersonDto[];
+  /** False until the phone numbers have been read from Momence (GET subscribers/phones). */
+  phonesReady: boolean;
   /** How many match the filters, over every page. */
   total: number;
   pageSize: number;
@@ -92,7 +101,7 @@ export interface PeopleResponse {
 export interface NewsletterListResponse {
   /** Newest first; issuesInOrder (./sections) puts them as the page shows them. */
   issues: NewsletterDto[];
-  sections: NewsletterSectionDto[];
+  sections: EmailSection[];
   /** Segment names by id, for the issues sent to one. */
   segmentNames: Record<string, string>;
   /** The send job does nothing until the 'newsletter' template is live. */

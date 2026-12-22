@@ -1,33 +1,81 @@
-// The sections on /admin/newsletters, as Pyre Agent proposes changes to them:
-// new sections, renamed ones, removed (empty) ones, the order they come in,
-// and which issues sit in each and in what order. Checked against the live
-// page and the asker's access (whoever holds the page arranges it), and
-// stored as the calls the page's own routes take.
+// The sections on /admin/newsletters and /admin/journeys, as Pyre Agent
+// proposes changes to them: new sections, renamed ones, removed (empty) ones,
+// the order they come in, and what sits in each and in what order. Checked
+// against the live page and the asker's access (whoever holds the page
+// arranges it), and stored as the calls the page's own routes take.
 //
-// Sections are named, so issues can go into a section the same proposal makes.
-// The two order calls take the whole list, so they are worked out again at
-// apply time from the page as it is then (orderBody): what the proposal
-// placed comes first, in its order, then whatever else is there. Server-only.
+// Sections are named, so things can go into a section the same proposal makes.
+// The two order calls are worked out again at apply time from the page as it
+// is then (orderBody): what the proposal placed comes first, in its order,
+// then whatever else is there. Server-only.
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { canViewPage, type PageAccess } from '@/components/admin/adminTools';
+import { journeysInOrder, loadJourneySections } from '@/lib/email/journeys/sections';
+import { listJourneyRows } from '@/lib/email/journeys/store';
 import { listIssues } from '@/lib/email/newsletter/admin';
-import type { NewsletterDto, NewsletterSectionDto } from '@/lib/email/newsletter/api-types';
+import { issuesInOrder, loadNewsletterSections } from '@/lib/email/newsletter/sections';
 import {
-  issuesInOrder,
-  NEWSLETTER_SECTION_LIMITS as LIMITS,
-  loadNewsletterSections,
-  NEWSLETTER_ORDER_API,
-  NEWSLETTER_SECTIONS_API,
-} from '@/lib/email/newsletter/sections';
-import type { ApplyStep } from './types';
+  type EmailSection,
+  type EmailShelf,
+  JOURNEY_SHELF,
+  SECTION_LIMITS as LIMITS,
+  NEWSLETTER_SHELF,
+} from '@/lib/email/sections';
+import type { ActionKind, ApplyStep } from './types';
 
-export const NEWSLETTER_SECTION_STEPS: ReadonlySet<string> = new Set([
-  `POST ${NEWSLETTER_SECTIONS_API}`,
-  `PATCH ${NEWSLETTER_SECTIONS_API}`,
-  `DELETE ${NEWSLETTER_SECTIONS_API}`,
-  `PUT ${NEWSLETTER_ORDER_API}`,
-]);
+export interface ArrangedPage {
+  shelf: EmailShelf;
+  /** The agent's tool that gives the ids. */
+  readTool: string;
+  /** The page as it is: its sections, and its things top to bottom. */
+  load: (db: SupabaseClient) => Promise<{
+    sections: EmailSection[];
+    items: { id: string; name: string; sectionId: string | null }[];
+  }>;
+}
+
+export const NEWSLETTERS: ArrangedPage = {
+  shelf: NEWSLETTER_SHELF,
+  readTool: 'get_newsletters',
+  async load(db) {
+    const [sections, issues] = await Promise.all([loadNewsletterSections(db), listIssues(db)]);
+    const items = issuesInOrder(issues, sections).map((issue) => ({
+      id: issue.id,
+      name: issue.content.subject,
+      sectionId: issue.sectionId,
+    }));
+    return { sections, items };
+  },
+};
+
+export const JOURNEYS: ArrangedPage = {
+  shelf: JOURNEY_SHELF,
+  readTool: 'get_journeys',
+  async load(db) {
+    const [sections, rows] = await Promise.all([loadJourneySections(db), listJourneyRows()]);
+    const items = rows.map(({ row }) => ({
+      id: row.id,
+      name: row.name,
+      sectionId: row.section_id,
+      sortOrder: row.sort_order,
+    }));
+    return { sections, items: journeysInOrder(items, sections) };
+  },
+};
+
+/** The page each kind of proposal arranges. */
+export const ARRANGED_PAGES: Partial<Record<ActionKind, ArrangedPage>> = {
+  'newsletter_section.change': NEWSLETTERS,
+  'journey_section.change': JOURNEYS,
+};
+
+export const sectionSteps = ({ sections, order }: EmailShelf): string[] => [
+  `POST ${sections}`,
+  `PATCH ${sections}`,
+  `DELETE ${sections}`,
+  `PUT ${order}`,
+];
 
 const MAX_CHANGES = 40;
 
@@ -35,7 +83,7 @@ type Checked =
   | { ok: true; proposal: { summary: string; details: string[]; steps: ApplyStep[] } }
   | { ok: false; error: string };
 
-type NewsletterOrder = NonNullable<ApplyStep['resolveNewsletterOrder']>;
+type ShelfOrder = NonNullable<ApplyStep['resolveShelfOrder']>;
 
 function fail(error: string): { ok: false; error: string } {
   return { ok: false, error };
@@ -62,16 +110,17 @@ function leading(first: string[], all: string[]): string[] {
 
 /**
  * { createSections?: string[], renameSections?: [{ section, name }],
- *   sectionOrder?: string[], place?: [{ section: name | null, newsletters: id[] }],
+ *   sectionOrder?: string[], place?: [{ section: name | null, <plural>: id[] }],
  *   removeSections?: string[] }
  */
-export async function checkNewsletterSectionChange(
+export async function checkEmailSectionChange(
   db: SupabaseClient,
+  { shelf, load, readTool }: ArrangedPage,
   access: PageAccess,
   input: Record<string, unknown>
 ): Promise<Checked> {
-  if (!canViewPage(access, '/admin/newsletters')) {
-    return fail('This person does not hold the Newsletters page, so they cannot arrange it');
+  if (!canViewPage(access, shelf.page)) {
+    return fail(`This person does not hold the ${shelf.title} page, so they cannot arrange it`);
   }
   const creates = list(input.createSections).map(text);
   const renames = list(input.renameSections).map(record);
@@ -86,7 +135,7 @@ export async function checkNewsletterSectionChange(
   }
   if (total > MAX_CHANGES) return fail(`At most ${MAX_CHANGES} changes in one proposal`);
 
-  const [current, issues] = await Promise.all([loadNewsletterSections(db), listIssues(db)]);
+  const { sections: current, items } = await load(db);
   // The page as it will be, changed along with each step. `was` is the name
   // a section has now, which later parts of the same proposal may still use.
   const sections = current.map((s) => ({ id: s.id, name: s.name, was: s.name }));
@@ -95,8 +144,8 @@ export async function checkNewsletterSectionChange(
     sections.find((s) => same(s.was, name));
   const groups = new Map<string | null, string[]>([[null, []]]);
   for (const s of sections) groups.set(s.id, []);
-  for (const issue of issuesInOrder(issues, current)) {
-    (groups.get(issue.sectionId) ?? groups.get(null))?.push(issue.id);
+  for (const item of items) {
+    (groups.get(item.sectionId) ?? groups.get(null))?.push(item.id);
   }
   const noSection = (name: string) =>
     fail(
@@ -125,7 +174,7 @@ export async function checkNewsletterSectionChange(
     section.name = name;
     steps.push({
       method: 'PATCH',
-      path: NEWSLETTER_SECTIONS_API,
+      path: shelf.sections,
       body: { id: section.id, name },
     });
   }
@@ -135,7 +184,7 @@ export async function checkNewsletterSectionChange(
     // No id until it is made; its name stands in for one here.
     sections.push({ id: `new:${name}`, name, was: name });
     groups.set(`new:${name}`, []);
-    steps.push({ method: 'POST', path: NEWSLETTER_SECTIONS_API, body: { name } });
+    steps.push({ method: 'POST', path: shelf.sections, body: { name } });
     details.push(`New section: ${name}`);
   }
   if (sections.length > LIMITS.sections) return fail('That would be more sections than fit');
@@ -148,15 +197,15 @@ export async function checkNewsletterSectionChange(
     }
     const section = wanted ? find(wanted) : null;
     if (section === undefined) return noSection(wanted);
-    const ids = list(raw.newsletters).map(text);
-    if (ids.length === 0) return fail('Each place needs the newsletters to put there');
-    const moved: NewsletterDto[] = [];
+    const ids = list(raw[shelf.plural]).map(text);
+    if (ids.length === 0) return fail(`Each place needs the ${shelf.plural} to put there`);
+    const moved: string[] = [];
     for (const id of ids) {
-      const issue = issues.find((i) => i.id === id);
-      if (!issue) return fail(`No newsletter "${id}"; use an id from get_newsletters`);
-      if (placed.has(id)) return fail(`"${issue.content.subject}" is placed twice`);
+      const item = items.find((i) => i.id === id);
+      if (!item) return fail(`No ${shelf.noun} "${id}"; use an id from ${readTool}`);
+      if (placed.has(id)) return fail(`"${item.name}" is placed twice`);
       placed.add(id);
-      moved.push(issue);
+      moved.push(item.name);
     }
     const key = section?.id ?? null;
     const before = groups.get(key) ?? [];
@@ -171,11 +220,11 @@ export async function checkNewsletterSectionChange(
     groups.set(key, after);
     steps.push({
       method: 'PUT',
-      path: NEWSLETTER_ORDER_API,
+      path: shelf.order,
       body: {},
-      resolveNewsletterOrder: { section: section?.name ?? null, newsletters: ids },
+      resolveShelfOrder: { section: section?.name ?? null, items: ids },
     });
-    const names = moved.map((issue) => issue.content.subject).join(', ');
+    const names = moved.join(', ');
     const arriving = ids.some((id) => !before.includes(id));
     details.push(
       arriving
@@ -192,13 +241,13 @@ export async function checkNewsletterSectionChange(
     const left = groups.get(section.id)?.length ?? 0;
     if (left > 0) {
       return fail(
-        `"${section.name}" still has ${left} newsletter${left === 1 ? '' : 's'} in it; place them elsewhere in the same proposal first`
+        `"${section.name}" still has ${left} ${left === 1 ? shelf.noun : shelf.plural} in it; place them elsewhere in the same proposal first`
       );
     }
     sections.splice(sections.indexOf(section), 1);
     steps.push({
       method: 'DELETE',
-      path: NEWSLETTER_SECTIONS_API,
+      path: shelf.sections,
       query: { id: section.id },
       body: {},
     });
@@ -219,9 +268,9 @@ export async function checkNewsletterSectionChange(
       const nameOf = (id: string) => sections.find((s) => s.id === id)?.name ?? '';
       steps.push({
         method: 'PUT',
-        path: NEWSLETTER_ORDER_API,
+        path: shelf.order,
         body: {},
-        resolveNewsletterOrder: { sections: first.map(nameOf) },
+        resolveShelfOrder: { sections: first.map(nameOf) },
       });
       details.push(`Sections in this order: ${after.map(nameOf).join(', ')}`);
     }
@@ -229,18 +278,18 @@ export async function checkNewsletterSectionChange(
   if (steps.length === 0) return fail('That would not change anything');
 
   const summary =
-    details.length === 1 ? details[0] : `Arrange the newsletters: ${details.length} changes`;
+    details.length === 1 ? details[0] : `Arrange the ${shelf.plural}: ${details.length} changes`;
   return { ok: true, proposal: { summary: summary.slice(0, 300), details, steps } };
 }
 
 /** An order call's body, against the page as it is now. Null when what it names is gone. */
 export async function orderBody(
   db: SupabaseClient,
-  order: NewsletterOrder
+  { shelf, load }: ArrangedPage,
+  order: ShelfOrder
 ): Promise<Record<string, unknown> | null> {
-  const sections = await loadNewsletterSections(db);
-  const find = (name: string): NewsletterSectionDto | undefined =>
-    sections.find((s) => same(s.name, name));
+  const { sections, items } = await load(db);
+  const find = (name: string): EmailSection | undefined => sections.find((s) => same(s.name, name));
   if ('sections' in order) {
     const first = order.sections.flatMap((name) => find(name)?.id ?? []);
     if (first.length === 0) return null;
@@ -254,48 +303,50 @@ export async function orderBody(
   const section = order.section === null ? null : find(order.section);
   if (section === undefined) return null;
   const sectionId = section?.id ?? null;
-  const issues = issuesInOrder(await listIssues(db), sections);
-  const first = order.newsletters.filter((id) => issues.some((i) => i.id === id));
+  const first = order.items.filter((id) => items.some((i) => i.id === id));
   if (first.length === 0) return null;
   return {
     sectionId,
-    newsletterIds: leading(
+    [shelf.itemIds]: leading(
       first,
-      issues.filter((i) => i.sectionId === sectionId).map((i) => i.id)
+      items.filter((i) => i.sectionId === sectionId).map((i) => i.id)
     ),
   };
 }
 
-function stepLabel(step: ApplyStep): string {
-  const order = step.resolveNewsletterOrder;
+function stepLabel(shelf: EmailShelf, step: ApplyStep): string {
+  const order = step.resolveShelfOrder;
   if (order) {
     if ('sections' in order) return 'the order of the sections';
-    return order.section ? `placing issues in ${order.section}` : 'taking issues out of a section';
+    return order.section
+      ? `placing ${shelf.plural} in ${order.section}`
+      : `taking ${shelf.plural} out of a section`;
   }
   if (step.method === 'DELETE') return 'removing a section';
   return `the section ${String(step.body.name)}`;
 }
 
 /** Run every call in order; a failed one is counted, not fatal. */
-export async function replayNewsletterSectionChange(
+export async function replayEmailSectionChange(
   db: SupabaseClient,
+  page: ArrangedPage,
   steps: ApplyStep[],
   run: (step: ApplyStep) => Promise<{ status: number; body: Record<string, unknown> }>
 ): Promise<{ ok: true; failed: string[] } | { ok: false; error: string }> {
   const failed: string[] = [];
   let firstError = '';
   for (const step of steps) {
-    const body = step.resolveNewsletterOrder
-      ? await orderBody(db, step.resolveNewsletterOrder)
+    const body = step.resolveShelfOrder
+      ? await orderBody(db, page, step.resolveShelfOrder)
       : step.body;
     if (!body) {
-      failed.push(stepLabel(step));
-      firstError ||= 'The section or the newsletters are gone';
+      failed.push(stepLabel(page.shelf, step));
+      firstError ||= `The section or the ${page.shelf.plural} are gone`;
       continue;
     }
     const response = await run({ ...step, body });
     if (response.status >= 300) {
-      failed.push(stepLabel(step));
+      failed.push(stepLabel(page.shelf, step));
       firstError ||=
         typeof response.body.error === 'string' ? response.body.error : `HTTP ${response.status}`;
     }

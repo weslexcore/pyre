@@ -52,17 +52,21 @@ import { OPENING_HOURS_API } from '@/lib/schedule/core-hours';
 import { cardHref } from '@/lib/suggestions/types';
 import { checkSectionChange, replaySectionChange, SECTION_STEPS } from './board-sections';
 import {
+  ARRANGED_PAGES,
+  type ArrangedPage,
+  checkEmailSectionChange,
+  JOURNEYS,
+  NEWSLETTERS,
+  replayEmailSectionChange,
+  sectionSteps,
+} from './email-sections';
+import {
   checkMemoryCreate,
   checkMemoryDelete,
   checkMemoryUpdate,
   MEMORY_STEPS,
   memoryHref,
 } from './memories';
-import {
-  checkNewsletterSectionChange,
-  NEWSLETTER_SECTION_STEPS,
-  replayNewsletterSectionChange,
-} from './newsletter-sections';
 import {
   checkOpeningHoursChange,
   checkShiftCreate,
@@ -808,7 +812,8 @@ const PROPOSERS: Record<
   'memory.create': proposeMemoryCreate,
   'memory.update': proposeMemoryUpdate,
   'memory.delete': proposeMemoryDelete,
-  'newsletter_section.change': proposeNewsletterSectionChange,
+  'newsletter_section.change': arranging('newsletter_section.change', NEWSLETTERS),
+  'journey_section.change': arranging('journey_section.change', JOURNEYS),
 };
 
 /** Something new to remember about the asker (./memories); theirs alone, so no page beyond Pyre Agent. */
@@ -858,15 +863,16 @@ async function proposeSectionChange(
   return { ok: true, proposal: { kind: 'board_section.change', ...checked.proposal } };
 }
 
-/** The sections on the newsletters page, and which issues sit where (./newsletter-sections). */
-async function proposeNewsletterSectionChange(
-  db: SupabaseClient,
-  access: PageAccess,
-  input: Record<string, unknown>
-): Promise<Checked> {
-  const checked = await checkNewsletterSectionChange(db, access, input);
-  if (!checked.ok) return checked;
-  return { ok: true, proposal: { kind: 'newsletter_section.change', ...checked.proposal } };
+/** The sections on the newsletters or journeys page, and what sits where (./email-sections). */
+function arranging(kind: ActionKind, page: ArrangedPage) {
+  return async (
+    db: SupabaseClient,
+    access: PageAccess,
+    input: Record<string, unknown>
+  ): Promise<Checked> => {
+    const checked = await checkEmailSectionChange(db, page, access, input);
+    return checked.ok ? { ok: true, proposal: { kind, ...checked.proposal } } : checked;
+  };
 }
 
 /** Change who is on live shifts, their hours and duties (lib/pyre-agent/schedule-edits). */
@@ -1056,7 +1062,8 @@ export const ALLOWED_STEPS: ReadonlySet<string> = new Set([
   ...REQUEST_STEPS,
   ...AVAILABILITY_STEPS,
   ...MEMORY_STEPS,
-  ...NEWSLETTER_SECTION_STEPS,
+  ...sectionSteps(NEWSLETTERS.shelf),
+  ...sectionSteps(JOURNEYS.shelf),
 ]);
 
 /**
@@ -1189,17 +1196,19 @@ export async function replayAction(
     };
   }
 
-  // The newsletters page: the same, against its own sections and issues.
-  if (row.kind === 'newsletter_section.change') {
-    if (!request.steps.every((s) => NEWSLETTER_SECTION_STEPS.has(`${s.method} ${s.path}`))) {
+  // The newsletters and journeys pages: the same, each against its own sections.
+  const arranged = ARRANGED_PAGES[row.kind];
+  if (arranged) {
+    const allowed = sectionSteps(arranged.shelf);
+    if (!request.steps.every((s) => allowed.includes(`${s.method} ${s.path}`))) {
       return fail('This proposal is malformed and cannot be applied');
     }
-    const outcome = await replayNewsletterSectionChange(db, request.steps, run);
+    const outcome = await replayEmailSectionChange(db, arranged, request.steps, run);
     if (!outcome.ok) return outcome;
     return {
       ok: true,
-      label: 'Newsletters',
-      href: '/admin/newsletters',
+      label: arranged.shelf.title,
+      href: arranged.shelf.page,
       warning:
         outcome.failed.length > 0
           ? `These could not be applied: ${outcome.failed.join(', ')}`

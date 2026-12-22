@@ -74,6 +74,7 @@ import {
   appliesWithoutAsking,
   INVENTORY_ACTION_KINDS,
   isActionKind,
+  JOURNEY_ACTION_KINDS,
   MEMORY_ACTION_KINDS,
   NEWSLETTER_ACTION_KINDS,
   PYRE_AGENT_HREF,
@@ -104,6 +105,9 @@ function writeRefusal(access: PageAccess, kind: ActionKind): string | null {
     return canViewPage(access, '/admin/newsletters')
       ? null
       : 'You do not hold the Newsletters page';
+  }
+  if (JOURNEY_ACTION_KINDS.includes(kind)) {
+    return canViewPage(access, '/admin/journeys') ? null : 'You do not hold the Journeys page';
   }
   return canViewBoardsTool(access) ? null : 'You have no boards';
 }

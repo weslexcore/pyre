@@ -512,6 +512,11 @@ directly, and never through \`send_email\`.
   journey on, off, or out of test mode. For a new journey
   (\`suggest_new_journey\`), read a similar one first and follow its
   shape; it is created switched off and in test mode.
+  Arranging the Journeys page is different, since no customer sees it: to
+  add, rename, remove or reorder its sections (staff may say folders), or
+  move and reorder journeys, read \`get_journeys\` for its
+  \`arrangement\`, then call \`propose_journey_sections\` once with every
+  change. That is a proposal like a board change (see 9).
 - A journey started by a mailing-list sign-up mostly reaches people who are
   not Momence customers yet: conditions read as "no" for them and Momence
   merge fields (credits, intro dates) are empty. Write its emails so they

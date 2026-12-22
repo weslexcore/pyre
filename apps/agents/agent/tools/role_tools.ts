@@ -941,7 +941,7 @@ export default defineDynamic({
         }),
         get_journeys: defineTool({
           description:
-            'The email journeys (/admin/journeys): every automated customer email sequence, one line each — status (live, on in test mode, off, archived), trigger (books a session, makes a purchase, joins the mailing list, matches an audience, added by hand), step count, the campaign its links report into, people active/completed/exited, and the last 30 days sent, delivered and clicked. For "what journeys do we have?", "is the welcome email on?", "which journey sends the most?". Then read_journey for one in full.',
+            'The email journeys (/admin/journeys): every automated customer email sequence, one line each — status (live, on in test mode, off, archived), trigger (books a session, makes a purchase, joins the mailing list, matches an audience, added by hand), step count, the campaign its links report into, people active/completed/exited, and the last 30 days sent, delivered and clicked; the section each is filed under and the whole page in order (`arrangement`: each section top to bottom, null for no section, with its journeys, archived ones marked). For "what journeys do we have?", "is the welcome email on?", "which journey sends the most?". Then read_journey for one in full.',
           inputSchema: z.object({
             query: z.string().max(80).optional().describe('Name words or id to narrow the list.'),
             includeArchived: z.boolean().optional().describe('Include archived journeys (default false).'),
@@ -1726,6 +1726,60 @@ export default defineDynamic({
           }),
           execute(input, ctx) {
             return propose(scopeOf(ctx), ctx.session?.id ?? null, 'newsletter_section.change', input);
+          },
+        }),
+        propose_journey_sections: defineTool({
+          description:
+            'Propose arranging the journeys page (/admin/journeys): new, renamed or removed sections, the order of the sections, and which journeys sit in each section and in what order. Read get_journeys first: its arrangement is the page as it is. Name sections by name, so journeys can go into a section made in the same proposal. Send every change in one call. It only files the journeys: none is edited, turned on or turned off. Only for people with the Journeys page. Applied only when the person presses Apply (or at once with their auto-approve).',
+          inputSchema: z.object({
+            createSections: z
+              .array(z.string().min(1).max(60))
+              .max(20)
+              .optional()
+              .describe('Names of new sections, added after the existing ones.'),
+            renameSections: z
+              .array(
+                z.object({
+                  section: z.string().min(1).max(60).describe('The section as it is named now.'),
+                  name: z.string().min(1).max(60).describe('Its new name.'),
+                })
+              )
+              .max(20)
+              .optional(),
+            place: z
+              .array(
+                z.object({
+                  section: z
+                    .string()
+                    .min(1)
+                    .max(60)
+                    .nullable()
+                    .describe('The section, by name; null for no section.'),
+                  journeys: z
+                    .array(z.string().min(1).max(80))
+                    .min(1)
+                    .max(100)
+                    .describe(
+                      'Journey ids in the order they should come. They go to the top of the section; any others already there follow, so list the whole section to set its full order.'
+                    ),
+                })
+              )
+              .max(20)
+              .optional(),
+            sectionOrder: z
+              .array(z.string().min(1).max(60))
+              .max(50)
+              .optional()
+              .describe('Section names top to bottom; any left out follow in their present order.'),
+            removeSections: z
+              .array(z.string().min(1).max(60))
+              .max(20)
+              .optional()
+              .describe('Sections to delete. Only empty ones: place their journeys (archived ones too) elsewhere in the same call.'),
+            rationale: z.string().max(600),
+          }),
+          execute(input, ctx) {
+            return propose(scopeOf(ctx), ctx.session?.id ?? null, 'journey_section.change', input);
           },
         }),
         propose_memory: defineTool({

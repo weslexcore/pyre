@@ -1,0 +1,108 @@
+// The sections the Newsletters and Journeys pages file their things under, and
+// the order the pages show them in: the unnamed group first (where a new one
+// starts), then each section by position. What differs between the two pages
+// is an EmailShelf; the routes (./section-routes), the drag and drop
+// (components/admin/SectionShelf) and Pyre Agent (lib/pyre-agent/email-sections)
+// all work from it. Client-safe.
+
+import type { SupabaseClient } from '@supabase/supabase-js';
+
+export const SECTION_LIMITS = { name: 60, sections: 50, perSection: 200 } as const;
+
+export const SECTION_COLUMNS = 'id, name, sort_order';
+
+export interface EmailSection {
+  id: string;
+  name: string;
+  sort_order: number;
+}
+
+export interface EmailShelf {
+  page: string;
+  title: string;
+  /** One of the things filed, and several; the plural is also what Pyre Agent's tool calls them. */
+  noun: string;
+  plural: string;
+  sectionTable: string;
+  itemTable: string;
+  /** What orders things at the same position. */
+  tie: { column: string; ascending: boolean };
+  /** POST { name }, PATCH { id, name }, DELETE ?id= */
+  sections: string;
+  /** PUT { sectionIds } or { sectionId, [itemIds]: ids } */
+  order: string;
+  itemIds: string;
+  /** Said when a section can't be deleted because it isn't empty. */
+  notEmptyNote?: string;
+}
+
+export const NEWSLETTER_SHELF: EmailShelf = {
+  page: '/admin/newsletters',
+  title: 'Newsletters',
+  noun: 'newsletter',
+  plural: 'newsletters',
+  sectionTable: 'newsletter_sections',
+  itemTable: 'newsletters',
+  tie: { column: 'created_at', ascending: false },
+  sections: '/api/admin/newsletter-sections',
+  order: '/api/admin/newsletter-order',
+  itemIds: 'newsletterIds',
+};
+
+export const JOURNEY_SHELF: EmailShelf = {
+  page: '/admin/journeys',
+  title: 'Journeys',
+  noun: 'journey',
+  plural: 'journeys',
+  sectionTable: 'journey_sections',
+  itemTable: 'journeys',
+  tie: { column: 'name', ascending: true },
+  sections: '/api/admin/journey-sections',
+  order: '/api/admin/journey-order',
+  itemIds: 'journeyIds',
+  notEmptyNote: 'Archived ones count too.',
+};
+
+/** Every section of a page, in position order. */
+export async function loadSections(db: SupabaseClient, shelf: EmailShelf): Promise<EmailSection[]> {
+  const { data, error } = await db
+    .from(shelf.sectionTable)
+    .select(SECTION_COLUMNS)
+    .order('sort_order', { ascending: true })
+    .order('name', { ascending: true });
+  if (error) throw new Error(`Could not read the ${shelf.noun} sections: ${error.message}`);
+  return (data ?? []) as EmailSection[];
+}
+
+interface Placed {
+  sectionId: string | null;
+  sortOrder: number;
+}
+
+/** Things as the page shows them; `sections` is already in position order. */
+export function inSectionOrder<T extends Placed>(
+  items: T[],
+  sections: Pick<EmailSection, 'id'>[],
+  tie: (a: T, b: T) => number
+): T[] {
+  const rank = new Map(sections.map((section, index) => [section.id, index]));
+  const rankOf = (item: Placed) =>
+    item.sectionId === null ? -1 : (rank.get(item.sectionId) ?? -1);
+  return [...items].sort((a, b) => rankOf(a) - rankOf(b) || a.sortOrder - b.sortOrder || tie(a, b));
+}
+
+/**
+ * `named` in its order, with everything else in `current` still behind what
+ * it was behind. A page showing only some of a section (a search, archived
+ * journeys hidden) sends only what it shows; this keeps the rest in place.
+ */
+export function keepUnnamed(current: string[], named: string[]): string[] {
+  const isNamed = new Set(named);
+  const behind = new Map<string | null, string[]>();
+  let last: string | null = null;
+  for (const id of current) {
+    if (isNamed.has(id)) last = id;
+    else behind.set(last, [...(behind.get(last) ?? []), id]);
+  }
+  return [...(behind.get(null) ?? []), ...named.flatMap((id) => [id, ...(behind.get(id) ?? [])])];
+}

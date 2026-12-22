@@ -43,7 +43,9 @@ export interface JourneyRow {
   archived: boolean;
   revision: number;
   definition: unknown;
-  /** Position on /admin/journeys, lowest first (shared by everyone). */
+  /** The heading it sits under on /admin/journeys; null for the unnamed group. */
+  section_id: string | null;
+  /** Position within that group, lowest first (shared by everyone). */
   sort_order: number;
   updated_by: string | null;
   created_at: string;
@@ -630,7 +632,8 @@ export interface PyreAgentActionRow {
     | 'memory.create'
     | 'memory.update'
     | 'memory.delete'
-    | 'newsletter_section.change';
+    | 'newsletter_section.change'
+    | 'journey_section.change';
   summary: string;
   details: string[];
   rationale: string;
