@@ -289,7 +289,7 @@ export async function ownTags(db: SupabaseClient): Promise<string[]> {
   return (data ?? []) as string[];
 }
 
-/** Every tag a Momence event has had since we began keeping them. */
+/** Every tag on a Momence event that has been. */
 export async function eventTags(db: SupabaseClient): Promise<string[]> {
   const { data, error } = await db.rpc('event_tags');
   if (error) throw new Error(`Could not read the event tags: ${error.message}`);

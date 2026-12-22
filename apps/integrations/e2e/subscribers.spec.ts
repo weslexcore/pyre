@@ -813,18 +813,15 @@ test.describe('subscribers', { tag: DESKTOP_ONLY_TAG }, () => {
         momence.addMember({ firstName: 'E2E', lastName: 'Event', email })
       )
     );
-    // Two events that are over, their tags kept while they were in the feed.
-    const over = sessionAround(-180);
     const [soundBath, yogaClass] = await Promise.all(
-      ['Sound', 'Yoga'].map((name) => momence.addSession({ name, ...over }))
+      [sound, yoga].map((name, id) =>
+        momence.addSession({
+          name,
+          ...sessionAround(-180),
+          tags: [{ id, name: name.toUpperCase() }],
+        })
+      )
     );
-    await db
-      .from('momence_events')
-      .insert([
-        { session_id: soundBath.id, tags: [sound], ends_at: over.endsAt },
-        { session_id: yogaClass.id, tags: [yoga], ends_at: over.endsAt },
-      ])
-      .throwOnError();
     for (const [i, checkedIn] of [true, true, false].entries()) {
       await momence.addBooking({ sessionId: soundBath.id, memberId: ids[i].id, checkedIn });
     }

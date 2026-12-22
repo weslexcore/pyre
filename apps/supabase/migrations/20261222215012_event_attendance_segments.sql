@@ -2,10 +2,9 @@
 -- has been to an event with a tag ("sound bath"), or everyone who hasn't.
 --
 -- Momence can't be asked that when an issue goes out: its bookings are read one
--- session at a time, and its events feed, which has the tags, lists only what is
--- still to come. So the hourly event-attendance job (lib/mailing-list/
--- event-attendance) keeps the tags of each event while it is in the feed, and
--- after it is over the addresses of the people who were checked in.
+-- session at a time. So the hourly event-attendance job (lib/mailing-list/
+-- event-attendance) keeps the tags of each event that has been, and the addresses
+-- of the people who were checked in to it.
 --
 --   momence_events     an event's tags, and whether its check-ins were read
 --   event_attendance   who was checked in to it
@@ -28,7 +27,7 @@ create table public.momence_events (
 );
 
 comment on table public.momence_events is
-  'The tags of each Momence event, kept from the events feed while it is upcoming, and whether its check-ins have been read into event_attendance.';
+  'The tags of each Momence session that has been (and that anyone booked), and whether its check-ins have been read into event_attendance.';
 
 create index momence_events_unsettled_idx
   on public.momence_events (ends_at)

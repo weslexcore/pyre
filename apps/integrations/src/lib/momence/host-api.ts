@@ -545,6 +545,7 @@ export interface HostSession {
    * bookings list, which returns the same count once cancelled rows are
    * dropped. */
   bookingCount?: number;
+  tags?: { id: number; name: string }[];
 }
 
 /** One seat in a session. `cancelledAt` is set on withdrawn bookings, which

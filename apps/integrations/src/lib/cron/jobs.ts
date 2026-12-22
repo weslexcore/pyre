@@ -108,8 +108,8 @@ export const CRON_JOBS: CronJob[] = [
     run: async (ctx) => (await import('@/lib/mailing-list/from-momence')).refreshFromMomence(ctx),
   },
   {
-    // Hourly: the tags of the events in Momence's feed, and who was checked in
-    // to the ones that are over, for segments that go by events people came to.
+    // Hourly: the tags of the events that have been, and who was checked in to
+    // them, for segments that go by events people came to.
     name: 'event-attendance',
     run: async (ctx) =>
       (await import('@/lib/mailing-list/event-attendance')).syncEventAttendance(ctx),

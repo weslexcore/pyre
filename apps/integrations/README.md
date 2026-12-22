@@ -91,10 +91,11 @@ Key design decisions:
   they arrive with the member webhook, and the daily `mailing-list-momence` job
   refreshes the numbers and the tags. A name or number an admin edited on the
   Subscribers page is kept over Momence's (`edited_fields`). Segments also go by the
-  tags of the events people came to: Momence's feed lists only upcoming events and its
-  bookings are read a session at a time, so the hourly `event-attendance` job keeps each
-  event's tags while it is in the feed (`momence_events`) and, once it is over, the
-  addresses of those checked in (`event_attendance`).
+  tags of the events people came to: Momence's bookings are read a session at a time, so
+  the hourly `event-attendance` job keeps each past event's tags (`momence_events`) and
+  the addresses of those checked in (`event_attendance`). Its first run lists every
+  session there has been, and so does `?job=event-attendance&force=1`, for tags changed
+  on an event more than a week old.
 - **All email flows through one function.** `sendTemplate()`
   ([src/lib/email/send.ts](src/lib/email/send.ts)) applies the dev-mode whitelist,
   the marketing suppression check, send-key dedupe, unsubscribe headers, and

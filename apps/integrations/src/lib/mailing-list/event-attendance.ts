@@ -1,29 +1,36 @@
 // Which tagged events people on the mailing list came to, for segments that go
-// by it. Momence's events feed has the tags but lists only what is still to
-// come, so each hour the tags of everything in it are kept (momence_events), and
-// once an event is over the people checked in to it are (event_attendance).
+// by it. Each hour the past week's sessions are listed from Momence with their
+// tags (momence_events), and the people checked in to the ones that are over
+// are kept (event_attendance). The first run lists every session there has been,
+// and their check-ins are read over the next few ticks, newest first.
 //
 // Check-ins are read twice: soon after the end, and again a day later for the
 // ones staff put right afterwards. An event that can't be read is tried again on
-// the next tick.
+// the next tick. Tags changed on an event more than a week old are picked up by
+// running the job with force=1, which lists everything again.
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { CronJobContext } from '@/lib/cron/jobs';
 import { getDb } from '@/lib/db';
-import { normalizeEmail } from '@/lib/email/address';
 import {
   bookingMember,
-  fetchHostMember,
+  fetchHostSessions,
   fetchSessionBookings,
+  type HostSession,
   MomenceApiError,
+  type SessionBooking,
 } from '@/lib/momence/host-api';
-import { fetchMomenceEvents, type MomenceEvent } from '@/lib/momence-events';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-/** Time to leave for one event to finish in. */
-const EVENT_MS = 12_000;
+/** Before Pyre opened. */
+const HISTORY_START = '2025-01-01T00:00:00.000Z';
+/** How far back sessions are listed again, for tags put on late. */
+const RELIST_DAYS = 7;
+/** Time to leave for a batch of events to finish in. */
+const BATCH_MS = 12_000;
+const AT_ONCE = 4;
 /** Events looked at in one run; the rest wait for the next tick. */
-const EVENTS_AT_ONCE = 200;
+const PER_RUN = 200;
 
 interface EventRow {
   session_id: number;
@@ -31,68 +38,42 @@ interface EventRow {
   ends_at: string;
 }
 
-/** An event's tags as rules hold them: lower case, each once, in order. */
-export function eventTagNames(tags: unknown): string[] {
-  if (!Array.isArray(tags)) return [];
-  const names = tags
-    .map((tag) => (typeof tag === 'string' ? tag : (tag as { name?: unknown } | null)?.name))
-    .filter((name): name is string => typeof name === 'string')
-    .map((name) => name.trim().toLowerCase())
-    .filter(Boolean);
-  return [...new Set(names)].sort();
-}
-
-/** What is kept of each event in the feed, once an id. */
-export function eventRows(events: MomenceEvent[]): EventRow[] {
+/** What is kept of each session; one nobody booked is left out. */
+export function eventRows(
+  sessions: Pick<HostSession, 'id' | 'endsAt' | 'bookingCount' | 'tags'>[]
+): EventRow[] {
   const rows = new Map<number, EventRow>();
-  for (const event of events) {
-    const id = Number(event.id);
-    const start = Date.parse(event.dateTime);
-    if (!Number.isSafeInteger(id) || !Number.isFinite(start) || !(event.duration > 0)) continue;
-    if (event.isCancelled || event.isDeleted) continue;
-    rows.set(id, {
-      session_id: id,
-      tags: eventTagNames(event.tags),
-      ends_at: new Date(start + event.duration * 60_000).toISOString(),
-    });
+  for (const { id, endsAt, bookingCount, tags } of sessions) {
+    if (bookingCount === 0) continue;
+    const names = (tags ?? []).map((tag) => tag.name.trim().toLowerCase()).filter(Boolean);
+    rows.set(id, { session_id: id, tags: [...new Set(names)].sort(), ends_at: endsAt });
   }
   return [...rows.values()];
 }
 
-const isGone = (e: unknown) => e instanceof MomenceApiError && e.status === 404;
+/** The addresses of everyone who was checked in, each once. */
+export function checkedInEmails(bookings: SessionBooking[]): string[] {
+  const emails = bookings
+    .filter((booking) => booking.checkedIn && !booking.cancelledAt)
+    .map((booking) => bookingMember(booking)?.email ?? '');
+  return [...new Set(emails.filter(Boolean))];
+}
 
-/**
- * The addresses of everyone checked in to a session. `known` keeps addresses
- * looked up by member id, for bookings that come without one. Throws rather than
- * leave someone out because Momence didn't answer.
- */
-export async function checkedInEmails(
-  sessionId: number,
-  known: Map<string, string>
-): Promise<string[]> {
-  const emails = new Set<string>();
-  for (const booking of await fetchSessionBookings(sessionId)) {
-    if (booking.cancelledAt || !booking.checkedIn) continue;
-    const person = bookingMember(booking);
-    if (!person) throw new Error(`Booking ${booking.id} doesn't say whose it is`);
-    let { email } = person;
-    if (!email) {
-      const cached = known.get(person.memberId);
-      email =
-        cached ??
-        (await fetchHostMember(Number(person.memberId)).then(
-          (member) => normalizeEmail(member.email ?? ''),
-          (e) => {
-            // A member since deleted has no address to match.
-            if (isGone(e)) return '';
-            throw e;
-          }
-        ));
-      known.set(person.memberId, email);
-    }
-    if (email) emails.add(email);
-  }
-  return [...emails];
+/** Lists sessions that have started, from the week before or, the first time, from the start. */
+async function listEvents(
+  db: SupabaseClient,
+  now: number,
+  everything: boolean
+): Promise<EventRow[]> {
+  const { data, error } = await db.from('momence_events').select('session_id').limit(1);
+  if (error) throw new Error(`Could not read the events: ${error.message}`);
+  const first = everything || (data ?? []).length === 0;
+  return eventRows(
+    await fetchHostSessions({
+      startAfter: first ? HISTORY_START : new Date(now - RELIST_DAYS * DAY_MS).toISOString(),
+      startBefore: new Date(now).toISOString(),
+    })
+  );
 }
 
 /** Over, tagged, and not read since: the first time, or the second a day on. Newest first. */
@@ -105,55 +86,61 @@ async function eventsToRead(db: SupabaseClient, now: number): Promise<EventRow[]
     .lt('ends_at', new Date(now).toISOString())
     .or(`attendance_read_at.is.null,ends_at.lt.${new Date(now - DAY_MS).toISOString()}`)
     .order('ends_at', { ascending: false })
-    .limit(EVENTS_AT_ONCE);
+    .limit(PER_RUN);
   if (error) throw new Error(`Could not read the events: ${error.message}`);
   return (data ?? []) as EventRow[];
+}
+
+async function readEvent(db: SupabaseClient, event: EventRow, now: number): Promise<void> {
+  const bookings = await fetchSessionBookings(event.session_id).catch((e) => {
+    // Taken off the calendar: nobody came.
+    if (e instanceof MomenceApiError && e.status === 404) return [];
+    throw e;
+  });
+  const { error } = await db.rpc('set_event_attendance', {
+    p_session: event.session_id,
+    p_emails: checkedInEmails(bookings),
+    p_settled: Date.parse(event.ends_at) < now - DAY_MS,
+  });
+  if (error) throw new Error(error.message);
 }
 
 /** The hourly cron job. A dry run says how many events it would keep and read. */
 export async function syncEventAttendance(ctx: CronJobContext): Promise<Record<string, unknown>> {
   const db = getDb();
   if (!db) return { skipped: 'no-db' };
+  if (ctx.timeRemainingMs() < BATCH_MS) return { skipped: 'out-of-time' };
+  const now = Date.now();
 
-  // Without the feed, the events already kept can still be read.
+  // Without the list, the events already kept can still be read.
   let events: number | null = null;
   try {
-    const rows = eventRows(await fetchMomenceEvents(AbortSignal.timeout(10_000)));
+    const rows = await listEvents(db, now, ctx.force ?? false);
     if (!ctx.dryRun && rows.length > 0) {
       const { error } = await db.from('momence_events').upsert(rows, { onConflict: 'session_id' });
       if (error) throw new Error(error.message);
     }
     events = rows.length;
   } catch (e) {
-    console.error('[Event attendance] Could not keep the event tags:', e);
+    console.error('[Event attendance] Could not list the events:', e);
   }
 
-  const now = Date.now();
   const due = await eventsToRead(db, now);
   if (ctx.dryRun) return { events, due: due.length };
 
-  const known = new Map<string, string>();
   let read = 0;
   let failed = 0;
-  for (const event of due) {
-    if (ctx.timeRemainingMs() < EVENT_MS) break;
-    try {
-      const emails = await checkedInEmails(event.session_id, known).catch((e) => {
-        // Taken off the calendar: nobody came.
-        if (isGone(e)) return [];
-        throw e;
-      });
-      const { error } = await db.rpc('set_event_attendance', {
-        p_session: event.session_id,
-        p_emails: emails,
-        p_settled: Date.parse(event.ends_at) < now - DAY_MS,
-      });
-      if (error) throw new Error(error.message);
-      read += 1;
-    } catch (e) {
+  for (let at = 0; at < due.length && ctx.timeRemainingMs() >= BATCH_MS; at += AT_ONCE) {
+    const batch = due.slice(at, at + AT_ONCE);
+    const results = await Promise.allSettled(batch.map((event) => readEvent(db, event, now)));
+    results.forEach((result, i) => {
+      if (result.status === 'fulfilled') {
+        read += 1;
+        return;
+      }
       failed += 1;
-      console.error(`[Event attendance] Session ${event.session_id}:`, e);
-    }
+      console.error(`[Event attendance] Session ${batch[i].session_id}:`, result.reason);
+    });
   }
   return { events, read, failed, left: due.length - read - failed };
 }

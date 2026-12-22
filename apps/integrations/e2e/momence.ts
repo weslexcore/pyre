@@ -41,6 +41,7 @@ export interface SessionInput {
   startsAt: string;
   endsAt: string;
   capacity?: number;
+  tags?: { id: number; name: string }[];
 }
 
 export const momence = {
