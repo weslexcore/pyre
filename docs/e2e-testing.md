@@ -77,6 +77,7 @@ ones marked *(checked)*, and CI runs it on every PR.
 | Read the database straight after a click | `expect.poll` it: screens update before the save lands |
 | Use fixed names, count all rows, or clear a table | `uniqueTag` / `uniqueEmail`, look only at your own rows, delete them in `finally` |
 | Delete a test's data while its page is still open and asking for it | Close the page first (the `marker` fixture does) |
+| Click in a list other tests add to: rows move between press and release, and the click is lost | Filter the page to your own rows first (`guests-checkins.spec.ts` shows its own session) |
 | Change a setting other tests read | Set it in `auth.setup.ts`, or leave it to a unit test |
 | Use today's date on the schedule | The `days` fixture: each running test has a week of its own |
 | Make a mock fail for everyone | Limit it to this test's request with `bodyIncludes` |

@@ -12,11 +12,19 @@ test.use({ storageState: STAFF.storageState as string });
 
 test('checking a guest in, out, and undoing it', async ({ page, db }, testInfo) => {
   const guest = await addGuest(testInfo, 'Avery');
-  // Starting in ten minutes: inside the floor's look-ahead.
-  const session = await momence.addSession({
-    name: `Social ${guest.lastName}`,
-    ...sessionAround(10),
-  });
+  const times = sessionAround(5 + Math.random() * 10);
+  const session = await momence.addSession({ name: `Social ${guest.lastName}`, ...times });
+  // Show this session alone. The floor lists every guest, so another test's
+  // arriving would move the rows under the pointer in the middle of a click.
+  const startsAt = Date.parse(times.startsAt);
+  await page.addInitScript(
+    (view) => localStorage.setItem('pyre-floor-view', JSON.stringify(view)),
+    {
+      view: 'custom',
+      from: new Date(startsAt - 50).toISOString(),
+      to: new Date(startsAt + 50).toISOString(),
+    }
+  );
   const booking = await addBooking({ sessionId: session.id, memberId: guest.id });
   /** The booking's check-out time. Fails when the read errors or the row is gone. */
   const checkedOutAt = async (): Promise<string | null> => {
