@@ -37,6 +37,7 @@ export const AREA_READS = {
   email_templates: 'the Templates view of Emails (/admin/email-templates)',
   business_overview: 'the business numbers (ticked under Pyre Agent)',
   momence: 'admin access (querying Momence directly is for admins)',
+  stripe: 'admin access (querying Stripe is for admins)',
 } as const;
 
 export type AreaRead = keyof typeof AREA_READS;

@@ -9,7 +9,13 @@ import { createServer, type Server } from 'node:net';
 import { expect } from './test';
 
 /** One port each, beside the e2e Supabase stack's (253xx): all runs share its database. */
-const PORTS = { pins: 25391, preferences: 25392, 'email words': 25393, setting: 25394 };
+const PORTS = {
+  pins: 25391,
+  preferences: 25392,
+  'email words': 25393,
+  setting: 25394,
+  'api key': 25395,
+};
 
 const hold = (port: number) =>
   new Promise<Server | null>((resolve, reject) => {

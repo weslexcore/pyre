@@ -1,6 +1,7 @@
 // A person's own Pyre Agent settings (/admin/ask/settings): approvals
 // (./AgentApprovals: auto-approve, and what always asks), what it remembers
-// about them (./AgentMemories), and the voice it
+// about them (./AgentMemories), for admins the API keys it reads other
+// services with (./AgentApiKeys, which apply to everyone), and the voice it
 // speaks in: each can be tried before it is chosen, and the choice
 // is used from the next thing said, in voice chat and when an answer is read
 // aloud. Kept in this browser (./speechVoice).
@@ -15,6 +16,7 @@ import {
   SPEECH_VOICES,
   type SpeechVoice,
 } from '@/lib/voice/voices';
+import { AgentApiKeys } from './AgentApiKeys';
 import { AgentApprovals } from './AgentApprovals';
 import { AgentMemories } from './AgentMemories';
 import { WorkingSpinner } from './ChatIcons';
@@ -29,7 +31,7 @@ interface Preview {
   state: 'loading' | 'playing';
 }
 
-export function AgentSettings() {
+export function AgentSettings({ canManageKeys = false }: { canManageKeys?: boolean }) {
   const [voice, setVoice] = useSpeechVoice();
   const [preview, setPreview] = useState<Preview | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -90,6 +92,7 @@ export function AgentSettings() {
     <div className="space-y-6">
       <AgentApprovals />
       <AgentMemories />
+      {canManageKeys && <AgentApiKeys />}
       {error && <ErrorBanner>{error}</ErrorBanner>}
       <section className="rounded border border-white/10 bg-white/[0.03] p-4">
         <h2 className="font-mono text-xs uppercase tracking-wide text-[var(--pyre-gold)]">Voice</h2>

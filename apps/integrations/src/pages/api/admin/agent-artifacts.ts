@@ -12,7 +12,8 @@
 //   POST { action: 'read', id, source, input? }
 //                      → { data } | 4xx { error }: one read for the artifact's
 //                        script, made with its owner's access whoever is
-//                        looking, and only from a source the page names
+//                        looking, and only from a source the page names;
+//                        Stripe's single payments only for an admin looking
 //                        (lib/pyre-agent/artifact-data)
 //   POST { action: 'write', id, kind, input, confirmed? }
 //                      → { confirm: { kind, label, summary, details } } when the
@@ -178,7 +179,13 @@ export const POST: APIRoute = async (context) => {
       body.input && typeof body.input === 'object' && !Array.isArray(body.input)
         ? (body.input as Record<string, unknown>)
         : {};
-    const result = await runArtifactRead(db, { email: owner, access }, body.source, input);
+    const result = await runArtifactRead(
+      db,
+      { email: owner, access },
+      body.source,
+      input,
+      gate.access
+    );
     if (result.status >= 400) {
       return json(
         { error: typeof result.body.error === 'string' ? result.body.error : 'The read failed' },

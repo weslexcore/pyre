@@ -9,7 +9,8 @@
 // their artifacts too. Because a shared page is then a way to the owner's
 // data, a page may read only the sources its own markup names
 // (artifactNamesSource): someone it is shared with sees what the artifact
-// was built to show, not everything its owner can open.
+// was built to show, not everything its owner can open. Stripe also looks at
+// who is looking (./artifact-stripe): lists of payments are for admins.
 //
 // Two callers: /api/admin/agent-artifacts (a page being looked at) and
 // /api/agent/pyre op 'artifact_data' (the agent trying a read while it
@@ -17,6 +18,8 @@
 // Nothing here changes anything. Server-only.
 
 import type { SupabaseClient } from '@supabase/supabase-js';
+import type { DashboardAccess } from '@/lib/auth/access';
+import { readStripeForArtifact } from './artifact-stripe';
 import { isPyreReadOp, PYRE_READ_OPS, runPyreRead } from './read-ops';
 import { AGENT_READS, isAgentReadOp, runAgentRead } from './reads';
 import { FLOOR_READS } from './reads/floor';
@@ -26,8 +29,8 @@ import { type AgentReader, isReadError } from './reads/types';
  * Reads an artifact cannot use: photos come back as addresses the frame is
  * not allowed to load, and finished markdown it has no use for; media hands
  * out a signed link to a private file, which is for pyre-agents alone.
- * momence is a live Momence call per read with the owner's admin reach,
- * which a shared page would make on every view; a page reads
+ * momence is a live call to that service per read with the owner's admin
+ * reach, which a shared page would make on every view; a page reads
  * business_overview or the guest reads instead.
  */
 const NOT_FOR_ARTIFACTS = new Set(['photos', 'media', 'momence']);
@@ -65,12 +68,13 @@ export function artifactNamesWrite(html: string, kind: string): boolean {
   return new RegExp(`(^|[^a-z_.])${escaped}([^a-z_.]|$)`).test(html);
 }
 
-/** One read for an artifact, as `reader` (its owner). */
+/** One read for an artifact, as `reader` (its owner), for `viewer` to look at. */
 export async function runArtifactRead(
   db: SupabaseClient,
   reader: AgentReader,
   source: unknown,
-  input: Record<string, unknown>
+  input: Record<string, unknown>,
+  viewer: DashboardAccess
 ): Promise<{ status: number; body: Record<string, unknown> }> {
   if (!isArtifactSource(source)) {
     return {
@@ -79,6 +83,7 @@ export async function runArtifactRead(
     };
   }
   try {
+    if (source === 'stripe') return await readStripeForArtifact(db, reader, input, viewer);
     if (isAgentReadOp(source)) return await runAgentRead(db, reader, source, input);
     if (isPyreReadOp(source)) return await runPyreRead(db, reader, source, input);
     const read = FLOOR_READS[source];

@@ -10,6 +10,7 @@
 //   /site/*             the landing site's events and blog feeds
 //   /resend/*           Resend: records every email; specs read them back
 //                       through mockServerClient(MOCK_URL).requests()
+//   /stripe/*           Stripe: reads only, with the key a spec saved (stripe.ts)
 //   /agents/*           pyre-agents (the Eve app): sessions the app opens,
 //                       scripted by specs (eve.ts, driven by e2e/eve.ts)
 //
@@ -32,6 +33,7 @@ import { eveRoutes } from './eve';
 import { mailchimpRoutes } from './mailchimp';
 import { momenceEvents } from './momence-fixtures';
 import { ACCESS_TOKEN, momenceWorld } from './momence-world';
+import { stripeRoutes } from './stripe';
 
 // The credentials e2e/env.ts gives the app.
 const MOMENCE = { hostId: 'e2e', token: 'e2e', clientId: 'e2e', clientSecret: 'e2e' };
@@ -129,6 +131,8 @@ await runMockServer({
     ...momenceWorld(),
     // -- Mailchimp -----------------------------------------------------------
     ...mailchimpRoutes(),
+    // -- Stripe --------------------------------------------------------------
+    ...stripeRoutes(),
     // -- pyre-agents (Eve) ---------------------------------------------------
     ...eveRoutes(),
     // -- The landing site (PUBLIC_SITE_URL) ---------------------------------

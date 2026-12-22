@@ -20,6 +20,7 @@ import { newsletterRead, newslettersRead } from './newsletters';
 import { myNotificationsRead } from './notifications';
 import { photosRead } from './photos';
 import { scheduleLintRead } from './schedule-lint';
+import { stripeRead } from './stripe';
 import { SUGGESTIONS_READ } from './suggestions';
 import { type AgentRead, type AgentReader, isReadError } from './types';
 
@@ -45,6 +46,7 @@ export const AGENT_READS: Record<string, AgentRead> = {
   email_templates: emailTemplatesRead,
   business_overview: businessOverviewRead,
   momence: momenceRead,
+  stripe: stripeRead,
 };
 
 const READ_OPS = new Set(Object.keys(AGENT_READS));

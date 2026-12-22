@@ -16,7 +16,7 @@
 //     business-report sync needs its share.
 //   - Admins only: the API returns every guest's purchases and visits.
 //   - Contact details, addresses, birthdays and anything named like a
-//     secret are withheld from what comes back (withhold), and an email
+//     secret are withheld from what comes back (./api-result), and an email
 //     address written inside any text is masked, so the agent's rule of
 //     never returning emails, phone numbers or tokens holds here too.
 //   - What comes back is cut to MAX_RESULT_CHARS, saying so, so one call
@@ -30,6 +30,7 @@
 import { getRedis } from '@pyre/webhook-core';
 import { MomenceApiError, momenceRequest } from '@/lib/momence/host-api';
 import { createReportRun, getReportRun, ReportUnavailableError } from '@/lib/momence/reports';
+import { easternDay, fitResult, parseFields, project, withhold } from './api-result';
 import type { AgentRead, ReadError } from './types';
 
 /** One endpoint the agent may call. `{id}` stands for a numeric id. */
@@ -62,7 +63,6 @@ export const MOMENCE_ENDPOINTS: readonly MomenceEndpoint[] = [
 export const DEFAULT_PAGE_SIZE = 25;
 export const MAX_PAGE_SIZE = 100;
 export const MAX_PAGES = 10;
-export const MAX_RESULT_CHARS = 60_000;
 export const REPORT_RUNS_PER_DAY = 10;
 const REPORT_POLLS = 4;
 const REPORT_POLL_MS = 2_000;
@@ -89,7 +89,6 @@ export interface MomenceReportInput {
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const QUERY_KEY_RE = /^[A-Za-z][A-Za-z0-9_]{0,40}$/;
-const FIELD_RE = /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*){0,3}$/;
 
 function endpointList(): string {
   return MOMENCE_ENDPOINTS.map((e) => `${e.method} ${e.path}`).join(', ');
@@ -199,21 +198,8 @@ export function parseMomenceInput(input: Record<string, unknown>): MomenceQuery 
     }
   }
 
-  let fields: string[] | null = null;
-  if (input.fields !== undefined) {
-    if (!Array.isArray(input.fields) || input.fields.length === 0 || input.fields.length > 40) {
-      return {
-        error:
-          'fields is a list of 1 to 40 field names, e.g. ["id", "startsAt", "teacher.firstName"].',
-      };
-    }
-    for (const field of input.fields) {
-      if (typeof field !== 'string' || !FIELD_RE.test(field)) {
-        return { error: `${String(field)} is not a field name (dots for nested fields).` };
-      }
-    }
-    fields = input.fields as string[];
-  }
+  const fields = parseFields(input.fields);
+  if (fields && 'error' in fields) return fields;
 
   const from = input.from === undefined ? null : String(input.from);
   const to = input.to === undefined ? null : String(input.to);
@@ -254,105 +240,6 @@ export function parseReportInput(value: unknown): MomenceReportInput | ReadError
 }
 
 // --- Output ---
-
-/** Keys whose values never leave: contact details, addresses, birthdays, secrets. */
-const WITHHELD_KEY =
-  /e-?mail|phone|mobile|address|street|postcode|postal|zip|birth|password|secret|token|apikey|api_key|iban|card(number|last4|holder)|ssn/i;
-const EMAIL_IN_TEXT = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
-export const WITHHELD = '[withheld]';
-
-/**
- * A copy of a Momence response with contact details and secrets removed:
- * withheld keys, the value of a custom field whose label is one (Momence's
- * customerFields are { label, value }), and any email address inside text.
- */
-export function withhold(value: unknown): unknown {
-  if (typeof value === 'string') return value.replace(EMAIL_IN_TEXT, WITHHELD);
-  if (Array.isArray(value)) return value.map(withhold);
-  if (!value || typeof value !== 'object') return value;
-  const record = value as Record<string, unknown>;
-  const labelled = typeof record.label === 'string' && WITHHELD_KEY.test(record.label);
-  const out: Record<string, unknown> = {};
-  for (const [key, item] of Object.entries(record)) {
-    if (WITHHELD_KEY.test(key)) continue;
-    out[key] = labelled && key === 'value' ? WITHHELD : withhold(item);
-  }
-  return out;
-}
-
-function pick(item: unknown, fields: string[]): unknown {
-  if (!item || typeof item !== 'object' || Array.isArray(item)) return item;
-  const out: Record<string, unknown> = {};
-  for (const field of fields) {
-    const parts = field.split('.');
-    let source: unknown = item;
-    for (const part of parts) {
-      source =
-        source && typeof source === 'object' && !Array.isArray(source)
-          ? (source as Record<string, unknown>)[part]
-          : undefined;
-    }
-    if (source === undefined) continue;
-    let target = out;
-    parts.slice(0, -1).forEach((part) => {
-      target[part] = (target[part] as Record<string, unknown> | undefined) ?? {};
-      target = target[part] as Record<string, unknown>;
-    });
-    target[parts[parts.length - 1]] = source;
-  }
-  return out;
-}
-
-/** Keep the listed fields of each item (or of the one resource). */
-export function project(value: unknown, fields: string[] | null): unknown {
-  if (!fields) return value;
-  return Array.isArray(value) ? value.map((item) => pick(item, fields)) : pick(value, fields);
-}
-
-/**
- * Cut a result's items until it fits MAX_RESULT_CHARS, newest pages first
- * kept, and say how many were dropped. A single resource too big to send
- * is refused with advice instead.
- */
-export function fitResult(
-  result: Record<string, unknown>,
-  limit = MAX_RESULT_CHARS
-): Record<string, unknown> {
-  if (JSON.stringify(result).length <= limit) return result;
-  const items = result.items;
-  if (!Array.isArray(items)) {
-    return {
-      ...Object.fromEntries(Object.entries(result).filter(([key]) => key !== 'data')),
-      data: null,
-      note: `The response was over ${limit} characters. Ask again with fields to keep only what the question needs.`,
-    };
-  }
-  let keep = items.length;
-  let fitted: Record<string, unknown> = result;
-  while (keep > 0) {
-    keep = Math.floor(keep * 0.75);
-    fitted = {
-      ...result,
-      items: items.slice(0, keep),
-      truncated: { returned: keep, received: items.length },
-      note: `Only the first ${keep} of ${items.length} items fit. Ask again with fields, a smaller pageSize, or narrower filters to see the rest.`,
-    };
-    if (JSON.stringify(fitted).length <= limit) return fitted;
-  }
-  return fitted;
-}
-
-/** The Eastern calendar day of an ISO instant. */
-export function easternDay(iso: string): string | null {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return null;
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/New_York',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(date);
-}
 
 function saleDay(item: unknown): string | null {
   if (!item || typeof item !== 'object') return null;

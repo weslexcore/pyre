@@ -28,16 +28,9 @@ vi.mock('@pyre/webhook-core', async (importOriginal) => ({
   }),
 }));
 
-const {
-  MOMENCE_ENDPOINTS,
-  REPORT_RUNS_PER_DAY,
-  WITHHELD,
-  fitResult,
-  matchEndpoint,
-  momenceRead,
-  parseMomenceInput,
-  withhold,
-} = await import('./momence');
+const { MOMENCE_ENDPOINTS, REPORT_RUNS_PER_DAY, matchEndpoint, momenceRead, parseMomenceInput } =
+  await import('./momence');
+const { WITHHELD, fitResult, withhold } = await import('./api-result');
 const { MomenceApiError } = await import('@/lib/momence/host-api');
 
 const ADMIN = { email: 'wes@pyresauna.com', access: { isAdmin: true, pages: [] } } as never;

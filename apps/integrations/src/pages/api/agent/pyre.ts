@@ -341,7 +341,8 @@ export const POST: APIRoute = async (context) => {
           db,
           { email, access },
           input.source,
-          isRecord(input.input) ? input.input : {}
+          isRecord(input.input) ? input.input : {},
+          access
         );
         return json(result.body, result.status);
       }
