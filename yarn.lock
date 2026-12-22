@@ -3020,6 +3020,7 @@ __metadata:
     astro: "npm:^7.4.7"
     baseline-browser-mapping: "npm:^2.11.0"
     chart.js: "npm:^4.5.1"
+    fast-check: "npm:^4.11.0"
     fuse.js: "npm:^7.5.0"
     react: "npm:^19.3.0"
     react-dom: "npm:^19.3.1"
