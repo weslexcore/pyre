@@ -6,6 +6,7 @@
 import { type ReactNode, useMemo, useState } from 'react';
 import { FolderPlusIcon, PlusIcon } from '@/components/admin/ChatIcons';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
+import { FilterMenu } from '@/components/admin/FilterMenu';
 import { IconTip } from '@/components/admin/IconTip';
 import { badgeClass, cardClass } from '@/components/admin/journeys/journeyUi';
 import { SearchToolbar } from '@/components/admin/SearchToolbar';
@@ -16,7 +17,14 @@ import { invalidateJson, useCachedJson } from '@/lib/client/cachedJson';
 import type { NewsletterDto, NewsletterListResponse } from '@/lib/email/newsletter/api-types';
 import { issuesInOrder } from '@/lib/email/newsletter/sections';
 import { NEWSLETTER_SHELF } from '@/lib/email/sections';
-import { fmtWhen, scheduledFor, statusLabel } from './newsletterUi';
+import {
+  fmtWhen,
+  ISSUE_FILTERS,
+  type IssueFilter,
+  matchesFilter,
+  scheduledFor,
+  statusLabel,
+} from './newsletterUi';
 
 const LIST_URL = '/api/admin/newsletters';
 
@@ -31,21 +39,26 @@ function matchesSearch(issue: NewsletterDto, segment: string | undefined, query:
 
 export function NewslettersIndex() {
   const { data, error, reload } = useCachedJson<NewsletterListResponse>(LIST_URL);
+  const [filter, setFilter] = useState<IssueFilter>('All');
   const [query, setQuery] = useState('');
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [addingSection, setAddingSection] = useState(false);
   const [savingSection, setSavingSection] = useState(false);
 
-  // The same arrays until the list or the search changes: the shelf takes new
-  // ones as a new arrangement, which would undo a drag under way. A search
-  // shows only the sections with something in them; what it hides keeps its
+  // The same arrays until the list or the filters change: the shelf takes new
+  // ones as a new arrangement, which would undo a drag under way. A search or
+  // filter shows only the sections with something in them; what it hides keeps its
   // place when the rest is dragged (lib/email/section-routes).
-  const narrowed = query.trim() !== '';
+  const narrowed = filter !== 'All' || query.trim() !== '';
   const { items, sections } = useMemo(() => {
     if (!data) return { items: [], sections: [] };
     const shown = issuesInOrder(data.issues, data.sections)
-      .filter((issue) => matchesSearch(issue, data.segmentNames[issue.segmentId ?? ''], query))
+      .filter(
+        (issue) =>
+          matchesFilter(issue, filter) &&
+          matchesSearch(issue, data.segmentNames[issue.segmentId ?? ''], query)
+      )
       .map((issue) => ({
         id: issue.id,
         name: issue.content.subject,
@@ -59,7 +72,7 @@ export function NewslettersIndex() {
         ? data.sections.filter((s) => shown.some((item) => item.section_id === s.id))
         : data.sections,
     };
-  }, [data, query, narrowed]);
+  }, [data, filter, query, narrowed]);
 
   const addSection = async (name: string) => {
     setSavingSection(true);
@@ -90,7 +103,23 @@ export function NewslettersIndex() {
 
   return (
     <div className="flex flex-col gap-4">
-      <SearchToolbar label="Search newsletters" value={query} onChange={setQuery}>
+      <SearchToolbar
+        label="Search newsletters"
+        value={query}
+        onChange={setQuery}
+        filter={
+          <FilterMenu
+            options={ISSUE_FILTERS.map((value) => ({
+              value,
+              label: value,
+              count: (data?.issues ?? []).filter((issue) => matchesFilter(issue, value)).length,
+            }))}
+            value={filter}
+            usual="All"
+            onChange={setFilter}
+          />
+        }
+      >
         <IconTip label="New section">
           <button
             type="button"
@@ -142,7 +171,7 @@ export function NewslettersIndex() {
       )}
       {data && data.issues.length > 0 && narrowed && items.length === 0 && (
         <p className="rounded border border-dashed border-white/15 p-6 text-center text-sm text-white/50">
-          No newsletters match. Try another search.
+          No newsletters match. Try another search or filter.
         </p>
       )}
 

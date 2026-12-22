@@ -34,6 +34,25 @@ export function statusLabel(issue: NewsletterDto): { text: string; tone: StatusT
   }
 }
 
+/** What the list can be narrowed to: each status by its label, or any not sent yet. */
+export const ISSUE_FILTERS = [
+  'All',
+  'Unsent',
+  'Draft',
+  'Scheduled',
+  'Sending',
+  'Sent',
+  'Stopped',
+] as const;
+export type IssueFilter = (typeof ISSUE_FILTERS)[number];
+
+export function matchesFilter(issue: NewsletterDto, filter: IssueFilter): boolean {
+  const { text } = statusLabel(issue);
+  if (filter === 'All') return true;
+  if (filter === 'Unsent') return text === 'Draft' || text === 'Scheduled';
+  return text === filter;
+}
+
 export function fmtWhen(iso: string): string {
   return new Date(iso).toLocaleString('en-US', {
     timeZone: 'America/New_York',

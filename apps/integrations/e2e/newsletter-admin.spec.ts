@@ -189,6 +189,20 @@ test.describe('a scheduled newsletter', { tag: DESKTOP_ONLY_TAG }, () => {
       await open(page, '/admin/newsletters');
       const row = page.getByRole('link', { name: subject });
       await expect(row).toContainText(when);
+
+      const show = async (status: string) => {
+        await page.getByRole('button', { name: /^Filter: / }).click();
+        await page.getByRole('menuitemradio', { name: new RegExp(`^${status}`) }).click();
+        await expect(page.getByRole('button', { name: `Filter: ${status}` })).toBeVisible();
+      };
+      for (const status of ['Sent', 'Draft', 'Sending', 'Stopped']) {
+        await show(status);
+        await expect(row).toHaveCount(0);
+      }
+      for (const status of ['Unsent', 'Scheduled']) {
+        await show(status);
+        await expect(row).toBeVisible();
+      }
       await row.click();
 
       await expect(page.getByText(when)).toBeVisible();
@@ -268,7 +282,9 @@ test.describe('newsletter sections', { tag: DESKTOP_ONLY_TAG }, () => {
       // A search keeps the sections it finds something in.
       const search = page.getByLabel('Search newsletters');
       await search.fill('no newsletter has these words');
-      await expect(page.getByText('No newsletters match. Try another search.')).toBeVisible();
+      await expect(
+        page.getByText('No newsletters match. Try another search or filter.')
+      ).toBeVisible();
       await expect(section).toHaveCount(0);
       await search.fill(subject.toUpperCase());
       await expect(section.getByRole('link', { name: subject })).toBeVisible();
