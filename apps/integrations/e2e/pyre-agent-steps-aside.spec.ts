@@ -5,7 +5,7 @@
 // works while the dialog stays open.
 
 import type { Locator, Page } from '@playwright/test';
-import { DESKTOP_ONLY_TAG } from '@pyre/e2e-utils';
+import { DESKTOP_ONLY_TAG, MOBILE_ONLY_TAG } from '@pyre/e2e-utils';
 import { expect, test } from './pyre-agent-helpers';
 import { ADMIN } from './roles';
 import { open } from './test';
@@ -117,8 +117,10 @@ taskTest('the chat opens from there with the task still open', async ({ page, ta
   await expect(drawer).toBeVisible();
 });
 
-test('in a note that fills a phone’s screen it covers nothing', async ({ page, isMobile }) => {
-  test.skip(!isMobile, 'the note is a small card on desktop');
+// On desktop the note is a small card.
+test('in a note that fills a phone’s screen it covers nothing', { tag: MOBILE_ONLY_TAG }, async ({
+  page,
+}) => {
   await open(page, '/admin/water');
   await page.getByRole('button', { name: 'Add a shift note' }).click();
   const dialog = page.getByRole('dialog', { name: 'Add a shift note' });

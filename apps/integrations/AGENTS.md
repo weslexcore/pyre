@@ -32,11 +32,11 @@ Staff admin dashboard (`src/pages/admin`), Momence webhooks, email journeys and 
 
 - Unit: `yarn workspace @pyre/integrations test`.
 - E2E: `yarn test:e2e:integrations` (needs Docker running). It runs against a real local Supabase stack, separate from your dev stack: project `pyre-e2e` on ports 253xx (API 25321, Mailpit 25324), rebuilt from `apps/supabase` (config and migrations) on every run, so new migrations apply automatically.
-- `astro dev` runs on 4339 and mock upstreams (Momence, Resend) on 4340. Under `E2E=1` the app reads no `.env` file at all (`vite.envDir` in `astro.config.mjs`), so it can never reach production; every variable comes from `e2e/env.ts`.
+- The app's production build runs on 4339 (`E2E_DEV=1`: `astro dev`) and mock upstreams (Momence, Resend) on 4340. Under `E2E=1` the app reads no `.env` file at all (`vite.envDir` in `astro.config.mjs`), so it can never reach production; every variable comes from `e2e/env.ts`.
 - `e2e/auth.setup.ts` seeds the staff roster (`e2e/roles.ts`) and signs each role in; specs pick one with `test.use({ storageState })`.
 - The run fails if the app called an upstream the mock does not route.
 - Start clean with `e2e:supabase:reset`; stop the stack with `e2e:supabase:stop`.
-- Shared config and fixtures: `packages/e2e-utils/README.md`.
+- How to write one: `docs/e2e-testing.md`. Shared config and fixtures: `packages/e2e-utils/README.md`.
 
 ## Read more
 

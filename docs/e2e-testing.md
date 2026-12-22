@@ -1,0 +1,118 @@
+# Writing tests
+
+Which kind of test to write, and how to write a browser test that runs the
+same way every time. The suites themselves (config, fixtures, mock servers,
+the test database) are described in `packages/e2e-utils/README.md`.
+
+An e2e test costs seconds on three devices on every PR, for ever. It earns
+that when it would catch a break no cheaper test can. A test that fails for
+any reason but a broken app costs more than it gives, so we don't keep those.
+
+## 1. Pick the cheapest test that can fail
+
+Ask what would have to break, then take the first row that would notice.
+
+| What could break | Test | Where |
+| --- | --- | --- |
+| A rule with a few cases (what a label says, who gets an email) | Unit test | `*.test.ts` next to the code |
+| A rule that must hold for **every** input (never leaves nobody with access, nothing lost or counted twice, order doesn't matter, parse then format gives it back) | Property test (`fast-check`) | `*.test.ts` next to the code |
+| Whether a component shows the right thing for its props | Unit test (`renderToStaticMarkup`) | `*.test.tsx` next to it |
+| What a module does when a service fails, answers late or says no | Unit test with the service mocked | `*.test.ts` |
+| Who may call an admin endpoint | Nothing to write, unless the endpoint is for staff | `apps/integrations/e2e/api-access.spec.ts` finds every route, and expects a refusal unless the endpoint is on one of its lists |
+| Whether an admin page opens without errors | Nothing to write | `admin-smoke.spec.ts` finds every page by itself |
+| Pieces working together: the browser, the route, the database, the next person's screen | **E2E test** | `apps/<app>/e2e/*.spec.ts` |
+
+If a rule is buried in a route or a component, move it to a pure function and
+test that. `src/lib/staff/access-guards.ts` came out of the route behind the
+People page this way, and its property test covers every combination of roster and change.
+
+### An e2e test is worth writing when all of these are true
+
+- [ ] It follows something a person does from start to finish, and **losing it would matter**: they can't book, sign in, get paid, or see their shift.
+- [ ] It crosses a boundary a unit test can't: page to server to database, or one person's action to another person's screen.
+- [ ] No existing test already goes through it. Extend that one instead.
+- [ ] You can name the change to the code that would make it fail.
+
+### Don't write an e2e test for
+
+- Each value of a list, each error message, each validation rule. One e2e test shows the form reports *an* error; a unit test covers the rest.
+- Copy, colours, layout, or which elements are on the page.
+- A third party's behaviour. The mock would only be agreeing with itself.
+- Something you'd have to keep in step by hand, like a list of every job or page. Find them from the code, or don't check it.
+
+## 2. Property tests
+
+State what is always true and let `fast-check` look for a counter-example. It
+prints the smallest input that breaks the rule, and a seed to replay it.
+
+```ts
+it('no allowed removal leaves the dashboard without an admin', () => {
+  fc.assert(
+    fc.property(roster, fc.nat(), (rows, pick) => {
+      const row = rows[pick % rows.length];
+      fc.pre(removalProblem(rows, row, false) === null);
+      expect(rows.filter((r) => r !== row).some((r) => r.is_admin)).toBe(true);
+    })
+  );
+});
+```
+
+Don't write the expected answer by repeating the code under test. If you can't
+say the rule any other way, use a few worked examples instead. When it finds a
+bug, keep the case it printed as an ordinary test.
+
+## 3. Never flaky
+
+These are how browser tests become flaky. `yarn e2e:check` refuses the
+ones marked *(checked)*, and CI runs it on every PR.
+
+| Don't | Do |
+| --- | --- |
+| Wait a fixed time, or for the network to go quiet *(checked)* | Wait for the thing itself: `await expect(locator)…`, `expect.poll(() => row())`, or `page.waitForResponse(…)` set up **before** the click |
+| Sit through a timer or delay in the app | Move the clock: `page.clock.install()`, then `page.clock.fastForward(…)` |
+| Start something on a timer in the test (sound two seconds after loading) | Start it when the test is ready for it (`say(page)` in `pyre-agent-voice.spec.ts`) |
+| Click or type right after `page.goto` | `open(page, path)` or `clickAndHydrate(…)`: before React takes over, input is lost |
+| Wait a while and check that nothing happened | Do the real thing next and check that **only that** happened. A broken page does nothing too (`signup.spec.ts`, "holds back a bot") |
+| Retry a block (`toPass`) or a spec (`retries`) *(checked)* | Find the one step that is unreliable |
+| Read the database straight after a click | `expect.poll` it: screens update before the save lands |
+| Use fixed names, count all rows, or clear a table | `uniqueTag` / `uniqueEmail`, look only at your own rows, delete them in `finally` |
+| Change a setting other tests read | Set it in `auth.setup.ts`, or leave it to a unit test |
+| Use today's date on the schedule | The `days` fixture: each running test has a week of its own |
+| Make a mock fail for everyone | Limit it to this test's request with `bodyIncludes` |
+| Raise a timeout until it passes | Find out what is slow |
+
+Where it runs:
+
+- Three devices by default (desktop Chrome, Pixel, iPhone's Safari). Tag it `DESKTOP_ONLY_TAG` if it doesn't open a page, or if the device can't change the outcome.
+- Against the production build. `E2E_DEV=1` uses the dev server, which is quicker while writing. A test isn't done until it passes on the build.
+
+## 4. Before you merge
+
+1. **See it fail.** Break the code it protects (delete the check, flip the condition), run it, and put the code back. If it still passes, it isn't testing that.
+2. **Repeat it.** `yarn workspace @pyre/integrations e2e:stress e2e/boards.spec.ts` runs it 20 times on each device with no retries. One failure is a failure.
+3. `yarn e2e:check`.
+
+CI repeats every spec a PR adds or changes three more times on each device.
+
+## 5. When a test flakes
+
+CI runs a failed test once more, only to tell flaky from broken and to record a
+trace. **A test that needed the second go fails the job.**
+
+A flake is a bug. Often it is in the app: something a person on a slow phone
+would hit too. Tracing flakes in these suites found that
+
+- two questions queued for Pyre Agent were sent at once, and the second showed the first one's answer;
+- an artifact stayed blank for good when the page was busy as it loaded;
+- a task opened right after being added closed itself.
+
+So:
+
+1. Open the trace from the uploaded report (`yarn playwright show-trace <zip>`).
+2. Reproduce it with `e2e:stress`. More workers (`-- --workers=8`) make the machine slower and races likelier.
+3. Say what the race is before changing anything. If a person could hit it, fix the app. If only the test could, fix the test.
+4. Can't find it? Delete the test and open an issue with the trace. Don't skip it, retry it or raise its timeout.
+
+Delete a test, too, when it has never failed for a real reason and a cheaper
+one covers the rule, or when its failures are always answered by editing the
+test.

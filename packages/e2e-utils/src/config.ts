@@ -30,6 +30,22 @@ export const MOBILE_ONLY_TAG = '@mobile-only';
  */
 export const DESKTOP_ONLY_TAG = '@desktop-only';
 
+/**
+ * The command that starts an Astro app under test: its production build, on
+ * the server bundle Vercel runs (scripts/serve-build.mjs). The dev server
+ * compiles a page when it is first asked for and sends it as hundreds of
+ * modules, so islands took seconds to hydrate and tests raced them.
+ *
+ * E2E_DEV=1 runs `astro dev` instead, for writing a spec without a rebuild
+ * per change. A spec is only done once it passes on the build. `--ignore-lock`
+ * keeps the dev server in the foreground (Astro backgrounds itself when it
+ * detects an AI agent) and lets it run beside a developer's own.
+ */
+export function astroServer(port: number): string {
+  if (process.env.E2E_DEV) return `yarn astro dev --ignore-lock --port ${port} --host localhost`;
+  return `yarn astro build && node ../../packages/e2e-utils/scripts/serve-build.mjs --port ${port}`;
+}
+
 type WebServerEntry = Extract<NonNullable<PlaywrightTestConfig['webServer']>, unknown[]>[number];
 
 export interface PyreConfigOptions {
@@ -103,20 +119,22 @@ export function definePyreConfig(options: PyreConfigOptions): PlaywrightTestConf
     testDir: options.testDir ?? './e2e',
     // A setup file (PyreConfigOptions.setup) is matched by its own project.
     testMatch: '**/*.spec.ts',
+    outputDir: process.env.E2E_STRESS ? './test-results/stress' : './test-results',
     fullyParallel: true,
     forbidOnly: CI,
-    retries: CI ? 2 : 0,
-    // Dev servers compile on first request; two workers keep CI runners from
-    // timing out while still parallelising.
+    // The retry is to tell a flaky test from a broken one, and to record its
+    // trace. It does not rescue the run: a test that needed it fails the job.
+    retries: CI ? 1 : 0,
+    failOnFlakyTests: CI,
+    // A CI runner has two cores to share with the app and its database.
     workers: CI ? 2 : undefined,
     // CI also writes a JSON report: .github/workflows/e2e.yml reads it to
-    // flag tests that only passed on a retry (see scripts/report-flaky.mjs).
+    // name the flaky tests (see scripts/report-flaky.mjs). A stress run
+    // (scripts/stress.mjs) follows the suite's own and leaves its report be.
     reporter: CI
-      ? [
-          ['github'],
-          ['html', { open: 'never' }],
-          ['json', { outputFile: JSON_REPORT_FILE }],
-        ]
+      ? process.env.E2E_STRESS
+        ? [['github'], ['line']]
+        : [['github'], ['html', { open: 'never' }], ['json', { outputFile: JSON_REPORT_FILE }]]
       : [['list'], ['html', { open: 'never' }]],
     expect: { timeout: 10_000 },
     use: {
@@ -136,11 +154,12 @@ export function definePyreConfig(options: PyreConfigOptions): PlaywrightTestConf
     projects: withSetup(options.projects ?? defaultProjects(), options.setup),
     webServer: options.webServers.map((server) => ({
       reuseExistingServer: !CI,
-      // Dev-server request logs drown the report; startup errors still surface
+      // Request logs drown the report; startup errors still surface
       // on stderr. Set E2E_SERVER_LOGS=1 to see everything.
       stdout: process.env.E2E_SERVER_LOGS ? 'pipe' : 'ignore',
       stderr: 'pipe',
-      timeout: 180_000,
+      // The app is built first (astroServer).
+      timeout: 300_000,
       ...server,
     })),
     ...options.overrides,

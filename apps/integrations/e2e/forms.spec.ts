@@ -47,10 +47,11 @@ test('a submission becomes a card', async ({ page, db }) => {
   const { slug, boardId } = await seedForm(db);
   const title = `Broken towel hook ${slug}`;
 
+  // Opened a minute ago, by the page's clock: the form refuses anything sent
+  // within 3s of opening it (lib/boards/form-guard).
+  await page.clock.install({ time: Date.now() - 60_000 });
   await open(page, `/forms/${slug}`);
   await page.getByLabel('Title').fill(title);
-  // The form refuses anything sent within 3s of opening it (lib/boards/form-guard).
-  await page.waitForTimeout(3_100);
   await page.getByRole('button', { name: 'Send' }).click();
   await expect(page.getByText('Thanks, we have it.')).toBeVisible();
 
@@ -85,8 +86,12 @@ test.describe('the submit API', { tag: DESKTOP_ONLY_TAG }, () => {
   // guard the only thing that can refuse it.
   const answers = (title: string) => ({ $title: title });
   const cardCount = async (db: SupabaseClient, boardId: string) =>
-    (await db.from('board_cards').select('id', { count: 'exact', head: true }).eq('board_id', boardId))
-      .count;
+    (
+      await db
+        .from('board_cards')
+        .select('id', { count: 'exact', head: true })
+        .eq('board_id', boardId)
+    ).count;
 
   test('takes a well-formed submission', async ({ request, db }) => {
     const { slug, boardId } = await seedForm(db);

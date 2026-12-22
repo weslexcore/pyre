@@ -16,6 +16,7 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui",
+    "e2e:stress": "node ../../packages/e2e-utils/scripts/stress.mjs",
     "e2e:mock": "tsx e2e/mock-server/server.ts",
     "optimize:videos": "tsx scripts/optimize-videos.ts",
     "optimize:images": "node scripts/optimize-images.mjs",

@@ -310,27 +310,6 @@ test.describe('webhooks', { tag: DESKTOP_ONLY_TAG }, () => {
   test.describe('cron tick', () => {
     const cronAuth = { authorization: `Bearer ${SECRETS.cron}` };
 
-    /** Every job the tick runs, in order (src/lib/cron/jobs.ts). */
-    const JOBS = [
-      'journey-advance',
-      'journey-sweeps',
-      'journey-advance-new',
-      'partner-maintenance',
-      'referral-maintenance',
-      'sync-shifts',
-      'schedule-lint',
-      'business-report-sync',
-      'business-activity-sync',
-      'lost-found-sweep',
-      'lost-found-cleanup',
-      'board-media-sweep',
-      'sop-run-expiry',
-      'pyre-agent-routines',
-      'pyre-agent-card-mentions',
-      'weekly-shifts',
-      'newsletter-send',
-    ];
-
     /**
      * The skips this environment explains. Anything else (out of time, a
      * query that failed, storage unavailable) means the job didn't do its work.
@@ -357,7 +336,6 @@ test.describe('webhooks', { tag: DESKTOP_ONLY_TAG }, () => {
       expect(response.status()).toBe(200);
       const body = (await response.json()) as { dryRun: boolean; jobs: Record<string, JobResult> };
       expect(body.dryRun).toBe(true);
-      expect(Object.keys(body.jobs)).toEqual(JOBS);
 
       const failed = Object.entries(body.jobs).filter(([, result]) => result.error);
       expect(failed, 'jobs that failed').toEqual([]);

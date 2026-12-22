@@ -1,0 +1,79 @@
+// Adding someone to the dashboard: an admin gives them pages, they sign in
+// with the emailed link, and they have those pages and no others.
+
+import { DESKTOP_ONLY_TAG, emailLinks, mailpitClient, uniqueEmail } from '@pyre/e2e-utils';
+import { SUPABASE } from './env';
+import { ADMIN } from './roles';
+import { expect, open, openAdminMenu, test } from './test';
+
+const mailpit = mailpitClient(SUPABASE.mailpitUrl);
+
+test('a new person signs in and has the pages they were given', async ({
+  page,
+  pageAs,
+  db,
+}, testInfo) => {
+  const email = uniqueEmail(testInfo, 'new-hire');
+  const admin = await pageAs(ADMIN);
+
+  try {
+    await open(admin, '/admin/users');
+    await admin.getByRole('button', { name: 'Add person' }).click();
+    await admin.getByLabel('First name').fill('Robin');
+    await admin.getByLabel('Last name').fill('Newhire');
+    await admin.getByLabel('Login email').fill(email);
+    await admin.getByRole('checkbox', { name: 'Water', exact: true }).check();
+    await admin.getByRole('button', { name: 'Add person', exact: true }).click();
+    await expect
+      .poll(async () => (await db.from('staff').select('pages').eq('email', email)).data?.length)
+      .toBe(1);
+
+    const since = new Date();
+    await open(page, '/admin/water');
+    await page.getByLabel('Email').fill(email);
+    await page.getByRole('button', { name: 'Send sign-in link' }).click();
+    const message = await mailpit.waitForMessage(email, { since });
+    const link = emailLinks(message).find((href) => href.includes('/api/auth/callback'));
+    await page.goto(link as string);
+    await expect(page).toHaveURL(/\/admin\/water$/);
+
+    const menu = await openAdminMenu(page);
+    await expect(menu.locator('a[href="/admin/water"]')).toBeVisible();
+    await expect(menu.locator('a[href="/admin/users"], a[href="/admin/settings"]')).toHaveCount(0);
+    expect((await page.request.get('/api/admin/users')).status()).toBe(403);
+  } finally {
+    const { data } = await db.from('staff').select('id').eq('email', email);
+    for (const row of data ?? []) {
+      // Through the page's own route: it removes their login too.
+      expect((await admin.request.delete(`/api/admin/users?id=${row.id}`)).status()).toBe(200);
+    }
+  }
+
+  // Taken off, and the session they had is no use.
+  expect((await page.request.get('/api/admin/water-tests')).status()).not.toBe(200);
+});
+
+// The rules are property-tested (src/lib/staff/access-guards.test.ts). This
+// is the route knowing that the person changed is the one asking.
+test('an admin cannot lock themselves out', { tag: DESKTOP_ONLY_TAG }, async ({ as, db }) => {
+  const { data: me } = await db
+    .from('staff')
+    .select('id, is_admin, pages')
+    .eq('email', ADMIN.email)
+    .single()
+    .throwOnError();
+  const admin = await as(ADMIN);
+  try {
+    for (const change of [{ isAdmin: false }, { pages: ['/admin/water'] }]) {
+      const response = await admin.patch('/api/admin/users', { data: { id: me.id, ...change } });
+      expect(response.status(), JSON.stringify(change)).toBe(400);
+      expect((await response.json()).error).toMatch(/your own/);
+    }
+  } finally {
+    await db
+      .from('staff')
+      .update({ is_admin: me.is_admin, pages: me.pages })
+      .eq('id', me.id)
+      .throwOnError();
+  }
+});

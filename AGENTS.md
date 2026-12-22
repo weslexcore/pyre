@@ -30,8 +30,13 @@ Before working in a workspace, read its guide from the table.
 - `yarn dev`, `yarn build`
 - `yarn check` / `yarn check:fix` (Biome lint and format), `yarn lint`, `yarn lint:fix`, `yarn format`
 - `yarn type-check`
-- `yarn test:e2e`, `yarn test:e2e:landing`, `yarn test:e2e:integrations`
-- One workspace: `yarn workspace <package> <script>`. Unit tests have no root script: `yarn workspace <package> test`.
+- `yarn test` (unit and property tests)
+- `yarn test:e2e`, `yarn test:e2e:landing`, `yarn test:e2e:integrations`, `yarn e2e:check` (rules for e2e specs)
+- One workspace: `yarn workspace <package> <script>`.
+
+## Tests
+
+Read `docs/e2e-testing.md` before adding or changing a test: which kind to write (unit, property or e2e), the rules that keep e2e tests from flaking, and what to do before merging one. A flaky test fails CI.
 
 ## Git
 

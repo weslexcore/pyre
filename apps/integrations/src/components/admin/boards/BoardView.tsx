@@ -52,7 +52,7 @@ import { newViewDefaults } from '@/lib/boards/views';
 import { sendJson } from '@/lib/client/api';
 import { invalidateJson, useCachedJson } from '@/lib/client/cachedJson';
 import { useLoadingBar } from '@/lib/client/loadingBar';
-import { optimistic, tempId } from '@/lib/client/optimistic';
+import { isTempId, optimistic, tempId } from '@/lib/client/optimistic';
 import { useBroadcastTopic } from '@/lib/client/realtime';
 import type {
   BoardCardRow,
@@ -237,7 +237,10 @@ export function BoardView({ slug }: { slug: string }) {
     [bundle, cards]
   );
 
-  const openCard = bundle?.cards.find((card) => card.id === openCardId) ?? null;
+  // A card just added has nothing to save to until the server has named it:
+  // opened before then, it shows once addCard has its real id.
+  const openCard =
+    bundle?.cards.find((card) => card.id === openCardId && !isTempId(card.id)) ?? null;
 
   // The goal's and the settings' writes (BoardGoal, BoardSettings) come
   // back with derived rows — KPI rollups, a goal's trail — that this page
@@ -316,6 +319,7 @@ export function BoardView({ slug }: { slug: string }) {
         onError: setActionError,
       }
     );
+    setOpenCardId((id) => (id === pendingId ? (result?.card.id ?? null) : id));
     if (result) invalidateCardReaders();
   };
 
