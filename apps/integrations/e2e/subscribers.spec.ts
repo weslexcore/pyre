@@ -84,6 +84,9 @@ test.describe('subscribers', { tag: DESKTOP_ONLY_TAG }, () => {
     await open(page, '/admin/emails');
     await expect(page).toHaveURL(/\/admin\/newsletters$/);
     await expect(page.getByRole('link', { name: 'Journeys', exact: true })).toBeVisible();
+    await clickAndHydrate(page.getByRole('link', { name: 'Templates', exact: true }));
+    await expect(page).toHaveURL(/\/admin\/email-templates$/);
+    await expect(page.getByTitle('Email preview')).toBeVisible();
     await clickAndHydrate(page.getByRole('link', { name: 'Subscribers', exact: true }));
     await expect(page).toHaveURL(/\/admin\/subscribers$/);
 
@@ -454,7 +457,7 @@ test.describe('someone with only the Newsletters view', { tag: DESKTOP_ONLY_TAG 
     await open(page, '/admin/emails');
     await expect(page).toHaveURL(/\/admin\/newsletters$/);
     await expect(page.getByRole('button', { name: 'New newsletter' })).toBeVisible();
-    for (const name of ['Subscribers', 'Segments', 'Performance']) {
+    for (const name of ['Templates', 'Subscribers', 'Segments', 'Performance']) {
       await expect(page.getByRole('link', { name, exact: true })).toHaveCount(0);
     }
     for (const path of ['', '/segments', '/segment-options', '/segment-people?segment=x']) {

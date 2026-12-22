@@ -160,6 +160,7 @@ export const SETTINGS_TOOL: AdminTool = {
 export const EMAILS_HREF = '/admin/emails';
 export const NEWSLETTERS_HREF = '/admin/newsletters';
 export const JOURNEYS_HREF = '/admin/journeys';
+export const EMAIL_TEMPLATES_HREF = '/admin/email-templates';
 export const SUBSCRIBERS_HREF = '/admin/subscribers';
 export const SEGMENTS_HREF = '/admin/segments';
 export const EMAIL_PERFORMANCE_HREF = '/admin/email';
@@ -176,6 +177,12 @@ export const EMAIL_VIEWS = [
     title: 'Journeys',
     hint: 'Automated email sequences: build each step, turn them on and off, see who is in them.',
     keywords: ['drip', 'sequence', 'automation', 'follow-up', 'win-back', 'intro'],
+  },
+  {
+    href: EMAIL_TEMPLATES_HREF,
+    title: 'Templates',
+    hint: 'The words of our automatic emails, which ones send to everyone, the test whitelist, and test sends.',
+    keywords: ['email templates', 'transactional', 'confirmation', 'live', 'gated', 'whitelist'],
   },
   {
     href: SUBSCRIBERS_HREF,
@@ -215,9 +222,17 @@ const EMAILS_TOOL: AdminTool = {
   title: 'Emails',
   navLabel: 'Emails',
   description:
-    'Newsletters, automated journeys, the mailing list and segments of it, and how our emails perform.',
+    'Newsletters, automated journeys, email templates, the mailing list and segments of it, and how our emails perform.',
   section: 'marketing',
-  keywords: ['email', 'newsletters', 'journeys', 'subscribers', 'mailing list', 'mailchimp'],
+  keywords: [
+    'email',
+    'newsletters',
+    'journeys',
+    'templates',
+    'subscribers',
+    'mailing list',
+    'mailchimp',
+  ],
 };
 
 // Every page on the dashboard, each one granted per person on /admin/users.
@@ -379,13 +394,6 @@ export const ADMIN_TOOLS: AdminTool[] = [
     ],
   },
   EMAILS_TOOL,
-  {
-    href: '/admin/email-templates',
-    title: 'Email Templates',
-    navLabel: 'Templates',
-    description: 'Every registered template, rendered with editable props.',
-    section: 'marketing',
-  },
   {
     href: '/admin/campaigns',
     title: 'Campaigns',

@@ -159,10 +159,10 @@ Monitoring.
 | `/admin/emails` | Marketing | Opens on the first of its views the person holds. A grant of `/admin/emails` opens them all; each can also be granted alone, except Segments, which comes with Subscribers |
 | `/admin/newsletters` | Emails | Newsletters: write, file into sections, schedule and send |
 | `/admin/journeys` | Emails | The automatic email series: file into sections, steps, audiences, on and off |
+| `/admin/email-templates` | Emails | Templates: every registered template rendered with editable props, its words, whether it is live, the whitelist and test sends |
 | `/admin/subscribers` | Emails | Who is on the mailing list, who left and how, as a table to sort and search, and people added by hand. Phone numbers and tags are kept on the list, from Momence |
 | `/admin/segments` | Emails | Parts of the mailing list to send a newsletter to, by rules (sign-up source, Momence tags, dates, clicks) and people added by hand |
 | `/admin/email` | Emails | Performance: sends, errors, deliverability, journeys |
-| `/admin/email-templates` | Marketing | Every registered template rendered with editable props |
 | `/admin/utm-assist` | Marketing | Tracked-link builder: UTM links, QR codes, short links, shared campaigns |
 | `/admin/campaigns` | Marketing | Campaign performance (short-link clicks + PostHog attribution) |
 | `/admin/webhooks` | Monitoring | Webhook execution log + health stats |

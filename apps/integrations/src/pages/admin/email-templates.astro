@@ -1,7 +1,8 @@
 ---
-// Email template browser. Auth + header live in AdminLayout; the
+// The Templates view of Emails. Auth + header live in AdminLayout; the
 // /api/admin/email-preview route it calls re-checks the session on every
 // request (the page gate is UX; the API gate is the security boundary).
+import EmailTabs from '@/components/admin/EmailTabs.astro';
 import { EmailTemplatePreview } from '@/components/admin/EmailTemplatePreview';
 import { EMAIL_PREVIEW_PROPS } from '@/emails/preview-props';
 import { EMAIL_TEMPLATES } from '@/emails/registry';
@@ -25,11 +26,8 @@ const liveTemplatesConfig =
   import.meta.env.EMAIL_LIVE_TEMPLATES ?? process.env.EMAIL_LIVE_TEMPLATES ?? '(unset)';
 ---
 
-<AdminLayout
-  title="Email Templates"
-  subtitle="Every registered template, rendered with editable props — Pyre integrations service."
-  wide
->
+<AdminLayout title="Emails" wide>
+  <EmailTabs current="/admin/email-templates" />
   <EmailTemplatePreview
     client:load
     templates={templates}

@@ -34,7 +34,7 @@ export const AREA_READS = {
   journey: 'the Journeys view of Emails (/admin/journeys)',
   newsletters: 'the Newsletters view of Emails (/admin/newsletters)',
   newsletter: 'the Newsletters view of Emails (/admin/newsletters)',
-  email_templates: 'the Email Templates page (/admin/email-templates)',
+  email_templates: 'the Templates view of Emails (/admin/email-templates)',
   momence: 'admin access (querying Momence directly is for admins)',
 } as const;
 

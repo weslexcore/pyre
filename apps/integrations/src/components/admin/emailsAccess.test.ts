@@ -41,9 +41,10 @@ describe('Emails access', () => {
     expect(canViewPage(admin(), '/admin/subscribers')).toBe(false);
   });
 
-  it('is what the menu highlights on each view, and not on Email Templates', () => {
+  it('is what the menu highlights on each view', () => {
     expect(menuPath('/admin/journeys/welcome')).toBe(EMAILS_HREF);
     expect(menuPath('/admin/email')).toBe(EMAILS_HREF);
-    expect(menuPath('/admin/email-templates')).toBe('/admin/email-templates');
+    expect(menuPath('/admin/email-templates/confirmation')).toBe(EMAILS_HREF);
+    expect(menuPath('/admin/campaigns')).toBe('/admin/campaigns');
   });
 });
