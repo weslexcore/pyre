@@ -14,7 +14,12 @@ import { sendJson } from '@/lib/client/api';
 import { invalidateJson } from '@/lib/client/cachedJson';
 import { MERGE_FIELDS } from '@/lib/email/journeys/merge-fields';
 import type { BlockContent } from '@/lib/email/journeys/schema';
-import type { StarterDto, StarterPreviewResponse } from '@/lib/email/templates/api-types';
+import type {
+  StarterDetailResponse,
+  StarterDto,
+  StarterPreviewResponse,
+} from '@/lib/email/templates/api-types';
+import { DescriptionField } from './DescriptionField';
 import { errorText, STARTERS_URL, TEMPLATES_URL } from './templatesUi';
 
 /** The one field both newsletters and journey emails can fill in. */
@@ -31,14 +36,16 @@ export function StarterEditor({ starterId }: { starterId: string }) {
   const url = `${STARTERS_URL}/${starterId}`;
   const [saved, setSaved] = useState<StarterDto | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [description, setDescription] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let left = false;
-    sendJson<{ starter: StarterDto }>(url, 'GET').then(
-      ({ starter }) => {
+    sendJson<StarterDetailResponse>(url, 'GET').then(
+      ({ starter, description }) => {
         if (left) return;
+        setDescription(description);
         setSaved(starter);
         setDraft(draftOf(starter));
       },
@@ -159,6 +166,7 @@ export function StarterEditor({ starterId }: { starterId: string }) {
         A starting point for newsletters and journey emails. Changing it later doesn't change emails
         already started from it.
       </p>
+      <DescriptionField templateId={starterId} value={description} onSaved={setDescription} />
       {error && <ErrorBanner>{error}</ErrorBanner>}
       <div className="grid gap-6 xl:grid-cols-2">
         <BlockEditor

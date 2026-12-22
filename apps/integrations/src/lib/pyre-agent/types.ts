@@ -30,6 +30,9 @@ export const ACTION_KINDS = [
   'memory.delete',
   'newsletter_section.change',
   'journey_section.change',
+  'email_template_section.change',
+  'email_template.create',
+  'email_template.change',
 ] as const;
 export type ActionKind = (typeof ACTION_KINDS)[number];
 
@@ -80,6 +83,12 @@ export const MEMORY_ACTION_KINDS: readonly ActionKind[] = [
 /** Arranging /admin/newsletters and /admin/journeys (./email-sections), each for whoever holds the page. */
 export const NEWSLETTER_ACTION_KINDS: readonly ActionKind[] = ['newsletter_section.change'];
 export const JOURNEY_ACTION_KINDS: readonly ActionKind[] = ['journey_section.change'];
+/** The same for /admin/email-templates, and the templates made there (./email-templates). */
+export const TEMPLATE_ACTION_KINDS: readonly ActionKind[] = [
+  'email_template_section.change',
+  'email_template.create',
+  'email_template.change',
+];
 
 export type ActionStatus = 'pending' | 'applying' | 'applied' | 'dismissed';
 
@@ -148,6 +157,11 @@ export const ACTION_KIND_DESCRIPTIONS: Record<ActionKind, string> = {
     'Add, rename, remove or reorder newsletter sections, and move issues between them',
   'journey_section.change':
     'Add, rename, remove or reorder journey sections, and move journeys between them',
+  'email_template_section.change':
+    'Add, rename, remove or reorder template sections, and move templates between them',
+  'email_template.create': 'Make a template to start newsletters and journey emails from',
+  'email_template.change':
+    "Rename, rewrite or describe a template your team made, or describe one of the app's emails",
 };
 
 export const ACTION_KIND_LABELS: Record<ActionKind, string> = {
@@ -173,6 +187,9 @@ export const ACTION_KIND_LABELS: Record<ActionKind, string> = {
   'memory.delete': 'Forget a memory',
   'newsletter_section.change': 'Newsletter sections',
   'journey_section.change': 'Journey sections',
+  'email_template_section.change': 'Template sections',
+  'email_template.create': 'New email template',
+  'email_template.change': 'Email template change',
 };
 
 /**
@@ -192,7 +209,7 @@ export interface ApplyStep {
   resolveColumn?: { board: string; key: string };
   /** A board filed into a section by name: its board-order call is worked out at apply time (./board-sections). */
   resolveSectionMove?: { board: string; section: string | null };
-  /** Newsletter or journey sections, or what is in one, put first in this order: worked out at apply time (./email-sections). */
+  /** Newsletter, journey or template sections, or what is in one, put first in this order: worked out at apply time (./email-sections). */
   resolveShelfOrder?: { sections: string[] } | { section: string | null; items: string[] };
   after?: number;
 }

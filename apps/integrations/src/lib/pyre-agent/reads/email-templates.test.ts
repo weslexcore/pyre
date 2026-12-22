@@ -6,6 +6,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { listTemplates } from '@/lib/email/templates/list';
 import { parseTemplateDoc } from '@/lib/email/templates/schema';
 import { emailTemplatesRead, readEmailTemplates } from './email-templates';
 
@@ -33,6 +34,29 @@ const READER = {
   access: { isAdmin: false, pages: ['/admin/email-templates'], source: 'db' as const },
 };
 const DB = {} as never;
+const starter = {
+  id: '7b0c0a52-0000-4000-8000-000000000001',
+  name: 'Event announcement',
+  content: {
+    type: 'blocks' as const,
+    subject: 'Join us',
+    preview: '',
+    background: 'clouds' as const,
+    blocks: [],
+  },
+  updatedBy: null,
+  updatedAt: '2026-12-22T00:00:00Z',
+};
+const arrangement = async () => ({
+  sections: [{ id: 's1', name: 'Events', sort_order: 0 }],
+  starters: [starter],
+  templates: listTemplates(
+    { isAdmin: false, pages: [] },
+    { isLive: () => false, overrides: {} },
+    [starter],
+    [{ id: starter.id, section_id: 's1', sort_order: 0, description: 'For big events' }]
+  ),
+});
 const gate = async () => ({ isLive: (key: string) => key === 'confirmation' });
 
 describe('email template read', () => {
@@ -50,6 +74,7 @@ describe('email template read', () => {
       {},
       {
         gate,
+        arrangement,
         render: async () => ({ subject: '', text: '' }),
       }
     )) as { templates: Array<Record<string, unknown>> };
@@ -74,7 +99,7 @@ describe('email template read', () => {
       DB,
       READER,
       { key: 'partner-verified' },
-      { gate, load: async () => seededPartnerVerified() }
+      { gate, arrangement, load: async () => seededPartnerVerified() }
     )) as Record<string, unknown>;
     expect(out).toMatchObject({
       key: 'partner-verified',
@@ -95,11 +120,25 @@ describe('email template read', () => {
       DB,
       READER,
       { key: 'partner-verified' },
-      { gate, load: async () => null }
+      { gate, arrangement, load: async () => null }
     )) as Record<string, unknown>;
     expect(out).toMatchObject({ wordsIn: 'code', editable: false });
     expect(String(out.text)).toMatch(/BFT Carytown/);
     expect(out).not.toHaveProperty('revision');
+  });
+
+  it('gives the team’s templates, and what sits where', async () => {
+    const out = await readEmailTemplates(DB, READER, {}, { gate, arrangement });
+    expect(out).toMatchObject({
+      teamTemplates: [{ id: starter.id, description: 'For big events', subject: 'Join us' }],
+      arrangement: [
+        { section: null },
+        { section: 'Events', templates: [{ id: starter.id, name: 'Event announcement' }] },
+      ],
+    });
+    expect(
+      await readEmailTemplates(DB, READER, { key: starter.id }, { gate, arrangement })
+    ).toMatchObject({ content: starter.content, updatedAt: starter.updatedAt });
   });
 
   it('refuses an unknown key with the list', async () => {
@@ -110,6 +149,7 @@ describe('email template read', () => {
         { key: 'nope' },
         {
           gate,
+          arrangement,
           render: async () => ({ subject: '', text: '' }),
         }
       )

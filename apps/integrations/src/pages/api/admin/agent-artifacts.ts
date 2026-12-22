@@ -81,6 +81,7 @@ import {
   PYRE_AGENT_HREF,
   SCHEDULE_ACTION_KINDS,
   SCHEDULE_SELF_ACTION_KINDS,
+  TEMPLATE_ACTION_KINDS,
 } from '@/lib/pyre-agent/types';
 import { getPeopleNames } from '@/lib/sops/people';
 import { runAsCaller } from './agent-actions';
@@ -109,6 +110,11 @@ function writeRefusal(access: PageAccess, kind: ActionKind): string | null {
   }
   if (JOURNEY_ACTION_KINDS.includes(kind)) {
     return canViewPage(access, '/admin/journeys') ? null : 'You do not hold the Journeys page';
+  }
+  if (TEMPLATE_ACTION_KINDS.includes(kind)) {
+    return canViewPage(access, '/admin/email-templates')
+      ? null
+      : 'You do not hold the Email Templates page';
   }
   return canViewBoardsTool(access) ? null : 'You have no boards';
 }

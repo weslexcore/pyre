@@ -14,6 +14,7 @@ import {
 import { SideDrawer } from '@/components/admin/SideDrawer';
 import { sendJson } from '@/lib/client/api';
 import type { BuiltInTemplate, TemplateListItem } from '@/lib/email/templates/api-types';
+import { DescriptionField } from './DescriptionField';
 import { errorText, STARTERS_URL, StatusBadge, TemplateActions } from './templatesUi';
 
 interface Drawn {
@@ -79,6 +80,7 @@ export function TemplateDrawer({
   viewerEmail,
   gateDisabled,
   error,
+  onDescribed,
   onSetLive,
   onDelete,
   canClose,
@@ -91,6 +93,7 @@ export function TemplateDrawer({
   gateDisabled: boolean;
   /** Why the last change here didn't save. */
   error: string | null;
+  onDescribed: (description: string) => void;
   /** true or false sets it here; null goes back to how the app is set up. */
   onSetLive: (live: boolean | null) => void;
   onDelete: () => void;
@@ -116,6 +119,11 @@ export function TemplateDrawer({
     >
       <div className="flex flex-col gap-4">
         {error && <ErrorBanner>{error}</ErrorBanner>}
+        <DescriptionField
+          templateId={template.id}
+          value={template.description}
+          onSaved={onDescribed}
+        />
         {template.kind === 'starter' ? (
           <>
             <p className="text-sm text-white/60">
@@ -126,19 +134,15 @@ export function TemplateDrawer({
           </>
         ) : (
           <>
-            <p className="text-sm text-white/60">
-              {template.description}
-              {template.writtenOn && (
-                <>
-                  {' '}
-                  Its words are written in{' '}
-                  <a href={template.writtenOn.href} className="underline hover:text-white">
-                    {template.writtenOn.label}
-                  </a>
-                  .
-                </>
-              )}
-            </p>
+            {template.writtenOn && (
+              <p className="text-sm text-white/60">
+                Its words are written in{' '}
+                <a href={template.writtenOn.href} className="underline hover:text-white">
+                  {template.writtenOn.label}
+                </a>
+                .
+              </p>
+            )}
             <LiveSwitch template={template} disabled={gateDisabled} onSetLive={onSetLive} />
             <BuiltInPreview
               template={template}

@@ -5,6 +5,8 @@ import type { BlockContent } from '@/lib/email/journeys/schema';
 import type { EmailSection } from '@/lib/email/sections';
 import type { TemplateDoc } from './schema';
 
+export const TEMPLATE_DESCRIPTION_MAX = 300;
+
 /** A template someone made, to start a newsletter or journey email from. */
 export interface StarterDto {
   id: string;
@@ -12,6 +14,11 @@ export interface StarterDto {
   content: BlockContent;
   updatedBy: string | null;
   updatedAt: string;
+}
+
+export interface StarterDetailResponse {
+  starter: StarterDto;
+  description: string;
 }
 
 export interface StarterListResponse {
@@ -22,6 +29,7 @@ interface ListedTemplate {
   /** The registry key, or the starter's id. */
   id: string;
   name: string;
+  /** What it is for: staff's words, else what it ships with; '' when neither. */
   description: string;
   /** Whether this person may change it. */
   canEdit: boolean;
@@ -78,6 +86,7 @@ export interface TemplateRevisionDto {
 
 export interface TemplateDetailResponse {
   key: string;
+  description: string;
   /** The saved words; null when there is no row or it doesn't parse (sends use the code version). */
   doc: TemplateDoc | null;
   /** Why the saved row doesn't parse, when it doesn't. */

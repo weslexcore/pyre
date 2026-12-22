@@ -1,6 +1,8 @@
 // One template someone made: GET it, PATCH its name and email (against the
 // version it was opened at), DELETE it. Emails started from it are copies.
 
+import type { StarterDetailResponse } from '@/lib/email/templates/api-types';
+import { loadDescription } from '@/lib/email/templates/list';
 import { deleteStarter, getStarter, saveStarter } from '@/lib/email/templates/starters';
 import {
   type APIRoute,
@@ -21,8 +23,13 @@ export const GET: APIRoute = async ({ cookies, params }) => {
   if (ready instanceof Response) return ready;
   if (!isUuid(params.id)) return json({ error: 'Not found' }, 404);
   try {
-    const starter = await getStarter(ready.db, params.id);
-    return starter ? json({ starter }) : json({ error: 'This template no longer exists.' }, 404);
+    const [starter, description] = await Promise.all([
+      getStarter(ready.db, params.id),
+      loadDescription(ready.db, params.id),
+    ]);
+    if (!starter) return json({ error: 'This template no longer exists.' }, 404);
+    const body: StarterDetailResponse = { starter, description };
+    return json(body);
   } catch (e) {
     return storeError('EmailStarters', e);
   }

@@ -334,7 +334,11 @@ suggesting. Both go through `agent/lib/media/look.ts`:
   `suggest_new_campaign`, and with the Email Templates page,
   `suggest_template_edit` (the whole doc of an email whose words are in the
   database, against the revision `get_email_templates` returned; staff
-  emails are approved by admins only). Whoever holds the page the change
+  emails are approved by admins only). The templates staff make to start
+  newsletters and journey emails from never send, so those are proposals:
+  `propose_new_template`, `propose_template_change` (name, words, or the
+  description on any template's card) and `propose_template_sections` (the
+  page's sections and what sits in each). For the suggestions, whoever holds the page the change
   lands on approves it in the chat; anyone else's goes to the admins.
   Applying checks that grant again (the integrations app's
   `lib/suggestions/kinds`). Templates still in code are read only. Journeys and

@@ -42,6 +42,39 @@ test.describe('an admin', { tag: DESKTOP_ONLY_TAG }, () => {
     await expect(drawer).toHaveCount(0);
   });
 
+  test('changes what a template is for, on its card', async ({ page, db }, testInfo) => {
+    // One no other test describes; the suite shares the app's own templates.
+    const key = 'sub-swap-accepted-notice';
+    const words = uniqueTag(testInfo, 'Tells the admins');
+    try {
+      await open(page, `/admin/email-templates#${key}`);
+      const drawer = page.getByRole('dialog');
+      await expect(drawer.getByText('once a swap is accepted')).toBeVisible();
+      await drawer.getByRole('button', { name: 'Edit description' }).click();
+      const box = drawer.getByRole('textbox', { name: 'Description' });
+      // Escape leaves the box, not the drawer.
+      await box.press('Escape');
+      await expect(box).toHaveCount(0);
+      await drawer.getByRole('button', { name: 'Edit description' }).click();
+      await box.fill(words);
+      await drawer.getByRole('button', { name: 'Save description' }).click();
+      await expect(drawer.getByText(words)).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(drawer).toHaveCount(0);
+      await expect(page.getByText(words)).toBeVisible();
+
+      // Its edit page says the same, and blank goes back to what it ships with.
+      await open(page, `/admin/email-templates/${key}`);
+      await expect(page.getByText(words)).toBeVisible();
+      await page.getByRole('button', { name: 'Edit description' }).click();
+      await page.getByRole('textbox', { name: 'Description' }).fill('');
+      await page.getByRole('button', { name: 'Save description' }).click();
+      await expect(page.getByText('once a swap is accepted')).toBeVisible();
+    } finally {
+      await db.from('email_template_places').update({ description: null }).eq('id', key);
+    }
+  });
+
   test('makes a template, files it, starts a newsletter from it and deletes it', async ({
     page,
     request,

@@ -31,6 +31,9 @@ export type ProposalKind =
   | 'schedule_availability.change'
   | 'newsletter_section.change'
   | 'journey_section.change'
+  | 'email_template_section.change'
+  | 'email_template.create'
+  | 'email_template.change'
   | MemoryKind;
 
 /** What the agent remembers about the person (./memories). */
@@ -83,10 +86,11 @@ export const SCHEDULE_READ_OPS: readonly PyreOp[] = [
   'schedule_changes',
 ];
 
-/** The email pages it can arrange, by the read that says the person holds each. */
+/** The email pages it can arrange or change, by the read that says the person holds each. */
 const EMAIL_AREAS = {
   newsletters: 'Newsletters',
   journeys: 'Journeys',
+  email_templates: 'Email Templates',
 } as const;
 type EmailArea = keyof typeof EMAIL_AREAS;
 const isEmailArea = (area: string): area is EmailArea => area in EMAIL_AREAS;
@@ -116,6 +120,7 @@ export function areaOf(
   if (op === 'propose' && kind && MEMORY_KINDS.includes(kind)) return 'any';
   if (kind === 'newsletter_section.change') return 'newsletters';
   if (kind === 'journey_section.change') return 'journeys';
+  if (kind?.startsWith('email_template')) return 'email_templates';
   if (op === 'schedule_changes') return 'schedule_changes';
   if (SCHEDULE_READ_OPS.includes(op)) return 'schedule_read';
   // Deciding requests and entering time off or preferences need only the
@@ -171,7 +176,7 @@ export async function callPyre(
   }
   if (isEmailArea(area) && !scope.reads.includes(area)) {
     return {
-      error: `This person does not hold the ${EMAIL_AREAS[area]} page, so they cannot arrange it.`,
+      error: `This person does not hold the ${EMAIL_AREAS[area]} page, so they cannot change it.`,
     };
   }
   if (area === 'inventory' && !scope.inventory) {

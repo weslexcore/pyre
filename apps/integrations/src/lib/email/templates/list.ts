@@ -7,8 +7,19 @@ import { EMAIL_PREVIEW_PROPS } from '@/emails/preview-props';
 import { EMAIL_TEMPLATES } from '@/emails/registry';
 import type { EmailTemplateKey } from '@/emails/types';
 import type { EmailGate } from '@/lib/email/dev-mode';
+import {
+  type EmailSection,
+  inSectionOrder,
+  loadSections,
+  TEMPLATE_SHELF,
+} from '@/lib/email/sections';
 import type { Db } from '@/lib/http/route';
-import type { BuiltInTemplate, StarterDto, TemplateListItem } from './api-types';
+import {
+  type BuiltInTemplate,
+  type StarterDto,
+  TEMPLATE_DESCRIPTION_MAX,
+  type TemplateListItem,
+} from './api-types';
 import {
   canEditTemplate,
   type EditableTemplateKey,
@@ -52,10 +63,25 @@ const WRITTEN_PER_SEND: Record<
 
 export const BUILT_IN_KEYS = Object.keys(EMAIL_TEMPLATES) as EmailTemplateKey[];
 
+export const isBuiltInKey = (id: unknown): id is EmailTemplateKey =>
+  (BUILT_IN_KEYS as unknown[]).includes(id);
+
+/** What an email the app sends is called, who gets it, and what it ships saying it is for. */
+function shippedWith(key: EmailTemplateKey) {
+  if (!isEditableTemplateKey(key)) return WRITTEN_PER_SEND[key];
+  const { label, group, description } = TEMPLATE_CATALOG[key];
+  return { name: label, group: TEMPLATE_GROUP_LABELS[group], description, writtenOn: null };
+}
+
+/** A template's description until someone writes one. */
+const usualDescription = (id: string) => (isBuiltInKey(id) ? shippedWith(id).description : '');
+
 export interface TemplatePlace {
   id: string;
   section_id: string | null;
   sort_order: number;
+  /** What staff wrote it is for; null for the one it ships with. */
+  description: string | null;
 }
 
 /** Where a coded template sits until someone arranges it: registry order. */
@@ -74,6 +100,7 @@ export function listTemplates(
     return {
       sectionId: place?.section_id ?? null,
       sortOrder: place?.sort_order ?? sortOrder,
+      description: place?.description ?? usualDescription(id),
     };
   };
   return [
@@ -81,24 +108,15 @@ export function listTemplates(
       kind: 'starter' as const,
       id: starter.id,
       name: starter.name,
-      description: starter.content.subject,
       canEdit: true,
       content: starter.content,
       ...placeOf(starter.id, 0),
     })),
     ...BUILT_IN_KEYS.map((key, index) => {
-      const words = isEditableTemplateKey(key)
-        ? {
-            name: TEMPLATE_CATALOG[key].label,
-            group: TEMPLATE_GROUP_LABELS[TEMPLATE_CATALOG[key].group],
-            description: TEMPLATE_CATALOG[key].description,
-            writtenOn: null,
-          }
-        : WRITTEN_PER_SEND[key];
       return {
         kind: 'builtin' as const,
         id: key,
-        ...words,
+        ...shippedWith(key),
         canEdit: isEditableTemplateKey(key) && canEditTemplate(access, key),
         live: gate.isLive(key),
         liveSource: key in gate.overrides ? ('db' as const) : ('env' as const),
@@ -112,7 +130,7 @@ export function listTemplates(
 export async function loadPlaces(db: Db): Promise<TemplatePlace[]> {
   const { data, error } = await db
     .from('email_template_places')
-    .select('id, section_id, sort_order');
+    .select('id, section_id, sort_order, description');
   if (error) throw new Error(`Could not read where the templates sit: ${error.message}`);
   return (data ?? []) as TemplatePlace[];
 }
@@ -132,4 +150,78 @@ export async function ensurePlaces(db: Db): Promise<void> {
     { onConflict: 'id', ignoreDuplicates: true }
   );
   if (error) throw new Error(`Could not place the templates: ${error.message}`);
+}
+
+/** The page as it is arranged, for Pyre Agent: its sections, and its templates top to bottom. */
+export async function loadArrangement(db: Db): Promise<{
+  sections: EmailSection[];
+  starters: StarterDto[];
+  templates: TemplateListItem[];
+}> {
+  const [sections, starters, places] = await Promise.all([
+    loadSections(db, TEMPLATE_SHELF),
+    listStarters(db),
+    loadPlaces(db),
+  ]);
+  const templates = listTemplates(
+    { isAdmin: false, pages: [] },
+    { isLive: () => false, overrides: {} },
+    starters,
+    places
+  );
+  return { sections, starters, templates: inSectionOrder(templates, sections, byId) };
+}
+
+/** What orders templates at the same position. */
+const byId = (a: { id: string }, b: { id: string }) => (a.id < b.id ? -1 : 1);
+
+/** What one template is for, as its card says it. */
+export async function loadDescription(db: Db, id: string): Promise<string> {
+  const { data, error } = await db
+    .from('email_template_places')
+    .select('description')
+    .eq('id', id)
+    .maybeSingle();
+  if (error) throw new Error(`Could not read the description: ${error.message}`);
+  return (data as { description: string | null } | null)?.description ?? usualDescription(id);
+}
+
+export type DescribeResult =
+  | { ok: true; description: string }
+  | { ok: false; status: number; error: string };
+
+/** A description on one line, or why it can't be one. */
+export function readDescription(
+  value: unknown
+): { ok: true; description: string } | { ok: false; error: string } {
+  if (typeof value !== 'string') return { ok: false, error: 'description is required' };
+  const description = value.replace(/\s+/g, ' ').trim();
+  return description.length <= TEMPLATE_DESCRIPTION_MAX
+    ? { ok: true, description }
+    : {
+        ok: false,
+        error: `The description must be ${TEMPLATE_DESCRIPTION_MAX} characters or fewer`,
+      };
+}
+
+/** Says what a template is for. Blank, or what it ships with, goes back to that. */
+export async function describeTemplate(
+  db: Db,
+  id: string,
+  value: unknown
+): Promise<DescribeResult> {
+  const read = readDescription(value);
+  if (!read.ok) return { ...read, status: 400 };
+  const usual = usualDescription(id);
+  const description = read.description === usual ? null : read.description || null;
+  await ensurePlaces(db);
+  const { data, error } = await db
+    .from('email_template_places')
+    .update({ description })
+    .eq('id', id)
+    .select('id')
+    .maybeSingle();
+  if (error) return { ok: false, status: 500, error: error.message };
+  if (!data) return { ok: false, status: 404, error: 'This template no longer exists.' };
+  return { ok: true, description: description ?? usual };
 }

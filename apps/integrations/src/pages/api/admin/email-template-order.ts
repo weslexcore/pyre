@@ -4,12 +4,11 @@
 
 import { orderRoute } from '@/lib/email/section-routes';
 import { TEMPLATE_SHELF } from '@/lib/email/sections';
-import { BUILT_IN_KEYS, ensurePlaces } from '@/lib/email/templates/list';
+import { ensurePlaces, isBuiltInKey } from '@/lib/email/templates/list';
 import { type APIRoute, isUuidParam } from '@/lib/http/route';
 
 export const prerender = false;
 
-const isTemplateId = (id: unknown): id is string =>
-  isUuidParam(id) || (BUILT_IN_KEYS as unknown[]).includes(id);
+const isTemplateId = (id: unknown): id is string => isUuidParam(id) || isBuiltInKey(id);
 
 export const PUT: APIRoute = orderRoute(TEMPLATE_SHELF, isTemplateId, ensurePlaces);

@@ -633,7 +633,10 @@ export interface PyreAgentActionRow {
     | 'memory.update'
     | 'memory.delete'
     | 'newsletter_section.change'
-    | 'journey_section.change';
+    | 'journey_section.change'
+    | 'email_template_section.change'
+    | 'email_template.create'
+    | 'email_template.change';
   summary: string;
   details: string[];
   rationale: string;

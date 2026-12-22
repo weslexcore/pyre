@@ -999,7 +999,7 @@ export default defineDynamic({
         }),
         get_email_templates: defineTool({
           description:
-            'The emails the app can send (/admin/email-templates): every template key, whether it is live or gated to the whitelist, and where its words are: in the database (editable on /admin/email-templates), in code, or written on a dashboard page (journeys, newsletters, messages). With key, that template rendered from sample data as subject and plain text; for a database template also its stored doc (subject, preheader, content blocks), revision, the fields it can fill in and the sections (slots) it must keep: what suggest_template_edit is made against. For "what does the booking confirmation say?", "is the partner verified email live?". Code templates cannot be edited from the dashboard; a copy change to one is a developer task (a board card).',
+            'The emails the app can send (/admin/email-templates): every template key, whether it is live or gated to the whitelist, and where its words are: in the database (editable on /admin/email-templates), in code, or written on a dashboard page (journeys, newsletters, messages). With key, that template rendered from sample data as subject and plain text; for a database template also its stored doc (subject, preheader, content blocks), revision, the fields it can fill in and the sections (slots) it must keep: what suggest_template_edit is made against. For "what does the booking confirmation say?", "is the partner verified email live?". Code templates cannot be edited from the dashboard; a copy change to one is a developer task (a board card). Also the templates the team made to start newsletters and journey emails from (teamTemplates; pass an id as key for its whole content), what each template is for, and the arrangement of the page: its sections and what is in each.',
           inputSchema: z.object({
             key: z.string().max(60).optional().describe('A template key from the list, e.g. confirmation.'),
           }),
@@ -1800,6 +1800,107 @@ export default defineDynamic({
           }),
           execute(input, ctx) {
             return propose(scopeOf(ctx), ctx.session?.id ?? null, 'journey_section.change', input);
+          },
+        }),
+        propose_template_sections: defineTool({
+          description:
+            'Propose arranging the email templates page (/admin/email-templates): new, renamed or removed sections, the order of the sections, and which templates sit in each section and in what order. Read get_email_templates first: its arrangement is the page as it is. Name sections by name, so templates can go into a section made in the same proposal. Send every change in one call. It only files the templates: no email changes, and none goes live or stops. Only for people with the Email Templates page. Applied only when the person presses Apply (or at once with their auto-approve).',
+          inputSchema: z.object({
+            createSections: z
+              .array(z.string().min(1).max(60))
+              .max(20)
+              .optional()
+              .describe('Names of new sections, added after the existing ones.'),
+            renameSections: z
+              .array(
+                z.object({
+                  section: z.string().min(1).max(60).describe('The section as it is named now.'),
+                  name: z.string().min(1).max(60).describe('Its new name.'),
+                })
+              )
+              .max(20)
+              .optional(),
+            place: z
+              .array(
+                z.object({
+                  section: z
+                    .string()
+                    .min(1)
+                    .max(60)
+                    .nullable()
+                    .describe('The section, by name; null for no section.'),
+                  templates: z
+                    .array(z.string().min(1).max(80))
+                    .min(1)
+                    .max(100)
+                    .describe(
+                      'Template ids (a key for an email the app sends, the id for a team template) in the order they should come. They go to the top of the section; any others already there follow, so list the whole section to set its full order.'
+                    ),
+                })
+              )
+              .max(20)
+              .optional(),
+            sectionOrder: z
+              .array(z.string().min(1).max(60))
+              .max(50)
+              .optional()
+              .describe('Section names top to bottom; any left out follow in their present order.'),
+            removeSections: z
+              .array(z.string().min(1).max(60))
+              .max(20)
+              .optional()
+              .describe('Sections to delete. Only empty ones: place their templates elsewhere in the same call.'),
+            rationale: z.string().max(600),
+          }),
+          execute(input, ctx) {
+            return propose(scopeOf(ctx), ctx.session?.id ?? null, 'email_template_section.change', input);
+          },
+        }),
+        propose_new_template: defineTool({
+          description:
+            'Propose a new template on /admin/email-templates: a starting point staff can begin a newsletter or a journey email from ("save this as a template", "make me a template for event announcements"). It never sends by itself. Give its name, what it is for, and its content ({ type: "blocks", subject, preview, background, blocks }); read a team template, a newsletter or a journey step first and follow its shape. Blocks: heading, paragraph (markdown), list, button { label, url }, image (only Pyre photos or images already used), divider, signoff. Only {{firstName|there}} can be filled in. Only for people with the Email Templates page. Applied only when the person presses Apply (or at once with their auto-approve).',
+          inputSchema: z.object({
+            name: z.string().min(1).max(80),
+            description: z
+              .string()
+              .max(300)
+              .optional()
+              .describe('What it is for, in a sentence: shown on its card, never in the email.'),
+            content: z.record(z.string(), z.unknown()),
+            rationale: z.string().max(600),
+          }),
+          execute(input, ctx) {
+            return propose(scopeOf(ctx), ctx.session?.id ?? null, 'email_template.create', input);
+          },
+        }),
+        propose_template_change: defineTool({
+          description:
+            'Propose changing a template on /admin/email-templates: the name, content or description of one the team made (teamTemplates in get_email_templates), or the description on the card of an email the app sends. Send only what changes. For new content, read the template first with its id as key, then send its WHOLE content back with your change made and the updatedAt it returned as baseUpdatedAt. Newsletters and journey emails already started from it keep their words. It cannot change the words of an email the app sends: that is suggest_template_edit. Only for people with the Email Templates page. Applied only when the person presses Apply (or at once with their auto-approve).',
+          inputSchema: z.object({
+            template: z
+              .string()
+              .min(1)
+              .max(60)
+              .describe('The id of a team template, or the key of an email the app sends.'),
+            name: z.string().min(1).max(80).optional(),
+            description: z
+              .string()
+              .max(300)
+              .optional()
+              .describe('What it is for, in a sentence. Empty goes back to the one it came with.'),
+            content: z
+              .record(z.string(), z.unknown())
+              .optional()
+              .describe('The whole content from get_email_templates, with the change made.'),
+            baseUpdatedAt: z
+              .string()
+              .max(60)
+              .optional()
+              .describe('The updatedAt get_email_templates returned; needed with content.'),
+            rationale: z.string().max(600),
+          }),
+          execute(input, ctx) {
+            return propose(scopeOf(ctx), ctx.session?.id ?? null, 'email_template.change', input);
           },
         }),
         propose_memory: defineTool({

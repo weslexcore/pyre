@@ -1,4 +1,4 @@
-// The sections on /admin/newsletters and /admin/journeys, as Pyre Agent
+// The sections on /admin/newsletters, /admin/journeys and /admin/email-templates, as Pyre Agent
 // proposes changes to them: new sections, renamed ones, removed (empty) ones,
 // the order they come in, and what sits in each and in what order. Checked
 // against the live page and the asker's access (whoever holds the page
@@ -21,7 +21,9 @@ import {
   JOURNEY_SHELF,
   SECTION_LIMITS as LIMITS,
   NEWSLETTER_SHELF,
+  TEMPLATE_SHELF,
 } from '@/lib/email/sections';
+import { loadArrangement } from '@/lib/email/templates/list';
 import type { ActionKind, ApplyStep } from './types';
 
 export interface ArrangedPage {
@@ -64,10 +66,20 @@ export const JOURNEYS: ArrangedPage = {
   },
 };
 
+export const TEMPLATES: ArrangedPage = {
+  shelf: TEMPLATE_SHELF,
+  readTool: 'get_email_templates',
+  async load(db) {
+    const { sections, templates } = await loadArrangement(db);
+    return { sections, items: templates };
+  },
+};
+
 /** The page each kind of proposal arranges. */
 export const ARRANGED_PAGES: Partial<Record<ActionKind, ArrangedPage>> = {
   'newsletter_section.change': NEWSLETTERS,
   'journey_section.change': JOURNEYS,
+  'email_template_section.change': TEMPLATES,
 };
 
 export const sectionSteps = ({ sections, order }: EmailShelf): string[] => [

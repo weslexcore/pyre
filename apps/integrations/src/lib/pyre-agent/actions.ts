@@ -59,7 +59,15 @@ import {
   NEWSLETTERS,
   replayEmailSectionChange,
   sectionSteps,
+  TEMPLATES,
 } from './email-sections';
+import {
+  checkTemplateChange,
+  checkTemplateCreate,
+  TEMPLATE_CHANGE_STEPS,
+  TEMPLATE_CREATE_STEPS,
+  templateCardHref,
+} from './email-templates';
 import {
   checkMemoryCreate,
   checkMemoryDelete,
@@ -814,6 +822,19 @@ const PROPOSERS: Record<
   'memory.delete': proposeMemoryDelete,
   'newsletter_section.change': arranging('newsletter_section.change', NEWSLETTERS),
   'journey_section.change': arranging('journey_section.change', JOURNEYS),
+  'email_template_section.change': arranging('email_template_section.change', TEMPLATES),
+  'email_template.create': async (db, access, input) => {
+    const checked = await checkTemplateCreate(db, access, input);
+    return checked.ok
+      ? { ok: true, proposal: { kind: 'email_template.create', ...checked.proposal } }
+      : checked;
+  },
+  'email_template.change': async (db, access, input) => {
+    const checked = await checkTemplateChange(db, access, input);
+    return checked.ok
+      ? { ok: true, proposal: { kind: 'email_template.change', ...checked.proposal } }
+      : checked;
+  },
 };
 
 /** Something new to remember about the asker (./memories); theirs alone, so no page beyond Pyre Agent. */
@@ -863,7 +884,7 @@ async function proposeSectionChange(
   return { ok: true, proposal: { kind: 'board_section.change', ...checked.proposal } };
 }
 
-/** The sections on the newsletters or journeys page, and what sits where (./email-sections). */
+/** The sections on the newsletters, journeys or templates page, and what sits where (./email-sections). */
 function arranging(kind: ActionKind, page: ArrangedPage) {
   return async (
     db: SupabaseClient,
@@ -1064,6 +1085,9 @@ export const ALLOWED_STEPS: ReadonlySet<string> = new Set([
   ...MEMORY_STEPS,
   ...sectionSteps(NEWSLETTERS.shelf),
   ...sectionSteps(JOURNEYS.shelf),
+  ...sectionSteps(TEMPLATES.shelf),
+  ...TEMPLATE_CREATE_STEPS,
+  ...TEMPLATE_CHANGE_STEPS,
 ]);
 
 /**
@@ -1076,6 +1100,7 @@ const RUN_ALL_STEPS: Partial<Record<ActionKind, ReadonlySet<string>>> = {
   'schedule_crew.change': CREW_STEPS,
   'schedule_request.decide': REQUEST_STEPS,
   'schedule_availability.change': AVAILABILITY_STEPS,
+  'email_template.change': TEMPLATE_CHANGE_STEPS,
 };
 
 function isQuery(value: unknown): value is Record<string, string> | undefined {
@@ -1196,7 +1221,7 @@ export async function replayAction(
     };
   }
 
-  // The newsletters and journeys pages: the same, each against its own sections.
+  // The newsletters, journeys and templates pages: the same, each against its own sections.
   const arranged = ARRANGED_PAGES[row.kind];
   if (arranged) {
     const allowed = sectionSteps(arranged.shelf);
@@ -1279,6 +1304,7 @@ export async function replayAction(
   const card = head.body.card as { id?: string; title?: string } | undefined;
   const item = head.body.item as { id?: string; name?: string } | undefined;
   const memory = head.body.memory as { id?: string } | undefined;
+  const starter = head.body.starter as { id?: string; name?: string } | undefined;
   if (row.kind === 'memory.create' && memory?.id) {
     href = memoryHref(memory.id);
   } else if (row.kind === 'board.create' && board?.slug) {
@@ -1290,6 +1316,9 @@ export async function replayAction(
   } else if (row.kind === 'inventory.create' && item?.id) {
     label = item.name ?? label;
     href = inventoryItemHref(item.id);
+  } else if (row.kind === 'email_template.create' && starter?.id) {
+    label = starter.name ?? label;
+    href = templateCardHref(starter.id);
   } else if (row.kind === 'inventory_order.create') {
     const order = head.body.order as
       | { id?: string; vendor?: string | null; reference?: string | null; ordered_on?: string }

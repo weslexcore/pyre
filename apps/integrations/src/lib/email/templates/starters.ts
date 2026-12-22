@@ -40,6 +40,16 @@ function toDto(row: Row): StarterDto {
   };
 }
 
+const BAD_NAME = `The name must be 1–${STARTER_NAME_MAX} characters`;
+
+function readName(value: unknown): string | null {
+  const name = typeof value === 'string' ? value.trim() : '';
+  return name && name.length <= STARTER_NAME_MAX ? name : null;
+}
+
+const issuesOf = (error: { issues: { message: string }[] }) =>
+  error.issues.map((issue) => issue.message).join('; ');
+
 export type StarterResult =
   | { ok: true; starter: StarterDto }
   | { ok: false; status: number; error: string };
@@ -64,12 +74,21 @@ export async function getStarter(db: Db, id: string): Promise<StarterDto | null>
   return data ? toDto(data as Row) : null;
 }
 
-export async function createStarter(db: Db, actor: string): Promise<StarterResult> {
+/** A new one: blank to be written in the editor, or already named and written (Pyre Agent). */
+export async function createStarter(
+  db: Db,
+  input: { name?: unknown; content?: unknown },
+  actor: string
+): Promise<StarterResult> {
+  const name = readName(input.name ?? 'Untitled template');
+  if (!name) return { ok: false, status: 400, error: BAD_NAME };
+  const content = blockContentSchema.safeParse(input.content ?? blankContent());
+  if (!content.success) return { ok: false, status: 400, error: issuesOf(content.error) };
   const { data, error } = await db
     .from('email_starters')
     .insert({
-      name: 'Untitled template',
-      content: blankContent(),
+      name,
+      content: content.data,
       created_by: actor,
       updated_by: actor,
     })
@@ -86,21 +105,13 @@ export async function saveStarter(
   input: { name?: unknown; content?: unknown; baseUpdatedAt?: unknown },
   actor: string
 ): Promise<StarterResult> {
-  const name = typeof input.name === 'string' ? input.name.trim() : '';
-  if (!name || name.length > STARTER_NAME_MAX) {
-    return { ok: false, status: 400, error: `The name must be 1–${STARTER_NAME_MAX} characters` };
-  }
+  const name = readName(input.name);
+  if (!name) return { ok: false, status: 400, error: BAD_NAME };
   if (typeof input.baseUpdatedAt !== 'string' || Number.isNaN(Date.parse(input.baseUpdatedAt))) {
     return { ok: false, status: 400, error: 'baseUpdatedAt is required' };
   }
   const content = blockContentSchema.safeParse(input.content);
-  if (!content.success) {
-    return {
-      ok: false,
-      status: 400,
-      error: content.error.issues.map((issue) => issue.message).join('; '),
-    };
-  }
+  if (!content.success) return { ok: false, status: 400, error: issuesOf(content.error) };
   const { data, error } = await db
     .from('email_starters')
     .update({ name, content: content.data, updated_by: actor })

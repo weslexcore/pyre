@@ -156,6 +156,7 @@ import {
   PYRE_AGENT_HREF,
   SCHEDULE_ACTION_KINDS,
   SCHEDULE_SELF_ACTION_KINDS,
+  TEMPLATE_ACTION_KINDS,
 } from '@/lib/pyre-agent/types';
 import {
   type DraftRequester,
@@ -175,6 +176,8 @@ const NO_NEWSLETTERS =
   'This person does not hold the Newsletters page; its sections are not theirs to arrange';
 const NO_JOURNEYS =
   'This person does not hold the Journeys page; its sections are not theirs to arrange';
+const NO_TEMPLATES =
+  'This person does not hold the Email Templates page; its templates are not theirs to change';
 const NO_INVENTORY = 'This person does not hold the Inventory page; the list is not theirs to see';
 const NO_SCHEDULE =
   'This person cannot manage the schedule, so they cannot draft or confirm one; a schedule manager or an admin can';
@@ -380,7 +383,11 @@ export const POST: APIRoute = async (context) => {
         if (onJourneys && !canViewPage(access, '/admin/journeys')) {
           return json({ error: NO_JOURNEYS }, 403);
         }
-        const onEmails = onNewsletters || onJourneys;
+        const onTemplates = (TEMPLATE_ACTION_KINDS as readonly string[]).includes(kind);
+        if (onTemplates && !canViewPage(access, '/admin/email-templates')) {
+          return json({ error: NO_TEMPLATES }, 403);
+        }
+        const onEmails = onNewsletters || onJourneys || onTemplates;
         const onBoards = !onInventory && !onSchedule && !onOwnSchedule && !onMemory && !onEmails;
         if (onBoards && !boards) {
           return json({ error: NO_BOARDS }, 403);

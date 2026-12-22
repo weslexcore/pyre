@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { matchesFilter, matchesSearch } from '@/components/admin/email-templates/templatesUi';
 import type { StarterDto } from './api-types';
-import { BUILT_IN_KEYS, listTemplates } from './list';
+import { BUILT_IN_KEYS, listTemplates, readDescription } from './list';
 
 const starter: StarterDto = {
   id: '7b0c0a52-0000-4000-8000-000000000001',
@@ -39,12 +39,32 @@ describe('listTemplates', () => {
   });
 
   it('puts one where it was placed, and the rest in no section', () => {
-    const placed = list(false, [{ id: 'confirmation', section_id: 's1', sort_order: 20 }]);
+    const placed = list(false, [
+      { id: 'confirmation', section_id: 's1', sort_order: 20, description: null },
+    ]);
     expect(placed.find((t) => t.id === 'confirmation')).toMatchObject({
       sectionId: 's1',
       sortOrder: 20,
     });
     expect(placed.filter((t) => t.sectionId === null)).toHaveLength(BUILT_IN_KEYS.length);
+  });
+});
+
+describe('what each is for', () => {
+  it('is what staff wrote, else what it ships with, else nothing', () => {
+    const placed = list(false, [
+      { id: 'confirmation', section_id: null, sort_order: 20, description: 'Sent on booking' },
+    ]);
+    expect(placed.find((t) => t.id === 'confirmation')?.description).toBe('Sent on booking');
+    expect(find('partner-verified').description).toMatch(/discount is on their account/);
+    expect(find('newsletter').description).toMatch(/newsletter/i);
+    expect(find(starter.id).description).toBe('');
+  });
+
+  it('is one line, and short enough for a card', () => {
+    expect(readDescription('  For\n events ')).toEqual({ ok: true, description: 'For events' });
+    expect(readDescription('x'.repeat(301)).ok).toBe(false);
+    expect(readDescription(undefined).ok).toBe(false);
   });
 });
 

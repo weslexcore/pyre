@@ -283,6 +283,18 @@ export function TemplatesIndex() {
           viewerEmail={data.viewerEmail}
           gateDisabled={gateDisabled}
           error={actionError}
+          onDescribed={(description) =>
+            setData((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    templates: prev.templates.map((template) =>
+                      template.id === opened.id ? { ...template, description } : template
+                    ),
+                  }
+                : prev
+            )
+          }
           onSetLive={(live) =>
             void changeGate({ action: 'set-template', template: opened.id, live })
           }
@@ -312,15 +324,22 @@ function TemplateCard({
       <div
         className={`${cardClass} relative flex min-h-16 min-w-0 flex-1 items-center justify-between gap-3 focus-within:border-white/30 hover:border-white/30`}
       >
-        {/* The name is the button; its ::after covers the card, under the actions. */}
-        <button
-          type="button"
-          className="min-w-0 break-words text-left font-medium after:absolute after:inset-0"
-          aria-haspopup="dialog"
-          onClick={onOpen}
-        >
-          {template.name}
-        </button>
+        <div className="min-w-0">
+          {/* The name is the button; its ::after covers the card, under the actions. */}
+          <button
+            type="button"
+            className="max-w-full break-words text-left font-medium after:absolute after:inset-0"
+            aria-haspopup="dialog"
+            onClick={onOpen}
+          >
+            {template.name}
+          </button>
+          {template.description && (
+            <p className="mt-0.5 line-clamp-2 break-words text-sm text-white/55">
+              {template.description}
+            </p>
+          )}
+        </div>
         <div className="flex shrink-0 items-center gap-2">
           <StatusBadge template={template} />
           <div className="relative z-10 flex items-center gap-2 empty:hidden">

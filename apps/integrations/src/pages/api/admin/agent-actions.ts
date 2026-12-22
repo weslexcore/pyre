@@ -44,6 +44,7 @@ import { normalizeEmail } from '@/lib/email/address';
 import { dbError, json } from '@/lib/http/route';
 import { conversationOf, sessionsOf } from '@/lib/knowledge/conversation';
 import { actionView, replayAction, type StepResponse } from '@/lib/pyre-agent/actions';
+import { STARTER_API } from '@/lib/pyre-agent/email-templates';
 import { SHIFT_SYNC_API } from '@/lib/pyre-agent/opening-hours';
 import {
   canDecideSuggestion,
@@ -60,6 +61,11 @@ import * as boardEvents from './board-events';
 import * as boardOrder from './board-order';
 import * as boardSections from './board-sections';
 import * as boards from './boards';
+import * as emailStarters from './email-starters';
+import * as emailStarter from './email-starters/[id]';
+import * as emailTemplateOrder from './email-template-order';
+import * as emailTemplateSections from './email-template-sections';
+import * as emailTemplates from './email-templates';
 import * as goalKpis from './goal-kpis';
 import * as hoursChangeRequests from './hours-change-requests';
 import * as inventory from './inventory';
@@ -131,6 +137,22 @@ export const ROUTES: Record<string, Partial<Record<ApplyStep['method'], APIRoute
     DELETE: journeySections.DELETE,
   },
   '/api/admin/journey-order': { PUT: journeyOrder.PUT },
+  '/api/admin/email-template-sections': {
+    POST: emailTemplateSections.POST,
+    PATCH: emailTemplateSections.PATCH,
+    DELETE: emailTemplateSections.DELETE,
+  },
+  '/api/admin/email-template-order': { PUT: emailTemplateOrder.PUT },
+  '/api/admin/email-templates': { PATCH: emailTemplates.PATCH },
+  '/api/admin/email-starters': { POST: emailStarters.POST },
+  // Its own route takes the id from the path; a stored call has it in the query.
+  [STARTER_API]: {
+    PATCH: (context) =>
+      emailStarter.PATCH({
+        ...context,
+        params: { id: context.url.searchParams.get('id') ?? undefined },
+      } as APIContext),
+  },
   // Not a step a proposal can hold: run after a partly applied opening hours change.
   [SHIFT_SYNC_API]: { POST: syncShifts.POST },
 };

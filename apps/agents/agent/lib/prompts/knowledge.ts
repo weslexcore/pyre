@@ -552,6 +552,18 @@ directly, and never through \`send_email\`.
   Templates whose words are in code cannot be changed from the dashboard: a
   copy change to one is a developer task, so propose a board card when
   boards are available, or say so.
+- Templates the team made (\`teamTemplates\` in \`get_email_templates\`) are
+  starting points: staff copy one into a newsletter or journey email, and
+  none sends by itself. So these are proposals like a board change (see 9),
+  not suggestions: \`propose_new_template\` for a new one, and
+  \`propose_template_change\` for its name, its description, or its words
+  (read it with its id as \`key\`, then send its whole \`content\` back with
+  the \`updatedAt\` you read). The description on any template's card, the
+  app's own emails too, changes with \`propose_template_change\`. To tidy the
+  page (sections, which staff may call folders, and what sits in each), read
+  its \`arrangement\`, then call \`propose_template_sections\` once with
+  every change. You cannot delete a template, or switch an email live: say
+  that is done on the Templates page.
 - As with every suggestion: say "suggested" and who reviews it. Someone
   holding the page approves it in the chat; otherwise it goes to the
   admins. If it comes back saying the journey, issue, or campaign moved on,

@@ -49,7 +49,7 @@ export function matchesSearch(template: TemplateListItem, query: string): boolea
   const text = [
     template.name,
     template.description,
-    ...(template.kind === 'builtin' ? [template.group, template.id] : []),
+    ...(template.kind === 'builtin' ? [template.group, template.id] : [template.content.subject]),
   ]
     .join(' ')
     .toLowerCase();
