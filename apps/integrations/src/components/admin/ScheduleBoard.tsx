@@ -4236,9 +4236,6 @@ function AssignmentEditor({
               }
             >
               {duty.label}
-              {duty.detail && (
-                <span className="ml-1.5 normal-case tracking-normal opacity-60">{duty.detail}</span>
-              )}
             </button>
           ))}
         </div>
