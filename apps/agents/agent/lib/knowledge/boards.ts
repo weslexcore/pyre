@@ -34,6 +34,12 @@ export type ProposalKind =
   | 'email_template_section.change'
   | 'email_template.create'
   | 'email_template.change'
+  | 'subscriber.add'
+  | 'subscriber.change'
+  | 'subscriber.unsubscribe'
+  | 'segment.create'
+  | 'segment.change'
+  | 'segment.remove'
   | MemoryKind;
 
 /** What the agent remembers about the person (./memories). */
@@ -91,6 +97,7 @@ const EMAIL_AREAS = {
   newsletters: 'Newsletters',
   journeys: 'Journeys',
   email_templates: 'Email Templates',
+  subscribers: 'Subscribers',
 } as const;
 type EmailArea = keyof typeof EMAIL_AREAS;
 const isEmailArea = (area: string): area is EmailArea => area in EMAIL_AREAS;
@@ -121,6 +128,7 @@ export function areaOf(
   if (kind === 'newsletter_section.change') return 'newsletters';
   if (kind === 'journey_section.change') return 'journeys';
   if (kind?.startsWith('email_template')) return 'email_templates';
+  if (kind?.startsWith('subscriber.') || kind?.startsWith('segment.')) return 'subscribers';
   if (op === 'schedule_changes') return 'schedule_changes';
   if (SCHEDULE_READ_OPS.includes(op)) return 'schedule_read';
   // Deciding requests and entering time off or preferences need only the

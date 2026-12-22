@@ -255,6 +255,11 @@ async function runTool(session: Session, call: ScriptCall): Promise<unknown> {
       if ('error' in result) return result;
       return { ...result, note: 'Proposed, not applied.' };
     }
+    case 'propose_new_segment': {
+      const result = await pyre('propose', { ...call.input, kind: 'segment.create' });
+      if ('error' in result) return result;
+      return { ...result, note: 'Proposed, not applied.' };
+    }
     case 'propose_shift_crew':
     case 'propose_request_decisions':
     case 'propose_availability': {

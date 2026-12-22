@@ -636,7 +636,13 @@ export interface PyreAgentActionRow {
     | 'journey_section.change'
     | 'email_template_section.change'
     | 'email_template.create'
-    | 'email_template.change';
+    | 'email_template.change'
+    | 'subscriber.add'
+    | 'subscriber.change'
+    | 'subscriber.unsubscribe'
+    | 'segment.create'
+    | 'segment.change'
+    | 'segment.remove';
   summary: string;
   details: string[];
   rationale: string;

@@ -32,9 +32,11 @@ import { type AgentReader, isReadError } from './reads/types';
  * momence is a live call to that service per read with the owner's admin
  * reach, which a shared page would make on every view; a page reads
  * business_overview or the guest reads instead. email_events is for writing
- * emails, and the schedule it lists is already public.
+ * emails, and the schedule it lists is already public. subscribers is
+ * people's addresses, which sharing a page would hand to people without that
+ * page; segments has the counts.
  */
-const NOT_FOR_ARTIFACTS = new Set(['photos', 'media', 'momence', 'email_events']);
+const NOT_FOR_ARTIFACTS = new Set(['photos', 'media', 'momence', 'email_events', 'subscribers']);
 
 /** Every source a page may read, by name. */
 export function artifactSources(): string[] {

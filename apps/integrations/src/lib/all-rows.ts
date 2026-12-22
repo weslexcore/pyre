@@ -7,7 +7,7 @@
 export const ROW_PAGE = 1000;
 
 /** A query that is filtered and ordered, and still needs its window. */
-interface Pageable<E> {
+export interface Pageable<E> {
   range(from: number, to: number): PromiseLike<{ data: unknown[] | null; error: E | null }>;
 }
 

@@ -84,6 +84,12 @@ import * as shiftSub from './shift-sub';
 import * as shiftSwap from './shift-swap';
 import * as shifts from './shifts';
 import * as staffPreferences from './staff-preferences';
+import * as subscribers from './subscribers';
+import * as subscriberPerson from './subscribers/person';
+import * as segmentPeople from './subscribers/segment-people';
+import * as segments from './subscribers/segments';
+import * as subscriberTags from './subscribers/tags';
+import * as unsubscribe from './subscribers/unsubscribe';
 import * as syncShifts from './sync-shifts';
 
 export const prerender = false;
@@ -153,6 +159,16 @@ export const ROUTES: Record<string, Partial<Record<ApplyStep['method'], APIRoute
         params: { id: context.url.searchParams.get('id') ?? undefined },
       } as APIContext),
   },
+  '/api/admin/subscribers': { POST: subscribers.POST },
+  '/api/admin/subscribers/person': { PATCH: subscriberPerson.PATCH },
+  '/api/admin/subscribers/tags': { PATCH: subscriberTags.PATCH },
+  '/api/admin/subscribers/unsubscribe': { POST: unsubscribe.POST },
+  '/api/admin/subscribers/segments': {
+    POST: segments.POST,
+    PATCH: segments.PATCH,
+    DELETE: segments.DELETE,
+  },
+  '/api/admin/subscribers/segment-people': { PATCH: segmentPeople.PATCH },
   // Not a step a proposal can hold: run after a partly applied opening hours change.
   [SHIFT_SYNC_API]: { POST: syncShifts.POST },
 };

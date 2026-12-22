@@ -2,6 +2,7 @@
 // (who's coming, check-ins, profiles), lost & found, photos and the files people attached, the suggestions queue,
 // schedule lint, find a time, campaigns and their performance, email stats,
 // journeys, newsletters, the email templates, the events an email can feature,
+// the mailing list and its segments,
 // and the business numbers. Each is one op on the
 // integrations app's /api/agent/pyre, called as
 // the person in the conversation; that side owns the grant check, the
@@ -37,6 +38,8 @@ export const AREA_READS = {
   newsletter: 'the Newsletters view of Emails (/admin/newsletters)',
   email_templates: 'the Templates view of Emails (/admin/email-templates)',
   email_events: 'the Newsletters, Journeys or Templates view of Emails',
+  subscribers: 'the Subscribers view of Emails (/admin/subscribers)',
+  segments: 'the Subscribers view of Emails (/admin/subscribers)',
   business_overview: 'the business numbers (ticked under Pyre Agent)',
   momence: 'admin access (querying Momence directly is for admins)',
   stripe: 'admin access (querying Stripe is for admins)',

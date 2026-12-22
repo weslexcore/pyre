@@ -346,6 +346,18 @@ suggesting. Both go through `agent/lib/media/look.ts`:
   `lib/suggestions/kinds`). Templates still in code are read only. Journeys and
   newsletters reach customers, so the agent never changes them directly and
   never uses `send_email` for them.
+- **The mailing list.** With the Subscribers page, the role reads the list
+  and one person's profile (`get_subscribers`: tags, segments, journeys,
+  emails, history) and the segments (`get_segments`, which also counts who a
+  set of rules would match), and proposes changes: `propose_new_subscribers`
+  (sends the welcome email), `propose_subscriber_change` (the team's own
+  tags; names and phone numbers for admins), `propose_unsubscribe`,
+  `propose_new_segment`, `propose_segment_change` and
+  `propose_segment_removal`. Adding, unsubscribing and deleting a segment ask
+  first even with auto-approve on, unless the person changes that. The checks
+  are in the integrations app's `lib/pyre-agent/subscribers`. A page the
+  agent builds can read the segments' counts, never the people. Email
+  performance (`get_email_stats`) is read only.
 - **Routines.** People save requests on `/admin/ask/routines` to run on a
   cadence (daily, chosen weekdays, or a day of the month, at an Eastern
   hour). The integrations cron tick (`pyre-agent-routines`) opens each due

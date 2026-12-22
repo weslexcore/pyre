@@ -287,7 +287,7 @@ export function withRates(t: Tally) {
   };
 }
 
-function easternStamp(iso: string): string {
+export function easternStamp(iso: string): string {
   const { date, minutes } = utcToEastern(iso);
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;

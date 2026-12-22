@@ -92,6 +92,12 @@ import {
   checkRequestDecisions,
   REQUEST_STEPS,
 } from './schedule-edits';
+import {
+  checkSubscriberAction,
+  SUBSCRIBER_STEPS,
+  type SubscriberKind,
+  segmentHref,
+} from './subscribers';
 import type { ActionKind, ActionRequest, ActionView, ApplyStep } from './types';
 import { boardHref } from './workspace';
 
@@ -835,7 +841,21 @@ const PROPOSERS: Record<
       ? { ok: true, proposal: { kind: 'email_template.change', ...checked.proposal } }
       : checked;
   },
+  'subscriber.add': onSubscribers('subscriber.add'),
+  'subscriber.change': onSubscribers('subscriber.change'),
+  'subscriber.unsubscribe': onSubscribers('subscriber.unsubscribe'),
+  'segment.create': onSubscribers('segment.create'),
+  'segment.change': onSubscribers('segment.change'),
+  'segment.remove': onSubscribers('segment.remove'),
 };
+
+/** Changes to the mailing list and its segments (./subscribers). */
+function onSubscribers(kind: SubscriberKind): (typeof PROPOSERS)[ActionKind] {
+  return async (db, access, input) => {
+    const checked = await checkSubscriberAction(db, access, kind, input);
+    return checked.ok ? { ok: true, proposal: { kind, ...checked.proposal } } : checked;
+  };
+}
 
 /** Something new to remember about the asker (./memories); theirs alone, so no page beyond Pyre Agent. */
 async function proposeMemoryCreate(
@@ -1088,6 +1108,7 @@ export const ALLOWED_STEPS: ReadonlySet<string> = new Set([
   ...sectionSteps(TEMPLATES.shelf),
   ...TEMPLATE_CREATE_STEPS,
   ...TEMPLATE_CHANGE_STEPS,
+  ...Object.values(SUBSCRIBER_STEPS).flatMap((steps) => [...steps]),
 ]);
 
 /**
@@ -1101,6 +1122,10 @@ const RUN_ALL_STEPS: Partial<Record<ActionKind, ReadonlySet<string>>> = {
   'schedule_request.decide': REQUEST_STEPS,
   'schedule_availability.change': AVAILABILITY_STEPS,
   'email_template.change': TEMPLATE_CHANGE_STEPS,
+  'subscriber.add': SUBSCRIBER_STEPS['subscriber.add'],
+  'subscriber.change': SUBSCRIBER_STEPS['subscriber.change'],
+  'subscriber.unsubscribe': SUBSCRIBER_STEPS['subscriber.unsubscribe'],
+  'segment.change': SUBSCRIBER_STEPS['segment.change'],
 };
 
 function isQuery(value: unknown): value is Record<string, string> | undefined {
@@ -1319,6 +1344,8 @@ export async function replayAction(
   } else if (row.kind === 'email_template.create' && starter?.id) {
     label = starter.name ?? label;
     href = templateCardHref(starter.id);
+  } else if (row.kind === 'segment.create' && typeof head.body.id === 'string') {
+    href = segmentHref(head.body.id);
   } else if (row.kind === 'inventory_order.create') {
     const order = head.body.order as
       | { id?: string; vendor?: string | null; reference?: string | null; ordered_on?: string }

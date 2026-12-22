@@ -53,6 +53,7 @@ export const ARTIFACT_SOURCES: Record<string, string> = {
   newsletters: 'get_newsletters',
   newsletter: 'read_newsletter',
   email_templates: 'get_email_templates',
+  segments: 'get_segments (each segment with how many it holds, and the list by status; the people themselves have no source)',
   messages: 'get_messages',
   message: 'read_message',
   shifts:
@@ -98,6 +99,12 @@ export const ARTIFACT_WRITES: Record<Exclude<ProposalKind, MemoryKind>, string> 
   'email_template_section.change': 'propose_template_sections',
   'email_template.create': 'propose_new_template',
   'email_template.change': 'propose_template_change',
+  'subscriber.add': 'propose_new_subscribers',
+  'subscriber.change': 'propose_subscriber_change',
+  'subscriber.unsubscribe': 'propose_unsubscribe',
+  'segment.create': 'propose_new_segment',
+  'segment.change': 'propose_segment_change',
+  'segment.remove': 'propose_segment_removal',
 };
 
 const WRITE_LIST = Object.entries(ARTIFACT_WRITES)

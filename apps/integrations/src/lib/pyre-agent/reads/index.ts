@@ -22,6 +22,7 @@ import { myNotificationsRead } from './notifications';
 import { photosRead } from './photos';
 import { scheduleLintRead } from './schedule-lint';
 import { stripeRead } from './stripe';
+import { segmentsRead, subscribersRead } from './subscribers';
 import { SUGGESTIONS_READ } from './suggestions';
 import { type AgentRead, type AgentReader, isReadError } from './types';
 
@@ -46,6 +47,8 @@ export const AGENT_READS: Record<string, AgentRead> = {
   newsletter: newsletterRead,
   email_templates: emailTemplatesRead,
   email_events: emailEventsRead,
+  subscribers: subscribersRead,
+  segments: segmentsRead,
   business_overview: businessOverviewRead,
   momence: momenceRead,
   stripe: stripeRead,

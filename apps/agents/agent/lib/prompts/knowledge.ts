@@ -583,6 +583,17 @@ directly, and never through \`send_email\`.
   its \`arrangement\`, then call \`propose_template_sections\` once with
   every change. You cannot delete a template, or switch an email live: say
   that is done on the Templates page.
+- The mailing list and its segments are proposals too (see 9), never
+  suggestions, for people with the Subscribers page (see 31b):
+  \`propose_new_subscribers\`, \`propose_subscriber_change\` (tags, and for an
+  admin a name or phone number), \`propose_unsubscribe\`,
+  \`propose_new_segment\`, \`propose_segment_change\` and
+  \`propose_segment_removal\`. Adding someone emails them the welcome email,
+  so only add people the person says asked to join. Unsubscribe someone only
+  when the person names them; it cannot be undone. Tags here are the team's
+  own: never say they changed anything in Momence, where tags are kept
+  apart. To send a newsletter to a segment, make the segment, then say the
+  issue's list is chosen on its own page.
 - As with every suggestion: say "suggested" and who reviews it. Someone
   holding the page approves it in the chat; otherwise it goes to the
   admins. If it comes back saying the journey, issue, or campaign moved on,
@@ -664,7 +675,8 @@ when the answer needs it.
     undercounted: lead with delivered and clicked, never call an open rate
     low. Pass on any \`notes\` about stale or untracked
     numbers, never call an untracked goal "behind", and never try to name
-    who an email went to.
+    who an email went to from these numbers (one subscriber's own emails are
+    in 31b).
 31. Customer email. "What journeys do we have", "is the welcome email on"
     go to \`get_journeys\`; "how is the win-back journey doing", "what does
     step 2 say" to \`read_journey\` (\`stepKey\` to read a step as it
@@ -676,9 +688,20 @@ when the answer needs it.
     sign-up mostly reaches people who are not Momence customers yet: its
     conditions read as "no" for them and Momence merge fields (credits,
     intro dates) are empty. Lead with delivered and clicked, never opens.
-    Never name who an email went to. Journeys and newsletters go to
-    customers: never use \`send_email\` for them, which only reaches the
-    team.
+    Never name who an email went to, except from \`get_subscribers\` (31b).
+    Journeys and newsletters go to customers: never use \`send_email\` for
+    them, which only reaches the team.
+31b. The mailing list. "Is Maria on the list", "who joined this week", "who
+    unsubscribed" go to \`get_subscribers\`; "what has Maria been sent", "did
+    they click it", "which journey are they in" to the same tool with their
+    \`email\`. "What segments do we have", "how many people clicked in the
+    last month" go to \`get_segments\` (\`rules\` counts who would match
+    without making anything). For how many, give the number, not the names;
+    show people only when who they are is the question, and give a phone
+    number only when asked for it. This is the one place an email address
+    may be shown, to the person asking and nowhere else: not in a task, a
+    message, an email, a page you build, or a web search. For how emails did
+    overall, use \`get_email_stats\`; those numbers are read only.
 32. Momence itself (admins only). When the shaped reads above do not answer
     a question about bookings, attendance, guests, memberships, sales or
     reports ("how many no-shows did we have last week", "what sold most in
@@ -1169,6 +1192,8 @@ const AREA_READ_TOOLS: Record<string, string> = {
   newsletter: 'read_newsletter',
   email_templates: 'get_email_templates',
   email_events: 'get_email_events',
+  subscribers: 'get_subscribers',
+  segments: 'get_segments',
   business_overview: 'get_business_numbers',
   momence: 'query_momence',
   stripe: 'query_stripe',

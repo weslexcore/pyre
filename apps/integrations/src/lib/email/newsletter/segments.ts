@@ -3,6 +3,7 @@
 // in Postgres each time (see the newsletter_segments migration). Server-only.
 
 import type { PostgrestError, SupabaseClient } from '@supabase/supabase-js';
+import { allRows, type Pageable } from '@/lib/all-rows';
 import { isUuid } from '@/lib/http/json';
 import type {
   AudienceCount,
@@ -286,4 +287,28 @@ export async function ownTags(db: SupabaseClient): Promise<string[]> {
   const { data, error } = await db.rpc('newsletter_own_tags');
   if (error) throw new Error(`Could not read the tags: ${error.message}`);
   return (data ?? []) as string[];
+}
+
+/** A segment by its id or its name, in any case. */
+export function findSegment(segments: SegmentDto[], wanted: string): SegmentDto | undefined {
+  const name = wanted.trim().toLowerCase();
+  return segments.find((s) => s.id === name || s.name.toLowerCase() === name);
+}
+
+/** The ids of everyone on the list these rules match, with those added by hand to `segmentId`. */
+export async function matchingIds(
+  db: SupabaseClient,
+  rules: SegmentRules,
+  segmentId: string | null
+): Promise<string[]> {
+  // The client can't tell that an untyped function returns rows, not one.
+  const { data, error } = await allRows<{ id: string }>(
+    () =>
+      db
+        .rpc('newsletter_subscribers_matching', { p_rules: rules, p_segment: segmentId })
+        .select('id')
+        .order('id') as unknown as Pageable<{ message: string }>
+  );
+  if (error) throw new Error(`Could not read who matches: ${error.message}`);
+  return data.map((row) => row.id);
 }

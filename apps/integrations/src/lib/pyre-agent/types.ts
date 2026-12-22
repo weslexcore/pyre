@@ -33,6 +33,12 @@ export const ACTION_KINDS = [
   'email_template_section.change',
   'email_template.create',
   'email_template.change',
+  'subscriber.add',
+  'subscriber.change',
+  'subscriber.unsubscribe',
+  'segment.create',
+  'segment.change',
+  'segment.remove',
 ] as const;
 export type ActionKind = (typeof ACTION_KINDS)[number];
 
@@ -90,6 +96,16 @@ export const TEMPLATE_ACTION_KINDS: readonly ActionKind[] = [
   'email_template.change',
 ];
 
+/** The mailing list and its segments (./subscribers), for whoever holds /admin/subscribers. */
+export const SUBSCRIBER_ACTION_KINDS: readonly ActionKind[] = [
+  'subscriber.add',
+  'subscriber.change',
+  'subscriber.unsubscribe',
+  'segment.create',
+  'segment.change',
+  'segment.remove',
+];
+
 export type ActionStatus = 'pending' | 'applying' | 'applied' | 'dismissed';
 
 export function isActionKind(value: unknown): value is ActionKind {
@@ -119,6 +135,9 @@ export const DEFAULT_ALWAYS_ASK: readonly ActionKind[] = [
   'schedule_shift.create',
   'schedule_crew.change',
   'schedule_request.decide',
+  'subscriber.add',
+  'subscriber.unsubscribe',
+  'segment.remove',
 ];
 
 export const DEFAULT_AGENT_PREFERENCES: AgentPreferences = {
@@ -162,6 +181,12 @@ export const ACTION_KIND_DESCRIPTIONS: Record<ActionKind, string> = {
   'email_template.create': 'Make a template to start newsletters and journey emails from',
   'email_template.change':
     "Rename, rewrite or describe a template your team made, or describe one of the app's emails",
+  'subscriber.add': 'Add people to the mailing list; they get the welcome email',
+  'subscriber.change': "Tag people on the mailing list, or edit someone's name or phone number",
+  'subscriber.unsubscribe': "Unsubscribe people from our email, which can't be undone",
+  'segment.create': 'Make a segment of the mailing list',
+  'segment.change': 'Rename a segment, or change who is in it',
+  'segment.remove': 'Delete a segment',
 };
 
 export const ACTION_KIND_LABELS: Record<ActionKind, string> = {
@@ -190,6 +215,12 @@ export const ACTION_KIND_LABELS: Record<ActionKind, string> = {
   'email_template_section.change': 'Template sections',
   'email_template.create': 'New email template',
   'email_template.change': 'Email template change',
+  'subscriber.add': 'New subscribers',
+  'subscriber.change': 'Subscriber change',
+  'subscriber.unsubscribe': 'Unsubscribe',
+  'segment.create': 'New segment',
+  'segment.change': 'Segment change',
+  'segment.remove': 'Delete segment',
 };
 
 /**
