@@ -68,6 +68,29 @@ test.describe('saved and kept', { tag: DESKTOP_ONLY_TAG }, () => {
     });
   }
 
+  test('a found item is handed back, and who did it is kept', async ({ as, db }, testInfo) => {
+    const admin = await as(ADMIN);
+    const title = uniqueTag(testInfo, 'E2E handed back');
+    const made = await admin.post('/api/admin/lost-found', { data: { title } });
+    expect(made.status(), await made.text()).toBe(201);
+    const { id } = (await made.json()).item;
+    try {
+      const back = await admin.patch('/api/admin/lost-found', {
+        data: { id, status: 'picked_up' },
+      });
+      expect(back.ok(), await back.text()).toBe(true);
+      const { data } = await db
+        .from('lost_found_items')
+        .select('status, picked_up_by')
+        .eq('id', id)
+        .single()
+        .throwOnError();
+      expect(data).toEqual({ status: 'picked_up', picked_up_by: ADMIN.email });
+    } finally {
+      await db.from('lost_found_items').delete().eq('id', id);
+    }
+  });
+
   test('what a person pins and picks is theirs', async ({ as, db }, testInfo) => {
     await takeTurn('pins', async () => {
       const sop = await createSop(await as(ADMIN), { slug: uniqueSlug(testInfo, 'pin') });

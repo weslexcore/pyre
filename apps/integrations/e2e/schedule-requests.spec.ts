@@ -88,6 +88,44 @@ test.describe('picking up a shift', { tag: DESKTOP_ONLY_TAG }, () => {
     expect(assignments).toEqual([{ staff_id: await staffId(STAFF) }]);
   });
 
+  test('a manager says no: it is on record as a no, and nobody is put on', async ({
+    as,
+    db,
+    seedShift,
+  }) => {
+    const shift = await seedShift();
+    const asked = await (await as(STAFF)).post('/api/admin/shift-requests', {
+      data: { shiftId: shift.id },
+    });
+    expect(asked.ok(), await asked.text()).toBe(true);
+    const row = async () =>
+      (
+        await db
+          .from('shift_requests')
+          .select('id, status, decided_by, decision_note')
+          .eq('shift_id', shift.id)
+          .single()
+          .throwOnError()
+      ).data;
+    const { id } = await row();
+    const denied = await (await as(MANAGER)).patch('/api/admin/shift-requests', {
+      data: { id, action: 'deny', note: 'Already covered' },
+    });
+    expect(denied.status(), await denied.text()).toBe(200);
+    expect(await row()).toEqual({
+      id,
+      status: 'denied',
+      decided_by: MANAGER.email,
+      decision_note: 'Already covered',
+    });
+    const { data: crew } = await db
+      .from('shift_assignments')
+      .select('staff_id')
+      .eq('shift_id', shift.id)
+      .throwOnError();
+    expect(crew).toEqual([]);
+  });
+
   test('you can’t ask for a shift you’re already on', async ({ as, seedShift }) => {
     const shift = await seedShift({ staff: [STAFF] });
     const response = await (await as(STAFF)).post('/api/admin/shift-requests', {
