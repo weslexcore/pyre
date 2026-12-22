@@ -66,11 +66,14 @@ const EXCLUDED_SERVICES = [
 // Local replays of the migrations create tables without the grants Supabase
 // gives them in production, so every PostgREST read fails with 42501. Grant
 // what production has, now and for tables a later migration creates.
+// Existing functions are granted to service_role alone: the rest are open to
+// everyone as created, and granting them to anon and authenticated too would
+// reopen the ones a migration closed on purpose.
 const GRANTS_SQL = `
 grant usage on schema public to anon, authenticated, service_role;
 grant all on all tables in schema public to anon, authenticated, service_role;
 grant all on all sequences in schema public to anon, authenticated, service_role;
-grant all on all functions in schema public to anon, authenticated, service_role;
+grant all on all functions in schema public to service_role;
 alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
 alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
 alter default privileges in schema public grant all on functions to anon, authenticated, service_role;

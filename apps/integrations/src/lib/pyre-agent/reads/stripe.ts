@@ -292,14 +292,14 @@ function stripeError(error: unknown): ReadError {
   if (error instanceof StripeNotConfiguredError) {
     return {
       error:
-        'Stripe is not connected: STRIPE_REPORTING_KEY is not set on the integrations app. A developer adds it.',
+        'Stripe is not connected. An admin adds its key under API keys in Pyre Agent settings: /admin/ask/settings#api-keys',
       status: 503,
     };
   }
   if (error instanceof StripeApiError) {
     const hint =
       error.status === 401 || error.status === 403
-        ? ' The Stripe key may not read this; a developer can add the permission to it.'
+        ? ' The Stripe key may not read this. An admin can add the permission to it in Stripe, or replace the key: /admin/ask/settings#api-keys'
         : error.status === 429
           ? ' Stripe is rate limiting; wait before asking again.'
           : '';
@@ -329,7 +329,7 @@ export const stripeRead: AgentRead = {
         result = await readPath(query);
       }
       if ('error' in result) return result;
-      return isStripeTestMode()
+      return (await isStripeTestMode())
         ? { ...result, testMode: "This is Stripe's test data, not real money. Say so." }
         : result;
     } catch (error) {

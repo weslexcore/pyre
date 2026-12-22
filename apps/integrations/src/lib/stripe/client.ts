@@ -2,14 +2,19 @@
 // charge, refund, pay out or edit anything. Stripe is where the card money
 // actually moves, whichever booking system sent it there.
 //
-// STRIPE_REPORTING_KEY should be a restricted key (rk_live_...) with Read on
-// the resources in lib/pyre-agent/reads/stripe.ts and None on the rest, so the
-// key itself cannot write either. When our own booking system starts taking
-// payments, it gets its own key: this one stays read-only.
+// The key is set by an admin in Pyre Agent's settings (lib/pyre-agent/api-keys;
+// STRIPE_REPORTING_KEY is the fallback). It is a restricted key (rk_live_...)
+// with Read on the resources in lib/pyre-agent/reads/stripe.ts and None on the
+// rest, so the key itself cannot write either. When our own booking system
+// starts taking payments, it gets its own key: this one stays read-only.
 //
 // Server-only.
 
-const STRIPE_API = 'https://api.stripe.com';
+import { createHash } from 'node:crypto';
+import { getApiKey } from '@/lib/pyre-agent/api-keys';
+
+/** The e2e suite points this at its mock (e2e/env.ts). */
+const stripeApi = () => import.meta.env.STRIPE_API_BASE || 'https://api.stripe.com';
 
 /**
  * Pinned per request, so response shapes match what the agent's reference
@@ -22,10 +27,10 @@ const REQUEST_TIMEOUT_MS = 10_000;
 const RATE_LIMIT_RETRIES = 2;
 const RATE_LIMIT_MAX_WAIT_MS = 3_000;
 
-/** STRIPE_REPORTING_KEY is not set on this deployment. */
+/** No Stripe key is set, in Pyre Agent's settings or the environment. */
 export class StripeNotConfiguredError extends Error {
   constructor() {
-    super('STRIPE_REPORTING_KEY is not set');
+    super('No Stripe key is set');
     this.name = 'StripeNotConfiguredError';
   }
 }
@@ -47,15 +52,23 @@ export interface StripeList<T> {
   has_more: boolean;
 }
 
-function reportingKey(): string {
-  const key = import.meta.env.STRIPE_REPORTING_KEY?.trim();
+async function reportingKey(): Promise<string> {
+  const key = await getApiKey('stripe');
   if (!key) throw new StripeNotConfiguredError();
   return key;
 }
 
 /** Whether the key reads Stripe's test data rather than real money. */
-export function isStripeTestMode(): boolean {
-  return /^[a-z]+_test_/.test(reportingKey());
+export async function isStripeTestMode(): Promise<boolean> {
+  return /^[a-z]+_test_/.test(await reportingKey());
+}
+
+/** Tells one key's answers from another's in a cache, without holding the key. */
+export async function stripeKeyId(): Promise<string> {
+  return createHash('sha256')
+    .update(await reportingKey())
+    .digest('hex')
+    .slice(0, 16);
 }
 
 async function errorMessage(response: Response): Promise<string> {
@@ -69,14 +82,18 @@ async function errorMessage(response: Response): Promise<string> {
     : `HTTP ${response.status}`;
 }
 
-/** GET one Stripe path. `params` are pairs, since Stripe repeats keys (expand[]). */
+/**
+ * GET one Stripe path. `params` are pairs, since Stripe repeats keys (expand[]).
+ * `candidate` is a key not saved yet, being checked (./check-key).
+ */
 export async function stripeGet<T>(
   path: string,
-  params: ReadonlyArray<readonly [string, string]> = []
+  params: ReadonlyArray<readonly [string, string]> = [],
+  candidate?: string
 ): Promise<T> {
-  const key = reportingKey();
+  const key = candidate ?? (await reportingKey());
   const query = new URLSearchParams(params.map(([name, value]) => [name, value]));
-  const url = `${STRIPE_API}${path}${params.length > 0 ? `?${query}` : ''}`;
+  const url = `${stripeApi()}${path}${params.length > 0 ? `?${query}` : ''}`;
 
   const send = () =>
     fetch(url, {
