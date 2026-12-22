@@ -200,6 +200,16 @@ export function TrashIcon({ className = 'h-4 w-4' }: IconProps) {
   );
 }
 
+/** A circle struck through: call a shift off. */
+export function BanIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <circle cx="8" cy="8" r="5.5" />
+      <path d="M4.1 4.1l7.8 7.8" />
+    </svg>
+  );
+}
+
 /** A tick: save. */
 export function CheckIcon({ className = 'h-4 w-4' }: IconProps) {
   return (

@@ -58,12 +58,15 @@ import {
 } from '@pyre/schedule-core';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BanIcon,
   CheckIcon,
   CloseIcon,
   EditIcon,
   PersonXIcon,
   PlusIcon,
+  RestoreIcon,
   SlidersIcon,
+  TrashIcon,
   WorkingSpinner,
 } from '@/components/admin/ChatIcons';
 import { ComposerField } from '@/components/admin/ComposerField';
@@ -2376,40 +2379,10 @@ function ShiftForm({
         placeholder="Notes"
         aria-label="Notes"
       />
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          className={buttonClass}
-          onClick={onSubmit}
-          disabled={busy}
-          title={
-            shift?.is_draft
-              ? 'Saving accepts this AI draft shift onto the live schedule with your changes'
-              : undefined
-          }
-        >
-          {shift ? (shift.is_draft ? 'Save & accept' : 'Save') : 'Add shift'}
-        </button>
-        <button type="button" className={buttonClass} onClick={onCancel} disabled={busy}>
-          Close
-        </button>
+      {/* Bottom right, the way out and Save last, as on the shift's own card. */}
+      <div className="flex flex-wrap items-center justify-end gap-2">
         {shift && run && (
           <>
-            <button
-              type="button"
-              className={buttonClass}
-              disabled={busy}
-              onClick={() => {
-                onCancel();
-                const status = shift.status === 'cancelled' ? 'active' : 'cancelled';
-                void run(
-                  () => api('PATCH', '/api/admin/shifts', { id: shift.id, status }),
-                  withShift(shift.id, (s) => ({ ...s, status }))
-                );
-              }}
-            >
-              {shift.status === 'cancelled' ? 'Reinstate' : 'Cancel shift'}
-            </button>
             {(shift.confirmed_at || (firstTentative && shift.shift_date >= firstTentative)) && (
               <button
                 type="button"
@@ -2435,30 +2408,81 @@ function ShiftForm({
                 {shift.confirmed_at ? 'Mark tentative' : 'Confirm'}
               </button>
             )}
-            <button
-              type="button"
-              className={`${buttonClass} text-[var(--pyre-red)]`}
-              disabled={busy}
-              onClick={async () => {
-                if (
-                  !(await confirmAction({
-                    title: 'Delete this shift and its assignments?',
-                    confirmLabel: 'Delete',
-                    danger: true,
-                  }))
-                )
-                  return;
-                onCancel();
-                void run(
-                  () => api('DELETE', `/api/admin/shifts?id=${shift.id}`),
-                  withoutShift(shift.id)
-                );
-              }}
-            >
-              Delete
-            </button>
+            <IconTip label="Delete shift">
+              <button
+                type="button"
+                className={`${iconButtonClass} !text-[var(--pyre-red)]`}
+                aria-label="Delete shift"
+                disabled={busy}
+                onClick={async () => {
+                  if (
+                    !(await confirmAction({
+                      title: 'Delete this shift and its assignments?',
+                      confirmLabel: 'Delete',
+                      danger: true,
+                    }))
+                  )
+                    return;
+                  onCancel();
+                  void run(
+                    () => api('DELETE', `/api/admin/shifts?id=${shift.id}`),
+                    withoutShift(shift.id)
+                  );
+                }}
+              >
+                <TrashIcon />
+              </button>
+            </IconTip>
+            <IconTip label={shift.status === 'cancelled' ? 'Reinstate shift' : 'Cancel shift'}>
+              <button
+                type="button"
+                className={iconButtonClass}
+                aria-label={shift.status === 'cancelled' ? 'Reinstate shift' : 'Cancel shift'}
+                disabled={busy}
+                onClick={() => {
+                  onCancel();
+                  const status = shift.status === 'cancelled' ? 'active' : 'cancelled';
+                  void run(
+                    () => api('PATCH', '/api/admin/shifts', { id: shift.id, status }),
+                    withShift(shift.id, (s) => ({ ...s, status }))
+                  );
+                }}
+              >
+                {shift.status === 'cancelled' ? <RestoreIcon /> : <BanIcon />}
+              </button>
+            </IconTip>
           </>
         )}
+        <IconTip label="Close without saving">
+          <button
+            type="button"
+            className={iconButtonClass}
+            aria-label="Close without saving"
+            onClick={onCancel}
+            disabled={busy}
+          >
+            <CloseIcon />
+          </button>
+        </IconTip>
+        <IconTip
+          label={
+            shift?.is_draft
+              ? 'Save & accept: puts this AI draft shift on the live schedule with your changes'
+              : shift
+                ? 'Save'
+                : 'Add shift'
+          }
+        >
+          <button
+            type="button"
+            className={`${iconButtonClass} !text-[var(--pyre-sage)]`}
+            aria-label={shift ? (shift.is_draft ? 'Save & accept' : 'Save') : 'Add shift'}
+            onClick={onSubmit}
+            disabled={busy}
+          >
+            <CheckIcon />
+          </button>
+        </IconTip>
       </div>
     </div>
   );
@@ -2523,7 +2547,25 @@ function ShiftDetail({
   const defaultStartMin = timeToMinutes(defaultWindow.startsAt);
   const defaultEndMin = timeToMinutes(defaultWindow.endsAt);
   const assignedIds = new Set(shift.assignments.map((a) => a.staff_id));
-  const candidates = data.staff.filter((s) => s.active && !assignedIds.has(s.id));
+  const candidates = data.staff
+    .filter((s) => s.active && !assignedIds.has(s.id))
+    .map((s) => ({
+      s,
+      availability: availabilityFor(
+        data.timeOff,
+        s.id,
+        shift.shift_date,
+        defaultStartMin,
+        defaultEndMin
+      ),
+    }));
+  // People who can't work these hours at all stay out of the picker until
+  // asked for; someone free for part of the shift is always offered.
+  const [showUnavailable, setShowUnavailable] = useState(false);
+  const unavailableCount = candidates.filter((c) => c.availability.status === 'busy').length;
+  const shownCandidates = showUnavailable
+    ? candidates
+    : candidates.filter((c) => c.availability.status !== 'busy');
   // Where each candidate already works this day — another shift earlier or
   // later — so the picker shows who'd be doubling up. Drafts count, marked.
   const sameDayHours = new Map<
@@ -3628,22 +3670,31 @@ function ShiftDetail({
 
       {canManage && editMode && candidates.length > 0 && shift.status === 'active' && (
         <div>
-          <p className="mb-1.5 font-mono text-xs uppercase tracking-wide text-white/40">
-            Add person{' '}
-            <span className="normal-case tracking-normal text-white/30">
-              · on {formatCompactTime(defaultWindow.startsAt)}–
-              {formatCompactTime(defaultWindow.endsAt)}
-            </span>
-          </p>
+          <div className="mb-1.5 flex flex-wrap items-center gap-2">
+            <p className="font-mono text-xs uppercase tracking-wide text-white/40">
+              Add person{' '}
+              <span className="normal-case tracking-normal text-white/30">
+                · on {formatCompactTime(defaultWindow.startsAt)}–
+                {formatCompactTime(defaultWindow.endsAt)}
+              </span>
+            </p>
+            {unavailableCount > 0 && (
+              <button
+                type="button"
+                className={filterChipClass(showUnavailable)}
+                aria-pressed={showUnavailable}
+                title="Also show people with time off over this whole shift"
+                onClick={() => setShowUnavailable(!showUnavailable)}
+              >
+                Unavailable ({unavailableCount})
+              </button>
+            )}
+          </div>
+          {shownCandidates.length === 0 && (
+            <p className="font-mono text-xs text-white/40">Nobody else is available.</p>
+          )}
           <div className="flex flex-wrap gap-2">
-            {candidates.map((s) => {
-              const availability = availabilityFor(
-                data.timeOff,
-                s.id,
-                shift.shift_date,
-                defaultStartMin,
-                defaultEndMin
-              );
+            {shownCandidates.map(({ s, availability }) => {
               const badge = availabilityBadge(availability);
               const restNote = restCheck(
                 s.id,
