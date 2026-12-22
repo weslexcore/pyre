@@ -9,6 +9,7 @@ import {
   HistoryIcon,
   JourneyIcon,
   MailIcon,
+  PersonIcon,
 } from '@/components/admin/ChatIcons';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
 import { IconTip } from '@/components/admin/IconTip';
@@ -42,7 +43,7 @@ const JOURNEY_LABELS: Record<PersonJourneyDto['status'], string> = {
 };
 
 const TABS = {
-  emails: { label: 'Emails', Icon: MailIcon },
+  emails: { label: 'Emails', Icon: MailIcon, PersonIcon },
   journeys: { label: 'Journeys', Icon: JourneyIcon },
   history: { label: 'History', Icon: HistoryIcon },
 } as const;
@@ -67,6 +68,13 @@ export function PersonPanel({
     `/api/admin/subscribers/person?email=${encodeURIComponent(row.email)}`,
     { freshMs: 0 }
   );
+  // Momence takes a moment to answer, so the rest doesn't wait for it.
+  const guest = useJsonOnce<PersonGuestResponse>(
+    data?.findGuest ? `/api/admin/subscribers/guest?email=${encodeURIComponent(row.email)}` : null
+  );
+  const guestHref = data?.guestHref ?? guest.data?.href;
+  const noGuest =
+    guest.error ?? (guest.data && !guest.data.href ? 'No guest profile with this email' : null);
   const person = data?.person ?? row;
   const name = [person.firstName, person.lastName].filter(Boolean).join(' ');
 
@@ -81,9 +89,17 @@ export function PersonPanel({
           {person.status !== 'subscribed' && (
             <span className="text-xs text-white/45">{howTheyLeft(person)}</span>
           )}
-          {data?.guestHref && <GuestLink href={data.guestHref} />}
-          {data?.findGuest && <FoundGuest email={person.email} />}
+          {noGuest && <span className="text-xs text-white/45">{noGuest}</span>}
         </>
+      }
+      actions={
+        guestHref && (
+          <IconTip label="Guest profile">
+            <a href={guestHref} aria-label="Guest profile" className={iconButtonClass}>
+              <PersonIcon />
+            </a>
+          </IconTip>
+        )
       }
       canClose={() => {
         // Escape closes an open email, which sees to itself, or leaves the form first.
@@ -178,24 +194,6 @@ export function PersonPanel({
       </div>
     </SideDrawer>
   );
-}
-
-function GuestLink({ href }: { href: string }) {
-  return (
-    <a href={href} className="text-xs text-white/55 underline hover:text-white">
-      Guest profile
-    </a>
-  );
-}
-
-/** Looked up in Momence, which takes a moment, so the rest doesn't wait for it. */
-function FoundGuest({ email }: { email: string }) {
-  const { data, error } = useJsonOnce<PersonGuestResponse>(
-    `/api/admin/subscribers/guest?email=${encodeURIComponent(email)}`
-  );
-  if (data?.href) return <GuestLink href={data.href} />;
-  const text = error ?? (data ? 'No guest profile with this email' : null);
-  return text && <span className="text-xs text-white/45">{text}</span>;
 }
 
 /** Icons only: the heading under them names the one that is open. */

@@ -435,6 +435,16 @@ export function ImageIcon({ className = 'h-4 w-4' }: IconProps) {
   );
 }
 
+/** One person: their profile. */
+export function PersonIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <circle cx="8" cy="5.2" r="2.7" />
+      <path d="M2.8 13.5c.4-2.6 2.5-4 5.2-4s4.8 1.4 5.2 4" />
+    </svg>
+  );
+}
+
 /** A person with an X: take people off. */
 export function PersonXIcon({ className = 'h-4 w-4' }: IconProps) {
   return (
