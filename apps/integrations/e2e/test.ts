@@ -4,15 +4,17 @@
 import { type APIRequestContext, type Page, request as playwrightRequest } from '@playwright/test';
 import {
   createTest,
+  ensureAuthUser,
   expect,
   type MockOverride,
   mockServerClient,
   supabaseAdmin,
+  uniqueEmail,
   waitForHydration,
 } from '@pyre/e2e-utils';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { APP_URL, MOCK_URL, SUPABASE } from './env';
-import type { Role } from './roles';
+import { ADMIN, PASSWORD, type Role } from './roles';
 
 const base = createTest({
   consoleAllowlist: [
@@ -46,6 +48,12 @@ interface Fixtures {
    * on the same device), with the same request blocking and error guard.
    */
   pageAs: (role: Role) => Promise<Page>;
+  /**
+   * Somebody on staff who is only this test's, with the Water page and
+   * PASSWORD: for a test that reads their sign-in email or changes who they
+   * are, which would trip over another copy of itself on a shared person.
+   */
+  person: { id: string; email: string };
   /**
    * Make upstream calls (Momence, Resend) fail for this test only. Each
    * failure is scoped to requests carrying `bodyIncludes` and removed when
@@ -81,6 +89,26 @@ export const test = base.extend<Fixtures>({
       if (!role.storageState) throw new Error(`${role.email} has no saved session`);
       return newPage({ storageState: role.storageState });
     });
+  },
+  person: async ({ db, as, page }, use, testInfo) => {
+    const email = uniqueEmail(testInfo, 'person');
+    const userId = await ensureAuthUser(db, { email, password: PASSWORD, displayName: 'Sasha' });
+    const { data } = await db
+      .from('staff')
+      .insert({ email, user_id: userId, display_name: 'Sasha', active: true, pages: [] })
+      .select('id')
+      .single()
+      .throwOnError();
+    const id = data.id as string;
+    const admin = await as(ADMIN);
+    // Through the app, which otherwise knows the roster as it was up to 30s ago.
+    const given = await admin.patch('/api/admin/users', { data: { id, pages: ['/admin/water'] } });
+    expect(given.status(), await given.text()).toBe(200);
+    await use({ id, email });
+    // An open page keeps asking on behalf of somebody who is about to go.
+    await page.close();
+    const removed = await admin.delete(`/api/admin/users?id=${id}`);
+    expect(removed.status(), await removed.text()).toBe(200);
   },
   // biome-ignore lint/correctness/noEmptyPattern: Playwright fixtures need the destructuring
   upstream: async ({}, use) => {

@@ -10,6 +10,7 @@ const mailpit = mailpitClient(SUPABASE.mailpitUrl);
 
 test('a new person signs in and has the pages they were given', async ({
   page,
+  context,
   pageAs,
   db,
 }, testInfo) => {
@@ -50,6 +51,8 @@ test('a new person signs in and has the pages they were given', async ({
     expect(chosen.status(), await chosen.text()).toBe(200);
     const signedIn = await signIn();
     expect(signedIn.status(), await signedIn.text()).toBe(200);
+    // Its page goes first: an open one keeps asking for their notifications.
+    await page.close();
   } finally {
     const { data } = await db.from('staff').select('id').eq('email', email);
     for (const row of data ?? []) {
@@ -59,7 +62,7 @@ test('a new person signs in and has the pages they were given', async ({
   }
 
   // Taken off, and the session they had is no use.
-  expect((await page.request.get('/api/admin/water-tests')).status()).not.toBe(200);
+  expect((await context.request.get('/api/admin/water-tests')).status()).not.toBe(200);
 });
 
 // The rules are property-tested (src/lib/staff/access-guards.test.ts). This
