@@ -41,6 +41,15 @@ test('a new person signs in and has the pages they were given', async ({
     await expect(menu.locator('a[href="/admin/water"]')).toBeVisible();
     await expect(menu.locator('a[href="/admin/users"], a[href="/admin/settings"]')).toHaveCount(0);
     expect((await page.request.get('/api/admin/users')).status()).toBe(403);
+
+    // They choose a password, and can sign in with it from now on.
+    const password = `pw-${Math.random().toString(36).slice(2)}-${Date.now()}`;
+    const signIn = () => page.request.post('/api/auth/password', { data: { email, password } });
+    expect((await signIn()).ok()).toBe(false);
+    const chosen = await page.request.post('/api/auth/account/password', { data: { password } });
+    expect(chosen.status(), await chosen.text()).toBe(200);
+    const signedIn = await signIn();
+    expect(signedIn.status(), await signedIn.text()).toBe(200);
   } finally {
     const { data } = await db.from('staff').select('id').eq('email', email);
     for (const row of data ?? []) {

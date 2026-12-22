@@ -19,6 +19,7 @@ Ask what would have to break, then take the first row that would notice.
 | Whether a component shows the right thing for its props | Unit test (`renderToStaticMarkup`) | `*.test.tsx` next to it |
 | What a module does when a service fails, answers late or says no | Unit test with the service mocked | `*.test.ts` |
 | Who may call an admin endpoint | Nothing to write, unless the endpoint is for staff | `apps/integrations/e2e/api-access.spec.ts` finds every route, and expects a refusal unless the endpoint is on one of its lists |
+| Whether a record staff add, change or remove is really saved | One entry in a list | `apps/integrations/e2e/saves.spec.ts` |
 | Whether an admin page opens without errors | Nothing to write | `admin-smoke.spec.ts` finds every page by itself |
 | Pieces working together: the browser, the route, the database, the next person's screen | **E2E test** | `apps/<app>/e2e/*.spec.ts` |
 
@@ -32,6 +33,23 @@ People page this way, and its property test covers every combination of roster a
 - [ ] It crosses a boundary a unit test can't: page to server to database, or one person's action to another person's screen.
 - [ ] No existing test already goes through it. Extend that one instead.
 - [ ] You can name the change to the code that would make it fail.
+
+### Anything that saves
+
+The easiest break to miss is a form that looks right and saves nothing. So
+every endpoint that saves something has to be used by at least one e2e test.
+The test server notes each one as it answers, and after the suite CI compares
+them with the routes in the code (`yarn workspace @pyre/integrations
+e2e:saves`, after a full `test:e2e`). A new endpoint that no test uses fails
+the job.
+
+Usually the fix is one entry in `saves.spec.ts`: what to add, what to change,
+and what the database should then say. If a test really can't reach it, put it
+in the app's `e2e/untested-saves.json` with the reason. The ones there marked
+"No test yet" are gaps: take one out when you work near it.
+
+This shows an endpoint works at all, not that its rules are right. Those still
+get unit tests.
 
 ### Don't write an e2e test for
 
@@ -97,6 +115,7 @@ Where it runs:
 1. **See it fail.** Break the code it protects (delete the check, flip the condition), run it, and put the code back. If it still passes, it isn't testing that.
 2. **Repeat it.** `yarn workspace @pyre/integrations e2e:stress e2e/boards.spec.ts` runs it 20 times on each device with no retries. One failure is a failure.
 3. `yarn e2e:check`.
+4. If you added an endpoint that saves something: the whole suite, then `yarn workspace @pyre/integrations e2e:saves`.
 
 CI repeats every spec a PR adds or changes three more times on each device.
 

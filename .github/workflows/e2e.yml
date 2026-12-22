@@ -201,6 +201,11 @@ jobs:
         id: tests
         run: yarn workspace @pyre/${{ matrix.app }} test:e2e
 
+      # Every endpoint that saves something was used by some test. Before the
+      # step below, which starts the server, and its notes, afresh.
+      - name: Everything that saves has a test
+        run: yarn workspace @pyre/${{ matrix.app }} e2e:saves
+
       # A spec this PR adds or changes runs three more times on each device,
       # with no retries: a new flake is caught here, not on someone else's PR
       # (docs/e2e-testing.md).
