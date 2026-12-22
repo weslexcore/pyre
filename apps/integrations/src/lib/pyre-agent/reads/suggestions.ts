@@ -110,6 +110,8 @@ export interface SuggestionsInput {
   mine: boolean;
   query: string[];
   limit: number;
+  /** With id: the change uncut and with its ids, to revise it (revise_suggestion). */
+  full: boolean;
 }
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -173,6 +175,7 @@ export function parseSuggestionsInput(input: Record<string, unknown>): Suggestio
     mine: bool(input.mine),
     query,
     limit,
+    full: bool(input.full),
   };
 }
 
@@ -326,6 +329,22 @@ export function cleanPayload(value: unknown, people: PeopleNames, depth = 0): un
   return out;
 }
 
+/**
+ * A payload whole, to be revised: every field under its own name, text
+ * uncut, lists entire and ids kept — a field the model sends back replaces
+ * the stored one, so it must have seen all of it. Addresses still become
+ * names; a field that holds people is one the model cannot rewrite.
+ */
+export function fullPayload(value: unknown, people: PeopleNames, depth = 0): unknown {
+  if (typeof value === 'string') return scrub(value, people, Number.POSITIVE_INFINITY) ?? '';
+  if (value === null || typeof value !== 'object') return value;
+  if (depth > 12) return '…';
+  if (Array.isArray(value)) return value.map((v) => fullPayload(v, people, depth + 1));
+  const out: Record<string, unknown> = {};
+  for (const [key, v] of Object.entries(value)) out[key] = fullPayload(v, people, depth + 1);
+  return out;
+}
+
 function easternDay(iso: string | null | undefined): string | null {
   return iso && !Number.isNaN(Date.parse(iso)) ? utcToEastern(iso).date : null;
 }
@@ -377,7 +396,8 @@ export function suggestionLine(
 export function suggestionDetail(
   row: AgentSuggestionRow,
   viewer: SuggestionViewer,
-  ctx: ShapeContext
+  ctx: ShapeContext,
+  full = false
 ) {
   const source = ctx.sources.get(sourceKey(row));
   const target = ctx.links.targets[row.id];
@@ -400,7 +420,9 @@ export function suggestionDetail(
           sourceChangedSince: source.hash !== row.source_hash,
         }
       : {}),
-    details: cleanPayload(row.applied_payload ?? currentPayload(row), ctx.people),
+    details: full
+      ? fullPayload(row.applied_payload ?? currentPayload(row), ctx.people)
+      : cleanPayload(row.applied_payload ?? currentPayload(row), ctx.people),
     ...(pending && ADMIN_ONLY_KINDS.includes(row.kind) && !viewer.isAdmin && viewer.canDecide
       ? { note: 'Only an admin can approve this kind; you can edit or dismiss it.' }
       : {}),
@@ -508,7 +530,7 @@ export async function suggestionsForAgent(
       return { error: 'No suggestion with that id that this person can see', status: 404 };
     }
     const ctx = await contextFor(db, [row], runs);
-    return { ...header, suggestion: suggestionDetail(row, viewer, ctx) };
+    return { ...header, suggestion: suggestionDetail(row, viewer, ctx, input.full) };
   }
 
   // A non-decider's rows come only from their own runs; a decider's runs are

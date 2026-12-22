@@ -16,7 +16,8 @@
 // whole tool (canManage).
 
 import { useMemo, useState } from 'react';
-import { formButtonClass } from '@/components/admin/ui';
+import { CircleCheckIcon, EditIcon, TrashIcon, UnlinkIcon } from '@/components/admin/ChatIcons';
+import { formButtonClass, iconButtonClass } from '@/components/admin/ui';
 import type { Assignable } from '@/lib/boards/people';
 import { sendJson } from '@/lib/client/api';
 import type { BoardCardRow, BoardColumnRow, BoardRow, GoalKpiRow, GoalRow } from '@/lib/db';
@@ -28,7 +29,6 @@ import { CompleteGoalDialog } from '../goals/CompleteGoalDialog';
 import { GoalForm } from '../goals/GoalForm';
 import { GoalKpis } from '../goals/GoalKpis';
 import {
-  dangerButtonClass,
   formatYmd,
   GoalStatusBadge,
   PaceChip,
@@ -126,31 +126,43 @@ export function BoardGoal({
             </h2>
             {canManage && (
               <div className="flex flex-wrap gap-2">
-                <button type="button" className={formButtonClass} onClick={() => setEditing(true)}>
-                  Edit
+                <button
+                  type="button"
+                  className={`${iconButtonClass}`}
+                  aria-label="Edit"
+                  title="Edit"
+                  onClick={() => setEditing(true)}
+                >
+                  <EditIcon />
                 </button>
                 <button
                   type="button"
-                  className={formButtonClass}
+                  className={`${iconButtonClass}`}
+                  aria-label="Detach"
+                  title="Detach this goal from the board"
                   onClick={() => setDetaching(true)}
                 >
-                  Detach
+                  <UnlinkIcon />
                 </button>
                 <button
                   type="button"
-                  className={dangerButtonClass}
+                  className={`${iconButtonClass} hover:!border-[var(--pyre-red)]/60 hover:!text-[var(--pyre-red)]`}
+                  aria-label="Delete"
+                  title="Delete"
                   onClick={() => setDeleting(true)}
                 >
-                  Delete
+                  <TrashIcon />
                 </button>
                 {goal.status !== 'completed' && (
                   <button
                     type="button"
-                    className={primaryButtonClass}
+                    className={`${iconButtonClass} !border-[var(--pyre-gold)]/40 !bg-[var(--pyre-gold)]/10 !text-[var(--pyre-gold)] hover:!border-[var(--pyre-gold)]`}
+                    aria-label="Mark completed"
+                    title="Mark completed"
                     disabled={busy}
                     onClick={() => setCompleting(true)}
                   >
-                    Mark completed
+                    <CircleCheckIcon />
                   </button>
                 )}
               </div>
@@ -316,10 +328,6 @@ export function SetBoardGoal({
         />
       ) : (
         <div className="space-y-3">
-          {/* <p className="text-sm text-white/50">
-          No goal yet. A board with a goal shows what it is for and the numbers that say whether
-          it is working; a board without one is just a list.
-        </p> */}
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"

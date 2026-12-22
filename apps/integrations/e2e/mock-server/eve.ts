@@ -9,7 +9,8 @@
 // The mock carries out each call the way pyre-agents' tools do (the same
 // /api/agent/pyre ops and the same wrapping of results), writes the turn to
 // the audit log the chat reads back (knowledge_queries), reports a routine
-// run's end (/api/agent/routines), and records the events the chat streams.
+// run's end (/api/agent/routines) and a task-comment mention's
+// (/api/agent/card-mentions), and records the events the chat streams.
 // So which tool the model would choose is not tested here; what the app does
 // with each call is.
 //
@@ -46,6 +47,8 @@
 //                                             it ('gone')
 //   POST /agents/__sessions/:id/report-routine report completion after the
 //                                             app has stored the session id
+//   POST /agents/__sessions/:id/report-mention the same, for a session a task
+//                                             comment naming the agent opened
 //   POST /agents/__sessions/:id/release       finish a held turn with its answer
 
 import type { MockRequest, MockResponse, MockRoute } from '@pyre/e2e-utils/server';
@@ -73,7 +76,13 @@ export interface EveSessionView {
   role: EveRole;
   state: EveState;
   scope: Record<string, unknown> | null;
+  /** The knowledge scope the latest message carried, as pyre-agents answers it. */
+  lastScope: Record<string, unknown> | null;
   routineRunId: string | null;
+  /** The task-comment mention the session was opened for (x-pyre-card-mention). */
+  cardMentionId: string | null;
+  /** Which level the latest message asked for (x-pyre-intelligence). */
+  intelligence: string | null;
   /** Suggester sessions: the run to save into, and the record (`shift_note:<id>`). */
   suggestRunId: string | null;
   suggestSource: string | null;
@@ -231,6 +240,11 @@ async function runTool(session: Session, call: ScriptCall): Promise<unknown> {
       if ('error' in result) return result;
       return { ...result, note: 'Proposed, not applied.' };
     }
+    case 'propose_card_update': {
+      const result = await pyre('propose', { ...call.input, kind: 'board_card.update' });
+      if ('error' in result) return result;
+      return { ...result, note: 'Proposed, not applied.' };
+    }
     case 'propose_shift_crew':
     case 'propose_request_decisions':
     case 'propose_availability': {
@@ -242,6 +256,37 @@ async function runTool(session: Session, call: ScriptCall): Promise<unknown> {
       const result = await pyre('propose', { ...call.input, kind });
       if ('error' in result) return result;
       return { ...result, note: 'Proposed, not applied.' };
+    }
+    case 'list_pages':
+      return pyre('pages', {});
+    case 'open_page': {
+      const result = await pyre('open_page', call.input);
+      if ('error' in result) return result;
+      return { ...result, note: 'Opening on their screen now.' };
+    }
+    case 'create_artifact': {
+      const result = await pyre('artifact_create', call.input);
+      if ('error' in result) return result;
+      return { ...result, note: 'Drawn in the chat.' };
+    }
+    case 'update_artifact': {
+      // '$last' stands for the artifact this session made last: a script is
+      // written before the id exists.
+      const made = [...session.outputs]
+        .reverse()
+        .map((entry) => (entry.output as { artifact?: { id?: unknown } } | null)?.artifact?.id)
+        .find((id): id is string => typeof id === 'string');
+      const id = call.input.id === '$last' ? made : call.input.id;
+      const result = await pyre('artifact_update', { ...call.input, id });
+      if ('error' in result) return result;
+      return { ...result, note: 'Changed.' };
+    }
+    case 'read_artifact_data':
+      return pyre('artifact_data', call.input);
+    case 'revise_suggestion': {
+      const result = await pyre('revise_suggestion', call.input);
+      if ('error' in result) return result;
+      return { ...result, note: 'Revised, not applied.' };
     }
     default:
       throw new Error(`mock Eve has no tool ${call.tool}`);
@@ -368,6 +413,14 @@ async function runKnowledgeTurn(
   // sleep: under load it can finish the run before its conversation exists.
 }
 
+function parseScope(raw: string | undefined | null): Record<string, unknown> | null {
+  try {
+    return JSON.parse(raw ?? 'null') as Record<string, unknown> | null;
+  } catch {
+    return null;
+  }
+}
+
 function sessionIdOf(path: string): string {
   return decodeURIComponent(path.slice(SESSION_BASE.length + 1).split('/')[0] ?? '');
 }
@@ -376,12 +429,7 @@ async function openSession(request: MockRequest): Promise<MockResponse> {
   if (!authorized(request)) return unauthorized;
   const message = String((request.body as { message?: unknown })?.message ?? '');
   const role = (header(request, 'x-pyre-agent') ?? 'scheduler') as EveRole;
-  let scope: Record<string, unknown> | null = null;
-  try {
-    scope = JSON.parse(header(request, 'x-pyre-knowledge-scope') ?? 'null');
-  } catch {
-    scope = null;
-  }
+  const scope = parseScope(header(request, 'x-pyre-knowledge-scope'));
   const id = `e2e-eve-${role}-${Date.now().toString(36)}-${++sequence}`;
   const script = role === 'knowledge' ? scripts.find((s) => message.includes(s.match)) : undefined;
   const session: Session = {
@@ -389,7 +437,10 @@ async function openSession(request: MockRequest): Promise<MockResponse> {
     role,
     state: 'waiting',
     scope,
+    lastScope: scope,
     routineRunId: header(request, 'x-pyre-routine-run') ?? null,
+    cardMentionId: header(request, 'x-pyre-card-mention') ?? null,
+    intelligence: header(request, 'x-pyre-intelligence') ?? null,
     suggestRunId: header(request, 'x-pyre-suggest-run') ?? null,
     suggestSource: header(request, 'x-pyre-suggest-source') ?? null,
     createdAt: Date.now(),
@@ -446,6 +497,10 @@ async function followUp(request: MockRequest): Promise<MockResponse> {
   }
   if (session.state === 'running') return { status: 409, json: { code: 'session_busy' } };
   session.messages.push(message);
+  // As pyre-agents reads it: the mention is the message's, not the session's.
+  session.cardMentionId = header(request, 'x-pyre-card-mention') ?? null;
+  session.intelligence = header(request, 'x-pyre-intelligence') ?? null;
+  session.lastScope = parseScope(header(request, 'x-pyre-knowledge-scope')) ?? session.lastScope;
   if (session.role === 'knowledge') {
     await startKnowledgeTurn(session, message);
   } else {
@@ -539,7 +594,10 @@ function view(session: Session): EveSessionView {
     role,
     state,
     scope,
+    lastScope,
     routineRunId,
+    cardMentionId,
+    intelligence,
     suggestRunId,
     suggestSource,
     createdAt,
@@ -552,7 +610,10 @@ function view(session: Session): EveSessionView {
     role,
     state,
     scope,
+    lastScope,
     routineRunId,
+    cardMentionId,
+    intelligence,
     suggestRunId,
     suggestSource,
     createdAt,
@@ -568,6 +629,7 @@ export function eveRoutes(): MockRoute[] {
   const streamPath = new RegExp(`^${SESSION_BASE}/[^/]+/stream$`);
   const controlPath = new RegExp(`^${AGENTS_PATH}/__sessions/[^/]+$`);
   const reportPath = new RegExp(`^${AGENTS_PATH}/__sessions/[^/]+/report-routine$`);
+  const mentionPath = new RegExp(`^${AGENTS_PATH}/__sessions/[^/]+/report-mention$`);
   const cancelPath = new RegExp(`^${SESSION_BASE}/[^/]+/cancel$`);
   const releasePath = new RegExp(`^${AGENTS_PATH}/__sessions/[^/]+/release$`);
   return [
@@ -597,6 +659,22 @@ export function eveRoutes(): MockRoute[] {
         const result = await callApp('/api/agent/routines', {
           runId: session.routineRunId,
           sessionId: session.id,
+        });
+        return { status: result.status, json: result.body };
+      },
+    },
+    {
+      method: 'POST',
+      path: mentionPath,
+      handler: async ({ path }) => {
+        const session = sessions.get(decodeURIComponent(path.split('/').at(-2) ?? ''));
+        if (!session?.cardMentionId || session.state !== 'waiting') {
+          return { status: 409, json: { error: 'No completed mention turn to report' } };
+        }
+        const result = await callApp('/api/agent/card-mentions', {
+          runId: session.cardMentionId,
+          sessionId: session.id,
+          turnId: `turn-${session.turnCount}`,
         });
         return { status: result.status, json: result.body };
       },

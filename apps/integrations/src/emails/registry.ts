@@ -58,6 +58,11 @@ interface TemplateEntry<K extends EmailTemplateKey> {
    * or broken, so a bad edit never stops the email.
    */
   editable?: EditableTemplate<K>;
+  /**
+   * The whole email as plain text, for a send that asked for no template:
+   * when it returns words, they go out as the only part (no HTML, no layout).
+   */
+  plainText?: (props: EmailPropsByTemplate[K]) => string | null;
 }
 
 type Registry = { [K in EmailTemplateKey]: TemplateEntry<K> };
@@ -136,6 +141,7 @@ export const EMAIL_TEMPLATES: Registry = {
   'pyre-agent-email': {
     subject: (p) => p.subject,
     Component: PyreAgentEmail,
+    plainText: (p) => (p.plain ? p.bodyMd : null),
   },
   'sub-request-notice': {
     subject: (p) =>

@@ -80,12 +80,22 @@ test.describe('a mailing-list journey', { tag: DESKTOP_ONLY_TAG }, () => {
       const sentTo = async (email: string) =>
         (await emailsTo(email, 'journey')).filter((e) => e.subject === subject);
       await expect.poll(async () => (await sentTo(fresh)).length, { timeout: 15_000 }).toBe(1);
-      const { data: enrollments } = await db
-        .from('journey_enrollments')
-        .select('member_id, email, status')
-        .eq('journey_id', id)
-        .throwOnError();
-      expect(enrollments).toEqual([{ member_id: null, email: fresh, status: 'completed' }]);
+      // The enrollment is marked done just after its last email goes out.
+      await expect
+        .poll(
+          async () =>
+            (
+              await db
+                .from('journey_enrollments')
+                .select('member_id, email, status')
+                .eq('journey_id', id)
+                // Only this test's people: while the journey is on, a
+                // sign-up made by another spec starts it too.
+                .in('email', [fresh, optedOut])
+                .throwOnError()
+            ).data
+        )
+        .toEqual([{ member_id: null, email: fresh, status: 'completed' }]);
 
       // The same address again, from another form: already on the list, so
       // nothing starts.
@@ -149,6 +159,7 @@ test.describe('a mailing-list journey', { tag: DESKTOP_ONLY_TAG }, () => {
         .from('email_sends')
         .select('email, send_key')
         .eq('journey_id', id)
+        .in('email', [fresh, optedOut])
         .throwOnError();
       expect(sends).toEqual([{ email: fresh, send_key: `journey:${id}:email:${fresh}:welcome` }]);
     } finally {

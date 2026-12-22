@@ -17,6 +17,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
 import { Modal } from '@/components/admin/Modal';
+import { markIn } from '@/lib/client/markText';
 import { useChannel, useRealtimeSession } from '@/lib/client/realtime';
 import type { SopDocumentPayload } from '@/lib/sops/document';
 import type { LinkedProgress, LinkedProgressMap } from '@/lib/sops/links';
@@ -149,12 +150,15 @@ export function PeekChecklist({
 
 export function SopPeekModal({
   slug,
+  marks,
   linked,
   since,
   onProgress,
   onClose,
 }: {
   slug: string;
+  /** Words to scroll to and highlight in the document opened (a link's ?mark=, lib/client/markText). */
+  marks?: readonly string[];
   /** Live sub-checklist progress from the parent, shared with every level of the stack. */
   linked?: LinkedProgressMap;
   /** When the parent's run started (ISO): a sub-checklist finished since then
@@ -203,6 +207,15 @@ export function SopPeekModal({
       cancelled = true;
     };
   }, [current, since]);
+
+  // The link that opened the modal pointed at words in its document: mark
+  // them once it has rendered. Only that document, not ones opened from it.
+  const marked = marks?.join('\n') ?? '';
+  useEffect(() => {
+    const body = bodyRef.current;
+    if (!marked || !body || !doc || doc === 'error' || current !== slug) return;
+    return markIn(body, marked.split('\n'));
+  }, [marked, doc, current, slug]);
 
   const navigate = (next: string[]) => {
     setStack(next);

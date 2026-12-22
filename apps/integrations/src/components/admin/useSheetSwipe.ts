@@ -63,6 +63,16 @@ export interface SheetSwipeOptions {
    * sheet (the header) always may.
    */
   scrollerRef?: RefObject<HTMLElement | null>;
+  /**
+   * The width from which this is no longer a sheet, when it is not the card
+   * drawer's sm breakpoint.
+   */
+  sidePanelQuery?: string;
+  /**
+   * Narrows where a pull may begin (a header, say) on a sheet whose body has
+   * scrollers of its own. Given the element the touch landed on.
+   */
+  canStart?: (target: EventTarget | null) => boolean;
 }
 
 export function useSheetSwipe(
@@ -149,7 +159,8 @@ export function useSheetSwipe(
       if (gesture.touchId !== null || event.touches.length !== 1) return;
       if (!latest.current.enabled) return;
       // A side panel is not pulled down; it has the Close button and Escape.
-      if (window.matchMedia(SIDE_PANEL_QUERY).matches) return;
+      if (window.matchMedia(latest.current.sidePanelQuery ?? SIDE_PANEL_QUERY).matches) return;
+      if (latest.current.canStart && !latest.current.canStart(event.target)) return;
       const touch = event.touches[0];
       gesture.touchId = touch.identifier;
       gesture.startX = touch.clientX;

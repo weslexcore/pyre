@@ -4,7 +4,9 @@
 // a count is on, change the number, say whether it is a count of what is on
 // hand or a plus/minus on the stock, rename a new item or say where it is
 // kept), unticked to leave it for later, or dismissed on its own; Approve
-// applies every ticked row as it stands. Each row is approved on its own, so
+// applies every ticked row as it stands. One optional reason field beside
+// Approve goes with whatever is decided next, and on touch a row swipes on
+// its own: right approves just that row, left dismisses it (SwipeToDecide). Each row is approved on its own, so
 // one that fails (an item deleted since, a name someone has just taken)
 // stays here with its error while the rest go through.
 
@@ -13,6 +15,7 @@ import { compactInputClass, goldButtonClass } from '@/components/admin/ui';
 import { etStamp } from '@/lib/client/format';
 import { formatQuantity } from '@/lib/inventory/rules';
 import { inventoryItemHref } from '@/lib/inventory/types';
+import { openAgentChat, useAgentChatAvailable } from '@/lib/pyre-agent/open-chat';
 import type { PeopleNames } from '@/lib/sops/names';
 import { personName } from '@/lib/sops/names';
 import { inventoryPhase, orderInventoryChanges } from '@/lib/suggestions/inventory-order';
@@ -44,6 +47,7 @@ import {
   useInventoryOptions,
   withChange,
 } from './editors';
+import { SwipeToDecide } from './SwipeToDecide';
 
 type Draft = InventoryCountPayload | InventoryCreatePayload | InventoryReceivePayload;
 
@@ -68,12 +72,15 @@ export function InventoryBatch({
   names,
   onChange,
   onDecided,
+  inChat = false,
 }: {
   /** The run's open inventory suggestions, in the order the agent sent them. */
   suggestions: SuggestionView[];
   names: PeopleNames;
   onChange: (next: SuggestionView, result?: SuggestionResultLink) => void;
   onDecided?: (next: SuggestionView) => void;
+  /** Drawn inside the Pyre Agent chat itself, where "Chat about this" would point at itself. */
+  inChat?: boolean;
 }) {
   const { items, error: loadError } = useInventoryOptions();
   // Keyed on the rows and their saved copies, not the array's identity.
@@ -91,6 +98,12 @@ export function InventoryBatch({
   const [badText, setBadText] = useState<Set<string>>(new Set());
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  const chatAvailable = useAgentChatAvailable();
+  const canChat = chatAvailable && !inChat;
+  // The same batch can be on the page under the chat; its field ids must not collide.
+  const domId = (id: string) => (inChat ? `chat-${id}` : id);
+  /** The optional reason, recorded on whatever is decided next. */
+  const [note, setNote] = useState('');
 
   // A row whose saved copy changed (saved here or elsewhere) takes it as its
   // draft; the rest keep what the admin typed. Rows that left (decided) drop
@@ -232,7 +245,8 @@ export function InventoryBatch({
     setBusy(true);
     setErrors({});
     try {
-      const decisions = await api.approveMany(batch);
+      const decisions = await api.approveMany(batch, note.trim());
+      if (decisions.some((d) => d.ok)) setNote('');
       const failed: Record<string, string> = {};
       for (const d of decisions) {
         if (d.ok) settle(d.suggestion, d.result);
@@ -255,11 +269,37 @@ export function InventoryBatch({
     }
   };
 
+  /** One row approved on its own (a swipe), as it stands in its editor. */
+  const approveOne = async (s: SuggestionView) => {
+    const check = rowCheck(s);
+    if (!check.ok) return;
+    setBusy(true);
+    setErrors((prev) => {
+      const { [s.id]: _cleared, ...rest } = prev;
+      return rest;
+    });
+    try {
+      const { suggestion, result } = await api.approve(s.id, check.value, note.trim());
+      settle(suggestion, result);
+      setNote('');
+      api.forgetInventoryOptions();
+    } catch (e) {
+      if (e instanceof api.SuggestionError && e.suggestion) settle(e.suggestion);
+      setErrors((prev) => ({
+        ...prev,
+        [s.id]: e instanceof Error ? e.message : 'Could not approve it',
+      }));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const dismiss = async (id: string) => {
     setBusy(true);
     try {
-      const { suggestion } = await api.dismiss(id);
+      const { suggestion } = await api.dismiss(id, note.trim());
       settle(suggestion);
+      setNote('');
     } catch (e) {
       setErrors((prev) => ({
         ...prev,
@@ -284,6 +324,16 @@ export function InventoryBatch({
     } finally {
       setBusy(false);
     }
+  };
+
+  // The agent reads the saved copies, so edits made here are saved first.
+  const chat = async () => {
+    if (dirty.length > 0) await saveEdits();
+    const open = suggestions.filter((s) => s.status === 'pending');
+    openAgentChat({
+      suggestionIds: open.map((s) => s.id),
+      label: `Inventory update: ${parts.join(', ')}`,
+    });
   };
 
   // Every row of one run reads from the same note, so one credit line covers them.
@@ -328,67 +378,75 @@ export function InventoryBatch({
           const error = errors[s.id] ?? s.error;
           const check = rowCheck(s);
           return (
-            <li key={s.id} className="space-y-1.5 px-2 py-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <input
-                  type="checkbox"
-                  aria-label="Include in the approval"
-                  checked={selected.has(s.id)}
-                  disabled={busy || applying}
-                  onChange={() => toggle(s.id)}
-                />
-                {draft === null ? (
-                  <span className="font-mono text-[10px] text-[var(--pyre-red)]">
-                    This suggestion’s saved form can’t be read; dismiss it.
-                  </span>
-                ) : s.kind === 'inventory_order.receive' ? (
-                  <ReceiveFields
-                    id={`batch-${s.id}-received`}
-                    value={draft as InventoryReceivePayload}
+            <li key={s.id}>
+              <SwipeToDecide
+                canApprove={!busy && !applying && check.ok}
+                canDismiss={!busy && !applying}
+                onApprove={() => void approveOne(s)}
+                onDismiss={() => void dismiss(s.id)}
+                className="space-y-1.5 px-2 py-2"
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="checkbox"
+                    aria-label="Include in the approval"
+                    checked={selected.has(s.id)}
                     disabled={busy || applying}
-                    onChange={(next) => setDraft(s.id, next)}
-                    onValidity={(valid) => setValid(s.id, valid)}
+                    onChange={() => toggle(s.id)}
                   />
-                ) : isCount(s) ? (
-                  <CountRow
-                    id={s.id}
-                    value={draft as InventoryCountPayload}
-                    live={liveFor(s, draft as InventoryCountPayload)}
-                    afterOthers={landsOn[s.id] !== undefined}
-                    items={items}
+                  {draft === null ? (
+                    <span className="font-mono text-[10px] text-[var(--pyre-red)]">
+                      This suggestion’s saved form can’t be read; dismiss it.
+                    </span>
+                  ) : s.kind === 'inventory_order.receive' ? (
+                    <ReceiveFields
+                      id={`batch-${domId(s.id)}-received`}
+                      value={draft as InventoryReceivePayload}
+                      disabled={busy || applying}
+                      onChange={(next) => setDraft(s.id, next)}
+                      onValidity={(valid) => setValid(s.id, valid)}
+                    />
+                  ) : isCount(s) ? (
+                    <CountRow
+                      id={domId(s.id)}
+                      value={draft as InventoryCountPayload}
+                      live={liveFor(s, draft as InventoryCountPayload)}
+                      afterOthers={landsOn[s.id] !== undefined}
+                      items={items}
+                      disabled={busy || applying}
+                      onChange={(next) => setDraft(s.id, next)}
+                      onValidity={(valid) => setValid(s.id, valid)}
+                    />
+                  ) : (
+                    <CreateRow
+                      id={domId(s.id)}
+                      value={draft as InventoryCreatePayload}
+                      disabled={busy || applying}
+                      onChange={(next) => setDraft(s.id, next)}
+                      onValidity={(valid) => setValid(s.id, valid)}
+                    />
+                  )}
+                  <button
+                    type="button"
+                    className="ml-auto font-mono text-[10px] uppercase tracking-wide text-white/40 hover:text-white"
                     disabled={busy || applying}
-                    onChange={(next) => setDraft(s.id, next)}
-                    onValidity={(valid) => setValid(s.id, valid)}
-                  />
-                ) : (
-                  <CreateRow
-                    id={s.id}
-                    value={draft as InventoryCreatePayload}
-                    disabled={busy || applying}
-                    onChange={(next) => setDraft(s.id, next)}
-                    onValidity={(valid) => setValid(s.id, valid)}
-                  />
+                    onClick={() => void dismiss(s.id)}
+                  >
+                    Dismiss
+                  </button>
+                </div>
+                {s.rationale && (
+                  <p className="pl-6 text-[11px] italic text-white/50">{s.rationale}</p>
                 )}
-                <button
-                  type="button"
-                  className="ml-auto font-mono text-[10px] uppercase tracking-wide text-white/40 hover:text-white"
-                  disabled={busy || applying}
-                  onClick={() => void dismiss(s.id)}
-                >
-                  Dismiss
-                </button>
-              </div>
-              {s.rationale && (
-                <p className="pl-6 text-[11px] italic text-white/50">{s.rationale}</p>
-              )}
-              {!check.ok && selected.has(s.id) && draft && (
-                <p className="pl-6 font-mono text-[10px] text-[var(--pyre-red)]">{check.error}</p>
-              )}
-              {error && (
-                <p className="ml-6 rounded border border-[var(--pyre-red)]/40 bg-[var(--pyre-red)]/10 px-2 py-1 font-mono text-[10px] text-[var(--pyre-red)]">
-                  {error}
-                </p>
-              )}
+                {!check.ok && selected.has(s.id) && draft && (
+                  <p className="pl-6 font-mono text-[10px] text-[var(--pyre-red)]">{check.error}</p>
+                )}
+                {error && (
+                  <p className="ml-6 rounded border border-[var(--pyre-red)]/40 bg-[var(--pyre-red)]/10 px-2 py-1 font-mono text-[10px] text-[var(--pyre-red)]">
+                    {error}
+                  </p>
+                )}
+              </SwipeToDecide>
             </li>
           );
         })}
@@ -404,6 +462,15 @@ export function InventoryBatch({
       )}
 
       <div className="flex flex-wrap items-center gap-2">
+        <input
+          aria-label="Reason"
+          className={`${compactInputClass} w-full sm:w-auto sm:min-w-48 sm:flex-1`}
+          placeholder="Reason (optional, the agent reads this next time)"
+          value={note}
+          maxLength={1000}
+          disabled={busy}
+          onChange={(e) => setNote(e.target.value)}
+        />
         <button
           type="button"
           className={goldButtonClass}
@@ -426,6 +493,17 @@ export function InventoryBatch({
             Save edits for later
           </button>
         )}
+        {canChat && (
+          <button
+            type="button"
+            className={buttonClass}
+            disabled={busy}
+            title="Tell Pyre Agent what should change; it revises these rows"
+            onClick={() => void chat()}
+          >
+            Chat about this
+          </button>
+        )}
         {invalid.length > 0 && (
           <span className="font-mono text-[10px] text-[var(--pyre-red)]">
             {invalid.length === 1 ? 'One row needs' : `${invalid.length} rows need`} fixing or
@@ -437,8 +515,8 @@ export function InventoryBatch({
         {credit?.countedBy
           ? `${changes > 0 ? (counts > 0 ? 'Counts and changes' : 'Changes') : 'Counts'} are recorded as ${personName(credit.countedBy, names)}'s${
               credit.countedAt ? `, on ${etStamp(credit.countedAt)}` : ''
-            }, with a link back to where they were read.`
-          : 'Counts link back to where they were read.'}
+            }.`
+          : ''}
         {changes > 0 &&
           ' A change is applied to the stock as it stands when you approve, and leaves last counted as it is.'}
         {additions > 0 && ' New items are added as yours.'}

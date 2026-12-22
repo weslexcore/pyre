@@ -127,10 +127,8 @@ function CardCreateEditor({
     value.assigneeEmails.length === 0
       ? boardDefaults.length > 0
         ? `Nobody picked: goes to the board's default, ${boardDefaults.map(nameOf).join(', ')}.`
-        : 'Unassigned. This board has no default assignee.'
-      : boardDefaults.length > 0 && sameEmails(value.assigneeEmails, boardDefaults)
-        ? "The board's default assignee."
-        : null;
+        : null
+      : null;
 
   // The due date the rating gives today, and whether the date shown is it.
   const days =
@@ -255,9 +253,6 @@ function CardCreateEditor({
           disabled={disabled}
           onChange={(next) => set({ notesMd: next })}
         />
-        <span className="mt-1 block font-mono text-[10px] text-white/30">
-          A link back to the shift note is added when the card is created.
-        </span>
       </div>
       <div className="grid gap-3 sm:grid-cols-3">
         <label className="block">
@@ -306,12 +301,7 @@ function CardCreateEditor({
         </label>
       </div>
       {days !== undefined && (
-        <span className={hintClass}>
-          {describeDueDays(days)} for this rating.{' '}
-          <a href="/admin/settings" className="underline hover:text-white">
-            Change the days
-          </a>
-        </span>
+        <span className={hintClass}>{describeDueDays(days)} for this rating.</span>
       )}
       {board && board.fields.length > 0 && (
         <div className="space-y-3">
@@ -367,9 +357,6 @@ function CardCommentEditor({
           disabled={disabled}
           onChange={(next) => set({ note: next })}
         />
-        <span className="mt-1 block font-mono text-[10px] text-white/30">
-          A link back to the shift note is added when the comment is posted.
-        </span>
       </div>
     </div>
   );
@@ -1017,8 +1004,8 @@ function InventoryCountEditor({
         {isChange
           ? `Recorded as ${who ? `${who}'s change${when}` : 'a change read from the shift note'}, applied to the stock as it stands when you approve. Last counted stays as it is.`
           : who
-            ? `Recorded as counted by ${who}${when}, with a link back to where it was read.`
-            : 'Recorded as a count read from the shift note, with a link back to it.'}
+            ? `Recorded as counted by ${who}${when}.`
+            : 'Recorded as a count read from the shift note.'}
         {value.lastCountedAt &&
           ` Last counted ${etStamp(value.lastCountedAt)}${
             value.lastCountedBy ? ` by ${personName(value.lastCountedBy, names)}` : ''
@@ -1063,7 +1050,7 @@ function InventoryReceiveEditor({
         {value.receivedBy
           ? `Recorded as received by ${personName(value.receivedBy, names)}${
               value.receivedAt ? ` on ${etStamp(value.receivedAt)}` : ''
-            }, with a link back to where it was read.`
+            }.`
           : 'Recorded as a delivery read from the shift note.'}{' '}
         Approving adds it to stock and moves the order along.
       </span>
@@ -1256,8 +1243,8 @@ function InventoryCreateEditor({
           (value.countedBy
             ? ` Its first count is recorded as ${personName(value.countedBy, names)}'s${
                 value.countedAt ? `, on ${etStamp(value.countedAt)}` : ''
-              }, with a link back to where it was read.`
-            : ' Its first count links back to the shift note.')}{' '}
+              }.`
+            : '')}{' '}
         Cost and how to order are set on the inventory list.
       </span>
     </div>

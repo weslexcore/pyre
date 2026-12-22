@@ -21,6 +21,7 @@ import {
   MAX_SESSION_LENGTHS,
   MIN_SESSION_LENGTH,
 } from '@/lib/guests/floor-timing';
+import { MAX_AGENT_HANDLE, normalizeAgentHandle } from '@/lib/pyre-agent/mention';
 import {
   type AnySettingValue,
   MAX_MEMBERSHIP_IDS,
@@ -70,6 +71,7 @@ const ELSEWHERE: { href: string; label: string; description: string }[] = [
 
 function describeValue(def: SettingDefinition, value: AnySettingValue): string {
   if (def.type === 'boolean') return value ? 'on' : 'off';
+  if (def.type === 'handle') return `@${value as string}`;
   if (def.type === 'due_days') return 'the default days';
   if (def.type === 'checkpoints') return 'the default check-ins';
   if (def.type === 'minutes_list') return (value as number[]).map((m) => `${m} min`).join(', ');
@@ -318,6 +320,59 @@ function CheckpointsEditor({
       >
         Add check-in
       </button>
+    </div>
+  );
+}
+
+/** A name typed after an @: one word, saved on blur or Enter. */
+function HandleField({
+  value,
+  label,
+  disabled,
+  onChange,
+}: {
+  value: string;
+  label: string;
+  disabled: boolean;
+  onChange: (next: string) => void;
+}) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  const next = normalizeAgentHandle(draft);
+  const commit = () => {
+    if (next && next !== value) onChange(next);
+    else if (next === value) setDraft(value);
+  };
+  return (
+    <div className="space-y-1">
+      <div className="flex items-center gap-1">
+        <span aria-hidden="true" className="font-mono text-sm text-white/50">
+          @
+        </span>
+        <input
+          type="text"
+          aria-label={label}
+          aria-invalid={next === null}
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          maxLength={MAX_AGENT_HANDLE + 1}
+          disabled={disabled}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') commit();
+          }}
+          className={`${checkpointFieldClass} w-44 font-mono`}
+        />
+      </div>
+      {next === null && (
+        <p className="text-xs text-[var(--pyre-gold)]">
+          One word of 2 to {MAX_AGENT_HANDLE} characters: a letter, then letters, numbers, - or _.
+          Not saved yet.
+        </p>
+      )}
     </div>
   );
 }
@@ -610,6 +665,14 @@ function SettingRow({
       {def.type === 'due_days' && (
         <DueDaysGrid
           value={view.value as DueDays}
+          disabled={busy}
+          onChange={(next) => onSave(view.key, next)}
+        />
+      )}
+      {def.type === 'handle' && (
+        <HandleField
+          value={view.value as string}
+          label={def.label}
           disabled={busy}
           onChange={(next) => onSave(view.key, next)}
         />

@@ -24,11 +24,17 @@ import {
 import { sendTemplate } from '@/lib/email/send';
 import { dbError, json, readJsonBody } from '@/lib/http/route';
 import { notifySubEvent } from '@/lib/notifications/schedule';
-import { actorFromGate, describeShift, logScheduleChange } from '@/lib/schedule/change-log';
+import {
+  actorFromGate,
+  describeShift,
+  logScheduleChange,
+  staffNameOf,
+} from '@/lib/schedule/change-log';
 import { selfStaff } from '@/lib/schedule/self-staff';
 import { getScheduleSettings } from '@/lib/schedule/settings';
 import { formatDateLabel, formatWindowLabel } from '@/lib/schedule/sub';
 import { acceptSwapOffer, loadSwapCandidates } from '@/lib/schedule/swap';
+import { firstNameOf } from '@/lib/staff/name';
 
 export const prerender = false;
 
@@ -133,18 +139,18 @@ export const POST: APIRoute = async ({ cookies, request }) => {
   const actor = actorFromGate(gate);
   const { data: requesterRow } = await db
     .from('staff')
-    .select('id, display_name, email')
+    .select('*')
     .eq('id', sub.requester_staff_id)
     .maybeSingle();
-  const requester = requesterRow as Pick<StaffRow, 'id' | 'display_name' | 'email'> | null;
-  const requesterName = requester?.display_name ?? 'Unknown staff';
+  const requester = requesterRow as StaffRow | null;
+  const requesterName = await staffNameOf(db, sub.requester_staff_id);
 
   await logScheduleChange(db, {
     actor,
     entityType: 'swap_offer',
     entityId: offer.id,
     action: 'create',
-    summary: `${self.display_name} offered ${requesterName} a swap: ${describeShift(offeredShift)} (${formatWindowLabel(assignment)}) for ${describeShift(shift)} (${formatWindowLabel(sub)})${note ? `: ${note}` : ''}`,
+    summary: `${await staffNameOf(db, self.id)} offered ${requesterName} a swap: ${describeShift(offeredShift)} (${formatWindowLabel(assignment)}) for ${describeShift(shift)} (${formatWindowLabel(sub)})${note ? `: ${note}` : ''}`,
     details: { after: offer },
   });
 
@@ -168,7 +174,7 @@ export const POST: APIRoute = async ({ cookies, request }) => {
         to: requester.email,
         template: 'sub-swap-offer-notice',
         props: {
-          firstName: requesterName,
+          firstName: firstNameOf(requester),
           offererName: self.display_name,
           shiftLabel: shift.label,
           dateLabel: formatDateLabel(shift.shift_date),
@@ -306,12 +312,7 @@ export const PATCH: APIRoute = async ({ cookies, request }) => {
   const shift = shifts.find((s) => s.id === sub.shift_id) ?? null;
   const offeredShift = shifts.find((s) => s.id === offer.offered_shift_id) ?? null;
 
-  const { data: offererRow } = await db
-    .from('staff')
-    .select('display_name')
-    .eq('id', offer.offerer_staff_id)
-    .maybeSingle();
-  const offererName = (offererRow?.display_name as string | undefined) ?? 'Unknown staff';
+  const offererName = await staffNameOf(db, offer.offerer_staff_id);
 
   await logScheduleChange(db, {
     actor,
@@ -321,7 +322,7 @@ export const PATCH: APIRoute = async ({ cookies, request }) => {
     summary:
       action === 'withdraw'
         ? `${offererName} withdrew a swap offer on ${shift ? describeShift(shift) : 'a shift'}`
-        : `${self.display_name} declined ${offererName}'s swap offer on ${shift ? describeShift(shift) : 'a shift'}`,
+        : `${await staffNameOf(db, self.id)} declined ${offererName}'s swap offer on ${shift ? describeShift(shift) : 'a shift'}`,
     details: { before: offer, after: decided },
   });
 

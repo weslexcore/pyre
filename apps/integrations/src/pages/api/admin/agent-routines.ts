@@ -4,7 +4,8 @@
 // else's, and each runs as its owner (lib/pyre-agent/routines).
 //
 //   GET                          → { routines }
-//   POST   { title, prompt, frequency, weekdays?, monthDay?, hour, enabled? }
+//   POST   { title, prompt, frequency, weekdays?, monthDay?, hour,
+//            intelligence?, enabled? }
 //                                → { routine } 201
 //   POST   { action: 'run', id } → { runId, sessionId, token } — runs it now,
 //                                  and the page opens the conversation
@@ -17,6 +18,7 @@ import { getDb } from '@/lib/db';
 import { normalizeEmail } from '@/lib/email/address';
 import { isUuid } from '@/lib/http/json';
 import { dbError, json } from '@/lib/http/route';
+import { DEFAULT_INTELLIGENCE, parseIntelligence } from '@/lib/knowledge/intelligence';
 import { nextRunAt, parseRoutineInput } from '@/lib/pyre-agent/cadence';
 import {
   cadenceOf,
@@ -127,7 +129,7 @@ export const POST: APIRoute = async ({ cookies, request }) => {
     return json({ error: `You can keep ${MAX_ROUTINES} routines; delete one first` }, 409);
   }
 
-  const { title, prompt, cadence, enabled } = parsed.value;
+  const { title, prompt, cadence, intelligence, enabled } = parsed.value;
   const { data, error } = await db
     .from('pyre_agent_routines')
     .insert({
@@ -138,6 +140,9 @@ export const POST: APIRoute = async ({ cookies, request }) => {
       weekdays: cadence.weekdays,
       month_day: cadence.monthDay,
       hour: cadence.hour,
+      // Named only when it is not the column's own default, so a database that
+      // does not have the column yet still saves everything else.
+      ...(intelligence === DEFAULT_INTELLIGENCE ? {} : { intelligence }),
       enabled,
       next_run_at: enabled ? nextRunAt(cadence, new Date()) : null,
     })
@@ -165,12 +170,13 @@ export const PATCH: APIRoute = async ({ cookies, request }) => {
     weekdays: before.weekdays,
     monthDay: before.month_day,
     hour: before.hour,
+    intelligence: before.intelligence,
     enabled: before.enabled,
     ...body,
   };
   const parsed = parseRoutineInput(merged);
   if (!parsed.ok) return json({ error: parsed.error }, 400);
-  const { title, prompt, cadence, enabled } = parsed.value;
+  const { title, prompt, cadence, intelligence, enabled } = parsed.value;
 
   // The next slot moves with the cadence; resuming starts from now, so a
   // routine paused for a month does not fire the moment it is switched on.
@@ -191,6 +197,7 @@ export const PATCH: APIRoute = async ({ cookies, request }) => {
       weekdays: cadence.weekdays,
       month_day: cadence.monthDay,
       hour: cadence.hour,
+      ...(intelligence === parseIntelligence(before.intelligence) ? {} : { intelligence }),
       enabled,
       next_run_at: next,
     })

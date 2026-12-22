@@ -51,6 +51,13 @@ describe('send_email', () => {
     expect(postAgentApi.mock.calls[0][1].input).toEqual(EMAIL);
   });
 
+  it('passes plain through only when asked for', async () => {
+    await sendEmail(STAFF, 'session-1', null, { ...EMAIL, plain: true });
+    expect(postAgentApi.mock.calls[0][1].input).toEqual({ ...EMAIL, plain: true });
+    await sendEmail(STAFF, 'session-1', null, { ...EMAIL, plain: false });
+    expect(postAgentApi.mock.calls[1][1].input).toEqual(EMAIL);
+  });
+
   it('refuses without an asker email or a session', async () => {
     expect(await sendEmail(DEFAULT_KNOWLEDGE_SCOPE, 'session-1', null, EMAIL)).toHaveProperty('error');
     expect(await sendEmail(STAFF, null, null, EMAIL)).toHaveProperty('error');

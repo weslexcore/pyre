@@ -4,6 +4,7 @@
 // viewers who aren't admins — nothing is fetched.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { onSuggestionsChanged } from '@/lib/pyre-agent/open-chat';
 import type {
   RunView,
   SuggestionResultLink,
@@ -84,6 +85,15 @@ export function useSuggestions(
     },
     [sourceType]
   );
+
+  // Pyre Agent may have revised one from the chat ("Chat about this"): read
+  // again the records that have any.
+  const loadedIds = useRef<string[]>([]);
+  loadedIds.current = Object.keys(state.suggestions);
+  useEffect(() => {
+    if (!enabled) return;
+    return onSuggestionsChanged(() => void refresh(loadedIds.current).catch(() => {}));
+  }, [enabled, refresh]);
 
   const activeIds = useMemo(
     () =>

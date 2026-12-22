@@ -326,6 +326,7 @@ test.describe('webhooks', { tag: DESKTOP_ONLY_TAG }, () => {
       'board-media-sweep',
       'sop-run-expiry',
       'pyre-agent-routines',
+      'pyre-agent-card-mentions',
       'weekly-shifts',
       'newsletter-send',
     ];

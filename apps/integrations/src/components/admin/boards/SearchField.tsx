@@ -1,6 +1,6 @@
-// The search box in a board view's filter row (a board, All tasks): a
-// magnifier inside a fixed-width text field that narrows the cards as the
-// person types.
+// The search box in a list's filter row (a board, All tasks, the
+// notifications inbox): a magnifier inside a fixed-width text field that
+// narrows the list as the person types.
 
 import { inputBaseClass } from '../goalsUi';
 

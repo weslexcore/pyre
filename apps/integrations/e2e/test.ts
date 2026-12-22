@@ -18,6 +18,11 @@ const base = createTest({
   consoleAllowlist: [
     // Vite's dev client chatter.
     /\[vite\]/,
+    // A Pyre Agent conversation's written title: the suite has no model
+    // (AI_GATEWAY_API_KEY is blank), so asking for one answers 503, or 409
+    // when the first question is not logged yet. The chat keeps the first
+    // question as its name.
+    /status of (409|503) .*\/api\/admin\/knowledge-history/,
   ],
 });
 

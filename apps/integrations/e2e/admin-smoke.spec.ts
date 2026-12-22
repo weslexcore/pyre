@@ -77,6 +77,8 @@ const PAGES: Record<string, Expected> = {
   '/admin/boards/goals': { heading: 'Tasks', section: /^To do$/i },
   '/admin/ask/routines': { heading: 'Routines' },
   '/admin/ask/log': { heading: 'Question Log' },
+  '/admin/ask/settings': { heading: 'Pyre Agent Settings', section: /^Voice$/i },
+  '/admin/ask/artifacts': { heading: 'Artifacts' },
 };
 
 /** Browser errors a page is known to log under `astro dev`, with why. */

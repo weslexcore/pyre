@@ -9,22 +9,27 @@
 // rows read updates it in place. The rows go through the shared JSON cache,
 // so the popover reopens on the next page with what it showed on the last
 // one while a fresh list arrives. Rows in the popover can be dismissed (the
-// button, or a left swipe) or swiped read and unread — each shows at once
+// button, or a left swipe with a finger or the mouse) or swiped read and
+// unread — each shows at once
 // and is put back if the server refuses; a row read here stays in the list
 // until the next fetch so the swipe can be taken back. Header islands
 // remount on every ClientRouter navigation, so the poll timer never
 // outlives a page.
-// Popover mechanics follow AdminNav.
+// The gear beside "mark all read" opens the inbox with its Preferences panel
+// showing. Popover mechanics follow AdminNav; the panel slides out from
+// behind the header (styles/admin.css).
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { readError } from '@/lib/client/api';
 import { invalidateJson, useCachedJson } from '@/lib/client/cachedJson';
 import { optimistic } from '@/lib/client/optimistic';
 import { useDismiss } from '@/lib/client/useDismiss';
-import { DROPDOWN_CLOSED, DROPDOWN_MOTION, usePresence } from '@/lib/client/usePresence';
+import { HEADER_PANEL_EXIT_MS, usePresence } from '@/lib/client/usePresence';
 import { useRealtimeNotifications } from '@/lib/client/useRealtimeNotifications';
 import type { StaffNotificationRow } from '@/lib/db';
 import { isUnread, NOTIFICATIONS_EVENT } from '@/lib/notifications/types';
-import { NOTIFICATIONS_HREF } from './adminTools';
+import { NOTIFICATION_PREFS_HREF, NOTIFICATIONS_HREF } from './adminTools';
+import { CheckAllIcon, GearIcon } from './ChatIcons';
+import { IconTip } from './IconTip';
 import { NotificationList } from './NotificationList';
 
 const POLL_MS = 60_000;
@@ -68,7 +73,7 @@ function BellIcon() {
 export function NotificationBell({ initialCount }: { initialCount: number }) {
   const [count, setCount] = useState(initialCount);
   const [open, setOpen] = useState(false);
-  const { mounted, closing } = usePresence(open);
+  const { mounted, closing } = usePresence(open, HEADER_PANEL_EXIT_MS);
   const [error, setError] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -263,21 +268,38 @@ export function NotificationBell({ initialCount }: { initialCount: number }) {
         <div
           id="notification-panel"
           inert={closing}
-          className={`absolute inset-x-0 top-full z-50 flex max-h-[calc(100dvh-4.25rem)] flex-col border-t border-white/10 bg-[var(--pyre-black)] shadow-lg md:inset-x-auto md:right-0 md:mt-2 md:max-h-[calc(100dvh-5rem)] md:w-80 md:rounded-md md:border md:border-white/10 ${DROPDOWN_MOTION} ${closing ? DROPDOWN_CLOSED : ''}`}
+          data-closing={closing || undefined}
+          className={`header-panel absolute inset-x-0 top-full flex max-h-[calc(100dvh-4.25rem)] flex-col border-t border-white/10 bg-[var(--pyre-black)] shadow-lg md:inset-x-auto md:right-0 md:mt-2 md:max-h-[calc(100dvh-5rem)] md:w-80 md:rounded-md md:border md:border-white/10`}
         >
           <div className="flex items-center justify-between gap-2 border-b border-white/10 px-3 py-2">
             <span className="font-mono text-[10px] font-bold uppercase tracking-wide text-white/40">
               {count > 0 ? `${count} unread` : 'All caught up'}
             </span>
-            {count > 0 && (
-              <button
-                type="button"
-                onClick={() => void markAllRead()}
-                className="font-mono text-[10px] uppercase tracking-wide text-white/50 hover:text-white disabled:opacity-40"
-              >
-                Mark all read
-              </button>
-            )}
+            <div className="-my-1 -mr-1.5 flex items-center gap-0.5">
+              {count > 0 && (
+                <IconTip label="Mark all read">
+                  <button
+                    type="button"
+                    aria-label="Mark all read"
+                    onClick={() => void markAllRead()}
+                    className="flex h-7 w-7 items-center justify-center rounded text-white/50 transition-colors hover:bg-white/10 hover:text-white"
+                  >
+                    <CheckAllIcon />
+                  </button>
+                </IconTip>
+              )}
+              <IconTip label="Notification preferences">
+                <a
+                  href={NOTIFICATION_PREFS_HREF}
+                  data-astro-prefetch="tap"
+                  aria-label="Notification preferences"
+                  onClick={closePanel}
+                  className="flex h-7 w-7 items-center justify-center rounded text-white/50 transition-colors hover:bg-white/10 hover:text-white"
+                >
+                  <GearIcon />
+                </a>
+              </IconTip>
+            </div>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
             {error && <p className="px-3 py-2 text-xs text-[var(--pyre-red)]">{error}</p>}

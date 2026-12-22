@@ -128,6 +128,11 @@ export interface ComposedEmail {
   /** Pre-rendered from the stored words, so a render error falls back before sending. */
   html?: string;
   text?: string;
+  /**
+   * Set when the send asked for no template (the registry entry's plainText):
+   * the email is these words alone, sent as its only part.
+   */
+  plainText?: string;
   /** Whose words: the email_templates row, or the code component. */
   source: 'database' | 'code';
   revision?: number;
@@ -135,9 +140,11 @@ export interface ComposedEmail {
 
 function fromCode<K extends EmailTemplateKey>(template: K, props: Props<K>): ComposedEmail {
   const entry = EMAIL_TEMPLATES[template];
+  const plainText = entry.plainText?.(props);
   return {
     subject: entry.subject(props),
     react: createElement(entry.Component as (p: Props<K>) => ReactNode, props) as ReactElement,
+    ...(typeof plainText === 'string' && { plainText }),
     source: 'code',
   };
 }

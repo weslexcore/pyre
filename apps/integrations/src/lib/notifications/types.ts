@@ -22,6 +22,7 @@ export const NOTIFICATION_KINDS: readonly NotificationKind[] = [
   'inventory_low',
   'lost_found_claim',
   'agent_routine',
+  'agent_alert',
 ];
 
 export function isNotificationKind(value: unknown): value is NotificationKind {
@@ -42,6 +43,7 @@ export const KIND_LABELS: Record<NotificationKind, string> = {
   inventory_low: 'Low stock',
   agent_routine: 'Pyre Agent',
   lost_found_claim: 'Lost & found',
+  agent_alert: 'Alert',
 };
 
 /**
@@ -108,6 +110,11 @@ export const KIND_DETAILS: Record<
     label: 'Pyre Agent routines',
     description: 'A routine you saved for Pyre Agent has run and its answer is ready.',
   },
+  agent_alert: {
+    label: 'Pyre Agent alerts',
+    description:
+      'A heads-up Pyre Agent sends you when you ask it to, from a chat, a routine or a task.',
+  },
 };
 
 /** Whether a person may switch this kind off. */
@@ -148,29 +155,63 @@ export function normalizeMutedKinds(value: unknown): NotificationKind[] {
   return NOTIFICATION_KINDS.filter((kind) => wanted.has(kind) && isMutableKind(kind));
 }
 
-/** The inbox's filter: a read state and, optionally, one kind. */
-export interface InboxFilter {
-  unreadOnly: boolean;
-  kind: NotificationKind | null;
+/**
+ * A stored or submitted list of kinds not to push, cleaned: known kinds,
+ * each once, in inbox order. Every kind may be kept off push, the always-on
+ * ones included: those still land in the inbox.
+ */
+export function normalizePushMutedKinds(value: unknown): NotificationKind[] {
+  if (!Array.isArray(value)) return [];
+  const wanted = new Set(value.filter(isNotificationKind));
+  return NOTIFICATION_KINDS.filter((kind) => wanted.has(kind));
 }
 
-/** The filter in a page URL's query (`?type=<kind>&unread=1`), so it survives a reload. */
+/** One person's two switches per kind, as stored. */
+export interface NotificationPrefs {
+  /** Kinds kept out of the inbox altogether. */
+  muted: readonly NotificationKind[];
+  /** Kinds kept in the inbox but not pushed. */
+  pushMuted: readonly NotificationKind[];
+}
+
+/**
+ * Whether a notification of `kind` is pushed to a person's devices: it must
+ * reach their inbox (always, for the required kinds) and not be switched off
+ * for push.
+ */
+export function wantsPush(prefs: NotificationPrefs | undefined, kind: NotificationKind): boolean {
+  if (!prefs) return true;
+  if (isMutableKind(kind) && prefs.muted.includes(kind)) return false;
+  return !prefs.pushMuted.includes(kind);
+}
+
+/** The inbox's filter: a read state and any number of kinds (none = every kind). */
+export interface InboxFilter {
+  unreadOnly: boolean;
+  /** In inbox order, no repeats. */
+  kinds: NotificationKind[];
+}
+
+/**
+ * The filter in a page URL's query (`?type=<kind>,<kind>&unread=1`), so it
+ * survives a reload. Unknown kinds drop out.
+ */
 export function parseInboxFilter(search: string): InboxFilter {
   const params = new URLSearchParams(search);
-  const type = params.get('type');
+  const wanted = new Set((params.get('type') ?? '').split(','));
   return {
     unreadOnly: params.get('unread') === '1',
-    kind: isNotificationKind(type) ? type : null,
+    kinds: NOTIFICATION_KINDS.filter((kind) => wanted.has(kind)),
   };
 }
 
 /** The query string for a filter ('' when it is the default view). */
 export function inboxFilterSearch(filter: InboxFilter): string {
-  const params = new URLSearchParams();
-  if (filter.kind) params.set('type', filter.kind);
-  if (filter.unreadOnly) params.set('unread', '1');
-  const query = params.toString();
-  return query ? `?${query}` : '';
+  // Kind keys are plain words, so the commas between them can stay readable.
+  const parts: string[] = [];
+  if (filter.kinds.length > 0) parts.push(`type=${filter.kinds.join(',')}`);
+  if (filter.unreadOnly) parts.push('unread=1');
+  return parts.length > 0 ? `?${parts.join('&')}` : '';
 }
 
 /** The rows a filter keeps, in the order given. */
@@ -181,12 +222,14 @@ export function filterInbox<T extends NotificationState & Pick<StaffNotification
 ): T[] {
   const now = nowIso ?? new Date().toISOString();
   return rows.filter(
-    (n) => (!filter.kind || n.kind === filter.kind) && (!filter.unreadOnly || isUnread(n, now))
+    (n) =>
+      (filter.kinds.length === 0 || filter.kinds.includes(n.kind)) &&
+      (!filter.unreadOnly || isUnread(n, now))
   );
 }
 
 /**
- * Per-kind totals for the filter chips — every kind present in `rows`, in
+ * Per-kind totals for the filter menu — every kind present in `rows`, in
  * inbox order, with how many rows and how many unread.
  */
 export function kindCounts<T extends NotificationState & Pick<StaffNotificationRow, 'kind'>>(

@@ -8,14 +8,21 @@
 // on a board.
 
 import { useMemo, useState } from 'react';
-import { formButtonClass } from '@/components/admin/ui';
+import {
+  CircleCheckIcon,
+  EditIcon,
+  LinkIcon,
+  TrashIcon,
+  UnlinkIcon,
+} from '@/components/admin/ChatIcons';
+import { iconButtonClass } from '@/components/admin/ui';
 import { sendJson } from '@/lib/client/api';
 import type { BoardColumnRow, BoardRow } from '@/lib/db';
 import { completionPreview } from '@/lib/goals/access';
 import type { GoalOverviewRow } from '@/lib/goals/overview';
 import type { GoalsOverviewData } from '@/lib/goals/store';
 import { ConfirmDialog } from '../ConfirmDialog';
-import { dangerButtonClass, primaryButtonClass, selectClass } from '../goalsUi';
+import { selectClass } from '../goalsUi';
 import { SopMarkdown } from '../SopMarkdown';
 import { ActivityFeed } from './ActivityFeed';
 import { CompleteGoalDialog } from './CompleteGoalDialog';
@@ -87,21 +94,35 @@ export function GoalPanel({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className={formButtonClass} onClick={() => setEditing(true)}>
-          Edit
+        <button
+          type="button"
+          className={`${iconButtonClass}`}
+          aria-label="Edit"
+          title="Edit"
+          onClick={() => setEditing(true)}
+        >
+          <EditIcon />
         </button>
         {goal.status !== 'completed' && (
           <button
             type="button"
-            className={primaryButtonClass}
+            className={`${iconButtonClass} !border-[var(--pyre-gold)]/40 !bg-[var(--pyre-gold)]/10 !text-[var(--pyre-gold)] hover:!border-[var(--pyre-gold)]`}
+            aria-label="Mark completed"
+            title="Mark completed"
             disabled={busy}
             onClick={() => setCompleting(true)}
           >
-            Mark completed
+            <CircleCheckIcon />
           </button>
         )}
-        <button type="button" className={dangerButtonClass} onClick={() => setDeleting(true)}>
-          Delete
+        <button
+          type="button"
+          className={`${iconButtonClass} hover:!border-[var(--pyre-red)]/60 hover:!text-[var(--pyre-red)]`}
+          aria-label="Delete"
+          title="Delete"
+          onClick={() => setDeleting(true)}
+        >
+          <TrashIcon />
         </button>
       </div>
 
@@ -230,8 +251,15 @@ function BoardLink({
           {board.name}
           {board.archived && ' (archived)'}
         </a>
-        <button type="button" className={formButtonClass} disabled={busy} onClick={onDetach}>
-          Detach
+        <button
+          type="button"
+          className={`${iconButtonClass}`}
+          aria-label="Detach"
+          title="Detach this board from the goal"
+          disabled={busy}
+          onClick={onDetach}
+        >
+          <UnlinkIcon />
         </button>
       </div>
     );
@@ -241,9 +269,7 @@ function BoardLink({
     <div className="flex flex-wrap items-center gap-2">
       <p className="font-mono text-[10px] uppercase tracking-wide text-white/35">Board</p>
       {freeBoards.length === 0 ? (
-        <p className="font-mono text-xs text-white/35">
-          None. Every open board already serves a goal.
-        </p>
+        <p className="font-mono text-xs text-white/35">None free</p>
       ) : (
         <>
           <label className="sr-only" htmlFor="goal-attach-board">
@@ -264,11 +290,13 @@ function BoardLink({
           </select>
           <button
             type="button"
-            className={formButtonClass}
+            className={`${iconButtonClass}`}
+            aria-label="Attach"
+            title="Attach this board to the goal"
             disabled={busy || !boardSlug}
             onClick={onAttach}
           >
-            Attach
+            <LinkIcon />
           </button>
         </>
       )}

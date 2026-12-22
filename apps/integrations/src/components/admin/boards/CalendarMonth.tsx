@@ -18,7 +18,8 @@
 
 import type { ReactNode } from 'react';
 import { useMemo, useState } from 'react';
-import { buttonClass } from '@/components/admin/ui';
+import { ChevronLeftIcon, ChevronRightIcon } from '@/components/admin/ChatIcons';
+import { buttonClass, iconButtonClass } from '@/components/admin/ui';
 import {
   addMonths,
   type CalendarEntry,
@@ -181,10 +182,12 @@ export function CalendarMonth({
         <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"
-            className={buttonClass}
+            className={iconButtonClass}
+            aria-label="Previous month"
+            title="Previous month"
             onClick={() => onMonthChange(addMonths(monthStart, -1))}
           >
-            ‹ Prev
+            <ChevronLeftIcon />
           </button>
           <button
             type="button"
@@ -195,10 +198,12 @@ export function CalendarMonth({
           </button>
           <button
             type="button"
-            className={buttonClass}
+            className={iconButtonClass}
+            aria-label="Next month"
+            title="Next month"
             onClick={() => onMonthChange(addMonths(monthStart, 1))}
           >
-            Next ›
+            <ChevronRightIcon />
           </button>
         </div>
 

@@ -20,7 +20,9 @@ import {
   isTrainedFor,
   type OffShiftOccurrence,
 } from '@pyre/schedule-core';
+import { IconTip } from '@/components/admin/IconTip';
 import type { StaffRow } from '@/lib/db';
+import { shortNameOf } from '@/lib/staff/name';
 
 const chipClass =
   'rounded border border-[var(--pyre-sage)]/40 bg-[var(--pyre-sage)]/10 px-1.5 py-0.5 font-mono text-[10px] text-[var(--pyre-sage)]';
@@ -42,40 +44,41 @@ function DoneBox({
   onChange: (done: boolean) => void;
 }) {
   return (
-    <label
-      className={`flex shrink-0 items-center ${disabled ? 'opacity-40' : 'group cursor-pointer'}`}
-      title={label}
-    >
-      <input
-        type="checkbox"
-        className="peer sr-only"
-        checked={done}
-        disabled={disabled}
-        aria-label={label}
-        onChange={(e) => onChange(e.target.checked)}
-      />
-      <span
-        aria-hidden="true"
-        className={`flex h-5 w-5 items-center justify-center rounded-md border-2 transition-all peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--pyre-gold)]/50 ${
-          done
-            ? 'border-[var(--pyre-gold)] bg-[var(--pyre-gold)]'
-            : 'border-white/30 group-hover:border-white/50'
-        }`}
+    <IconTip label={label}>
+      <label
+        className={`flex shrink-0 items-center ${disabled ? 'opacity-40' : 'group cursor-pointer'}`}
       >
-        <svg
-          viewBox="0 0 12 12"
-          className={`h-3 w-3 transition-opacity ${done ? 'opacity-100' : 'opacity-0'}`}
-          fill="none"
-          stroke="var(--pyre-black)"
-          strokeWidth="2.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          role="presentation"
+        <input
+          type="checkbox"
+          className="peer sr-only"
+          checked={done}
+          disabled={disabled}
+          aria-label={label}
+          onChange={(e) => onChange(e.target.checked)}
+        />
+        <span
+          aria-hidden="true"
+          className={`flex h-5 w-5 items-center justify-center rounded-md border-2 transition-all peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--pyre-gold)]/50 ${
+            done
+              ? 'border-[var(--pyre-gold)] bg-[var(--pyre-gold)]'
+              : 'border-white/30 group-hover:border-white/50'
+          }`}
         >
-          <path d="M2 6.5 4.8 9.2 10 3.2" />
-        </svg>
-      </span>
-    </label>
+          <svg
+            viewBox="0 0 12 12"
+            className={`h-3 w-3 transition-opacity ${done ? 'opacity-100' : 'opacity-0'}`}
+            fill="none"
+            stroke="var(--pyre-black)"
+            strokeWidth="2.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            role="presentation"
+          >
+            <path d="M2 6.5 4.8 9.2 10 3.2" />
+          </svg>
+        </span>
+      </label>
+    </IconTip>
   );
 }
 
@@ -124,7 +127,7 @@ export function OffShiftDuties({
   ];
   if (keys.length === 0) return null;
 
-  const nameOf = (id: string) => staff.find((s) => s.id === id)?.display_name ?? 'Someone';
+  const nameOf = (id: string) => shortNameOf(staff.find((s) => s.id === id)) ?? 'Someone';
 
   return (
     <div className="mt-2 rounded border border-white/10 bg-white/[0.02] px-2 py-1.5">
@@ -197,7 +200,7 @@ export function OffShiftDuties({
                   </option>
                   {candidates.map((s) => (
                     <option key={s.id} value={s.id}>
-                      {s.display_name}
+                      {shortNameOf(s)}
                     </option>
                   ))}
                 </select>
@@ -222,24 +225,28 @@ export function OffShiftDuties({
                   <span className="font-mono text-[10px] uppercase tracking-wide text-[var(--pyre-gold)]">
                     Draft
                   </span>
-                  <button
-                    type="button"
-                    className="rounded border border-white/10 bg-white/5 px-1.5 text-white/70 hover:text-white"
-                    title="Accept this draft"
-                    disabled={busy}
-                    onClick={() => onDraft(row.id, true)}
-                  >
-                    ✓
-                  </button>
-                  <button
-                    type="button"
-                    className="rounded border border-white/10 bg-white/5 px-1.5 text-[var(--pyre-red)]"
-                    title="Reject this draft"
-                    disabled={busy}
-                    onClick={() => onDraft(row.id, false)}
-                  >
-                    ✗
-                  </button>
+                  <IconTip label="Accept this draft">
+                    <button
+                      type="button"
+                      className="rounded border border-white/10 bg-white/5 px-1.5 text-white/70 hover:text-white"
+                      aria-label="Accept this draft"
+                      disabled={busy}
+                      onClick={() => onDraft(row.id, true)}
+                    >
+                      ✓
+                    </button>
+                  </IconTip>
+                  <IconTip label="Reject this draft">
+                    <button
+                      type="button"
+                      className="rounded border border-white/10 bg-white/5 px-1.5 text-[var(--pyre-red)]"
+                      aria-label="Reject this draft"
+                      disabled={busy}
+                      onClick={() => onDraft(row.id, false)}
+                    >
+                      ✗
+                    </button>
+                  </IconTip>
                 </span>
               )}
               {def && (def.archived || !occurrences.some((o) => o.duty.key === key)) && (

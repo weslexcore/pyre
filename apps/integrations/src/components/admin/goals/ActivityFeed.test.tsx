@@ -60,7 +60,8 @@ describe('card discussion and activity', () => {
   });
 
   it('gives each section its own empty state', () => {
-    expect(render('comments', [events[0]])).toContain('No comments yet.');
+    // No comments is a blank space under the field, not a line saying so.
+    expect(render('comments', [events[0]])).toBe('');
     expect(render('activity', [events[1]])).toContain('No changes yet.');
   });
 
@@ -70,7 +71,7 @@ describe('card discussion and activity', () => {
     );
     expect(html).toContain('Comments');
     expect(html).toContain('<details');
-    expect(html).toContain('Activity · 0');
+    expect(html).toContain('aria-label="Activity, 0"');
     expect(html).not.toContain('<details open');
     expect(html.match(/<form/g)).toHaveLength(1);
   });

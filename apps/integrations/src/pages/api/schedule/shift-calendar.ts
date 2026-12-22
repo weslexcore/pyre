@@ -20,6 +20,7 @@ import { providerCalendarLinks, VENUE_ADDRESS } from '@/lib/calendar/links';
 import { getDb, type ShiftAssignmentRow, type StaffRow } from '@/lib/db';
 import { buildPersonalEvents, type ShiftWithAssignments } from '@/lib/schedule/calendar-feed';
 import { loadDutyCatalog } from '@/lib/schedule/duties';
+import { withShortNames } from '@/lib/staff/name';
 
 export const prerender = false;
 
@@ -64,7 +65,7 @@ export const GET: APIRoute = async ({ cookies, request, url }) => {
   if (error) return text('Storage unavailable.', 503);
   shift.assignments = (assignments ?? []) as ShiftAssignmentRow[];
 
-  const allStaff = (staffRes.data ?? []) as StaffRow[];
+  const allStaff = withShortNames((staffRes.data ?? []) as StaffRow[]);
   const email = (gate.user.email ?? '').toLowerCase();
   const self = allStaff.find((s) => (s.email ?? '').toLowerCase() === email);
   if (!self) return text("Your login isn't linked to the schedule roster.", 403);

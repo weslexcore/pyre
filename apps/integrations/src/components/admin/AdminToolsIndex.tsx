@@ -14,6 +14,7 @@ import { sendJson } from '@/lib/client/api';
 import { optimistic } from '@/lib/client/optimistic';
 import { useLiveReorder } from '@/lib/client/useLiveReorder';
 import { ADMIN_TOOL_SECTIONS, type AdminTool } from './adminTools';
+import { ToolIcon } from './ToolIcon';
 
 interface AdminToolsIndexProps {
   /** Pre-filtered by the page to the tools this user may view. */
@@ -118,15 +119,15 @@ export function AdminToolsIndex({
           className="block px-4 py-4"
         >
           <div
-            className={`font-mono text-sm font-bold uppercase tracking-wide text-[var(--pyre-creme)] ${
+            className={`flex items-center gap-3 font-mono text-sm font-bold uppercase tracking-wide text-[var(--pyre-creme)] ${
               inPinned ? 'pr-14' : 'pr-8'
             }`}
           >
-            {tool.title}
+            <ToolIcon href={tool.href} className="h-5 w-5 shrink-0 text-[var(--pyre-gold)]" />
+            <span className="min-w-0">{tool.title}</span>
           </div>
-          <p className="mt-1 text-xs text-white/50">{tool.description}</p>
         </a>
-        <span className="absolute top-3 right-3 flex gap-1">
+        <span className="absolute top-1/2 right-3 flex -translate-y-1/2 gap-1">
           <button
             type="button"
             className={`rounded border px-1.5 py-0.5 font-mono text-[10px] transition-colors disabled:opacity-30 ${

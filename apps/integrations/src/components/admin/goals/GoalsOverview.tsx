@@ -260,11 +260,7 @@ export function GoalsOverview() {
         </div>
       )}
 
-      {rows.length === 0 && (
-        <p className="text-sm text-white/50">
-          No goals yet. What are you actually trying to achieve?
-        </p>
-      )}
+      {rows.length === 0 && <p className="text-sm text-white/50">No goals yet.</p>}
 
       {rows.length > 0 && shown.length === 0 && (
         <p className="text-sm text-white/50">No goals match those filters.</p>

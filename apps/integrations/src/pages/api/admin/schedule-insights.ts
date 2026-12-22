@@ -41,6 +41,7 @@ import {
 } from '@/lib/db';
 import { dbError, json } from '@/lib/http/route';
 import { loadPayRules } from '@/lib/schedule/pay-rules';
+import { shortNameOf, withShortNames } from '@/lib/staff/name';
 
 export const prerender = false;
 
@@ -206,7 +207,7 @@ export const GET: APIRoute = async ({ cookies, url }) => {
     staffRes.error ?? shiftsRes.error ?? stipendsRes.error ?? stipendOverridesRes.error;
   if (queryError) return dbError(queryError);
 
-  const staff = (staffRes.data ?? []) as StaffRow[];
+  const staff = withShortNames((staffRes.data ?? []) as StaffRow[]);
   const stipends = (stipendsRes.data ?? []) as StaffStipendRow[];
   const stipendOverrides = (stipendOverridesRes.data ?? []) as StipendOverrideRow[];
   const shifts = (shiftsRes.data ?? []) as ShiftRow[];
@@ -302,7 +303,7 @@ export const GET: APIRoute = async ({ cookies, url }) => {
   const historyWeeks = rolled.filter((w) => historySet.has(w.weekStart));
   const hadHours = new Set(historyWeeks.flatMap((w) => Object.keys(w.byStaff)));
   const consistencyStaff = staff.filter((s) => s.active || hadHours.has(s.id));
-  const nameById = new Map(staff.map((s) => [s.id, s.display_name]));
+  const nameById = new Map(staff.map((s) => [s.id, shortNameOf(s)]));
   const consistency = consistencyStats(historyWeeks, weekStarts, consistencyStaff).map((row) => ({
     ...row,
     name: nameById.get(row.staffId) ?? row.staffId,
@@ -371,7 +372,7 @@ export const GET: APIRoute = async ({ cookies, url }) => {
     historyWeekStarts: weekStarts,
     staff: staff.map((s) => ({
       id: s.id,
-      name: s.display_name,
+      name: shortNameOf(s),
       isFounder: s.is_founder,
       active: s.active,
       payRate: s.pay_rate ?? 0,

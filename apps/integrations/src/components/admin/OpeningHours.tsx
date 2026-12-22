@@ -25,6 +25,7 @@ import {
 } from '@pyre/schedule-core';
 import { useState } from 'react';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
+import { IconTip } from '@/components/admin/IconTip';
 import {
   buttonClass,
   cardClass,
@@ -353,15 +354,17 @@ function DayRow({
             {formatClock(rule.opensAt)}–{formatClock(rule.closesAt)}
             {rule.label && <span className="text-white/50">{rule.label}</span>}
             {bounds(rule) && <span className="text-white/40">({bounds(rule)})</span>}
-            <button
-              type="button"
-              className="text-white/40 hover:text-white disabled:opacity-40"
-              disabled={busy}
-              aria-label={`Remove ${DAY_NAMES[day]} ${formatClock(rule.opensAt)}–${formatClock(rule.closesAt)}`}
-              onClick={() => void onDelete(rule.id)}
-            >
-              ×
-            </button>
+            <IconTip label="Remove these hours">
+              <button
+                type="button"
+                className="text-white/40 hover:text-white disabled:opacity-40"
+                disabled={busy}
+                aria-label={`Remove ${DAY_NAMES[day]} ${formatClock(rule.opensAt)}–${formatClock(rule.closesAt)}`}
+                onClick={() => void onDelete(rule.id)}
+              >
+                ×
+              </button>
+            </IconTip>
           </span>
         ))}
         {!adding && (

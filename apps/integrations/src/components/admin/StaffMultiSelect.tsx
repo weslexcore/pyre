@@ -3,6 +3,7 @@
 // means everyone — the filter only narrows, it never hides the whole board.
 
 import type { StaffRow } from '@/lib/db';
+import { shortNameOf } from '@/lib/staff/name';
 import { FilterMultiSelect } from './FilterMultiSelect';
 import { filterChipClass } from './scheduleUi';
 
@@ -20,13 +21,13 @@ export function StaffMultiSelect({
     selected.size === 0
       ? 'Everyone'
       : selected.size === 1
-        ? (active.find((s) => selected.has(s.id))?.display_name ?? '1 person')
+        ? (shortNameOf(active.find((s) => selected.has(s.id))) ?? '1 person')
         : `${selected.size} people`;
 
   return (
     <FilterMultiSelect
       placeholder="Staff"
-      options={active.map((s) => ({ value: s.id, label: s.display_name }))}
+      options={active.map((s) => ({ value: s.id, label: shortNameOf(s) }))}
       selected={selected}
       onChange={onChange}
       buttonClassName={filterChipClass(selected.size > 0)}

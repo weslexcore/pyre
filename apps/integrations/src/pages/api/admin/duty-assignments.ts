@@ -74,20 +74,17 @@ export const POST: APIRoute = async ({ cookies, request }) => {
 
   const { data: person, error: personError } = await db
     .from('staff')
-    .select('id, display_name, active')
+    .select('*')
     .eq('id', staffId)
     .maybeSingle();
   if (personError) return dbError(personError);
   if (!person) return json({ error: 'Staff member not found' }, 404);
-  if (!person.active) return json({ error: `${person.display_name} is off the roster` }, 400);
+  const personName = await staffNameOf(db, staffId);
+  if (!person.active) return json({ error: `${personName} is off the roster` }, 400);
 
-  const untrained = trainingError(
-    catalog,
-    await loadDutyTraining(db),
-    staffId,
-    person.display_name as string,
-    [dutyKey]
-  );
+  const untrained = trainingError(catalog, await loadDutyTraining(db), staffId, personName, [
+    dutyKey,
+  ]);
   if (untrained) return json({ error: untrained }, 400);
 
   const { data: existing, error: fetchError } = await db
@@ -139,12 +136,12 @@ export const POST: APIRoute = async ({ cookies, request }) => {
     entityId: assignment.id,
     action: before ? 'update' : 'create',
     summary: before?.is_draft
-      ? `Gave ${duty.label} on ${date} to ${person.display_name} (accepting the draft${
+      ? `Gave ${duty.label} on ${date} to ${personName} (accepting the draft${
           before.staff_id === staffId ? '' : ` for ${await staffNameOf(db, before.staff_id)}`
         })`
       : before
-        ? `Gave ${duty.label} on ${date} to ${person.display_name} (was ${await staffNameOf(db, before.staff_id)})`
-        : `Gave ${duty.label} on ${date} to ${person.display_name}`,
+        ? `Gave ${duty.label} on ${date} to ${personName} (was ${await staffNameOf(db, before.staff_id)})`
+        : `Gave ${duty.label} on ${date} to ${personName}`,
     details: { before, after: assignment },
   });
 

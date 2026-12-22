@@ -11,6 +11,8 @@
 // means mid-turn — and ?includeTailIndex=1 reports how many events the log
 // holds, which is where a caller streams from to see only its follow-up.
 
+import type { AgentMessage } from '@/lib/knowledge/files';
+
 export interface EveConfig {
   baseUrl: string;
   channelSecret: string;
@@ -73,7 +75,10 @@ function sessionUrl(config: EveConfig, path = ''): string {
  * from the x-eve-session-id header (null if the header is missing).
  * Throws with the response detail on a non-2xx.
  */
-export async function startEveSession(config: EveConfig, message: string): Promise<string | null> {
+export async function startEveSession(
+  config: EveConfig,
+  message: AgentMessage
+): Promise<string | null> {
   const response = await fetch(sessionUrl(config), {
     method: 'POST',
     headers: headers(config),
@@ -219,7 +224,7 @@ export type TurnPolicy = 'queue' | 'steer';
 export async function sendEveFollowUp(
   config: EveConfig,
   sessionId: string,
-  message: string,
+  message: AgentMessage,
   options: { turnPolicy?: TurnPolicy } = {}
 ): Promise<FollowUpResult> {
   for (let attempt = 0; ; attempt++) {

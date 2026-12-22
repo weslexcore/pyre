@@ -44,14 +44,14 @@ describe('a file tile', () => {
     expect(nameRow).toContain('2 KB');
     expect(nameRow).not.toContain('Download');
     expect(nameRow).not.toContain('Remove');
-    const actions = rowHolding(html, '>Download<');
+    const actions = rowHolding(html, 'title="Download"');
     expect(actions).toContain('Remove');
     expect(actions).toContain('flex-wrap');
   });
 
   it('offers only download when the files are read-only', () => {
     const html = render({ readOnly: true });
-    expect(html).toContain('>Download<');
+    expect(html).toContain('title="Download"');
     expect(html).not.toContain('Remove');
   });
 });

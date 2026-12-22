@@ -27,17 +27,20 @@
 // Library media (see lib/sops/media) is drawn by its own components: an
 // image reference to `/api/admin/sop-images/<id>` as SopImage (tap to open full
 // size) and one to `/api/admin/sop-videos/<id>` as a player (SopVideoPlayer).
-// Any other image stays a plain image.
+// Photos from the app's other media routes, which Pyre Agent puts in answers
+// and comments, are drawn the same way (MediaImage). Any other image stays a
+// plain image.
 import { memo, type ReactNode, useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { rehypeStreamWords } from '@/lib/knowledge/stream-words';
 import { markdownWithMentions, mentionFromHref } from '@/lib/mentions';
 import { sopSlugFromHref } from '@/lib/sops/links';
 import { parseSopMediaRef } from '@/lib/sops/media';
 import type { PeopleNames } from '@/lib/sops/names';
 import { highlightSegments, MIN_QUERY_LENGTH } from '@/lib/sops/search';
 import { MentionChip } from './Mentions';
-import { SopImage } from './SopImage';
+import { isMediaRoute, MediaImage, SopImage } from './SopImage';
 import { SopVideoPlayer } from './SopVideoPlayer';
 
 const MARK_CLASS = 'rounded-sm bg-[var(--pyre-gold)] px-0.5 text-[var(--pyre-black)]';
@@ -152,6 +155,11 @@ function markString(text: string, term: string, keyBase: string): ReactNode[] {
   );
 }
 
+/** Text still being written, less an image at its end that has not all arrived: its address would show as text. */
+export function withoutHalfImage(content: string): string {
+  return content.replace(/!\[[^\]\n]*(\](\([^)\n]*)?)?$/, '');
+}
+
 /** An image path on this site ("/diagram.png"), as opposed to another host or a data: address. */
 function isSameSiteImage(src: string): boolean {
   return src.startsWith('/') && !src.startsWith('//');
@@ -167,10 +175,11 @@ export const SopMarkdown = memo(function SopMarkdown({
   className = '',
   mentions,
   remoteImages = true,
+  streaming = false,
 }: {
   content: string;
   highlight?: string;
-  onSopLink?: (slug: string) => void;
+  onSopLink?: (slug: string, href: string) => void;
   /** Keep single line breaks as line breaks (see the header). */
   lineBreaks?: boolean;
   /** Extra classes on the wrapper, e.g. to trim the outer margins in a card. */
@@ -184,10 +193,18 @@ export const SopMarkdown = memo(function SopMarkdown({
    * is drawn as a link instead. Library and same-site images always load.
    */
   remoteImages?: boolean;
+  /**
+   * The text is still arriving (a chat answer being written): each word is
+   * wrapped so the new ones can fade in (lib/knowledge/stream-words).
+   */
+  streaming?: boolean;
 }) {
+  // When each streamed word first appeared, by position (stream-words).
+  const arrivals = useRef<number[]>([]);
   const term = highlight?.trim() ?? '';
   const active = term.length >= MIN_QUERY_LENGTH;
-  const source = renderable(mentions ? markdownWithMentions(content, mentions) : content);
+  const written = streaming ? withoutHalfImage(content) : content;
+  const source = renderable(mentions ? markdownWithMentions(written, mentions) : written);
 
   // Marks the string children of one element; element children are left for
   // their own overrides.
@@ -208,6 +225,11 @@ export const SopMarkdown = memo(function SopMarkdown({
     >
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
+        rehypePlugins={
+          streaming
+            ? [[rehypeStreamWords, { arrivals: arrivals.current, now: performance.now() }]]
+            : undefined
+        }
         components={{
           h1: ({ children }) => (
             <h2
@@ -272,7 +294,7 @@ export const SopMarkdown = memo(function SopMarkdown({
               return (
                 <button
                   type="button"
-                  onClick={() => onSopLink(slug)}
+                  onClick={() => onSopLink(slug, href ?? '')}
                   aria-haspopup="dialog"
                   className="cursor-pointer text-[var(--pyre-gold)] underline hover:text-white"
                 >
@@ -313,6 +335,9 @@ export const SopMarkdown = memo(function SopMarkdown({
               return <SopVideoPlayer id={media.id} title={alt} start={media.start} />;
             }
             if (media?.kind === 'image') return <SopImage id={media.id} alt={alt} />;
+            if (typeof src === 'string' && isMediaRoute(src)) {
+              return <MediaImage key={src} src={src} alt={alt} />;
+            }
             if (!remoteImages && typeof src === 'string' && !isSameSiteImage(src)) {
               return (
                 <a

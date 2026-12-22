@@ -17,6 +17,7 @@
 // One that unassigns shows an empty dashed badge in the same place.
 
 import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { PlusIcon } from '@/components/admin/ChatIcons';
 import { formButtonClass } from '@/components/admin/ui';
 import { BOARD_LIMITS } from '@/lib/boards/types';
 import type { BoardColumnRow } from '@/lib/db';
@@ -146,9 +147,11 @@ export function AddColumn({
         type="button"
         className="flex min-h-[7rem] w-full items-center justify-center rounded border border-dashed border-white/15 p-4 font-mono text-xs uppercase tracking-wide text-white/40 transition-colors hover:border-white/30 hover:text-white/70 disabled:opacity-40"
         disabled={busy}
+        aria-label="Add column"
+        title="Add column"
         onClick={() => setOpen(true)}
       >
-        Add column
+        <PlusIcon className="h-5 w-5" />
       </button>
     );
   }
@@ -187,9 +190,6 @@ export function AddColumn({
           Cancel
         </button>
       </div>
-      <p className="font-mono text-[10px] text-white/30">
-        Starts as an in-flight column; change that in Board settings.
-      </p>
     </form>
   );
 }

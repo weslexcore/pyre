@@ -13,6 +13,7 @@
 // sizes, kinds — arrive with the card (`known`) or with each upload.
 
 import { useEffect, useRef, useState } from 'react';
+import { DownloadIcon, TrashIcon } from '@/components/admin/ChatIcons';
 import { formButtonClass } from '@/components/admin/ui';
 import {
   ACCEPT_ATTRIBUTE,
@@ -58,6 +59,8 @@ export interface FilesFieldProps {
   disabled?: boolean;
   /** Only the files, to look at and download: no picker, nothing to remove (a posted comment's). */
   readOnly?: boolean;
+  /** Keep the picker out of sight: the host has its own button, a label for `id`. */
+  hidePicker?: boolean;
   /** Told when uploads start and all finish, so a send can wait for them. */
   onBusyChange?: (busy: boolean) => void;
   onChange: (ids: string[] | null) => void;
@@ -119,6 +122,7 @@ export function FilesField({
   preview = false,
   disabled = false,
   readOnly = false,
+  hidePicker = false,
   onBusyChange,
   onChange,
 }: FilesFieldProps) {
@@ -334,20 +338,22 @@ export function FilesField({
                     {href && (
                       <a
                         href={href(fileId, true)}
-                        className="uppercase hover:text-white"
+                        className="hover:text-white"
                         aria-label={`Download ${name}`}
+                        title="Download"
                       >
-                        Download
+                        <DownloadIcon className="h-3.5 w-3.5" />
                       </a>
                     )}
                     {!disabled && !readOnly && (
                       <button
                         type="button"
-                        className="uppercase hover:text-[var(--pyre-red)]"
+                        className="hover:text-[var(--pyre-red)]"
                         aria-label={`Remove ${name}`}
+                        title="Remove"
                         onClick={() => remove(fileId)}
                       >
-                        Remove
+                        <TrashIcon className="h-3.5 w-3.5" />
                       </button>
                     )}
                   </div>
@@ -391,14 +397,15 @@ export function FilesField({
                 )}
                 <button
                   type="button"
-                  className="uppercase hover:text-[var(--pyre-red)]"
+                  className="hover:text-[var(--pyre-red)]"
                   aria-label={`Remove ${entry.file.name}`}
+                  title="Remove"
                   onClick={() => {
                     entry.abort?.();
                     dropPending(entry.key);
                   }}
                 >
-                  Remove
+                  <TrashIcon className="h-3.5 w-3.5" />
                 </button>
               </div>
             </li>
@@ -406,7 +413,7 @@ export function FilesField({
         </ul>
       )}
       {!readOnly && (
-        <div className="flex flex-wrap items-center gap-2">
+        <div className={`${hidePicker ? 'hidden ' : ''}flex flex-wrap items-center gap-2`}>
           <label
             className={`${formButtonClass} cursor-pointer ${full || disabled ? 'opacity-50' : ''}`}
           >

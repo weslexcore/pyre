@@ -75,6 +75,9 @@ export interface StaffPage {
 
 export const MESSAGES_HREF = '/admin/messages';
 export const NOTIFICATIONS_HREF = '/admin/notifications';
+/** The inbox with its Preferences panel open (NotificationsInbox reads the hash). */
+export const NOTIFICATION_PREFS_HASH = '#notification-prefs';
+export const NOTIFICATION_PREFS_HREF = `${NOTIFICATIONS_HREF}${NOTIFICATION_PREFS_HASH}`;
 /** Your own sign-in methods (password, passkeys). Linked from your email in the nav. */
 export const ACCOUNT_HREF = '/admin/account';
 
@@ -775,9 +778,32 @@ const ADMIN_SUBPAGES: AdminSubpage[] = [
   },
   {
     href: '/admin/ask/routines',
-    title: 'Pyre Agent Routines',
+    title: 'Routines',
     parent: '/admin/ask',
     keywords: ['schedule', 'recurring', 'weekly', 'summary', 'report', 'automation', 'routine'],
+  },
+  {
+    href: '/admin/ask/artifacts',
+    title: 'Artifacts',
+    parent: '/admin/ask',
+    keywords: ['dashboard', 'document', 'report', 'plan', 'saved', 'shared', 'artifact'],
+  },
+  {
+    href: '/admin/ask/settings',
+    title: 'Pyre Agent Settings',
+    parent: '/admin/ask',
+    keywords: [
+      'voice',
+      'speech',
+      'sound',
+      'accent',
+      'read aloud',
+      'preferences',
+      'memory',
+      'memories',
+      'remember',
+      'approvals',
+    ],
   },
   {
     href: '/admin/ask/log',
@@ -824,4 +850,18 @@ export function searchablePages(tools: AdminTool[], access: PageAccess): SearchP
     });
   }
   return pages;
+}
+
+/**
+ * Whether this user would land on the page at `pathname`, not on a redirect:
+ * canViewPath, minus the sub-pages that ask for more than their tool's view
+ * grant (a capability, or admin). For anything that sends a person somewhere
+ * on their behalf, such as Pyre Agent opening a page.
+ */
+export function canOpenPath(access: PageAccess, pathname: string): boolean {
+  if (!canViewPath(access, pathname)) return false;
+  const sub = ADMIN_SUBPAGES.find(
+    (page) => pathname === page.href || pathname.startsWith(`${page.href}/`)
+  );
+  return !sub?.canView || sub.canView(access);
 }

@@ -2,7 +2,8 @@
 // /admin/ask, newest first, with who asked, the access the assistant had
 // for them, what it searched and read (the full trail with inputs and
 // results where the agent stored one, the bare tool calls on older rows),
-// and the answer it gave. Reads /api/admin/knowledge-log (admin-only);
+// the answer it gave, the model that gave it and what that cost. Above the
+// questions, the models side by side. Reads /api/admin/knowledge-log (admin-only);
 // rows are written by the agent.
 
 import { useCallback, useMemo, useState } from 'react';
@@ -11,6 +12,13 @@ import { buttonClass, selectClass } from '@/components/admin/ui';
 import { readError } from '@/lib/client/api';
 import { useCachedJson } from '@/lib/client/cachedJson';
 import { describeToolCall, type TrailStep } from '@/lib/knowledge/trail';
+import {
+  formatCost,
+  formatSeconds,
+  type ModelComparison,
+  modelLabel,
+  type TurnUsage,
+} from '@/lib/knowledge/usage';
 import { type PeopleNames, personName } from '@/lib/sops/names';
 import { AskTrail } from './AskTrail';
 import { relativizeDashboardLinks } from './SopAsk';
@@ -38,6 +46,8 @@ interface LogRow {
   error: string | null;
   asked_at: string;
   answered_at: string | null;
+  /** Which model answered (null on older rows) and what it cost. */
+  usage: TurnUsage & { model: string | null };
 }
 
 interface LogPayload {
@@ -45,6 +55,8 @@ interface LogPayload {
   hasMore: boolean;
   people: PeopleNames;
   askers: string[];
+  /** The models over the last 30 days, everyone's questions; empty on older pages. */
+  models: ModelComparison[];
 }
 
 const STATUS_CLASS: Record<LogRow['status'], string> = {
@@ -66,7 +78,7 @@ function duration(row: LogRow): string | null {
   if (!row.answered_at) return null;
   const ms = Date.parse(row.answered_at) - Date.parse(row.asked_at);
   if (!Number.isFinite(ms) || ms < 0) return null;
-  return ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`;
+  return formatSeconds(ms / 1000);
 }
 
 /** One line on what the assistant was allowed to read for this question. */
@@ -87,6 +99,53 @@ function logUrl(filter: string, before?: string): string {
   if (filter) params.set('asker', filter);
   if (before) params.set('before', before);
   return `/api/admin/knowledge-log?${params}`;
+}
+
+/** How the models compare: how often each answered, how fast, and at what cost. */
+function ModelTable({ models }: { models: ModelComparison[] }) {
+  const cell = 'px-3 py-2 text-right tabular-nums';
+  return (
+    <section className="rounded border border-white/10 bg-white/5">
+      <table className="w-full text-sm text-[var(--pyre-creme)]">
+        <caption className="px-3 pt-3 text-left text-xs text-white/50">
+          Models over the last 30 days. Each answered different questions, so read the differences
+          as a guide.
+        </caption>
+        <thead>
+          <tr className="font-mono text-[11px] uppercase tracking-wide text-white/50">
+            <th scope="col" className="px-3 py-2 text-left font-normal">
+              Model
+            </th>
+            <th scope="col" className={`${cell} font-normal`}>
+              Answers
+            </th>
+            <th scope="col" className={`${cell} font-normal`}>
+              Typical time
+            </th>
+            <th scope="col" className={`${cell} font-normal`}>
+              Average cost
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {models.map((row) => (
+            <tr key={row.model} className="border-t border-white/10">
+              <th scope="row" className="whitespace-nowrap px-3 py-2 text-left font-normal">
+                {modelLabel(row.model)}
+              </th>
+              <td className={cell}>{row.answers}</td>
+              <td className={cell}>
+                {row.medianSeconds === null ? '–' : formatSeconds(row.medianSeconds)}
+              </td>
+              <td className={cell}>
+                {row.averageCostUsd === null ? '–' : formatCost(row.averageCostUsd)}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
 }
 
 export function KnowledgeLog() {
@@ -188,6 +247,8 @@ export function KnowledgeLog() {
 
       {error && <ErrorBanner>{error}</ErrorBanner>}
 
+      {first.data && first.data.models.length > 0 && <ModelTable models={first.data.models} />}
+
       {!loading && rows.length === 0 && !error && (
         <p className="text-sm text-white/50">No questions yet.</p>
       )}
@@ -210,7 +271,9 @@ export function KnowledgeLog() {
                     {personName(row.asked_by || 'unknown', people)}
                   </span>
                   <span className={STATUS_CLASS[row.status]}>{row.status}</span>
+                  {row.usage.model && <span>{modelLabel(row.usage.model)}</span>}
                   {took && <span>{took}</span>}
+                  {row.usage.costUsd !== null && <span>{formatCost(row.usage.costUsd)}</span>}
                   <span>
                     {row.tool_calls.length} tool {row.tool_calls.length === 1 ? 'call' : 'calls'}
                   </span>
@@ -230,6 +293,23 @@ export function KnowledgeLog() {
                   <p className="font-mono text-[11px] uppercase tracking-wide text-white/40">
                     Access: {describeScope(row.viewer_scope)}
                   </p>
+
+                  {row.usage.helpers.length > 0 && (
+                    <div>
+                      <h3 className="mb-1 font-mono text-[11px] uppercase tracking-wide text-[var(--pyre-gold)]">
+                        Helpers
+                      </h3>
+                      <ul className="space-y-0.5 text-sm text-white/70">
+                        {row.usage.helpers.map((helper, i) => (
+                          // biome-ignore lint/suspicious/noArrayIndexKey: helpers are positional
+                          <li key={i}>
+                            {helper.title} · {modelLabel(helper.model)}
+                            {helper.costUsd !== null && ` · ${formatCost(helper.costUsd)}`}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
 
                   {row.trail.length > 0 ? (
                     <div>

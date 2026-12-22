@@ -1,36 +1,57 @@
 ---
-import { formatChipDate, formatCompactTime } from '@pyre/schedule-core';
 // Admin home: directory of the tools this user may view, grouped by section,
 // with a per-user Pinned section at the top (pinning and drag-reordering live
 // in the AdminToolsIndex island). Auth + header live in AdminLayout; the
 // island renders the same filtered tool list the nav uses. First comes who
 // is on call for the shift happening now (or the next one), so whoever is
 // working knows who to reach with a question. Then the shift chips: everyone
-// on the schedule sees each of their shifts this week (staff with none this
-// week see their next one instead), and admins also see the next shift on
-// the schedule overall. Under the chips come the SOPs for the duties this
+// on the schedule sees each of their set shifts in a row that scrolls
+// sideways, this week first and later weeks after a divider (tentative
+// shifts, past the commitment horizon and unconfirmed, are left out since
+// they may still move). Admins also see the next shift on the schedule
+// overall, as a chip beside the on-call one. Under the chips come the SOPs for the duties this
 // person holds on their own current-or-next shift, then every checklist run
 // still open on an SOP they may view, their own first, so what they are on
-// the hook to finish is the first thing they see.
+// the hook to finish is the first thing they see. Anyone who can reach goals
+// and boards (the page grant or any single-board grant) also gets the "Up
+// next for you" strip from the boards index: their own next dated cards on
+// the boards they may open, soonest first. Anyone with Pyre Agent sees the
+// artifacts they pinned (PinnedArtifacts), under the shift SOPs, in a row
+// they reorder by pressing and holding.
+import {
+  addDays,
+  formatChipDate,
+  formatCompactTime,
+  todayEastern,
+  weekStartOf,
+} from '@pyre/schedule-core';
 import { AdminToolsIndex } from '@/components/admin/AdminToolsIndex';
 import { canViewPage, toolsForAccess, visibleTools } from '@/components/admin/adminTools';
+import { PinnedArtifacts } from '@/components/admin/artifacts/PinnedArtifacts';
+import { UpNext } from '@/components/admin/boards/UpNext';
 import { ShiftSopsPanel } from '@/components/admin/ShiftSops';
 import { NUDGE_DISMISSED_COOKIE, SignInNudge } from '@/components/admin/SignInNudge';
 import AdminLayout from '@/layouts/AdminLayout.astro';
 import { getToolPins } from '@/lib/admin/toolPins';
 import { listStaff } from '@/lib/auth/access';
 import { getSignInMethods } from '@/lib/auth/methods';
+import { canViewBoardsTool, visibleBoards } from '@/lib/boards/access';
+import { loadBoards, loadUpNext, type UpNext as UpNextData } from '@/lib/boards/store';
 import { etStamp } from '@/lib/client/format';
 import { getDb } from '@/lib/db';
+import type { PinnedArtifact } from '@/lib/pyre-agent/artifact-pin-list';
+import { loadPinnedArtifacts } from '@/lib/pyre-agent/artifact-pins';
+import { PYRE_AGENT_HREF } from '@/lib/pyre-agent/types';
 import { normalizeEmail } from '@/lib/email/address';
 import {
   getNextUpcomingShift,
   getOnCallNow,
-  getWeekShifts,
+  getSetShifts,
   type NextShift,
   type OnCallNow,
   type WeekShift,
 } from '@/lib/schedule/next-shift';
+import { getConfirmedHorizonDays } from '@/lib/schedule/settings';
 import { getSetting } from '@/lib/settings/store';
 import type { SopViewer } from '@/lib/sops/levels';
 import { actorLabel, ownRunsFirst, type PeopleNames, sameActor } from '@/lib/sops/names';
@@ -38,11 +59,14 @@ import { getPeopleNames } from '@/lib/sops/people';
 import { getSopRole } from '@/lib/sops/role';
 import { type ActiveRun, loadActiveRuns } from '@/lib/sops/runs';
 import { loadShiftSops, type ShiftSops } from '@/lib/sops/shift-sops';
+import { shortNameOf, withShortNames } from '@/lib/staff/name';
 
 const access = Astro.locals.adminAccess ?? null;
 const email = (Astro.locals.adminUser?.email ?? '').toLowerCase();
 const db = getDb();
 const canSeeSops = !!db && !!access && canViewPage(access, '/admin/sops');
+const canSeeBoards = !!db && !!access && !!email && canViewBoardsTool(access);
+const canSeeArtifacts = !!db && !!access && !!email && canViewPage(access, PYRE_AGENT_HREF);
 
 // Every read this page makes is independent of the others, so they all go
 // out together: the settings row, the pins, the roster, the on-call and
@@ -52,14 +76,16 @@ const canSeeSops = !!db && !!access && canViewPage(access, '/admin/sops');
 // passkey, until they do or they wave it off (SignInNudge).
 const userId = Astro.locals.adminUser?.id ?? '';
 const checkNudge = !!db && !!userId && !Astro.cookies.has(NUDGE_DISMISSED_COOKIE);
-const [hiddenTools, pins, staff, onCallRaw, sopRole, signInMethods] = await Promise.all([
-  access ? getSetting('navigation.hiddenTools') : Promise.resolve([] as string[]),
-  email ? getToolPins(email) : Promise.resolve([] as string[]),
-  db && access ? listStaff() : Promise.resolve(null),
-  db && access ? getOnCallNow(db) : Promise.resolve(null),
-  canSeeSops ? getSopRole(email, access) : Promise.resolve(null),
-  checkNudge && db ? getSignInMethods(db, userId) : Promise.resolve(null),
-]);
+const [hiddenTools, pins, staff, onCallRaw, sopRole, signInMethods, horizonDays] =
+  await Promise.all([
+    access ? getSetting('navigation.hiddenTools') : Promise.resolve([] as string[]),
+    email ? getToolPins(email) : Promise.resolve([] as string[]),
+    db && access ? listStaff() : Promise.resolve(null),
+    db && access ? getOnCallNow(db) : Promise.resolve(null),
+    canSeeSops ? getSopRole(email, access) : Promise.resolve(null),
+    checkNudge && db ? getSignInMethods(db, userId) : Promise.resolve(null),
+    db && access ? getConfirmedHorizonDays() : Promise.resolve(undefined),
+  ]);
 const showSignInNudge =
   !!signInMethods && !signInMethods.hasPassword && signInMethods.passkeys.length === 0;
 const tools = access ? visibleTools(toolsForAccess(access), hiddenTools) : [];
@@ -68,11 +94,8 @@ const tools = access ? visibleTools(toolsForAccess(access), hiddenTools) : [];
 Astro.locals.toolPins = pins;
 
 let nextShift: NextShift | null = null;
-// Whether the chip is the viewer's own shift ("Your next shift") vs the
-// admin's schedule-wide one ("Next shift", with who's on it).
-let chipIsOwn = false;
 let assignedNames: string[] = [];
-// The viewer's own shifts this week, one chip each.
+// The viewer's own set shifts from this Monday on, one chip each.
 let weekShifts: WeekShift[] = [];
 // Who's on call for the shift happening now (or the next one), with names.
 let onCallNow: Array<OnCallNow & { name: string | null }> = [];
@@ -86,13 +109,18 @@ let selfStaffId: string | null = null;
 let activeRuns: ActiveRun[] = [];
 let runPeople: PeopleNames = {};
 let shiftSops: ShiftSops | null = null;
+// The viewer's next dated cards, the same strip the boards index opens with.
+// An outage drops the strip, not the page.
+let upNext: UpNextData | null = null;
+// The artifacts this person pinned, in their order; none read as no strip.
+let pinnedArtifacts: PinnedArtifact[] = [];
 
 if (db && access) {
   const roster = staff ?? [];
   selfStaffId = email
     ? (roster.find((s) => (s.email ?? '').toLowerCase() === email)?.id ?? null)
     : null;
-  const nameById = new Map(roster.map((s) => [s.id, s.display_name]));
+  const nameById = new Map(withShortNames(roster).map((s) => [s.id, shortNameOf(s)]));
   onCallNow = (onCallRaw ?? []).map((entry) => ({
     ...entry,
     name: entry.onCallStaffId ? (nameById.get(entry.onCallStaffId) ?? null) : null,
@@ -102,22 +130,29 @@ if (db && access) {
   // the SOP blocks (which need the viewer's role), again all at once.
   const viewer: SopViewer | null =
     canSeeSops && sopRole ? { role: sopRole, email: normalizeEmail(email) } : null;
-  const [week, adminNext, runsResult, shift] = await Promise.all([
-    selfStaffId ? getWeekShifts(db, selfStaffId) : Promise.resolve(null),
+  const [week, adminNext, runsResult, shift, next, pinned] = await Promise.all([
+    selfStaffId ? getSetShifts(db, selfStaffId, horizonDays) : Promise.resolve(null),
     access.isAdmin ? getNextUpcomingShift(db) : Promise.resolve(null),
     viewer ? loadActiveRuns(db, viewer) : Promise.resolve(null),
     viewer ? loadShiftSops(db, viewer) : Promise.resolve(null),
+    canSeeBoards
+      ? loadBoards(db)
+          .then((boards) => loadUpNext(db, email, visibleBoards(access, boards)))
+          .catch((e) => {
+            console.error('[admin home] up next failed', e);
+            return null;
+          })
+      : Promise.resolve(null),
+    canSeeArtifacts ? loadPinnedArtifacts(db, email) : Promise.resolve([]),
   ]);
+  upNext = next;
+  pinnedArtifacts = pinned;
   weekShifts = week ?? [];
   if (access.isAdmin) {
     nextShift = adminNext;
     if (nextShift) {
       assignedNames = nextShift.assignments.map((a) => nameById.get(a.staff_id) ?? '?');
     }
-  } else if (selfStaffId && weekShifts.length === 0) {
-    // Nothing this week — the next one ahead is still worth a chip.
-    nextShift = await getNextUpcomingShift(db, selfStaffId);
-    chipIsOwn = true;
   }
   if (runsResult) {
     activeRuns = ownRunsFirst(runsResult.runs, email);
@@ -134,10 +169,19 @@ const shiftHref = (shift: { id: string; shift_date: string }) =>
 const chipHref = nextShift ? shiftHref(nextShift.shift) : null;
 
 const ChipTag = chipHref ? 'a' : 'span';
+
+// The shift row marks where each later week begins: "Next week", then
+// "Week of 1/5" and so on, keyed off the Monday each shift falls in.
+const thisWeekStart = weekStartOf(todayEastern());
+const nextWeekStart = addDays(thisWeekStart, 7);
+const weekLabel = (monday: string) =>
+  monday === nextWeekStart
+    ? 'Next week'
+    : `Week of ${Number(monday.slice(5, 7))}/${Number(monday.slice(8))}`;
 // A shift that's live right now reads "In session" in sage instead of the
 // gold "Next shift" — the tone comes from the same accent var throughout.
 const inSession = nextShift?.isInSession ?? false;
-const chipLabel = inSession ? 'In session' : chipIsOwn ? 'Your next shift' : 'Next shift';
+const chipLabel = inSession ? 'In session' : 'Next shift';
 const chipAccent = inSession ? 'var(--pyre-sage)' : 'var(--pyre-gold)';
 const chipWhen = nextShift
   ? nextShift.isToday
@@ -150,14 +194,19 @@ const chipWindow = nextShift
 ---
 
 <AdminLayout>
-  <div class="space-y-8">
+  <!-- A flex gap, not space-y: the islands below (the sign-in nudge, pinned
+       artifacts, the tool directory) sit in display: contents wrappers that
+       take no margin, so space-y left them touching the next section. -->
+  <div class="flex flex-col gap-8">
     {showSignInNudge && <SignInNudge client:load />}
     {
-      onCallNow.length > 0 && (
+      (onCallNow.length > 0 || nextShift) && (
         <section>
-          <h2 class="mb-2 font-mono text-xs uppercase tracking-wide text-[var(--pyre-sage)]">
-            {onCallNow[0].isInSession ? 'On call now' : 'On call next'}
-          </h2>
+          {onCallNow.length > 0 && (
+            <h2 class="mb-2 font-mono text-xs uppercase tracking-wide text-[var(--pyre-sage)]">
+              {onCallNow[0].isInSession ? 'On call now' : 'On call next'}
+            </h2>
+          )}
           <div class="flex flex-wrap gap-2">
             {onCallNow.map((entry) => {
               const href = shiftHref(entry.shift);
@@ -187,10 +236,39 @@ const chipWindow = nextShift
                 </Tag>
               );
             })}
+            {nextShift && (
+              <ChipTag
+                href={chipHref ?? undefined}
+                class={`inline-flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-[var(--chip-accent)]/60 bg-[var(--chip-accent)]/10 px-4 py-2 font-mono text-xs ${
+                  chipHref
+                    ? 'transition-colors hover:border-[var(--chip-accent)] hover:bg-[var(--chip-accent)]/20'
+                    : ''
+                }`}
+                style={`--chip-accent: ${chipAccent}`}
+              >
+                <span class="font-bold uppercase tracking-wide text-[var(--chip-accent)]">
+                  {inSession && (
+                    <span
+                      aria-hidden="true"
+                      class="mr-1.5 inline-block h-2 w-2 rounded-full bg-[var(--chip-accent)] align-middle"
+                    />
+                  )}
+                  {chipLabel}
+                </span>
+                <span class="text-[var(--pyre-creme)]">
+                  {chipWhen} · {chipWindow}
+                </span>
+                {assignedNames.length > 0 && (
+                  <span class="text-white/60">· {assignedNames.join(', ')}</span>
+                )}
+              </ChipTag>
+            )}
           </div>
-          <p class="mt-1.5 font-mono text-[10px] text-white/40">
-            Reach out to them with any questions during the shift.
-          </p>
+          {onCallNow.length > 0 && (
+            <p class="mt-1.5 font-mono text-[10px] text-white/40">
+              Reach out to them with any questions during the shift.
+            </p>
+          )}
         </section>
       )
     }
@@ -198,18 +276,33 @@ const chipWindow = nextShift
       weekShifts.length > 0 && (
         <section>
           <h2 class="mb-2 font-mono text-xs uppercase tracking-wide text-[var(--pyre-gold)]">
-            Your shifts this week
+            Your shifts
           </h2>
-          <div class="flex flex-wrap gap-2">
-            {weekShifts.map((week) => {
+          <div class="-mx-4 -mb-2 overflow-x-auto overscroll-x-contain sm:mx-0">
+            <ul class="flex w-max items-stretch gap-2 px-4 pb-2 sm:px-0">
+            {weekShifts.map((week, index) => {
               const href = shiftHref(week.shift);
               const Tag = href ? 'a' : 'span';
+              const monday = weekStartOf(week.shift.shift_date);
+              const startsWeek =
+                monday > thisWeekStart &&
+                (index === 0 || weekStartOf(weekShifts[index - 1].shift.shift_date) !== monday);
               // Live now in sage, ended ones dimmed, the rest in gold.
               const accent = week.isInSession ? 'var(--pyre-sage)' : 'var(--pyre-gold)';
               return (
+                <Fragment>
+                {startsWeek && (
+                  <li class="flex shrink-0 items-center gap-2 pl-1">
+                    <span aria-hidden="true" class="h-full w-px bg-white/25" />
+                    <span class="whitespace-nowrap font-mono text-[10px] uppercase tracking-wide text-white/40">
+                      {weekLabel(monday)}
+                    </span>
+                  </li>
+                )}
+                <li class="flex shrink-0">
                 <Tag
                   href={href ?? undefined}
-                  class={`inline-flex flex-wrap items-center gap-x-2 gap-y-1 rounded-full border border-[var(--chip-accent)]/60 bg-[var(--chip-accent)]/10 px-4 py-2 font-mono text-xs ${
+                  class={`inline-flex items-center gap-x-2 whitespace-nowrap rounded-full border border-[var(--chip-accent)]/60 bg-[var(--chip-accent)]/10 px-4 py-2 font-mono text-xs ${
                     week.isPast ? 'opacity-40' : ''
                   } ${
                     href
@@ -238,48 +331,26 @@ const chipWindow = nextShift
                     {week.shift.label}
                   </span>
                 </Tag>
+                </li>
+                </Fragment>
               );
             })}
+            </ul>
           </div>
         </section>
       )
     }
     {
-      nextShift && (
-        <div>
-          <ChipTag
-            href={chipHref ?? undefined}
-            class={`inline-flex flex-wrap items-center gap-x-2 gap-y-1 rounded-full border border-[var(--chip-accent)]/60 bg-[var(--chip-accent)]/10 px-4 py-2 font-mono text-xs ${
-              chipHref
-                ? 'transition-colors hover:border-[var(--chip-accent)] hover:bg-[var(--chip-accent)]/20'
-                : ''
-            }`}
-            style={`--chip-accent: ${chipAccent}`}
-          >
-            <span class="font-bold uppercase tracking-wide text-[var(--chip-accent)]">
-              {inSession && (
-                <span
-                  aria-hidden="true"
-                  class="mr-1.5 inline-block h-2 w-2 rounded-full bg-[var(--chip-accent)] align-middle"
-                />
-              )}
-              {chipLabel}
-            </span>
-            <span class="text-[var(--pyre-creme)]">
-              {chipWhen} · {chipWindow}
-            </span>
-            {assignedNames.length > 0 && (
-              <span class="text-white/60">· {assignedNames.join(', ')}</span>
-            )}
-          </ChipTag>
-        </div>
+      upNext && (
+        <UpNext cards={upNext.cards} total={upNext.total} today={todayEastern()} />
       )
     }
     {shiftSops && <ShiftSopsPanel shift={shiftSops} />}
+    {pinnedArtifacts.length > 0 && <PinnedArtifacts client:load initial={pinnedArtifacts} />}
     {
       activeRuns.length > 0 && (
         <section>
-          <h2 class="mb-3 font-mono text-xs uppercase tracking-wide text-[var(--pyre-gold)]">
+          <h2 class="mb-2 font-mono text-xs uppercase tracking-wide text-[var(--pyre-gold)]">
             ☑ Checklists in progress
           </h2>
           <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">

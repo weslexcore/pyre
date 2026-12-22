@@ -8,7 +8,7 @@ import { getDb } from '../db';
 import type { KnowledgeScope } from '../role';
 import { bestSection, cleanSnippet, splitSections } from './markdown';
 import { canViewSop, type SopRow } from './sops';
-import { incidentUrl, SHIFT_NOTES_URL_PATH, siteUrl, sopUrl, WATER_LOG_URL_PATH } from './urls';
+import { incidentUrl, shiftNoteUrl, siteUrl, sopUrl, WATER_LOG_URL_PATH } from './urls';
 
 export type KnowledgeSource = 'sop' | 'shift_note' | 'incident' | 'water_test';
 
@@ -128,7 +128,7 @@ export async function searchKnowledge(scope: KnowledgeScope, input: SearchInput)
           ref: row.ref,
           title: row.title,
           category: row.category,
-          url: siteUrl(SHIFT_NOTES_URL_PATH),
+          url: shiftNoteUrl(row.ref),
           snippet,
           date: row.happened_on,
           rank: row.rank,

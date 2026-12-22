@@ -18,6 +18,11 @@ import {
   parseCheckpoints,
   parseSessionLengths,
 } from '@/lib/guests/floor-timing';
+import {
+  DEFAULT_AGENT_HANDLE,
+  MAX_AGENT_HANDLE,
+  normalizeAgentHandle,
+} from '@/lib/pyre-agent/mention';
 import { DEFAULT_DUE_DAYS, type DueDays, parseDueDays } from '@/lib/suggestions/priority';
 
 export type SettingSection =
@@ -133,6 +138,15 @@ export interface StaffEmailsSetting extends Base {
 
 export const MAX_STAFF_EMAILS = 50;
 
+/**
+ * A short name typed after an `@` (lib/pyre-agent/mention): one lowercase
+ * word, saved without the `@`.
+ */
+export interface HandleSetting extends Base {
+  type: 'handle';
+  default: string;
+}
+
 /** The id in a Momence checkout link (momence.com/m/966626, or …/membership/Name/966626), or the bare id. */
 export function membershipIdFrom(text: string): number | null {
   const trimmed = text.trim();
@@ -150,10 +164,11 @@ export type SettingDefinition =
   | DueDaysSetting
   | CheckpointsSetting
   | MinutesListSetting
-  | StaffEmailsSetting;
+  | StaffEmailsSetting
+  | HandleSetting;
 
 /** Any setting's value, untyped by key. */
-export type AnySettingValue = boolean | string[] | DueDays | Checkpoint[] | number[];
+export type AnySettingValue = boolean | string | string[] | DueDays | Checkpoint[] | number[];
 
 export const SETTINGS = {
   'navigation.hiddenTools': {
@@ -262,6 +277,22 @@ export const SETTINGS = {
       'Lets Pyre Agent search the public web and read pages and PDFs (a manual, a regulation, a vendor’s site) when someone asks about something outside Pyre’s own records. It only reads: it cannot order, book, sign in or fill in a form on another site, and it opens only links from the person, from its searches, or on pages it has read. Search wording goes to the search provider (Exa, through Vercel AI Gateway). Turning this off takes effect on the next question.',
     default: true,
   },
+  'pyre_agent.taskMentions': {
+    type: 'boolean',
+    section: 'pyre_agent',
+    label: 'Replies in task comments',
+    description:
+      'Naming Pyre Agent in a comment on a task (by the name below) asks it there: it reads the task and its comments, answers or proposes changes with the access of the person who wrote the comment, and replies as a comment on the task that everyone on the board can read. Only people who can open Pyre Agent can start it. Off, the name is plain text.',
+    default: true,
+  },
+  'pyre_agent.mentionHandle': {
+    type: 'handle',
+    section: 'pyre_agent',
+    label: 'Name in comments',
+    description:
+      'What people type after @ to ask Pyre Agent in a task comment. One word: a letter, then letters, numbers, - or _. Comments written under an earlier name are not re-read.',
+    default: DEFAULT_AGENT_HANDLE,
+  },
   'sops.assist': {
     type: 'boolean',
     section: 'sops',
@@ -292,7 +323,9 @@ export type SettingValue<K extends SettingKey> = (typeof SETTINGS)[K] extends { 
         ? number[]
         : (typeof SETTINGS)[K] extends { type: 'membership_ids' }
           ? number[]
-          : string[];
+          : (typeof SETTINGS)[K] extends { type: 'handle' }
+            ? string
+            : string[];
 
 export const SETTING_KEYS = Object.keys(SETTINGS) as SettingKey[];
 
@@ -320,6 +353,15 @@ export function parseSettingValue(
   if (def.type === 'minutes_list') return parseSessionLengths(raw);
   if (def.type === 'membership_ids') return parseMembershipIds(def.label, raw);
   if (def.type === 'staff_emails') return parseStaffEmails(def.label, raw);
+  if (def.type === 'handle') {
+    const handle = normalizeAgentHandle(raw);
+    return handle
+      ? { ok: true, value: handle }
+      : {
+          ok: false,
+          error: `${def.label} must be one word of 2 to ${MAX_AGENT_HANDLE} characters: a letter, then letters, numbers, - or _`,
+        };
+  }
   if (!Array.isArray(raw) || !raw.every((v) => typeof v === 'string')) {
     return { ok: false, error: `${def.label} must be a list of choices` };
   }
@@ -384,7 +426,8 @@ export function parseEnvValue(
     def.type === 'due_days' ||
     def.type === 'checkpoints' ||
     def.type === 'minutes_list' ||
-    def.type === 'staff_emails'
+    def.type === 'staff_emails' ||
+    def.type === 'handle'
   ) {
     return undefined;
   }

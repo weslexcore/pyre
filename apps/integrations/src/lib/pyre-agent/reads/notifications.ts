@@ -78,6 +78,11 @@ const KIND_ALIASES: Record<string, NotificationKind> = {
   'low stock': 'inventory_low',
   routine: 'agent_routine',
   routines: 'agent_routine',
+  alert: 'agent_alert',
+  alerts: 'agent_alert',
+  push: 'agent_alert',
+  'agent alert': 'agent_alert',
+  'agent alerts': 'agent_alert',
   lost_found: 'lost_found_claim',
   'lost found': 'lost_found_claim',
   claim: 'lost_found_claim',
@@ -231,9 +236,9 @@ export function shapeInbox(
   const kept = filterNotifications(live, q, opts.nowIso);
   const shown = kept.slice(0, q.limit);
   const pageFilter =
-    q.kinds.length === 1 || q.state === 'unread'
+    q.kinds.length > 0 || q.state === 'unread'
       ? inboxFilterSearch({
-          kind: q.kinds.length === 1 ? q.kinds[0] : null,
+          kinds: NOTIFICATION_KINDS.filter((kind) => q.kinds.includes(kind)),
           unreadOnly: q.state === 'unread',
         })
       : '';

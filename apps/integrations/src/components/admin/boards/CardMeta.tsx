@@ -1,6 +1,6 @@
 // The top of an opened card: the title, large and editable in place, and
 // under it a row of quiet pickers — status, who is on it, when it is due
-// (and whether it repeats), what it is waiting on. Each is a small chip that
+// (and whether it repeats). Each is a small chip that
 // opens a menu, so the drawer's first screen is the card's body rather than
 // a form of labelled selects.
 
@@ -28,6 +28,7 @@ import { BOARD_LIMITS } from '@/lib/boards/types';
 import { formatYmd } from '@/lib/boards/validate';
 import { useDismiss } from '@/lib/client/useDismiss';
 import type { BoardColumnRow } from '@/lib/db';
+import { CalendarIcon } from '../ChatIcons';
 import { AvatarStack, ColumnDot, inputBaseClass, inputClass, RepeatIcon } from '../goalsUi';
 
 /** The chip every picker opens from: quiet until hovered. */
@@ -489,7 +490,7 @@ export function DuePicker({
       panelClassName="w-72"
       trigger={
         <span className={`inline-flex items-center gap-1.5 ${tone}`}>
-          {repeat ? <RepeatIcon className="h-3 w-3" /> : <CalendarIcon />}
+          {repeat ? <RepeatIcon className="h-3 w-3" /> : <CalendarIcon className="h-3 w-3" />}
           <span>{value ? formatYmd(value) : 'Due date'}</span>
         </span>
       }
@@ -607,79 +608,6 @@ export function DuePicker({
   );
 }
 
-export function WaitingPicker({
-  value,
-  disabled,
-  onChange,
-}: {
-  value: string;
-  /** A finished card waits on nobody. */
-  disabled: boolean;
-  onChange: (next: string) => void;
-}) {
-  const inputId = useId();
-  return (
-    <Picker
-      label={value ? `Waiting on: ${value}` : 'Waiting on: nothing'}
-      disabled={disabled && !value}
-      panelClassName="w-72"
-      trigger={
-        value ? (
-          <span className="inline-flex items-center gap-1.5 text-[var(--pyre-gold)]">
-            <PauseIcon />
-            <span className="max-w-[10rem] truncate">{value}</span>
-          </span>
-        ) : (
-          <span className="inline-flex items-center gap-1.5 text-white/45">
-            <PauseIcon />
-            Waiting on
-          </span>
-        )
-      }
-    >
-      {(close) => (
-        <div className="space-y-2 p-1">
-          <label
-            className="block font-mono text-[10px] uppercase tracking-wide text-white/45"
-            htmlFor={inputId}
-          >
-            Waiting on
-          </label>
-          <input
-            id={inputId}
-            className={inputClass}
-            type="text"
-            maxLength={BOARD_LIMITS.waitingOn}
-            placeholder="Sarah's availability, the insurer, a quote…"
-            value={value}
-            // biome-ignore lint/a11y/noAutofocus: the menu opened to type this
-            autoFocus
-            onChange={(e) => onChange(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') close();
-            }}
-          />
-          <p className="text-xs text-white/35">
-            The card stays where it is; the badge says why it is stuck.
-          </p>
-          {value && (
-            <button
-              type="button"
-              className="w-full rounded border border-white/10 px-2 py-1 font-mono text-[10px] uppercase tracking-wide text-white/50 hover:text-white"
-              onClick={() => {
-                onChange('');
-                close();
-              }}
-            >
-              Not waiting any more
-            </button>
-          )}
-        </div>
-      )}
-    </Picker>
-  );
-}
-
 function Caret() {
   return (
     <span aria-hidden="true" className="text-[9px] text-white/35">
@@ -693,39 +621,5 @@ function Check() {
     <span aria-hidden="true" className="text-[var(--pyre-gold)]">
       ✓
     </span>
-  );
-}
-
-function CalendarIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      className="h-3 w-3"
-    >
-      <rect x="2" y="3" width="12" height="11" rx="1.5" />
-      <path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3" />
-    </svg>
-  );
-}
-
-function PauseIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.6"
-      strokeLinecap="round"
-      className="h-3 w-3"
-    >
-      <circle cx="8" cy="8" r="6.25" />
-      <path d="M6.5 5.5v5M9.5 5.5v5" />
-    </svg>
   );
 }

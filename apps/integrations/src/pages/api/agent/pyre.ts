@@ -4,9 +4,9 @@
 // conversation. Their access is resolved here, fresh, from their email (the
 // same lookup the dashboard's own gate makes), so a read never shows a board
 // or a list they could not open and a proposal they could never apply is
-// refused while the agent can still fix it. Nothing here changes a board or
-// the inventory: proposals are stored pending (lib/pyre-agent/actions) and
-// the person applies them from the chat.
+// refused while the agent can still fix it. Proposals are stored pending
+// (lib/pyre-agent/actions) and the person applies them from the chat, unless
+// they turned on auto-approve for that kind of change.
 //
 //   POST { email, sessionId, turnId?, op, input }
 //     op 'goals'     → every goal they can see, where it stands, and their boards
@@ -15,7 +15,19 @@
 //     op 'inventory' → { query?, filter?, category?, limit? } the inventory list
 //     op 'inventory_orders' → { status?: open | delivered | cancelled | all, query?,
 //                        orderId?, itemId?, limit? } orders, their lines and deliveries
+//     op 'pages'     → every dashboard page this person may be shown, and the views some take
+//     op 'open_page' → { url, highlight? } an address under /admin, and words on the page to
+//                      scroll to and mark → { open: { url, title } } | 4xx { error }
+//                      (checked here, opened by the chat the person is in; lib/pyre-agent/pages)
 //     op 'propose'   → { kind, ...the change, rationale } → { proposal } | 422 { error }
+//                      (the body may carry approval: 'settings' | 'ask' | 'auto',
+//                      the chat's own approval mode; lib/pyre-agent/chat-capabilities)
+//                      When the person has auto-approve on for that kind
+//                      (lib/pyre-agent/preferences), or the chat turned it on,
+//                      and the chat did not say ask first, it is applied at once, as
+//                      them, through the routes Apply replays (lib/auth/act-as):
+//                      → { proposal (status applied, or pending with the
+//                      route's error), autoApprove: true }
 //     op 'messages'  → { query?, limit?, includeArchived? } the admin messages they can open
 //     op 'message'   → { id } one message in full
 //     op 'suggest'   → { kind: sop.edit | sop.create | message.create | message.edit,
@@ -26,6 +38,10 @@
 //                                ...payload, shiftNoteId?, rationale }] }
 //                      → { suggestions, reviewer } | 4xx { error, index? }
 //                      (one batch, read out of shift notes, approved together)
+//     op 'revise_suggestion' → { id, changes: { field: new value, … } }
+//                      → { suggestion } | 4xx { error }
+//                      (a pending suggestion's top-level fields replaced, saved as the
+//                      person's working copy; only for someone who decides it)
 //     op 'schedule_draft'  → { weekStart } the week's open draft, item by item, and
 //                            whether a draft or revision is still being worked on
 //     op 'schedule_start'  → { weekStart, note? } start a fresh draft (the board's
@@ -41,16 +57,37 @@
 //   cancel, withdraw) and entering time off and preferences (kind
 //   schedule_availability.change) are proposals anyone with the Schedule
 //   page may make, for what the board lets them do themselves.
+//   What the agent remembers about the person is a proposal too (kinds
+//   memory.create, memory.update, memory.delete; lib/pyre-agent/memories),
+//   needing only the Pyre Agent page: the memories are their own.
 //   The schedule ops need the schedule's manage grant. Confirming parts of a
 //   draft is a proposal (op 'propose', kind schedule.review), applied only
 //   when the person presses Apply — the agent never makes a draft live.
 //
-//   op 'email' → { to: string[], subject, bodyMd, routineRunId? } an internal email,
+//   Artifacts (lib/pyre-agent/artifacts): pages the agent builds for the
+//   person out of HTML, drawn in the chat in a sandboxed frame.
+//     op 'artifact_create' → { title, kind?, html, save? } → { artifact }
+//     op 'artifact_update' → { id, html? | edits?: [{ find, replace }], title?, kind?, save? }
+//                            → { artifact } (their own only)
+//     op 'artifact_get'    → { id } → { artifact: { …, html, canChange } }
+//     op 'artifacts'       → the ones they own, and the ones shared with them
+//   op 'routines' → their own routines: { id, title, schedule, paused, nextRunAt, url },
+//                   the url opening that routine on /admin/ask/routines
+//     op 'artifact_data'   → { source, input? } one of the reads a page may make
+//                            (pyre.read), as this person: what the page will get
+//
+//   op 'email' → { to: string[], subject, bodyMd, plain?, routineRunId? } an internal email
+//                (plain: true sends the body alone as text, no branded template),
 //                written by the agent for this person and sent now: every
 //                recipient must be an active person on the staff roster
 //                ("me", "admins", "shift leads", "everyone", a display name,
 //                or their staff email), or nothing is sent (lib/pyre-agent/email)
 //                → { subject, sentTo, alreadySent, notSent } | 4xx { error }
+//
+//   op 'push'  → { title, body?, url? } a Pyre Agent alert to this person only: a row in
+//                their inbox and, on the devices they turned push on for, a push
+//                notification, as their own switches allow (lib/pyre-agent/push)
+//                → { sent, inbox, push, devices?, delivered?, note } | 4xx { error }
 //
 //   The schedule reads need only the Schedule page, and each applies the
 //   dashboard's own visibility (lib/pyre-agent/schedule-reads): what an
@@ -76,32 +113,36 @@ import type { APIRoute } from 'astro';
 import { canViewPage, hasScheduleManage } from '@/components/admin/adminTools';
 import { agentUnauthorizedResponse, isAgentAuthorized } from '@/lib/agent/auth';
 import { getAccess, listStaff } from '@/lib/auth/access';
+import { actAs, sessionUserFor } from '@/lib/auth/act-as';
 import { canViewBoardsTool } from '@/lib/boards/access';
 import { getDb } from '@/lib/db';
 import { normalizeEmail } from '@/lib/email/address';
 import { json } from '@/lib/http/route';
 import { INVENTORY_HREF } from '@/lib/inventory/types';
 import { proposeAction } from '@/lib/pyre-agent/actions';
-import { parseEmailInput, resolveRecipients, sendAgentEmail } from '@/lib/pyre-agent/email';
-import { inventoryForAgent } from '@/lib/pyre-agent/inventory';
-import { messageForAgent, messagesForAgent } from '@/lib/pyre-agent/messages';
-import { openingHoursForAgent } from '@/lib/pyre-agent/opening-hours';
-import { ordersForAgent } from '@/lib/pyre-agent/orders';
-import { isAgentReadOp, runAgentRead } from '@/lib/pyre-agent/reads';
-import { loadScheduleDraft } from '@/lib/pyre-agent/schedule';
+import { runArtifactRead } from '@/lib/pyre-agent/artifact-data';
 import {
-  REQUEST_TYPES,
-  type RequestType,
-  scheduleAvailabilityForAgent,
-  scheduleChangesForAgent,
-  scheduleDutiesForAgent,
-  scheduleRequestsForAgent,
-  scheduleTimesheetForAgent,
-} from '@/lib/pyre-agent/schedule-reads';
+  artifactReceipt,
+  artifactsForAgent,
+  createArtifact,
+  loadArtifact,
+  updateArtifact,
+} from '@/lib/pyre-agent/artifacts';
+import { describeCadence } from '@/lib/pyre-agent/cadence';
+import { appliesWithoutAskingIn, parseApprovalMode } from '@/lib/pyre-agent/chat-capabilities';
+import { parseEmailInput, resolveRecipients, sendAgentEmail } from '@/lib/pyre-agent/email';
+import { pagesForAgent, resolvePage } from '@/lib/pyre-agent/pages';
+import { loadPreferences } from '@/lib/pyre-agent/preferences';
+import { parsePushInput, sendAgentPush } from '@/lib/pyre-agent/push';
+import { isPyreReadOp, runPyreRead } from '@/lib/pyre-agent/read-ops';
+import { isAgentReadOp, runAgentRead } from '@/lib/pyre-agent/reads';
+import { cadenceOf, type RoutineRow } from '@/lib/pyre-agent/routines';
+import { loadScheduleDraft } from '@/lib/pyre-agent/schedule';
 import {
   isPyreAgentSuggestionKind,
   PYRE_AGENT_SUGGESTION_KINDS,
   parseInventoryChanges,
+  reviseFromConversation,
   suggestFromConversation,
   suggestInventoryFromConversation,
 } from '@/lib/pyre-agent/suggestions';
@@ -109,11 +150,11 @@ import {
   ACTION_KINDS,
   type ActionKind,
   INVENTORY_ACTION_KINDS,
+  MEMORY_ACTION_KINDS,
   PYRE_AGENT_HREF,
   SCHEDULE_ACTION_KINDS,
   SCHEDULE_SELF_ACTION_KINDS,
 } from '@/lib/pyre-agent/types';
-import { boardForAgent, findCardsForAgent, goalsForAgent } from '@/lib/pyre-agent/workspace';
 import {
   type DraftRequester,
   isWeekStart,
@@ -125,6 +166,7 @@ import type { SopViewer } from '@/lib/sops/levels';
 import { getPeopleNames } from '@/lib/sops/people';
 import { getSopRole } from '@/lib/sops/role';
 import { isUuid } from '@/lib/suggestions/types';
+import { applyAction, runAsCaller } from '../admin/agent-actions';
 
 const NO_BOARDS = 'This person has no boards; there are no goals or tasks to show them';
 const NO_INVENTORY = 'This person does not hold the Inventory page; the list is not theirs to see';
@@ -148,16 +190,6 @@ const SCHEDULE_READ_OPS = [
   'schedule_changes',
 ];
 
-/** A string input, trimmed and capped, or undefined. */
-function text(value: unknown, max = 100): string | undefined {
-  return typeof value === 'string' && value.trim() ? value.trim().slice(0, max) : undefined;
-}
-
-/** The window and person every schedule read takes. */
-function windowInput(input: Record<string, unknown>) {
-  return { person: text(input.person), from: text(input.from, 10), to: text(input.to, 10) };
-}
-
 /** The person as the schedule change log and the draft request name them. */
 async function requesterFor(email: string, sessionId: string): Promise<DraftRequester> {
   const names = await getPeopleNames([email]);
@@ -174,7 +206,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
-export const POST: APIRoute = async ({ request }) => {
+export const POST: APIRoute = async (context) => {
+  const { request } = context;
   if (!isAgentAuthorized(request)) return agentUnauthorizedResponse();
 
   const db = getDb();
@@ -232,65 +265,86 @@ export const POST: APIRoute = async ({ request }) => {
     }
   }
 
+  // The reads that answer from the person's own grants and change nothing
+  // (goals, boards, cards, inventory, messages, the schedule reads) are
+  // shared with artifacts; see lib/pyre-agent/read-ops.
+  if (isPyreReadOp(body.op)) {
+    try {
+      const result = await runPyreRead(db, { email, access }, body.op, input);
+      return json(result.body, result.status);
+    } catch (error) {
+      console.error('[pyre-agent] read failed:', error);
+      return json({ error: error instanceof Error ? error.message : 'The read failed' }, 500);
+    }
+  }
+
   try {
     switch (body.op) {
-      case 'goals':
-        return json(await goalsForAgent(db, access));
-      case 'board': {
-        const slug = typeof input.slug === 'string' ? input.slug.trim() : '';
-        const result = await boardForAgent(db, access, slug);
-        return json(result, 'error' in result ? 404 : 200);
+      case 'artifact_create': {
+        if (!sessionId) return json({ error: 'sessionId is required to make an artifact' }, 400);
+        const result = await createArtifact(db, { email, sessionId }, input);
+        if (!result.ok) return json({ error: result.error }, result.status);
+        return json({ artifact: artifactReceipt(result.row, new URL(request.url).origin) });
       }
-      case 'inventory': {
-        const filter = input.filter;
-        return json(
-          await inventoryForAgent(db, access, {
-            query: typeof input.query === 'string' ? input.query : undefined,
-            filter:
-              filter === 'low' || filter === 'reorder'
-                ? 'reorder'
-                : filter === 'due' || filter === 'inactive' || filter === 'all'
-                  ? filter
-                  : undefined,
-            category: typeof input.category === 'string' ? input.category : undefined,
-            limit: typeof input.limit === 'number' ? input.limit : undefined,
-          })
+      case 'artifact_update': {
+        if (!isUuid(input.id)) {
+          return json({ error: 'id must be an artifact id from list_artifacts' }, 400);
+        }
+        const result = await updateArtifact(db, email, input.id, input);
+        if (!result.ok) return json({ error: result.error }, result.status);
+        return json({ artifact: artifactReceipt(result.row, new URL(request.url).origin) });
+      }
+      case 'artifact_get': {
+        if (!isUuid(input.id)) {
+          return json({ error: 'id must be an artifact id from list_artifacts' }, 400);
+        }
+        const found = await loadArtifact(db, email, input.id);
+        if (!found) return json({ error: 'No artifact they can open has that id' }, 404);
+        return json({
+          artifact: {
+            ...artifactReceipt(found.row, new URL(request.url).origin),
+            canChange: found.role === 'owner',
+            html: found.row.html,
+          },
+        });
+      }
+      case 'artifacts':
+        return json(await artifactsForAgent(db, email, sessionId, new URL(request.url).origin));
+      case 'routines': {
+        const { data, error } = await db
+          .from('pyre_agent_routines')
+          .select('*')
+          .eq('owner_email', email)
+          .order('created_at', { ascending: true })
+          .limit(50);
+        if (error) return json({ error: error.message }, 500);
+        return json({
+          routines: ((data ?? []) as RoutineRow[]).map((row) => ({
+            id: row.id,
+            title: row.title,
+            schedule: describeCadence(cadenceOf(row)),
+            paused: !row.enabled,
+            nextRunAt: row.next_run_at,
+            url: `/admin/ask/routines#routine-${row.id}`,
+          })),
+          note: 'Their own routines, oldest first. Open one for them with open_page and its url; they run it or change it there.',
+        });
+      }
+      case 'artifact_data': {
+        const result = await runArtifactRead(
+          db,
+          { email, access },
+          input.source,
+          isRecord(input.input) ? input.input : {}
         );
+        return json(result.body, result.status);
       }
-      case 'inventory_orders': {
-        const status = input.status;
-        const result = await ordersForAgent(db, access, {
-          status:
-            status === 'open' ||
-            status === 'delivered' ||
-            status === 'cancelled' ||
-            status === 'all'
-              ? status
-              : undefined,
-          query: typeof input.query === 'string' ? input.query : undefined,
-          orderId: isUuid(input.orderId) ? input.orderId : undefined,
-          itemId: isUuid(input.itemId) ? input.itemId : undefined,
-          limit: typeof input.limit === 'number' ? input.limit : undefined,
-        });
-        return json(result, 'error' in result ? 404 : 200);
-      }
-      case 'cards': {
-        const result = await findCardsForAgent(db, access, email, {
-          query: typeof input.query === 'string' ? input.query : undefined,
-          board: typeof input.board === 'string' ? input.board.trim() : undefined,
-          assignee: typeof input.assignee === 'string' ? input.assignee : undefined,
-          state:
-            input.state === 'finished' || input.state === 'all' || input.state === 'open'
-              ? input.state
-              : undefined,
-          dueBy:
-            typeof input.dueBy === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(input.dueBy)
-              ? input.dueBy
-              : undefined,
-          overdue: input.overdue === true,
-          limit: typeof input.limit === 'number' ? input.limit : undefined,
-        });
-        return json(result, 'error' in result ? 404 : 200);
+      case 'pages':
+        return json(pagesForAgent(access));
+      case 'open_page': {
+        const page = resolvePage(access, input.url, input.highlight);
+        if (!page.ok) return json({ error: page.error }, page.status);
+        return json({ open: { url: page.url, title: page.title } });
       }
       case 'propose': {
         if (!sessionId) return json({ error: 'sessionId is required to propose' }, 400);
@@ -309,7 +363,9 @@ export const POST: APIRoute = async ({ request }) => {
         if (onOwnSchedule && !canViewPage(access, '/admin/schedule')) {
           return json({ error: NO_SCHEDULE_PAGE }, 403);
         }
-        if (!onInventory && !onSchedule && !onOwnSchedule && !boards) {
+        // A memory is the person's own: the Pyre Agent page is enough.
+        const onMemory = (MEMORY_ACTION_KINDS as readonly string[]).includes(kind);
+        if (!onInventory && !onSchedule && !onOwnSchedule && !onMemory && !boards) {
           return json({ error: NO_BOARDS }, 403);
         }
         const result = await proposeAction(
@@ -324,24 +380,26 @@ export const POST: APIRoute = async ({ request }) => {
           input
         );
         if (!result.ok) return json({ error: result.error }, 422);
+        // Auto-approve (lib/pyre-agent/preferences): applied now, as the
+        // person, through the routes Apply would replay; a refusal leaves it
+        // pending with the route's reason, as a failed Apply does.
+        // The chat may say otherwise for itself (lib/pyre-agent/chat-capabilities):
+        // ask first, or auto-approve, still holding back what always asks.
+        const prefs = await loadPreferences(db, email);
+        const mode = parseApprovalMode(body.approval);
+        if (appliesWithoutAskingIn(prefs, mode, kind as ActionKind)) {
+          const user = await sessionUserFor(email);
+          if (user) {
+            const applied = await actAs(user, () =>
+              applyAction(db, result.action.id, runAsCaller(context, false), { auto: true })
+            );
+            if ('action' in applied) return json({ proposal: applied.action, autoApprove: true });
+            if ('dbError' in applied) {
+              console.error('[pyre-agent] auto-apply failed:', applied.dbError.message);
+            }
+          }
+        }
         return json({ proposal: result.action });
-      }
-      case 'messages': {
-        const viewer: SopViewer = { role: await getSopRole(email, access), email };
-        return json(
-          await messagesForAgent(db, viewer, {
-            query: typeof input.query === 'string' ? input.query : undefined,
-            limit: typeof input.limit === 'number' ? input.limit : undefined,
-            includeArchived: input.includeArchived === true,
-          })
-        );
-      }
-      case 'message': {
-        if (!isUuid(input.id))
-          return json({ error: 'id must be a message id from get_messages' }, 400);
-        const viewer: SopViewer = { role: await getSopRole(email, access), email };
-        const result = await messageForAgent(db, viewer, input.id);
-        return json(result, 'error' in result ? 404 : 200);
       }
       case 'suggest': {
         if (!sessionId) return json({ error: 'sessionId is required to suggest' }, 400);
@@ -364,6 +422,19 @@ export const POST: APIRoute = async ({ request }) => {
         );
         if (!result.ok) return json({ error: result.error }, result.status);
         return json({ suggestion: result.suggestion, reviewer: result.reviewer });
+      }
+      case 'revise_suggestion': {
+        if (!sessionId) return json({ error: 'sessionId is required to revise' }, 400);
+        if (!isUuid(input.id)) {
+          return json({ error: 'id must be a suggestion id from get_suggestions' }, 400);
+        }
+        const result = await reviseFromConversation(db, access, {
+          id: input.id,
+          changes: isRecord(input.changes) ? input.changes : {},
+          by: email,
+        });
+        if (!result.ok) return json({ error: result.error }, result.status);
+        return json({ suggestion: result.suggestion });
       }
       case 'suggest_inventory': {
         if (!sessionId) return json({ error: 'sessionId is required to suggest' }, 400);
@@ -405,6 +476,14 @@ export const POST: APIRoute = async ({ request }) => {
           email: parsed.email,
           recipients: resolved.recipients,
         });
+        if (!result.ok) return json({ error: result.error }, result.status);
+        return json(result.result);
+      }
+      case 'push': {
+        if (!sessionId) return json({ error: 'sessionId is required to send an alert' }, 400);
+        const parsed = parsePushInput(input);
+        if (!parsed.ok) return json({ error: parsed.error }, 400);
+        const result = await sendAgentPush(db, access, { email, sessionId, push: parsed.push });
         if (!result.ok) return json({ error: result.error }, result.status);
         return json(result.result);
       }
@@ -456,51 +535,11 @@ export const POST: APIRoute = async ({ request }) => {
         if (!result.ok) return json({ error: result.error }, result.status);
         return json({ started: true, weekStart: input.weekStart });
       }
-      case 'schedule_opening_hours':
-        return json(
-          await openingHoursForAgent(db, { from: text(input.from, 10), to: text(input.to, 10) })
-        );
-      case 'schedule_requests': {
-        const type = input.type;
-        const status = input.status;
-        const result = await scheduleRequestsForAgent(db, access, email, {
-          ...windowInput(input),
-          type:
-            typeof type === 'string' && (REQUEST_TYPES as readonly string[]).includes(type)
-              ? (type as RequestType)
-              : 'all',
-          status: status === 'decided' || status === 'all' ? status : 'open',
-          limit: typeof input.limit === 'number' ? input.limit : undefined,
-        });
-        return json(result, 'error' in result ? 404 : 200);
-      }
-      case 'schedule_availability': {
-        const result = await scheduleAvailabilityForAgent(db, access, email, windowInput(input));
-        return json(result, 'error' in result ? 403 : 200);
-      }
-      case 'schedule_duties': {
-        const result = await scheduleDutiesForAgent(db, access, email, windowInput(input));
-        return json(result, 'error' in result ? 404 : 200);
-      }
-      case 'schedule_timesheet': {
-        const result = await scheduleTimesheetForAgent(db, access, email, windowInput(input));
-        return json(result, 'error' in result ? 403 : 200);
-      }
-      case 'schedule_changes': {
-        const result = await scheduleChangesForAgent(db, access, {
-          entityType: text(input.entityType, 40),
-          query: text(input.query),
-          from: text(input.from, 10),
-          to: text(input.to, 10),
-          limit: typeof input.limit === 'number' ? input.limit : undefined,
-        });
-        return json(result, 'error' in result ? 403 : 200);
-      }
       default:
         return json(
           {
             error:
-              'op must be goals, board, cards, inventory, inventory_orders, propose, messages, message, suggest, suggest_inventory, email, schedule_draft, schedule_start, schedule_revise, schedule_opening_hours, schedule_requests, schedule_availability, schedule_duties, schedule_timesheet, or schedule_changes',
+              'op must be goals, board, cards, pages, open_page, inventory, inventory_orders, propose, messages, message, suggest, suggest_inventory, revise_suggestion, email, push, schedule_draft, schedule_start, schedule_revise, schedule_opening_hours, schedule_requests, schedule_availability, schedule_duties, schedule_timesheet, schedule_changes, artifact_create, artifact_update, artifact_get, artifacts, artifact_data, or routines',
           },
           400
         );

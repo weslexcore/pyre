@@ -67,9 +67,23 @@ describe('parseRoutineInput', () => {
         title: 'Weekly notes',
         prompt: 'Summarize the week',
         cadence: { frequency: 'weekly', weekdays: [1, 5], monthDay: null, hour: 8 },
+        intelligence: 'high',
         enabled: true,
       },
     });
+  });
+
+  it('keeps the chosen model, and runs on the most capable one when it names none', () => {
+    const level = (intelligence?: unknown) => {
+      const parsed = parseRoutineInput({ ...base, frequency: 'daily', intelligence });
+      return parsed.ok ? parsed.value.intelligence : null;
+    };
+    expect([level('low'), level('medium'), level(), level('huge')]).toEqual([
+      'low',
+      'medium',
+      'high',
+      'high',
+    ]);
   });
 
   it('refuses a weekly routine with no days, a monthly one past the 28th, and a bad hour', () => {

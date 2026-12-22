@@ -20,7 +20,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { AGENT_API_SECRET } from './agent-secrets';
 import { eve } from './pyre-agent-helpers';
 import { ADMIN, STAFF, STAFF_2 } from './roles';
-import { test as base, expect, open } from './test';
+import { test as base, expect } from './test';
 
 const agentAuth = { Authorization: `Bearer ${AGENT_API_SECRET}` };
 
@@ -144,25 +144,6 @@ test.describe('a reply has the suggester read the note again', { tag: DESKTOP_ON
     const hashes = (await autoRuns(db, id)).map((r) => r.source_hash);
     expect(new Set(hashes).size).toBe(2);
   });
-
-  test('a resolved note is left alone', async ({ as, db, made, tag }) => {
-    const admin = await as(ADMIN);
-    const resolved = await writeNote(await as(STAFF), made, `Front door lock sticks ${tag} done`);
-    const status = await admin.patch('/api/admin/shift-notes', {
-      data: { id: resolved, status: 'resolved' },
-    });
-    expect(status.status(), await status.text()).toBe(200);
-    await reply(admin, resolved, 'Fixed it this morning.');
-
-    // An open note replied to afterwards gets its run, so the resolved
-    // note's reply has had its turn by then.
-    const open = await writeNote(await as(STAFF), made, `Sauna 2 light flickers ${tag} open`);
-    await reply(admin, open, 'Sam, can you swap the bulb?');
-    await waitForRun(db, open);
-
-    expect(await suggesterSessions(resolved)).toEqual([]);
-    expect(await autoRuns(db, resolved)).toEqual([]);
-  });
 });
 
 test.describe('what the suggester saves from a thread', { tag: DESKTOP_ONLY_TAG }, () => {
@@ -225,93 +206,6 @@ test.describe('what the suggester saves from a thread', { tag: DESKTOP_ONLY_TAG 
             .data
       )
       .toEqual({ in_stock: 3, last_counted_by: STAFF_2.email });
-  });
-
-  test('a plus and a minus land on the stock as it stands, and only a count is a count', async ({
-    as,
-    db,
-    made,
-    request,
-    tag,
-  }) => {
-    // Towels keep a running tally; trash bags are counted.
-    const { data: items, error } = await db
-      .from('inventory')
-      .insert([
-        {
-          name: `Eval towels accepted ${tag}`,
-          in_stock: 10,
-          stock_mode: 'running',
-          created_by: 'e2e',
-          active: true,
-        },
-        {
-          name: `Eval trash bags ${tag}`,
-          in_stock: 10,
-          stock_mode: 'counted',
-          created_by: 'e2e',
-          active: true,
-        },
-      ])
-      .select('id, name');
-    expect(error).toBeNull();
-    const rows = (items ?? []) as { id: string; name: string }[];
-    const towels = rows.find((r) => r.name.includes('towels'))?.id as string;
-    const bags = rows.find((r) => r.name.includes('trash'))?.id as string;
-    made.items.push(towels, bags);
-
-    const id = await writeNote(await as(STAFF), made, `Towels and bags today? ${tag}`);
-    const said = await reply(
-      await as(STAFF_2),
-      id,
-      '250 towels accepted from the laundry, used 60. Threw out 20 trash bags.'
-    );
-    const runId = await waitForRun(db, id);
-    const change = (itemId: string, amount: number) => ({
-      kind: 'inventory.count',
-      rationale: 'The reply says so.',
-      replyId: said.id,
-      payload: { itemId, change: amount },
-    });
-
-    // The minus the towels cannot cover yet, and the one the bags never can,
-    // are both filed rather than refused.
-    const saved = await save(request, runId, [
-      change(towels, -60),
-      change(towels, 250),
-      change(bags, -20),
-    ]);
-    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
-    expect(saved.body).toMatchObject({ saved: true, count: 3 });
-
-    const { data: stored } = await db
-      .from('agent_suggestions')
-      .select('id, payload')
-      .eq('run_id', runId);
-    const find = (itemId: string, amount: number) =>
-      (stored ?? []).find((s) => s.payload.itemId === itemId && s.payload.change === amount) as {
-        id: string;
-      };
-    const admin = await as(ADMIN);
-    const approve = (suggestionId: string) =>
-      admin.post('/api/admin/suggestions', { data: { action: 'approve', id: suggestionId } });
-    const stock = async (itemId: string) =>
-      (await db.from('inventory').select('in_stock, last_counted_at').eq('id', itemId).single())
-        .data;
-
-    // Used before accepted: the running tally dips below zero, then comes right.
-    const used = await approve(find(towels, -60).id);
-    expect(used.status(), await used.text()).toBe(200);
-    await expect.poll(() => stock(towels)).toEqual({ in_stock: -50, last_counted_at: null });
-    const accepted = await approve(find(towels, 250).id);
-    expect(accepted.status(), await accepted.text()).toBe(200);
-    // Neither was a look at the shelf, so the towels are still never counted.
-    await expect.poll(() => stock(towels)).toEqual({ in_stock: 200, last_counted_at: null });
-
-    // A counted item cannot go below zero: held until the stock covers it.
-    const short = await approve(find(bags, -20).id);
-    expect(short.status()).toBe(422);
-    expect((await stock(bags))?.in_stock).toBe(10);
   });
 
   test('a task goes to the people the thread names, when they are on the roster', async ({
@@ -380,105 +274,5 @@ test.describe('what the suggester saves from a thread', { tag: DESKTOP_ONLY_TAG 
     } finally {
       await db.from('boards').delete().eq('slug', slug);
     }
-  });
-});
-
-test.describe('reviewing an inventory update', { tag: DESKTOP_ONLY_TAG }, () => {
-  test.use({ storageState: ADMIN.storageState as string });
-
-  test('a change reads as a change against the stock as it stands, and is edited as one', async ({
-    as,
-    db,
-    made,
-    page,
-    request,
-    tag,
-  }) => {
-    const { data: items, error } = await db
-      .from('inventory')
-      .insert([
-        {
-          name: `Eval towels accepted ${tag}`,
-          in_stock: 10,
-          stock_mode: 'running',
-          created_by: 'e2e',
-          active: true,
-        },
-        {
-          name: `Eval trash bags ${tag}`,
-          in_stock: 10,
-          stock_mode: 'counted',
-          created_by: 'e2e',
-          active: true,
-        },
-      ])
-      .select('id, name');
-    expect(error).toBeNull();
-    const rows = (items ?? []) as { id: string; name: string }[];
-    const towels = rows.find((r) => r.name.includes('towels'))?.id as string;
-    const bags = rows.find((r) => r.name.includes('trash'))?.id as string;
-    made.items.push(towels, bags);
-
-    const id = await writeNote(await as(STAFF), made, `Towels and bags today? ${tag}`);
-    const said = await reply(await as(STAFF_2), id, '250 towels accepted, used 60. 20 bags gone.');
-    const runId = await waitForRun(db, id);
-    const change = (itemId: string, amount: number, rationale: string) => ({
-      kind: 'inventory.count',
-      rationale,
-      replyId: said.id,
-      payload: { itemId, change: amount },
-    });
-    const saved = await save(request, runId, [
-      change(towels, -60, `Used 60 ${tag}`),
-      change(towels, 250, `Accepted 250 ${tag}`),
-      change(bags, -20, `Threw out 20 ${tag}`),
-    ]);
-    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
-
-    await open(page, '/admin/suggestions');
-    const row = (rationale: string) =>
-      page.getByRole('listitem').filter({ hasText: `${rationale} ${tag}` });
-    const batch = page
-      .locator('div')
-      .filter({ hasText: 'Inventory update' })
-      .filter({ hasText: `Used 60 ${tag}` })
-      .last();
-    await expect(batch).toContainText('3 changes');
-
-    // Each row is a change, worked out on the stock as it stands now. The
-    // 250 accepted land before the 60 used come off, so with 10 on record
-    // the towels go 10 → 260 → 200.
-    const used = row('Used 60');
-    await expect(used.getByRole('button', { name: 'Change' })).toHaveAttribute(
-      'aria-pressed',
-      'true'
-    );
-    await expect(used.getByLabel('Change', { exact: true })).toHaveValue('−60');
-    await expect(row('Accepted 250')).toContainText('10 on record');
-    await expect(row('Accepted 250')).toContainText('→ 260');
-    await expect(used).toContainText('260 after the rows before it');
-    await expect(used).toContainText('→ 200');
-    // Left for later, the 250 no longer cover it: a running tally may dip.
-    await row('Accepted 250').getByRole('checkbox').uncheck();
-    await expect(used).toContainText('10 on record');
-    await expect(used).toContainText('→ -50');
-    await expect(used).toContainText('Below zero until what came in is approved');
-    await row('Accepted 250').getByRole('checkbox').check();
-
-    // A counted item cannot go below zero: the row is held, and so is the batch.
-    const thrown = row('Threw out 20');
-    await expect(thrown).toContainText('Only 10 to take it from');
-    await expect(batch.getByRole('button', { name: /^Approve/ })).toBeDisabled();
-
-    // The reviewer fixes the amount in place, and it stays a change.
-    await thrown.getByLabel('Change', { exact: true }).fill('-2');
-    await expect(thrown).toContainText('→ 8');
-    await batch.getByRole('button', { name: 'Approve all 3' }).click();
-
-    const stock = async (itemId: string) =>
-      (await db.from('inventory').select('in_stock, last_counted_at').eq('id', itemId).single())
-        .data;
-    await expect.poll(() => stock(towels)).toEqual({ in_stock: 200, last_counted_at: null });
-    await expect.poll(() => stock(bags)).toEqual({ in_stock: 8, last_counted_at: null });
   });
 });

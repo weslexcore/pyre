@@ -131,6 +131,22 @@ describe('lost and found claim alerts', () => {
   });
 });
 
+describe('the name Pyre Agent answers to in comments', () => {
+  it('is saved lowercase and without its @', () => {
+    expect(parseSettingValue('pyre_agent.mentionHandle', '@Ember')).toEqual({
+      ok: true,
+      value: 'ember',
+    });
+  });
+
+  it('refuses anything that is not one short word, and has no environment spelling', () => {
+    expect(parseSettingValue('pyre_agent.mentionHandle', 'pyre agent').ok).toBe(false);
+    expect(parseSettingValue('pyre_agent.mentionHandle', '').ok).toBe(false);
+    expect(parseSettingValue('pyre_agent.mentionHandle', ['pyre']).ok).toBe(false);
+    expect(parseEnvValue('pyre_agent.mentionHandle', 'ember')).toBeUndefined();
+  });
+});
+
 describe('the registry', () => {
   it('keeps every default valid', () => {
     for (const [key, def] of Object.entries(SETTINGS)) {

@@ -59,10 +59,14 @@ export function BulkClassify({
   classifications,
   names,
   authors,
+  onOpen,
   onRun,
   canSuggest = false,
 }: {
-  notes: readonly ShiftNoteRow[];
+  /** The notes to choose from: the whole log in brief once the panel has asked for it. */
+  notes: readonly Pick<ShiftNoteRow, 'id' | 'status' | 'author_email' | 'note_date'>[];
+  /** The panel was opened: time to read the whole log. */
+  onOpen?: () => void;
   classifications: Record<string, ClassificationView>;
   names: PeopleNames;
   /** Author emails to offer, in display order. */
@@ -159,7 +163,10 @@ export function BulkClassify({
         type="button"
         className={`${buttonClass} flex items-center gap-1.5`}
         aria-expanded={false}
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          setOpen(true);
+          onOpen?.();
+        }}
       >
         <SparkleIcon />
         Bulk classify

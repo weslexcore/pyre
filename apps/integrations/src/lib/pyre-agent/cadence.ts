@@ -1,12 +1,14 @@
 // When a Pyre Agent routine runs: daily, on chosen weekdays, or on a day of
-// the month, at an hour on the studio's wall clock (Eastern). Pure and
+// the month, at an hour on the studio's wall clock (Eastern) — or never on
+// its own ('manual': a draft, or one only ever started with Run now). Pure and
 // client-bundle-safe — the form previews the next run with the same math the
 // runner schedules by — and DST-correct, because every slot is a wall-clock
 // date and hour turned into an instant by easternToUtc.
 
 import { addDays, easternDate, easternToUtc } from '@pyre/schedule-core';
+import { type Intelligence, parseIntelligence } from '@/lib/knowledge/intelligence';
 
-export const FREQUENCIES = ['daily', 'weekly', 'monthly'] as const;
+export const FREQUENCIES = ['daily', 'weekly', 'monthly', 'manual'] as const;
 export type Frequency = (typeof FREQUENCIES)[number];
 
 export interface Cadence {
@@ -29,7 +31,7 @@ export const WEEKDAY_NAMES = [
   'Saturday',
 ] as const;
 
-export const ROUTINE_LIMITS = { title: 100, prompt: 2000 } as const;
+export const ROUTINE_LIMITS = { title: 100, prompt: 20_000 } as const;
 
 /** Far enough to find any slot (a monthly one is at most ~31 days off). */
 const SEARCH_DAYS = 62;
@@ -46,11 +48,14 @@ function runsOn(cadence: Cadence, date: string): boolean {
       return cadence.weekdays.includes(weekdayOf(date));
     case 'monthly':
       return Number(date.slice(8, 10)) === cadence.monthDay;
+    case 'manual':
+      return false;
   }
 }
 
 /** The first slot strictly after `after`, as an ISO instant; null if the cadence has none. */
 export function nextRunAt(cadence: Cadence, after: Date): string | null {
+  if (cadence.frequency === 'manual') return null;
   const start = easternDate(after);
   const hour = `${String(cadence.hour).padStart(2, '0')}:00`;
   for (let offset = 0; offset <= SEARCH_DAYS; offset += 1) {
@@ -75,8 +80,9 @@ function ordinal(n: number): string {
   return `${n}${['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;
 }
 
-/** "Mondays at 8am", "Every day at 6pm", "The 1st of each month at 9am". */
+/** "Mondays at 8am", "Every day at 6pm", "The 1st of each month at 9am", "Not scheduled". */
 export function describeCadence(cadence: Cadence): string {
+  if (cadence.frequency === 'manual') return 'Not scheduled: runs when you press Run now';
   const at = `at ${formatHour(cadence.hour)}`;
   switch (cadence.frequency) {
     case 'daily':
@@ -101,12 +107,14 @@ export interface RoutineInput {
   title: string;
   prompt: string;
   cadence: Cadence;
+  /** Which model runs it. */
+  intelligence: Intelligence;
   enabled: boolean;
 }
 
 export type RoutineParse = { ok: true; value: RoutineInput } | { ok: false; error: string };
 
-/** A create or edit body, checked: { title, prompt, frequency, weekdays?, monthDay?, hour, enabled? }. */
+/** A create or edit body, checked: { title, prompt, frequency, weekdays?, monthDay?, hour, intelligence?, enabled? }. */
 export function parseRoutineInput(body: Record<string, unknown>): RoutineParse {
   const title = typeof body.title === 'string' ? body.title.trim() : '';
   if (!title || title.length > ROUTINE_LIMITS.title) {
@@ -118,7 +126,7 @@ export function parseRoutineInput(body: Record<string, unknown>): RoutineParse {
   }
   const frequency = body.frequency;
   if (typeof frequency !== 'string' || !(FREQUENCIES as readonly string[]).includes(frequency)) {
-    return { ok: false, error: 'frequency must be daily, weekly, or monthly' };
+    return { ok: false, error: 'frequency must be daily, weekly, monthly, or manual' };
   }
   const hour = typeof body.hour === 'number' ? body.hour : Number(body.hour);
   if (!Number.isInteger(hour) || hour < 0 || hour > 23) {
@@ -146,6 +154,7 @@ export function parseRoutineInput(body: Record<string, unknown>): RoutineParse {
       title,
       prompt,
       cadence: { frequency: frequency as Frequency, weekdays, monthDay, hour },
+      intelligence: parseIntelligence(body.intelligence),
       enabled: body.enabled !== false,
     },
   };
@@ -157,6 +166,7 @@ export interface RoutineView {
   title: string;
   prompt: string;
   cadence: Cadence;
+  intelligence: Intelligence;
   enabled: boolean;
   nextRunAt: string | null;
   lastRunAt: string | null;

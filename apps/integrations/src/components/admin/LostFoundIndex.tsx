@@ -9,7 +9,7 @@
 // Reads go through useCachedJson, so coming back from an item paints the
 // last-known list immediately and revalidates behind it.
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useCachedJson } from '@/lib/client/cachedJson';
 import type { LostFoundItemRow } from '@/lib/db';
 import { firstNameOf } from '@/lib/email/address';
@@ -57,6 +57,17 @@ function donationNote(item: LostFoundItemRow): { text: string; urgent: boolean }
 export function LostFoundIndex() {
   const [filter, setFilter] = useState<FilterKey>('on_hand');
   const [search, setSearch] = useState('');
+
+  // A link can open the list on one tab and one search:
+  // ?filter=due_for_donation, ?filter=all, ?q=water+bottle.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const wanted = params.get('filter');
+    const tab = FILTERS.find((option) => option.key === (wanted === 'all' ? '' : wanted));
+    if (wanted && tab) setFilter(tab.key);
+    const q = params.get('q')?.trim();
+    if (q) setSearch(q);
+  }, []);
 
   const url = useMemo(() => {
     const params = new URLSearchParams();

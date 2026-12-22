@@ -16,6 +16,7 @@ import { listStaff } from '@/lib/auth/access';
 import { requirePage } from '@/lib/auth/admin';
 import { json } from '@/lib/http/route';
 import { pageMentionCandidates } from '@/lib/mentions';
+import { shortNameOf, withShortNames } from '@/lib/staff/name';
 
 /** The pages whose holders may all name each other. */
 const MENTION_PAGES = new Set([SHIFT_NOTES_HREF]);
@@ -28,5 +29,10 @@ export const GET: APIRoute = async ({ cookies, url }) => {
   const gate = await requirePage(cookies, page);
   if (gate instanceof Response) return gate;
 
-  return json({ people: pageMentionCandidates((await listStaff()) ?? [], page) });
+  // Shift notes name people by short name; the picker shows the email beside it.
+  const rows = withShortNames((await listStaff()) ?? []).map((row) => ({
+    ...row,
+    display_name: shortNameOf(row),
+  }));
+  return json({ people: pageMentionCandidates(rows, page) });
 };

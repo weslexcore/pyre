@@ -182,9 +182,11 @@ export async function sendTemplate<K extends EmailTemplateKey>({
       ...(effectiveCc.length > 0 && { cc: effectiveCc }),
       ...(replyTo && { replyTo }),
       subject,
-      ...(composed.html
-        ? { html: composed.html, ...(composed.text && { text: composed.text }) }
-        : { react: composed.react }),
+      ...(composed.plainText !== undefined
+        ? { text: composed.plainText }
+        : composed.html
+          ? { html: composed.html, ...(composed.text && { text: composed.text }) }
+          : { react: composed.react }),
       ...(Object.keys(headers).length > 0 && { headers }),
       tags,
     });

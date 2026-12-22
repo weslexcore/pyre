@@ -68,9 +68,23 @@ describe('schedule edits', () => {
         sessionId: 'session-1',
         op: 'propose',
         input: { changes, kind: 'schedule_crew.change' },
+        approval: 'settings',
       },
       undefined
     );
+  });
+
+  it("send the chat's approval mode with a proposal, for the route to decide by", async () => {
+    await proposeAvailability({ ...EMPLOYEE, approval: 'ask' }, 'session-1', { changes: [] });
+    expect(postAgentApi.mock.calls[0]?.[1]).toMatchObject({ op: 'propose', approval: 'ask' });
+  });
+
+  it('refuse, before the network, a schedule the person switched off for this chat', async () => {
+    const off = { ...EMPLOYEE, schedule: false, toolsOff: ['schedule' as const] };
+    const result = await proposeAvailability(off, 'session-1', { changes: [] });
+    expect(result).toHaveProperty('error');
+    expect(String((result as { error: string }).error)).toContain('switched off for this chat');
+    expect(postAgentApi).not.toHaveBeenCalled();
   });
 
   it('let an employee propose their own request decisions and time off', async () => {
@@ -158,5 +172,23 @@ describe('scheduleAccessLine', () => {
     expect(prompt).toContain(scheduleAccessLine(EMPLOYEE));
     expect(prompt).toContain('`get_schedule_requests`');
     expect(prompt).toContain('`get_timesheet`');
+  });
+});
+
+describe('this chat', () => {
+  it('says nothing for a chat that keeps the defaults', () => {
+    expect(knowledgeInstructionsFor('2026-11-30', EMPLOYEE)).not.toContain('## This chat');
+  });
+
+  it('names what the person switched off and how proposals are approved here', () => {
+    const prompt = knowledgeInstructionsFor('2026-11-30', {
+      ...EMPLOYEE,
+      schedule: false,
+      toolsOff: ['schedule', 'web'],
+      approval: 'ask',
+    });
+    expect(prompt).toContain('## This chat');
+    expect(prompt).toContain('In this chat they switched off: Schedule, Web search.');
+    expect(prompt).toContain('nothing you propose applies until they press Apply');
   });
 });

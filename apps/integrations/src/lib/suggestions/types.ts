@@ -1042,6 +1042,16 @@ export function describeSuggestion(kind: SuggestionKind, payload: unknown): stri
   }
 }
 
+/**
+ * The same line without its leading kind ("New task: Fix heater" becomes
+ * "Fix heater"), for wherever the kind's chip already sits beside it.
+ */
+export function suggestionTitle(kind: SuggestionKind, payload: unknown): string {
+  const line = describeSuggestion(kind, payload);
+  const cut = line.indexOf(': ');
+  return cut === -1 ? line : line.slice(cut + 2);
+}
+
 /** Where the review UI and notifications link for a source record. */
 export function sourceHref(type: SuggestionSourceType, id: string): string {
   switch (type) {
