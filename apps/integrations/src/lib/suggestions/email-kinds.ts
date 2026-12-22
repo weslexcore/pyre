@@ -554,7 +554,7 @@ function blockText(content: BlockContent | null | undefined): string[] {
       case 'image':
         return `image: ${b.alt || b.src}`;
       case 'event':
-        return `event ${b.eventId}: ${b.image} | ${b.title} | ${b.text} | ${b.buttonLabel} | ${b.buttonColor}`;
+        return `event ${b.tags ? `next ${b.limit} tagged ${b.tags.join(' or ')}` : b.eventId}: ${b.image} | ${b.title} | ${b.text} | ${b.buttonLabel} | ${b.buttonColor}`;
       default:
         return b.type;
     }

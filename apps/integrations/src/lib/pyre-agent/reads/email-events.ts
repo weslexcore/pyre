@@ -62,9 +62,11 @@ export function shapeEmailEvents(
       url: details.url,
     })),
     truncated: found.length > limit,
+    tagsOnSchedule: [...new Set(events.flatMap((e) => e.tags))],
     notes: [
       'Special events come first, then regular sessions, each soonest first.',
       'Feature one with an event block: { "type": "event", "eventId": <eventId> }. Its picture, title, date, time, description and Book button come from Momence.',
+      'Or bring in the next few with a tag, looked up each time the email sends: { "type": "event", "tags": ["Special Event"], "limit": 3 }. With none to show, the block is left out.',
     ],
   };
 }

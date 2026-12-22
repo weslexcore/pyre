@@ -24,7 +24,7 @@ function blockLines(block: AnyBlock): string[] {
       return [`[sign-off] ${block.text}`];
     case 'event':
       return [
-        `[event] ${block.event?.title ?? block.eventId ?? 'not picked yet'}${block.image ? '' : ' (no picture)'}`,
+        `[event] ${block.tags ? `next ${block.limit} tagged ${block.tags.join(' or ') || '(none chosen)'}` : (block.event?.title ?? block.eventId ?? 'not picked yet')}${block.image ? '' : ' (no picture)'}`,
         ...(block.title ? [`# ${block.title}`] : []),
         ...block.text.split('\n'),
         ...(block.buttonLabel ? [`[button] ${block.buttonLabel}`] : []),

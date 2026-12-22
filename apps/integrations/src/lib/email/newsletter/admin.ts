@@ -282,7 +282,10 @@ export async function approveSend(
   const events = await refreshEvents(issue.content, {
     at: sendAfter ? new Date(sendAfter) : new Date(),
   });
-  const problems = [...newsletterProblems(issue.content), ...events.problems.map((p) => p.message)];
+  const problems = [
+    ...newsletterProblems(events.content),
+    ...events.problems.map((p) => p.message),
+  ];
   if (problems.length > 0) return { ok: false, status: 400, error: problems.join(' ') };
 
   const { data, error } = await db

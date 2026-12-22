@@ -343,6 +343,11 @@ its picture, title, date, description and a button to its page. The block's word
 [merge-fields.ts](src/lib/email/journeys/merge-fields.ts)); outside a block those fields
 mean the email's first event, so a subject can say `{{eventTitle}}` too.
 
+A block can go by Momence tag instead of naming one event: it repeats for the next few
+upcoming events with any of its tags (1 to 10, 3 unless changed), looked up at each send,
+skipping events the email already features. When there are none the block is left out and
+the email still sends. That suits journeys and templates, which outlive any one event.
+
 The event's details are saved with the block and brought up to date from Momence for
 every preview and send. If Momence can't be read, the saved ones are used.
 

@@ -187,6 +187,57 @@ test.describe('a newsletter draft', { tag: DESKTOP_ONLY_TAG }, () => {
   });
 });
 
+test.describe('an event block', { tag: DESKTOP_ONLY_TAG }, () => {
+  test.use({ storageState: ADMIN.storageState as string });
+
+  test('brings in upcoming events by tag, and is left out with none', async ({
+    page,
+    db,
+  }, testInfo) => {
+    await page.route('https://events.e2e.test/**', (route) =>
+      route.fulfill({ contentType: 'image/png', body: PNG })
+    );
+    const { data: issue } = await db
+      .from('newsletters')
+      .insert({
+        campaign: 'newsletter-e2e-tags',
+        content: {
+          type: 'blocks',
+          subject: uniqueTag(testInfo, 'E2E tags'),
+          preview: '',
+          background: 'clouds',
+          blocks: [{ type: 'heading', text: 'What is on' }],
+        },
+        created_by: ADMIN.email,
+      })
+      .select('id')
+      .single()
+      .throwOnError();
+    try {
+      await open(page, `/admin/newsletters/${issue.id}`);
+      const preview = page.frameLocator('iframe[title="Newsletter preview"]');
+      await page.getByRole('button', { name: '+ Event' }).click();
+      await page.getByRole('button', { name: 'Upcoming by tag' }).click();
+      await page.getByRole('button', { name: 'Special Event', exact: true }).click();
+      await page.getByLabel('Show up to').selectOption('2');
+      await expect(preview.getByText('E2E Full Moon Sauna', { exact: true })).toBeVisible();
+      await expect(page.getByText('All changes saved')).toBeVisible();
+      const { data } = await db.from('newsletters').select('content').eq('id', issue.id).single();
+      expect(data?.content.blocks[1]).toMatchObject({ tags: ['Special Event'], limit: 2 });
+
+      // A tag nothing on the schedule has, instead.
+      await page.getByRole('button', { name: 'Special Event', exact: true }).click();
+      await page.getByLabel('Another tag').fill('Moon Bathing');
+      await page.getByRole('button', { name: 'Add tag' }).click();
+      await expect(page.getByText('No upcoming event has these tags right now.')).toBeVisible();
+      await expect(preview.getByText('E2E Full Moon Sauna', { exact: true })).toBeHidden();
+      await expect(preview.getByText('What is on')).toBeVisible();
+    } finally {
+      await db.from('newsletters').delete().eq('id', issue.id);
+    }
+  });
+});
+
 test.describe('a scheduled newsletter', { tag: DESKTOP_ONLY_TAG }, () => {
   test.use({ storageState: ADMIN.storageState as string });
 

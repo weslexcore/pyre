@@ -33,7 +33,7 @@ import {
   type TextAlign,
 } from '@/lib/email/journeys/schema';
 import type { SlotBlock } from '@/lib/email/templates/schema';
-import { EventPicker } from './EventFields';
+import { EventSource } from './EventFields';
 import { Field, FieldLabel } from './Field';
 import {
   BLOCK_LABELS,
@@ -104,7 +104,7 @@ const BLOCK_HINTS: Record<EmailBlockType, string> = {
   divider: 'A thin line between sections, in one of the brand colors.',
   image: 'A picture, optionally linked.',
   event:
-    'An event from Momence: its picture, title, date, description and a button to book. Pick the event and the block fills itself in.',
+    'An event from Momence: its picture, title, date, description and a button to book. Pick one, or have the next few with a tag brought in each time it sends.',
   signoff: 'A line of text.',
 };
 
@@ -527,11 +527,7 @@ function BlockFields({
     case 'event':
       return (
         <div className="flex flex-col gap-2">
-          <EventPicker
-            block={block}
-            note={eventNote}
-            onPick={(event) => onChange({ ...block, eventId: event.id, event })}
-          />
+          <EventSource block={block} note={eventNote} onChange={onChange} />
           <label className="flex items-center gap-1.5 text-xs text-white/60">
             <input
               type="checkbox"

@@ -188,6 +188,98 @@ describe('a journey', () => {
   });
 });
 
+describe('a block that goes by tag', () => {
+  const special = (id: number, day: number, extra: Partial<MomenceEvent> = {}): MomenceEvent => ({
+    ...MOON,
+    id,
+    title: `Special ${id}`,
+    dateTime: `2027-01-${day}T23:00:00Z`,
+    ...extra,
+  });
+  const byTag = (extra = {}) => ({ type: 'event', tags: ['special event '], ...extra });
+  const headings = (content: BlockContent) =>
+    fill.fillEvents(content).content.blocks.flatMap((b) => (b.type === 'heading' ? [b.text] : []));
+  const found = async (content: BlockContent, at?: Date) => {
+    const fresh = await source.refreshEvents(content, { at });
+    expect(fresh.problems).toEqual([]);
+    return headings(fresh.content);
+  };
+
+  beforeEach(() => {
+    fetchMomenceEvents.mockResolvedValue([
+      special(4, 14),
+      special(2, 12),
+      OPEN,
+      special(3, 13, { isCancelled: true }),
+      special(1, 11),
+      special(5, 15),
+    ]);
+  });
+
+  it('shows the soonest with any of the tags, up to its limit', async () => {
+    expect(await found(email([byTag()]))).toEqual(['Special 1', 'Special 2', 'Special 4']);
+    expect(await found(email([byTag({ limit: 1 })]))).toEqual(['Special 1']);
+    expect(
+      await found(email([byTag({ tags: ['Open Hours', 'Special Event'], limit: 2 })]))
+    ).toEqual(['Open Hours', 'Special 1']);
+  });
+
+  it('counts from when the email goes out', async () => {
+    expect(await found(email([byTag()]), new Date('2027-01-12T23:00:00Z'))).toEqual([
+      'Special 4',
+      'Special 5',
+    ]);
+  });
+
+  it('skips events the email already features', async () => {
+    const content = email([
+      byTag({ limit: 1 }),
+      byTag({ limit: 1 }),
+      { type: 'event', eventId: 1 },
+    ]);
+    expect(await found(content)).toEqual(['Special 2', 'Special 4', 'Special 1']);
+  });
+
+  it('is left blank when nothing matches, and the newsletter still sends', async () => {
+    const { content } = await source.refreshEvents(
+      email([{ type: 'heading', text: 'Hello' }, byTag({ tags: ['Yoga'] })], {
+        subject: 'Come to {{eventTitle|the sauna}}',
+      })
+    );
+    expect(newsletterProblems(content)).toEqual([]);
+    const copy = await html(content);
+    expect(copy.subject).toBe('Come to the sauna');
+    expect(copy.html).not.toContain('Book now');
+  });
+
+  it('stops a newsletter whose subject would be missing its event', async () => {
+    const { content } = await source.refreshEvents(
+      email([byTag({ tags: ['Yoga'] })], { subject: 'Come to {{eventTitle}}' })
+    );
+    expect(newsletterProblems(content).join()).toContain('no upcoming event has the tags chosen');
+    expect(newsletterProblems(email([byTag({ tags: [] })])).join()).toContain('no tag picked');
+  });
+
+  it('uses the ones last found, less any that have started, when Momence is down', async () => {
+    const { content } = await source.refreshEvents(email([byTag()]));
+    vi.resetModules();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    fetchMomenceEvents.mockRejectedValue(new Error('503'));
+    const down = await import('./source');
+    const later = await down.refreshEvents(content, { at: new Date('2027-01-12T00:00:00Z') });
+    expect(headings(later.content)).toEqual(['Special 2', 'Special 4']);
+  });
+
+  it('goes into a journey, which says when there are none', async () => {
+    const some = await source.fillJourneyEvents(email([byTag({ limit: 2 })]));
+    expect(some.content.blocks.filter((b) => b.type === 'button')).toHaveLength(2);
+    expect(some.empty).toEqual([]);
+    const none = await source.fillJourneyEvents(email([byTag({ tags: ['Yoga'] })]));
+    expect(none.content.blocks).toEqual([]);
+    expect(none.empty).toEqual(['Block 1 (event): no upcoming event is tagged Yoga.']);
+  });
+});
+
 describe('listEmailEvents', () => {
   it('offers public events to come, special ones first', async () => {
     fetchMomenceEvents.mockResolvedValue([

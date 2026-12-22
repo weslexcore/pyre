@@ -429,8 +429,11 @@ export const eventDetailsSchema = z.object({
 
 export type EventDetails = z.infer<typeof eventDetailsSchema>;
 
+/** The most events one block can bring in by tag. */
+export const MAX_TAGGED_EVENTS = 10;
+
 /**
- * A Momence event: its picture, title, details and a button to its page. The
+ * A Momence event, or the next few with a tag: for each, its picture, title, details and a button to its page. The
  * words hold {{eventTitle}} and the other event fields (EVENT_FIELDS in
  * ./merge-fields), so the block says whatever Momence says until someone
  * rewrites it.
@@ -439,6 +442,13 @@ export const eventBlockSchema = z.object({
   type: z.literal('event'),
   /** The Momence event's id; null until one is picked (a template can leave it open). */
   eventId: z.number().int().positive().nullable().default(null),
+  /**
+   * Instead of one event, the next `limit` upcoming ones with any of these
+   * Momence tags, looked up each time the email goes out. The block is left out
+   * when there are none. Null for a block that features the event picked above.
+   */
+  tags: z.array(z.string().trim().min(1).max(100)).max(20).nullable().default(null),
+  limit: z.number().int().min(1).max(MAX_TAGGED_EVENTS).default(3),
   /** Show the event's picture, when it has one. */
   image: z.boolean().default(true),
   /** Empty leaves the title out. */
@@ -450,6 +460,8 @@ export const eventBlockSchema = z.object({
   buttonColor: z.enum(BUTTON_COLOR_KEYS).default('red'),
   /** Filled in by the server or the editor's picker, never written by hand. */
   event: eventDetailsSchema.optional(),
+  /** The same for `tags`: the events found when the email was last looked at. */
+  events: z.array(eventDetailsSchema).max(MAX_TAGGED_EVENTS).optional(),
 });
 
 export type EventBlock = z.infer<typeof eventBlockSchema>;

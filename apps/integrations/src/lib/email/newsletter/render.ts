@@ -54,7 +54,7 @@ export async function renderNewsletter(
   const problems = newsletterProblems(content);
   if (problems.length > 0 && !allowProblems) throw new NewsletterContentError(problems);
 
-  const events = fillEvents(content, { samples: allowProblems });
+  const events = fillEvents(content, { samples: allowProblems, fallbacks: true });
   const body = toTemplateContent(events.content);
   const element = createElement(NewsletterEmail, {
     subject: body.subject,

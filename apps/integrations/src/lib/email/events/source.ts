@@ -15,7 +15,7 @@ import {
   TIME_ZONE,
 } from '@/lib/momence-events';
 import { siteOrigin } from '@/lib/origins';
-import { detailsOf, type FilledEvents, fillEvents } from './fill';
+import { detailsOf, eventsByTag, type FilledEvents, fillEvents, isUnpicked } from './fill';
 
 // The events an email can feature, from Momence, and what bringing an email's
 // event blocks up to date finds: new details to show, or a reason the event
@@ -135,18 +135,32 @@ export interface EventProblem {
  * The content with each event block's details as Momence has them now, and what
  * is wrong with any event as of `at` (when the email goes out). When Momence
  * can't be read, the details saved with the block stand.
+ *
+ * A block that goes by tag gets the next events with one, skipping any the
+ * email already features. Finding none is not a problem: it is left out.
  */
 export async function refreshEvents(
   content: BlockContent,
   { at = new Date() }: { at?: Date } = {}
 ): Promise<{ content: BlockContent; problems: EventProblem[] }> {
-  if (!content.blocks.some((b) => b.type === 'event' && b.eventId !== null)) {
+  if (!content.blocks.some((b) => b.type === 'event' && !isUnpicked(b))) {
     return { content, problems: [] };
   }
   const events = await feed.get();
+  const upcoming = await listEmailEvents(at);
   const problems: EventProblem[] = [];
+  const featured = new Set(
+    content.blocks.flatMap((b) => (b.type === 'event' && !b.tags && b.eventId ? [b.eventId] : []))
+  );
   const blocks = content.blocks.map((block, index) => {
-    if (block.type !== 'event' || block.eventId === null) return block;
+    if (block.type !== 'event' || isUnpicked(block)) return block;
+    if (block.tags) {
+      const found = upcoming
+        ? eventsByTag(upcoming, block, featured)
+        : (block.events ?? []).filter((e) => Date.parse(e.startsAt) > at.getTime());
+      for (const e of found) featured.add(e.id);
+      return { ...block, events: found };
+    }
     const live = events?.find((e) => Number(e.id) === block.eventId);
     const event = (live && toEventDetails(live)) ?? detailsOf(block);
     const name = event ? `"${event.title}"` : `event ${block.eventId}`;
@@ -168,14 +182,20 @@ export async function refreshEvents(
 /**
  * A journey step's content with its events written in, as it would send now.
  * Journeys run for months, so an event that has started or been cancelled
- * drops out of the email rather than stopping it.
+ * drops out of the email rather than stopping it. `empty` names the blocks
+ * that found no event by tag.
  */
 export async function fillJourneyEvents(
   content: BlockContent,
   { samples = false }: { samples?: boolean } = {}
-): Promise<FilledEvents & { problems: EventProblem[] }> {
+): Promise<FilledEvents & { problems: EventProblem[]; empty: string[] }> {
   const { content: fresh, problems } = await refreshEvents(content);
+  const empty = fresh.blocks.flatMap((b, i) =>
+    b.type === 'event' && b.tags?.length && !b.events?.length
+      ? [`Block ${i + 1} (event): no upcoming event is tagged ${b.tags.join(' or ')}.`]
+      : []
+  );
   const dropped = new Set(problems.map((p) => p.index));
   const blocks = fresh.blocks.filter((_, i) => !dropped.has(i));
-  return { ...fillEvents({ ...fresh, blocks }, { samples }), problems };
+  return { ...fillEvents({ ...fresh, blocks }, { samples }), problems, empty };
 }

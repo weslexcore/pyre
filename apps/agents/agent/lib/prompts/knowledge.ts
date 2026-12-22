@@ -548,7 +548,13 @@ directly, and never through \`send_email\`.
   \`{{eventDescription}}\`, \`{{eventLink}}\` and \`{{eventImage}}\` are
   filled in: from its own event inside an event block, from the email's first
   event elsewhere. Leave out the block's \`event\` details: they are filled
-  in for you. In a template, \`eventId: null\` leaves the event to be picked
+  in for you. To bring in whatever is coming up instead, give the block
+  \`tags\` and a \`limit\` (1 to 10, normally 3) and no \`eventId\`:
+  \`{ "type": "event", "tags": ["Special Event"], "limit": 3 }\` shows the
+  next three events with any of those Momence tags, looked up each time the
+  email sends, and nothing when there are none. Prefer that in a journey or a
+  template, which outlive any one event; use the tags as
+  \`get_email_events\` spells them (\`tagsOnSchedule\`). In a template, \`eventId: null\` leaves the event to be picked
   each time. A newsletter won't send with an event that was cancelled or has
   started; a journey drops the block, so say when a journey features an event
   that will pass, and give event fields outside the block a fallback there.
@@ -558,7 +564,8 @@ directly, and never through \`send_email\`.
   that it does not exist; \`suggest_campaign_edit\` with only the fields
   that change and the campaign's \`updatedAt\`. A newsletter's or a
   journey's campaign slug is its UTM campaign, so suggest a campaign when a
-  journey or issue has none and its results should be tracked.
+  journey has none and its results should be tracked. A newsletter's is
+  created when it is sent or scheduled.
 - The app's own emails (\`get_email_templates\`): most of them (booking
   confirmations, partner and referral emails, lost & found, staff schedule
   notices) keep their words in the database (\`wordsIn: "database"\`). Read

@@ -1,3 +1,4 @@
+import { isUnpicked } from '@/lib/email/events/fill';
 import { isEventFieldKey, isMergeFieldKey, tokensIn } from '@/lib/email/journeys/merge-fields';
 import type { BlockContent } from '@/lib/email/journeys/schema';
 
@@ -20,7 +21,7 @@ export const UNSUBSCRIBE_PLACEHOLDER = '{{{UNSUBSCRIBE_URL}}}';
 const FIRST_NAME_PLACEHOLDER_RE = /\{\{\{first_name\|([^}]*)\}\}\}/g;
 const TOKEN_RE = /\{\{\s*([a-zA-Z]+)\s*(?:\|([^}]*))?\}\}/g;
 
-type Located = { where: string; text: string; isAddress?: boolean };
+type Located = { where: string; text: string; isAddress?: boolean; inEvent?: boolean };
 
 // Link and image addresses written inside Markdown text: [x](url) and
 // ![x](url), reference definitions ([x]: url), <autolinks>, and bare URLs
@@ -101,9 +102,13 @@ function locate(content: BlockContent): Located[] {
         if (block.href) out.push({ where: `${where} link`, text: block.href, isAddress: true });
         break;
       case 'event':
-        out.push({ where, text: block.title });
-        out.push(...markdownParts(where, block.text));
-        out.push({ where, text: block.buttonLabel });
+        out.push(
+          ...[
+            { where, text: block.title },
+            ...markdownParts(where, block.text),
+            { where, text: block.buttonLabel },
+          ].map((part) => ({ ...part, inEvent: true }))
+        );
         break;
       case 'divider':
         break;
@@ -118,12 +123,15 @@ export function newsletterProblems(content: BlockContent): string[] {
   if (content.blocks.length === 0) problems.push('The newsletter has no content yet.');
   if (!content.subject.trim()) problems.push('The newsletter needs a subject.');
   content.blocks.forEach((block, i) => {
-    if (block.type === 'event' && block.eventId === null) {
-      problems.push(`Block ${i + 1} (event) has no event picked yet.`);
+    if (block.type === 'event' && isUnpicked(block)) {
+      problems.push(`Block ${i + 1} (event) has no ${block.tags ? 'tag' : 'event'} picked yet.`);
     }
   });
-  const hasEvent = content.blocks.some((b) => b.type === 'event');
-  for (const { where, text, isAddress } of locate(content)) {
+  const eventBlocks = content.blocks.filter((b) => b.type === 'event');
+  const hasEvent = eventBlocks.length > 0;
+  // Every block goes by tag and, when last looked up, none found an event.
+  const foundNone = hasEvent && eventBlocks.every((b) => b.tags?.length && b.events?.length === 0);
+  for (const { where, text, isAddress, inEvent } of locate(content)) {
     for (const { key, hasFallback } of tokensIn(text)) {
       const field = `{{${key}}}`;
       if (isEventFieldKey(key)) {
@@ -132,6 +140,10 @@ export function newsletterProblems(content: BlockContent): string[] {
         } else if (isAddress && key !== 'eventLink' && key !== 'eventImage') {
           problems.push(
             `${field} can't go in ${where}. Use {{eventLink}} or {{eventImage}} there.`
+          );
+        } else if (foundNone && !inEvent && !hasFallback) {
+          problems.push(
+            `${field} in ${where} has no event to fill it: no upcoming event has the tags chosen. Give it a fallback, like {{${key}|...}}, or take it out.`
           );
         }
       } else if (!isMergeFieldKey(key)) {

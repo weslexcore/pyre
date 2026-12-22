@@ -25,6 +25,33 @@ export function detailsOf(block: EventBlock): EventDetails | undefined {
   return block.event && block.event.id === block.eventId ? block.event : undefined;
 }
 
+/** Every event the block shows, in order: the one picked, or those found by tag. */
+export function eventsOf(block: EventBlock): EventDetails[] {
+  if (block.tags) return block.tags.length > 0 ? (block.events ?? []) : [];
+  const event = detailsOf(block);
+  return event ? [event] : [];
+}
+
+/** True until someone says which event, or which tags, the block is for. */
+export const isUnpicked = (block: EventBlock) =>
+  block.tags ? block.tags.length === 0 : block.eventId === null;
+
+const tagKey = (tag: string) => tag.trim().toLowerCase();
+
+/** The soonest events with any of the block's tags, leaving out `taken` ones. */
+export function eventsByTag(
+  upcoming: readonly { details: EventDetails; tags: readonly string[] }[],
+  { tags, limit }: Pick<EventBlock, 'tags' | 'limit'>,
+  taken: ReadonlySet<number> = new Set()
+): EventDetails[] {
+  const wanted = new Set((tags ?? []).map(tagKey));
+  return upcoming
+    .filter((e) => !taken.has(e.details.id) && e.tags.some((tag) => wanted.has(tagKey(tag))))
+    .map((e) => e.details)
+    .sort((a, b) => a.startsAt.localeCompare(b.startsAt))
+    .slice(0, limit);
+}
+
 export function hasEventBlocks(content: BlockContent): boolean {
   return content.blocks.some((b) => b.type === 'event');
 }
@@ -46,6 +73,10 @@ function valuesOf(event: EventDetails): EventValues {
     eventImage: event.imageUrl ?? '',
   };
 }
+
+const NO_VALUES = Object.fromEntries(
+  Object.keys(EVENT_FIELDS).map((key) => [key, ''])
+) as EventValues;
 
 const SAMPLE_VALUES = Object.fromEntries(
   Object.entries(EVENT_FIELDS).map(([key, field]) => [key, field.sample])
@@ -70,15 +101,16 @@ export interface FilledEvents {
 }
 
 /**
- * The content with its events written in. A block with no event, or no details
- * for it, is left out; with `samples` (previews) an unpicked one shows made-up
- * details instead, so its layout can be judged. Event fields outside a block
- * stay as they are when the email has no event: a journey then uses their
- * fallback or skips the step, and a newsletter is refused before it gets here.
+ * The content with its events written in: a block found by tag is repeated for
+ * each. A block with no event, or no details for it, is left out; with
+ * `samples` (previews) an unpicked one shows made-up details instead, so its
+ * layout can be judged. When no block has an event, the fields outside them
+ * stay as they are, so a journey can use their fallback or skip the step; with
+ * `fallbacks` they are given their fallback here.
  */
 export function fillEvents(
   content: BlockContent,
-  { samples = false }: { samples?: boolean } = {}
+  { samples = false, fallbacks = false }: { samples?: boolean; fallbacks?: boolean } = {}
 ): FilledEvents {
   const { hold, values: fills } = markdownFills();
   const plain = (text: string, values: EventValues) =>
@@ -100,15 +132,10 @@ export function fillEvents(
   const inline = (text: string, values: EventValues) =>
     replaceFields(text, values, (key, value) => (key === 'eventLink' ? value : hold(value)));
 
-  const valuesFor = (block: EventBlock): EventValues | null => {
-    const event = detailsOf(block);
-    if (event) return valuesOf(event);
-    return samples && block.eventId === null ? SAMPLE_VALUES : null;
-  };
+  const valuesFor = (block: EventBlock): EventValues[] =>
+    samples && isUnpicked(block) ? [SAMPLE_VALUES] : eventsOf(block).map(valuesOf);
 
-  const expand = (block: EventBlock): EmailBlock[] => {
-    const values = valuesFor(block);
-    if (!values) return [];
+  const expand = (block: EventBlock, values: EventValues): EmailBlock[] => {
     const title = plain(block.title, values).trim();
     const text = markdown(block.text, values).trim();
     const label = plain(block.buttonLabel, values).trim();
@@ -138,8 +165,9 @@ export function fillEvents(
 
   let first: EventValues | null = null;
   for (const block of content.blocks) {
-    if (block.type === 'event') first ??= valuesFor(block);
+    if (block.type === 'event') first ??= valuesFor(block)[0] ?? null;
   }
+  if (fallbacks && hasEventBlocks(content)) first ??= NO_VALUES;
 
   const outside = (block: Exclude<EmailBlock, EventBlock>): EmailBlock => {
     if (!first) return block;
@@ -176,7 +204,9 @@ export function fillEvents(
       ...content,
       subject: first ? plain(content.subject, first) : content.subject,
       preview: first ? plain(content.preview, first) : content.preview,
-      blocks: content.blocks.flatMap((b) => (b.type === 'event' ? expand(b) : [outside(b)])),
+      blocks: content.blocks.flatMap((b) =>
+        b.type === 'event' ? valuesFor(b).flatMap((values) => expand(b, values)) : [outside(b)]
+      ),
     },
     fills,
   };

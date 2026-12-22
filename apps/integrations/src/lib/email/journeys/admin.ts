@@ -2,6 +2,7 @@ import { render } from '@react-email/components';
 import { createElement } from 'react';
 import { EMAIL_TEMPLATES } from '@/emails/registry';
 import { allRows } from '@/lib/all-rows';
+import { isUnpicked } from '@/lib/email/events/fill';
 import { fillJourneyEvents } from '@/lib/email/events/source';
 import type { Db } from '@/lib/http/route';
 import {
@@ -52,8 +53,8 @@ export async function renderStep(
 
   const events = await fillJourneyEvents(content, { samples: true });
   const unpicked = content.blocks.flatMap((b, i) =>
-    b.type === 'event' && b.eventId === null
-      ? [`Block ${i + 1} (event) has no event picked yet, so it is left out.`]
+    b.type === 'event' && isUnpicked(b)
+      ? [`Block ${i + 1} (event) has no ${b.tags ? 'tag' : 'event'} picked yet, so it is left out.`]
       : []
   );
 
@@ -104,7 +105,7 @@ export async function renderStep(
     html,
     ...(text !== undefined ? { text } : {}),
     missing,
-    eventProblems: [...unpicked, ...events.problems.map((p) => p.message)],
+    eventProblems: [...unpicked, ...events.problems.map((p) => p.message), ...events.empty],
     values,
   };
 }
