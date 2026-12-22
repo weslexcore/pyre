@@ -29,10 +29,10 @@ import { PeriodNav } from '@/components/admin/PeriodNav';
 import { useCachedJson } from '@/lib/client/cachedJson';
 import type { ShiftAssignmentRow, ShiftRow, StaffRow, TimeOffRow } from '@/lib/db';
 import { shortNameOf } from '@/lib/staff/name';
-import { readMyShiftsPref, writeMyShiftsPref } from './myShiftsPref';
 import { PersonFilter, staffAsPeople } from './PersonFilter';
 import { dayEventLabel, eventsOn, partClosuresOn, ScheduleDayEvents } from './ScheduleDayEvents';
-import { filterChipClass, toolbarCaptionClass } from './scheduleUi';
+import { filterChipClass } from './scheduleUi';
+import { useScheduleFilter } from './useScheduleFilter';
 
 interface BoardShift extends ShiftRow {
   assignments: ShiftAssignmentRow[];
@@ -42,7 +42,7 @@ interface BoardData {
   staff: StaffRow[];
   shifts: BoardShift[];
   timeOff: TimeOffRow[];
-  /** Manage side — shows the people filter (employees only get their own
+  /** Manage side (employees only get their own
    * time off back from the API anyway). */
   canManage?: boolean;
   selfStaffId?: string | null;
@@ -153,15 +153,10 @@ export function ScheduleCalendar() {
       `${window.location.pathname}?${params}${window.location.hash}`
     );
   }, [monthStart]);
-  // "My shifts": only show shift blocks the viewer is assigned to.
-  const [mineOnly, setMineOnly] = useState(readMyShiftsPref);
   // Days already behind us are noise on a forward-looking calendar, so their
   // shift blocks hide until asked for. Deliberately not persisted — every
   // visit starts upcoming-only.
   const [showPast, setShowPast] = useState(false);
-  // Manage-side people filter: whose shifts and time off to show (empty =
-  // everyone).
-  const [staffFilter, setStaffFilter] = useState<ReadonlySet<string>>(new Set());
 
   // The visible grid runs from the Monday on/before the 1st through the
   // Sunday on/after the month's last day.
@@ -203,6 +198,8 @@ export function ScheduleCalendar() {
   }, [data]);
 
   const selfId = data?.selfStaffId ?? null;
+  // Whose shifts and time off to show (empty = everyone).
+  const { filter: staffFilter, pick: setStaffFilter } = useScheduleFilter(selfId);
 
   // Off-shift duty days in the grid, each with whoever has it (null = open).
   const { data: dutyData } = useCachedJson<{ duties: DutyDef[] }>('/api/admin/shift-duties');
@@ -303,25 +300,8 @@ export function ScheduleCalendar() {
           {refreshing && <span className="font-mono text-xs text-white/40">Loading…</span>}
         </div>
 
-        {(selfId || !monthIsPast || data?.canManage) && (
+        {(!monthIsPast || data) && (
           <div className="flex flex-wrap items-center gap-2">
-            <span className={toolbarCaptionClass}>Filter</span>
-            {selfId && (
-              <button
-                type="button"
-                className={filterChipClass(mineOnly)}
-                aria-pressed={mineOnly}
-                title="Only show shifts you're assigned to"
-                onClick={() =>
-                  setMineOnly((v) => {
-                    writeMyShiftsPref(!v);
-                    return !v;
-                  })
-                }
-              >
-                My shifts
-              </button>
-            )}
             {!monthIsPast && (
               <button
                 type="button"
@@ -333,9 +313,9 @@ export function ScheduleCalendar() {
                 Past shifts
               </button>
             )}
-            {data?.canManage && (
+            {data && (
               <PersonFilter
-                people={staffAsPeople(data?.staff ?? [])}
+                people={staffAsPeople(data.staff, selfId)}
                 selected={staffFilter}
                 onChange={setStaffFilter}
               />
@@ -382,9 +362,6 @@ export function ScheduleCalendar() {
                 const inMonth = date.slice(0, 7) === monthStart.slice(0, 7);
                 let shifts = shiftsByDate.get(date) ?? [];
                 if (!showPast && !monthIsPast && date < today) shifts = [];
-                if (mineOnly && selfId) {
-                  shifts = shifts.filter((s) => s.assignments.some((a) => a.staff_id === selfId));
-                }
                 if (staffFilter.size > 0) {
                   shifts = shifts.filter((s) =>
                     s.assignments.some((a) => staffFilter.has(a.staff_id))
@@ -392,7 +369,6 @@ export function ScheduleCalendar() {
                 }
                 let duties = dutiesByDate.get(date) ?? [];
                 if (!showPast && !monthIsPast && date < today) duties = [];
-                if (mineOnly && selfId) duties = duties.filter((d) => d.staffId === selfId);
                 if (staffFilter.size > 0) {
                   duties = duties.filter((d) => d.staffId && staffFilter.has(d.staffId));
                 }

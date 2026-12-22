@@ -505,7 +505,7 @@ export function ScheduleTimeOff() {
         <div className="flex items-center gap-2">
           <span className="font-mono text-xs uppercase tracking-wide text-white/40">Viewing</span>
           <PersonFilter
-            people={staffAsPeople(data?.staff ?? [])}
+            people={staffAsPeople(data?.staff ?? [], data?.selfStaffId)}
             selected={staffFilter}
             onChange={setStaffFilter}
           />

@@ -97,13 +97,13 @@ import { formatSignups, type ShiftSignups } from '@/lib/schedule/signups-format'
 import type { SwapCandidate } from '@/lib/schedule/swap';
 import { shortNameOf } from '@/lib/staff/name';
 import { EmergencyChip, EmergencyToggle } from './EmergencyChip';
-import { readMyShiftsPref, writeMyShiftsPref } from './myShiftsPref';
 import { OffShiftDuties } from './OffShiftDuties';
 import { PersonFilter, staffAsPeople } from './PersonFilter';
 import { ClosureRow, eventsOn, partClosuresOn, ScheduleDayEvents } from './ScheduleDayEvents';
 import { WeekHoursSheet, WeekHoursSidebar, weekHoursRows } from './ScheduleWeekHours';
 import { StaffAvatar } from './StaffAvatar';
-import { filterChipClass, pillClass, toolbarCaptionClass } from './scheduleUi';
+import { filterChipClass, pillClass } from './scheduleUi';
+import { useScheduleFilter } from './useScheduleFilter';
 
 interface BoardShift extends ShiftRow {
   assignments: ShiftAssignmentRow[];
@@ -424,7 +424,7 @@ function readLink() {
     month: month && /^\d{4}-\d{2}$/.test(month) ? `${month}-01` : null,
     past: params.get('past') === '1',
     shift: params.get('shift'),
-    // Filters a link asks for: whose shifts to show (names, manage side), or only the viewer's.
+    // Filters a link asks for: whose shifts to show (names), or only the viewer's.
     people: listParam(params, 'people'),
     mine: params.get('mine') === '1',
   };
@@ -563,8 +563,6 @@ export function ScheduleBoard() {
   // To draft view: the weeks ticked for the next run. Null until the admin
   // touches a checkbox, meaning "every week without a draft yet" (capped).
   const [draftPick, setDraftPick] = useState<ReadonlySet<string> | null>(null);
-  // "My shifts": filter the week/month lists to shifts the viewer is on.
-  const [mineOnly, setMineOnly] = useState(readMyShiftsPref);
   // Month view opens upcoming-only; this reveals the days already behind us.
   // Not persisted — every visit starts forward-looking. A deep link to a
   // past date flips it on so the linked shift is actually on the page.
@@ -592,8 +590,6 @@ export function ScheduleBoard() {
       window.history.replaceState(window.history.state, '', next);
     }
   }, [view, weekStart, monthStart, showPast]);
-  // Manage-side people filter: whose shifts to show (empty = everyone).
-  const [staffFilter, setStaffFilter] = useState<ReadonlySet<string>>(new Set());
   // Admin-only panel with the employee-action toggles and the drafting
   // agent's standing instructions.
   // The standing instructions the AI drafter carries into every run, fetched
@@ -657,11 +653,16 @@ export function ScheduleBoard() {
     reload,
     setData,
   } = useCachedJson<BoardData>(boardUrl);
+  // Whose shifts to show (empty = everyone).
+  const {
+    filter: staffFilter,
+    pick: setStaffFilter,
+    showLinked,
+  } = useScheduleFilter(data?.selfStaffId ?? null, initialLink.mine);
   // A link that names people (?people=Sam,Casey) sets that filter once the
-  // roster is here, for whoever has it; ?mine=1 turns My shifts on for this
-  // visit without changing the saved preference.
+  // roster is here; ?mine=1 sets it to the viewer. Both only for this visit.
   const linkedPeople = useRef(initialLink.people);
-  const linkRoster = data?.canManage ? data.staff : null;
+  const linkRoster = data?.staff ?? null;
   useEffect(() => {
     if (!linkRoster || linkedPeople.current.length === 0) return;
     const ids = matchPeople(
@@ -671,11 +672,8 @@ export function ScheduleBoard() {
       (s) => s.display_name
     );
     linkedPeople.current = [];
-    if (ids.length > 0) setStaffFilter(new Set(ids));
-  }, [linkRoster]);
-  useEffect(() => {
-    if (initialLink.mine) setMineOnly(true);
-  }, [initialLink.mine]);
+    if (ids.length > 0) showLinked(new Set(ids));
+  }, [linkRoster, showLinked]);
   const error = actionError ?? loadError;
   // The sync and draft flows below refetch by name; they mean a forced read.
   const load = reload;
@@ -734,13 +732,6 @@ export function ScheduleBoard() {
   // hide there. The To draft view is a week list, not a calendar either.
   const calendarView = view === 'week' || view === 'month' || view === 'set';
 
-  const toggleMineOnly = () => {
-    setMineOnly((v) => {
-      writeMyShiftsPref(!v);
-      return !v;
-    });
-  };
-
   // The commitment boundary (schedule-core): every Monday locks the admin's
   // confirmed-horizon setting worth of days (two weeks by default). Dates
   // from here on get the "≈ tentative" treatment, and a banner explains it
@@ -778,9 +769,8 @@ export function ScheduleBoard() {
   const monthIsPast = monthStart < monthStartOf(todayLocal());
 
   // The filter row under the toolbar only renders when a filter applies.
-  const showMineFilter = Boolean(selfId) && calendarView;
   const showPastFilter = view === 'month' && !monthIsPast;
-  const showStaffFilter = canManage && calendarView;
+  const showStaffFilter = Boolean(data) && calendarView;
 
   const days = useMemo(() => {
     if (view === 'month') {
@@ -999,16 +989,17 @@ export function ScheduleBoard() {
     );
     for (const el of sections) observer.observe(el);
     return () => observer.disconnect();
-  }, [view, canManage, days, mineOnly, staffFilter, data]);
+  }, [view, canManage, days, staffFilter, data]);
 
-  const toggleStaffFilter = useCallback((staffId: string) => {
-    setStaffFilter((prev) => {
-      const next = new Set(prev);
+  const toggleStaffFilter = useCallback(
+    (staffId: string) => {
+      const next = new Set(staffFilter);
       if (next.has(staffId)) next.delete(staffId);
       else next.add(staffId);
-      return next;
-    });
-  }, []);
+      setStaffFilter(next);
+    },
+    [staffFilter, setStaffFilter]
+  );
 
   // Every board mutation goes through here. With `apply`, the change shows
   // on the board before the request leaves (an assignment gone the moment
@@ -1533,20 +1524,8 @@ export function ScheduleBoard() {
           </p>
         )}
 
-        {(showMineFilter || showPastFilter || showStaffFilter) && (
+        {(showPastFilter || showStaffFilter) && (
           <div className="flex flex-wrap items-center gap-2">
-            <span className={toolbarCaptionClass}>Filter</span>
-            {showMineFilter && (
-              <button
-                type="button"
-                className={filterChipClass(mineOnly)}
-                aria-pressed={mineOnly}
-                title="Only show shifts you're assigned to"
-                onClick={toggleMineOnly}
-              >
-                My shifts
-              </button>
-            )}
             {showPastFilter && (
               <button
                 type="button"
@@ -1560,7 +1539,7 @@ export function ScheduleBoard() {
             )}
             {showStaffFilter && (
               <PersonFilter
-                people={staffAsPeople(data?.staff ?? [])}
+                people={staffAsPeople(data?.staff ?? [], data?.selfStaffId)}
                 selected={staffFilter}
                 onChange={setStaffFilter}
               />
@@ -1736,9 +1715,6 @@ export function ScheduleBoard() {
               if (view === 'requests') {
                 shifts = allShifts.filter((s) => requestShifts.includes(s));
               }
-              if (mineOnly && calendarView && selfId) {
-                shifts = shifts.filter((s) => s.assignments.some((a) => a.staff_id === selfId));
-              }
               if (staffFilter.size > 0 && calendarView) {
                 shifts = shifts.filter((s) =>
                   s.assignments.some((a) => staffFilter.has(a.staff_id))
@@ -1749,13 +1725,9 @@ export function ScheduleBoard() {
               // With a filter on, skip day sections nobody selected is part of —
               // a filtered month would otherwise be a wall of "No shifts". An
               // off-shift duty of theirs that day counts as being part of it.
-              const filteredDuty = dayDuties.some(
-                (d) =>
-                  (mineOnly && d.staff_id === selfId) ||
-                  (staffFilter.size > 0 && staffFilter.has(d.staff_id))
-              );
+              const filteredDuty = dayDuties.some((d) => staffFilter.has(d.staff_id));
               if (
-                (mineOnly || staffFilter.size > 0) &&
+                staffFilter.size > 0 &&
                 calendarView &&
                 shifts.length === 0 &&
                 !filteredDuty &&

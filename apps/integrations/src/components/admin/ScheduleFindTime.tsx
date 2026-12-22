@@ -461,7 +461,7 @@ export function ScheduleFindTime() {
       <div className="rounded border border-white/10 bg-white/[0.03] p-4">
         <div className="flex flex-wrap items-center gap-2">
           <PersonFilter
-            people={staffAsPeople(data?.staff ?? [])}
+            people={staffAsPeople(data?.staff ?? [], data?.selfStaffId)}
             selected={selected}
             onChange={setSelected}
           />

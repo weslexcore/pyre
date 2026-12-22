@@ -127,3 +127,33 @@ test('a manager narrows the board to some of the team', async ({ page, days, see
   await expect(filter).toHaveText('Everyone');
   await expect(shift(nobodys)).toBeVisible();
 });
+
+test.describe('someone who does not manage the schedule', () => {
+  test.use({ storageState: STAFF.storageState as string });
+
+  test('is first in the people filter, and only their own shifts stay picked', async ({
+    page,
+    days,
+    seedShift,
+  }) => {
+    const sams = await seedShift({ staff: [STAFF] });
+    const caseys = await seedShift({ staff: [STAFF_2], daysAhead: days.ahead(1) });
+    await open(page, boardUrl(sams));
+    await expect(page.locator(`#shift-${caseys.id}`)).toBeVisible();
+
+    const filter = page.getByRole('button', { name: 'Filter by person' });
+    await filter.click();
+    const me = page.getByRole('checkbox').first();
+    await expect(me).toHaveAccessibleName('Sam');
+    await me.check();
+    await expect(page.locator(`#shift-${sams.id}`)).toBeVisible();
+    await expect(page.locator(`#shift-${caseys.id}`)).toHaveCount(0);
+
+    // Kept for the next visit, and on the Calendar tab.
+    await open(page, boardUrl(sams));
+    await expect(page.locator(`#shift-${sams.id}`)).toBeVisible();
+    await expect(page.locator(`#shift-${caseys.id}`)).toHaveCount(0);
+    await open(page, '/admin/schedule/calendar');
+    await expect(filter).toContainText('Sam');
+  });
+});

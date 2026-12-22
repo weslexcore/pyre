@@ -21,10 +21,14 @@ export interface FilterPerson {
   nobody?: boolean;
 }
 
-/** The people on the schedule, by staff id. */
-export const staffAsPeople = (staff: readonly StaffRow[]): FilterPerson[] =>
+/** The people on the schedule, by staff id, the person looking at it first. */
+export const staffAsPeople = (
+  staff: readonly StaffRow[],
+  selfId: string | null | undefined
+): FilterPerson[] =>
   staff
     .filter((s) => s.active)
+    .sort((a, b) => Number(b.id === selfId) - Number(a.id === selfId))
     .map((s) => ({ value: s.id, name: shortNameOf(s), email: s.email, staff: s }));
 
 /** People a page knows by email, named by `nameOf`. */
