@@ -2,14 +2,28 @@
 // The tab row under a tool's page header (the schedule pages, the guest
 // pages). Callers decide which tabs a viewer sees; this only draws them.
 // `pill` rounds them fully (the boards views); `class` replaces the bottom
-// margin for a caller that lays the row out itself.
+// margin for a caller that lays the row out itself. A tab with an `icon`
+// shows only the icon; its label becomes the link's name and the tip shown on
+// hover or keyboard focus (IconTip's look, in plain CSS: this row has no React).
+import { tipClass } from './ui';
+
+type TabIcon = 'gear' | 'chart' | 'history' | 'find';
 interface Props {
-  tabs: { href: string; label: string }[];
+  tabs: { href: string; label: string; icon?: TabIcon }[];
   current: string;
   pill?: boolean;
   class?: string;
 }
 const { tabs, current, pill = false, class: spacing = 'mb-6' } = Astro.props;
+
+// Drawn on a 24 grid, stroked in the link's own colour.
+const iconPaths: Record<TabIcon, string> = {
+  gear: 'M10.3 3.5h3.4l.5 2.3a6.9 6.9 0 0 1 1.7 1l2.2-.8 1.7 3-1.8 1.5a7 7 0 0 1 0 2l1.8 1.5-1.7 3-2.2-.8a6.9 6.9 0 0 1-1.7 1l-.5 2.3h-3.4l-.5-2.3a6.9 6.9 0 0 1-1.7-1l-2.2.8-1.7-3 1.8-1.5a7 7 0 0 1 0-2L4.2 9l1.7-3 2.2.8a6.9 6.9 0 0 1 1.7-1l.5-2.3ZM12 14.75a2.75 2.75 0 1 0 0-5.5 2.75 2.75 0 0 0 0 5.5Z',
+  chart: 'M4 20h16M7 20v-6M12 20V5M17 20v-9',
+  history: 'M4 12a8 8 0 1 0 2.6-5.9M4 4.5v4h4M12 8v4l3 2',
+  // A calendar page with a magnifying glass on it.
+  find: 'M4 6.5h16v13H4v-13ZM4 10h16M8 4v4M16 4v4M14 14.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0ZM13.4 16.4l2.1 2.1',
+};
 ---
 
 <nav class={`${spacing} flex flex-wrap gap-2`}>
@@ -18,13 +32,37 @@ const { tabs, current, pill = false, class: spacing = 'mb-6' } = Astro.props;
       <a
         href={tab.href}
         data-astro-prefetch
-        class={`px-3 py-1.5 ${pill ? 'rounded-full' : 'rounded'} border text-xs font-mono uppercase tracking-wide transition-colors ${
+        aria-label={tab.icon ? tab.label : undefined}
+        class={`${tab.icon ? 'group/tip relative inline-flex items-center px-2' : 'px-3'} py-1.5 ${pill ? 'rounded-full' : 'rounded'} border text-xs font-mono uppercase tracking-wide transition-colors ${
           current === tab.href
             ? 'border-[var(--pyre-red)] bg-[var(--pyre-red)]/15 text-[var(--pyre-creme)]'
             : 'border-white/10 bg-white/5 text-white/50 hover:border-white/30 hover:text-white'
         }`}
       >
-        {tab.label}
+        {tab.icon ? (
+          <>
+            <svg
+              class="h-4 w-4"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d={iconPaths[tab.icon]} />
+            </svg>
+            <span
+              aria-hidden="true"
+              class={`pointer-events-none absolute top-full left-1/2 z-30 mt-1.5 hidden -translate-x-1/2 whitespace-nowrap font-sans normal-case tracking-normal group-hover/tip:block group-focus-visible/tip:block ${tipClass}`}
+            >
+              {tab.label}
+            </span>
+          </>
+        ) : (
+          tab.label
+        )}
       </a>
     ))
   }

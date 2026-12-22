@@ -62,6 +62,25 @@ function envList(value: string | undefined): string[] {
     .filter(Boolean);
 }
 
+/**
+ * Access for a signed-in user, and the email the app should know them by.
+ * staff.user_id settles whose row it is (as public.current_staff_id() does
+ * for RLS), because the email in a session can be behind the staff table:
+ * someone who just changed theirs on /admin/account still carries the old one
+ * in their other browsers until the token refreshes. When the two disagree
+ * the roster is read again, in case it is this instance's copy that is old.
+ */
+export async function getSessionAccess(user: {
+  id: string;
+  email: string;
+}): Promise<{ access: DashboardAccess | null; email: string }> {
+  const ownRow = (rows: StaffRow[] | null) => rows?.find((r) => r.user_id === user.id);
+  let own = ownRow(await listStaff());
+  if (own?.email !== user.email) own = ownRow(await listStaff(true));
+  const email = own?.email ?? user.email;
+  return { access: email ? await getAccess(email) : null, email };
+}
+
 export interface EnvAllowlistEntry {
   email: string;
   isAdmin: boolean;

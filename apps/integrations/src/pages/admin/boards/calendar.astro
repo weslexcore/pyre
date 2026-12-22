@@ -17,7 +17,7 @@ const access = Astro.locals.adminAccess ?? null;
 const allowed = !!access && canManageBoards(access);
 ---
 
-<AdminLayout title="Calendar" subtitle="Every dated thing on every board, and when each goal is due">
+<AdminLayout title="Calendar">
   <BoardsTabs current={BOARDS_CALENDAR_HREF} />
   {
     allowed ? (

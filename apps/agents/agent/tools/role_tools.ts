@@ -15,7 +15,9 @@
 // suggestion pipeline for an admin to approve (lib/knowledge/suggest.ts), and,
 // while the admins have web access on, a web search and a page reader
 // (lib/knowledge/web.ts; eve's own web tools stay off, since a static tool
-// file would reach every role) — suggester
+// file would reach every role), and list_pages and open_page, which show the
+// person a page of the dashboard they hold: the tool only asks, and the chat
+// they are in does the opening (lib/knowledge/pages.ts) — suggester
 // sessions get their record's context plus save_suggestions, and none sees
 // another's. Keeping every set
 // dynamic (rather than authoring the scheduler's statically) is what keeps
@@ -30,7 +32,7 @@
 // The read-only knowledge tools that call the integrations app pass
 // ctx.abortSignal, which aborts when the person presses Stop in the chat, so
 // a slow read does not hold up the cancel. Tools that change something
-// (propose_*, suggest_*, send_email, draft_schedule, revise_schedule_draft,
+// (propose_*, suggest_*, send_email, send_push, draft_schedule, revise_schedule_draft,
 // save_social_design, archive_social_design)
 // do not: they finish, so a stopped turn never leaves one half-done.
 //
@@ -54,10 +56,31 @@ import { defineDynamic, defineTool } from 'eve/tools';
 import { webFetch } from 'eve/tools/web_fetch';
 import { z } from 'zod';
 import { readArea } from '../lib/knowledge/area-reads';
-import { findCards, getGoalsAndBoards, propose, readBoard } from '../lib/knowledge/boards';
+import { lookModelOutput } from '../lib/media/look';
+import { lookAtMediaAsPerson, lookAtNoteAttachment, MEDIA_SOURCES } from '../lib/media/open';
+import { auditModelCall } from '../lib/knowledge/audit';
+import {
+  ARTIFACT_AUTHORING,
+  createArtifact,
+  listArtifacts,
+  readArtifact,
+  readArtifactData,
+  updateArtifact,
+} from '../lib/knowledge/artifacts';
+import {
+  callPyre,
+  findCards,
+  getGoalsAndBoards,
+  propose,
+  readBoard,
+} from '../lib/knowledge/boards';
 import { sendEmail } from '../lib/knowledge/email';
+import { sendPush } from '../lib/knowledge/push';
+import { delegate, delegateInput, webHelperTools } from '../lib/knowledge/helpers';
 import { getInventory, getInventoryOrders } from '../lib/knowledge/inventory';
 import { getShiftNotes, getWaterLog, readIncident } from '../lib/knowledge/logs';
+import { listPages, openPage } from '../lib/knowledge/pages';
+import { momenceInputSchema, momenceToolDescription, queryMomence } from '../lib/knowledge/momence';
 import { getShifts } from '../lib/knowledge/schedule';
 import {
   getAvailability,
@@ -89,16 +112,29 @@ import {
   withPreviewUrls,
 } from '../lib/knowledge/social';
 import { readSop, sopTableOfContents } from '../lib/knowledge/sops';
-import { getMessages, readMessage, suggest, suggestInventory } from '../lib/knowledge/suggest';
+import {
+  getMessages,
+  readMessage,
+  reviseSuggestion,
+  suggest,
+  suggestInventory,
+} from '../lib/knowledge/suggest';
 import {
   type FetchedPage,
   readWebPage,
   searchWeb,
-  WEB_OFF_ERROR,
+  webOffError,
 } from '../lib/knowledge/web';
 import { readPublicPdf } from '../lib/knowledge/web-pdf';
 import { askedUrls, sessionKnownUrls } from '../lib/knowledge/web-state';
-import { type KnowledgeScope, resolveRole, routineRunOf, suggestTargetOf } from '../lib/role';
+import {
+  cardMentionOf,
+  intelligenceOf,
+  type KnowledgeScope,
+  resolveRole,
+  routineRunOf,
+  suggestTargetOf,
+} from '../lib/role';
 import { getWeekContextTool } from '../lib/scheduler/get-week-context';
 import { saveProposalTool } from '../lib/scheduler/save-proposal';
 import { searchOpenCards } from '../lib/suggester/cards';
@@ -145,10 +181,28 @@ export default defineDynamic({
         return {
           get_suggestion_context: defineTool({
             description:
-              'The record you are suggesting follow-up work for (a shift note: its text, date, author and status, plus the replies in its thread, oldest first, each with its replyId, author and whether they are an admin), what the classifier found in it, the suggestions already made for it and what the admins did with each, the default board, every board you can file work on with its open columns and fields, and the inventory: every active item with its itemId, category, location and stock on record (unless the list is too long, when it says to use find_inventory_items). Call this first.',
+              'The record you are suggesting follow-up work for (a shift note: its text, date, author and status, the photos, videos and documents attached to it (attachments, each with an attachmentId to open with look_at_attachment), plus the replies in its thread, oldest first, each with its replyId, author and whether they are an admin), what the classifier found in it, the suggestions already made for it and what the admins did with each, the default board, every board you can file work on with its open columns and fields, and the inventory: every active item with its itemId, category, location and stock on record (unless the list is too long, when it says to use find_inventory_items). Call this first.',
             inputSchema: z.object({}),
             execute(_input, ctx) {
               return getSuggestionContext(suggestTargetOf(ctx).source);
+            },
+          }),
+          look_at_attachment: defineTool({
+            description:
+              "Look at one file attached to the shift note (its attachments in get_suggestion_context): a photo comes to you as the image itself, a video or a phone photo you cannot open as a description written by a vision model that watched it (what is seen, said and heard), a PDF as its text. Look at every attachment before deciding what to suggest: the photo of the leak, the error code on the display, the empty shelf can be the whole point of the note.",
+            inputSchema: z.object({
+              attachmentId: z.string().uuid().describe('An attachmentId from get_suggestion_context.'),
+              question: z
+                .string()
+                .max(300)
+                .optional()
+                .describe('For a video: what to pay attention to, e.g. "what does the heater display say?".'),
+            }),
+            execute(input, ctx) {
+              return lookAtNoteAttachment(suggestTargetOf(ctx).source.id, input, ctx.abortSignal);
+            },
+            toModelOutput(output) {
+              return lookModelOutput(output);
             },
           }),
           search_open_cards: defineTool({
@@ -307,7 +361,7 @@ export default defineDynamic({
         }),
         get_shift_notes: defineTool({
           description:
-            'Shift notes (/admin/shift-notes) in a date window, newest shift first: the running log staff add to as things come up on shift — feedback, issues, handoffs, and anything worth passing along. Admins read every note; everyone else reads the notes shared with the team plus their own admin-only ones.',
+            'Shift notes (/admin/shift-notes) in a date window, newest shift first: the running log staff add to as things come up on shift — feedback, issues, handoffs, and anything worth passing along. Admins read every note; everyone else reads the notes shared with the team plus their own admin-only ones. A note with photos, video or documents lists them in attachments, each with a mediaId to open with look_at_media (source shift_notes).',
           inputSchema: z.object({
             from: dateString.optional().describe('Earliest shift date, inclusive.'),
             to: dateString.optional().describe('Latest shift date, inclusive.'),
@@ -333,6 +387,119 @@ export default defineDynamic({
           }),
           execute(input, ctx) {
             return getShifts(scopeOf(ctx), input);
+          },
+        }),
+        list_pages: defineTool({
+          description:
+            'The pages of the dashboard this person holds: each with its url, title, where it lives, what it is for, and, for pages whose address can point at one view or one thing (the schedule on a given week or shift, one shift note, one task, one inventory item), how to write it. Use it to find the page for open_page when no other tool returned a url for what they asked to see, and to answer "where do I ...".',
+          inputSchema: z.object({}),
+          execute(_input, ctx) {
+            return listPages(scopeOf(ctx), ctx.abortSignal);
+          },
+        }),
+        open_page: defineTool({
+          description:
+            'Open a page of the dashboard on the person\'s screen, with the chat beside it: for "show me ...", "take me to ...", "open ...", "pull up ...". Pass the url another tool returned for the thing itself (a shift, a shift note, a task, a goal, a board, an SOP section, an inventory item or order, an artifact from list_artifacts, a routine from list_routines: each opens on that very thing) or one from list_pages, with a view when the page takes one (the schedule on next week: /admin/schedule?view=week&date=<that Monday>). To point at something on the page that has no url of its own (a step of an SOP, a person\'s row on the timesheet, a section heading), pass highlight: the page scrolls to those words and highlights them, and the url that comes back carries them, so link that. Only pages they hold open; anything else comes back as an error to pass on. It opens the page and nothing more: you cannot see it, so read what they asked about with the other tools and say it in the chat too. One page per answer, and only when the person asked to see something.',
+          inputSchema: z.object({
+            url: z
+              .string()
+              .min(1)
+              .max(600)
+              .describe('A dashboard address: a url from another tool or from list_pages, e.g. /admin/schedule?view=week&date=2026-12-21.'),
+            highlight: z
+              .string()
+              .min(2)
+              .max(200)
+              .optional()
+              .describe('A few words exactly as the page shows them, from one line (a name, a heading, a phrase from the step), to scroll to and highlight. Plain words: no markdown marks.'),
+          }),
+          execute(input, ctx) {
+            const auth = ctx.session?.auth;
+            const watched = !routineRunOf(auth) && !cardMentionOf(auth);
+            return openPage(scopeOf(ctx), input, watched, ctx.abortSignal);
+          },
+        }),
+        create_artifact: defineTool({
+          description:
+            'Build an artifact: a page of HTML, CSS and JavaScript drawn in the chat under your answer, for what markdown cannot carry. A dashboard with live numbers and charts, a formatted document or plan, a tracker, a calculator. The person can keep it, open it beside any page or as a full page, and share it with colleagues. Use it when they ask for a dashboard, a document, a report, a plan or "something I can come back to", not for an ordinary answer. Before writing code against a source, call read_artifact_data to see exactly what it returns.\n' +
+            ARTIFACT_AUTHORING,
+          inputSchema: z.object({
+            title: z.string().min(1).max(120).describe('Its name, plain: "Weekly business overview".'),
+            kind: z
+              .enum(['dashboard', 'document', 'page'])
+              .describe('dashboard: numbers that update; document: something to read (a plan, a report); page: anything else.'),
+            html: z.string().min(1).max(300000).describe('The body of the page.'),
+            save: z
+              .boolean()
+              .optional()
+              .describe('Keep it in their artifacts straight away. Only when they asked to keep or save it, or nobody is watching (a scheduled request).'),
+          }),
+          execute(input, ctx) {
+            return createArtifact(scopeOf(ctx), ctx.session?.id ?? null, input);
+          },
+        }),
+        update_artifact: defineTool({
+          description:
+            'Change an artifact this person owns: exact find-and-replace edits to its page (preferred: each find is text copied from read_artifact that matches one place), or html to replace the whole page, and/or a new title. save: true keeps it when they ask. Every open copy redraws, for the people it is shared with too. Read it with read_artifact first unless you wrote it earlier in this conversation and have not changed it since.',
+          inputSchema: z.object({
+            id: z.string().uuid().describe('The artifact id from create_artifact or list_artifacts.'),
+            edits: z
+              .array(
+                z.object({
+                  find: z.string().min(1).describe('Exact text from the page, matching one place.'),
+                  replace: z.string().describe('What it becomes; empty to delete it.'),
+                })
+              )
+              .min(1)
+              .max(40)
+              .optional(),
+            html: z.string().min(1).max(300000).optional().describe('The whole new page, instead of edits.'),
+            title: z.string().min(1).max(120).optional(),
+            kind: z.enum(['dashboard', 'document', 'page']).optional(),
+            save: z.literal(true).optional().describe('Keep it in their artifacts.'),
+          }),
+          execute(input, ctx) {
+            if (input.edits && input.html) {
+              return { error: 'Give edits or html, not both.' };
+            }
+            return updateArtifact(scopeOf(ctx), ctx.session?.id ?? null, input);
+          },
+        }),
+        read_artifact: defineTool({
+          description:
+            "One artifact's page exactly as stored, with its title, version, url and whether this person may change it (canChange). Read before editing one, or to answer a question about one they opened.",
+          inputSchema: z.object({
+            id: z.string().uuid().describe('The artifact id.'),
+          }),
+          execute(input, ctx) {
+            return readArtifact(scopeOf(ctx), input.id, ctx.abortSignal);
+          },
+        }),
+        list_artifacts: defineTool({
+          description:
+            'The artifacts this person owns (the ones they kept, and any made in this conversation), newest change first, each with its id, title, kind and url, plus the ones other people shared with them. For "open my staffing dashboard", "update the marketing plan", "what have you built for me".',
+          inputSchema: z.object({}),
+          execute(_input, ctx) {
+            return listArtifacts(scopeOf(ctx), ctx.session?.id ?? null, ctx.abortSignal);
+          },
+        }),
+        list_routines: defineTool({
+          description:
+            'This person\'s own routines (requests saved for Pyre Agent to run on a schedule, or only when they press Run now), each with its id, title, schedule, whether it is paused, its next run and url. For "open my Monday summary routine", "what routines do I have". Open one for them with open_page and its url.',
+          inputSchema: z.object({}),
+          execute(_input, ctx) {
+            return callPyre(scopeOf(ctx), null, 'routines', {}, ctx.abortSignal);
+          },
+        }),
+        read_artifact_data: defineTool({
+          description:
+            'Make one read exactly as an artifact page would with pyre.read(source, input), as this person: the real result, in the shape the page will receive. Call it before writing a page against a source, so the script uses field names that exist. Sources are listed under create_artifact; business_overview is only available this way.',
+          inputSchema: z.object({
+            source: z.string().min(1).max(60).describe('The source name, e.g. business_overview or schedule_timesheet.'),
+            input: z.record(z.string(), z.unknown()).optional().describe('The input the page will pass.'),
+          }),
+          execute(input, ctx) {
+            return readArtifactData(scopeOf(ctx), input, ctx.abortSignal);
           },
         }),
         get_schedule_requests: defineTool({
@@ -515,6 +682,51 @@ export default defineDynamic({
             return readArea(scopeOf(ctx), 'lost_found', input, ctx.abortSignal);
           },
         }),
+        find_photos: defineTool({
+          description:
+            "Find photos in Pyre's own records to show in an answer: the SOP library's images, photos on shift notes, on lost and found items, and on tasks (a card's files and its comments'). Newest first. Each comes with embed, finished markdown: copy it exactly into the answer or a comment and the photo is shown there, and a mediaId: to see what is in a photo, open it with look_at_media. For \"show me a photo of the breaker panel\", \"what does that bottle look like\", \"the pictures from last night's notes\". Incident report photos are never returned.",
+          inputSchema: z.object({
+            source: z
+              .enum(['sops', 'shift_notes', 'lost_found', 'tasks'])
+              .optional()
+              .describe('Only photos from here; every source this person holds when omitted.'),
+            query: z
+              .string()
+              .max(100)
+              .optional()
+              .describe('Words in the image title, the note, the item or the task it is on.'),
+            id: z
+              .string()
+              .uuid()
+              .optional()
+              .describe('Only the photos of one shift note, lost and found item or task, by its id. Needs source.'),
+            from: dateString.optional().describe('Earliest date the photo was added, inclusive.'),
+            to: dateString.optional().describe('Latest date the photo was added, inclusive.'),
+            limit: z.number().int().min(1).max(24).optional().describe('Max photos (default 8).'),
+          }),
+          execute(input, ctx) {
+            return readArea(scopeOf(ctx), 'photos', input, ctx.abortSignal);
+          },
+        }),
+        look_at_media: defineTool({
+          description:
+            "See what is in one of Pyre's stored files: a photo, video or document on a shift note, a task, a lost and found item, or in the SOP library. Give its mediaId and source, from find_photos (photos) or a shift note's attachments (get_shift_notes, source shift_notes). A photo comes to you as the image itself; a video, or a phone photo you cannot open, comes as a description a vision model wrote while watching it (what is seen, said and heard); a PDF comes as its text. Only files this person may see. For \"what's wrong with the heater in last night's note?\", \"what does the lost bottle look like?\", \"what does the video on the task show?\". Look only when the file matters to the question.",
+          inputSchema: z.object({
+            source: z.enum(MEDIA_SOURCES).describe('Where the file is: shift_notes, tasks, lost_found or sops.'),
+            mediaId: z.string().uuid().describe('The mediaId from find_photos or a shift note\'s attachments.'),
+            question: z
+              .string()
+              .max(300)
+              .optional()
+              .describe('For a video: what to pay attention to, e.g. "is water coming from the valve?".'),
+          }),
+          execute(input, ctx) {
+            return lookAtMediaAsPerson(scopeOf(ctx), input, ctx.abortSignal);
+          },
+          toModelOutput(output) {
+            return lookModelOutput(output);
+          },
+        }),
         get_suggestions: defineTool({
           description:
             'The suggestions queue (/admin/suggestions): follow-ups proposed by the shift-note suggester and by Pyre Agent — tasks and task comments, SOP edits and new SOPs, hours corrections, inventory counts and new items, messages — and where each stands: waiting, approved (with a link to what it made), or dismissed, and by whom. People who decide suggestions see the whole queue; anyone else sees only what they asked Pyre Agent for (the result\'s scope says which). Default: what is waiting. A list gives one line each; pass id for the full suggestion with its rationale and exact change. For "what\'s waiting for approval?", "did my SOP suggestion get approved?" (mine, kind sop, status all), "what has the agent suggested from this week\'s shift notes?".',
@@ -533,10 +745,27 @@ export default defineDynamic({
             mine: z.boolean().optional().describe('Only ones the asker asked for, decided, or edited.'),
             query: z.string().max(100).optional().describe('Words to find in the suggestion.'),
             id: z.string().max(40).optional().describe('One suggestion in full, by id.'),
+            full: z
+              .boolean()
+              .optional()
+              .describe('With id: its details whole — text uncut, lists entire, ids kept. Read it this way before revise_suggestion.'),
             limit: z.number().int().min(1).max(100).optional().describe('Max suggestions (default 25).'),
           }),
           execute(input, ctx) {
             return readArea(scopeOf(ctx), 'suggestions', input, ctx.abortSignal);
+          },
+        }),
+        revise_suggestion: defineTool({
+          description:
+            'Change a suggestion that is waiting for a decision, on the person\'s feedback ("make it due Friday", "shorter title", "leave out the second step"). Read it first with get_suggestions (id, full: true); then pass, in changes, each top-level field of its details that should change, with that field\'s whole new value in the same shape — a field you leave out stays exactly as it is, and a field you send replaces the stored one entirely (send the whole list or object, not just the part that differs). It is saved as the person\'s own edit of the card: the card shows the new version, the original can be restored there, and nothing is applied until they approve it. Only for a pending suggestion this person decides. Names stand in for email addresses in what you read. To change who a task is on (assigneeEmails) or who a message is for (audienceEmails), send the whole new list as full names or staff ids, never addresses; the app looks each person up. Who counted or received stock (countedBy, receivedBy) records what a note said and cannot be revised here: tell them to change it on the card. Never use it to change something they did not ask for.',
+          inputSchema: z.object({
+            id: z.string().uuid().describe('The suggestion id.'),
+            changes: z
+              .record(z.string(), z.unknown())
+              .describe('Top-level fields of the suggestion\'s details to replace, each with its whole new value.'),
+          }),
+          execute(input, ctx) {
+            return reviseSuggestion(scopeOf(ctx), ctx.session?.id ?? null, input);
           },
         }),
         get_schedule_lint: defineTool({
@@ -772,6 +1001,13 @@ export default defineDynamic({
           }),
           execute(input, ctx) {
             return readArea(scopeOf(ctx), 'email_templates', input, ctx.abortSignal);
+          },
+        }),
+        query_momence: defineTool({
+          description: momenceToolDescription(),
+          inputSchema: momenceInputSchema,
+          execute(input, ctx) {
+            return queryMomence(scopeOf(ctx), input, ctx.abortSignal);
           },
         }),
         get_social_guide: defineTool({
@@ -1210,7 +1446,7 @@ export default defineDynamic({
         }),
         search_web: defineTool({
           description:
-            "Search the public web. Returns up to 8 results, each with its title, url, publication date when known, and excerpts. For what Pyre's own records cannot hold: a manufacturer's manual or error code, a regulation, a vendor's price or hours, how to do something in an outside tool, current research. Never for how Pyre does things (that is search_knowledge_base), and never with a name, email, phone number or anything else from Pyre's records in the query. Excerpts are leads: open a result with read_web_page before relying on it. Available only while web access is on.",
+            "Search the public web. Returns up to 8 results, each with its title, url, publication date when known, excerpts, and photos from the page (images) when it has any. For what Pyre's own records cannot hold: a manufacturer's manual or error code, a regulation, a vendor's price or hours, how to do something in an outside tool, current research. Never for how Pyre does things (that is search_knowledge_base), and never with a name, email, phone number or anything else from Pyre's records in the query. Excerpts are leads: open a result with read_web_page before relying on it. Available only while web access is on.",
           inputSchema: z.object({
             query: z
               .string()
@@ -1233,7 +1469,7 @@ export default defineDynamic({
               .describe('Only pages published in the last this many days.'),
           }),
           execute(input, ctx) {
-            if (!scopeOf(ctx).web) return { error: WEB_OFF_ERROR };
+            if (!scopeOf(ctx).web) return { error: webOffError(scopeOf(ctx)) };
             return searchWeb(
               input,
               sessionKnownUrls(ctx.session?.id ?? null),
@@ -1244,7 +1480,7 @@ export default defineDynamic({
         }),
         read_web_page: defineTool({
           description:
-            'Read one page or document on the public web: a web page as markdown, or the text of a PDF (a manual, a regulation, a price list). Opens only a link the person wrote in the conversation, a link search_web returned, or a link on a page already read, copied exactly; any other address is refused, so find the page with search_web first. Long PDFs come in parts: when the result has nextPage, call again with fromPage to continue. It cannot sign in, fill in forms, or read images, scans, Word or Excel files. Available only while web access is on.',
+            'Read one page or document on the public web: a web page as markdown, or the text of a PDF (a manual, a regulation, a price list). Opens only a link the person wrote in the conversation, a link search_web returned, or a link on a page already read, copied exactly; any other address is refused, so find the page with search_web first. Long PDFs come in parts: when the result has nextPage, call again with fromPage to continue. Photos on the page come back as images, each with an embed to copy into the answer; a link straight to a photo returns just that. It cannot sign in, fill in forms, or read what is in images, scans, Word or Excel files. Available only while web access is on.',
           inputSchema: z.object({
             url: z.string().min(12).max(2000).describe('The full https:// address, copied exactly.'),
             fromPage: z
@@ -1256,7 +1492,7 @@ export default defineDynamic({
               .describe('PDFs only: the page to start from (the nextPage of the previous part).'),
           }),
           execute(input, ctx) {
-            if (!scopeOf(ctx).web) return { error: WEB_OFF_ERROR };
+            if (!scopeOf(ctx).web) return { error: webOffError(scopeOf(ctx)) };
             const sessionId = ctx.session?.id ?? null;
             return readWebPage(input, {
               known: sessionKnownUrls(sessionId),
@@ -1266,6 +1502,37 @@ export default defineDynamic({
               page: async (url) =>
                 (await webFetch.execute({ url, format: 'markdown' }, ctx)) as FetchedPage,
               pdf: (url, fromPage) => readPublicPdf(url, fromPage, ctx.abortSignal),
+            });
+          },
+        }),
+        delegate: defineTool({
+          description:
+            'Hand self-contained parts of a question to helpers that work at the same time, each on a model you pick, and get their reports back together. Only when splitting makes the answer better or clearly faster: several separate things to research, or a lot to read and boil down. Not for anything a few lookups of your own would settle. Helpers only read, see nothing of this conversation, and work either in Pyre\'s records or on the web. Put every part in one call.',
+          inputSchema: delegateInput,
+          execute(input, ctx) {
+            const sessionId = ctx.session?.id ?? null;
+            return delegate(input.tasks, {
+              scope: scopeOf(ctx),
+              ceiling: intelligenceOf(ctx.session?.auth),
+              today: new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' }),
+              signal: ctx.abortSignal,
+              webTools: (signal) =>
+                webHelperTools({
+                  known: sessionKnownUrls(sessionId),
+                  asked: () => askedUrls(sessionId),
+                  page: async (url) =>
+                    (await webFetch.execute({ url, format: 'markdown' }, ctx)) as FetchedPage,
+                  signal,
+                }),
+              onUsage: async (index, task, model, usage) => {
+                if (!sessionId || !ctx.session?.turn) return;
+                await auditModelCall(sessionId, ctx.session.turn.id, {
+                  key: `helper:${ctx.callId}:${index}`,
+                  model,
+                  helper: task.title,
+                  usage,
+                });
+              },
             });
           },
         }),
@@ -1343,7 +1610,7 @@ export default defineDynamic({
         }),
         propose_card_update: defineTool({
           description:
-            'Propose a change to an existing card: move it to another column (including a done or dropped one), set or clear its due date, make it recurring or change or stop its repeat, put it on different people, rename it, replace its notes, or set or clear what it is waiting on. Only the fields given change. Applied only when the person presses Apply.',
+            'Propose a change to an existing card: move it to another column (including a done or dropped one), set or clear its due date, make it recurring or change or stop its repeat, put it on different people, rename it, or replace its notes. Only the fields given change. Applied only when the person presses Apply.',
           inputSchema: z.object({
             cardId: z.string().uuid().describe('The card id from find_cards or read_board.'),
             column: z.string().max(60).optional().describe('Column key or label on the same board.'),
@@ -1359,7 +1626,6 @@ export default defineDynamic({
               .describe('The full new list; [] unassigns everyone.'),
             title: z.string().min(1).max(200).optional(),
             notes: z.string().max(4000).optional().describe('Replaces the notes entirely.'),
-            waitingOn: z.string().max(200).nullable().optional().describe('null clears it.'),
             rationale: z.string().max(600),
           }),
           execute(input, ctx) {
@@ -1437,6 +1703,82 @@ export default defineDynamic({
           }),
           execute(input, ctx) {
             return propose(scopeOf(ctx), ctx.session?.id ?? null, 'goal_kpi.measure', input);
+          },
+        }),
+        propose_board_sections: defineTool({
+          description:
+            'Propose changes to the sections on the goals and boards index (/admin/boards): new sections, renamed sections, and boards moved into a section or out of every section. Moves name the section by name, so a move can go into a section created in the same proposal. get_goals_and_boards lists the sections and each board\'s section. Only for people whose get_goals_and_boards says canManageBoards. Applied only when the person presses Apply (or at once with their auto-approve).',
+          inputSchema: z.object({
+            createSections: z
+              .array(z.string().min(1).max(60))
+              .max(20)
+              .optional()
+              .describe('Names of new sections, added after the existing ones.'),
+            renameSections: z
+              .array(
+                z.object({
+                  section: z.string().min(1).max(60).describe('The section as it is named now.'),
+                  name: z.string().min(1).max(60).describe('Its new name.'),
+                })
+              )
+              .max(20)
+              .optional(),
+            moves: z
+              .array(
+                z.object({
+                  board: z.string().min(1).max(60).describe('The board slug.'),
+                  section: z
+                    .string()
+                    .min(1)
+                    .max(60)
+                    .nullable()
+                    .describe('The section to file it under, by name; null takes it out of every section.'),
+                })
+              )
+              .max(40)
+              .optional(),
+            rationale: z.string().max(600),
+          }),
+          execute(input, ctx) {
+            return propose(scopeOf(ctx), ctx.session?.id ?? null, 'board_section.change', input);
+          },
+        }),
+        propose_memory: defineTool({
+          description:
+            'Propose remembering something about the person you are talking with: how they like answers, their role and usual shifts, what they look after, or anything they ask you to remember. One fact per memory, as a plain sentence about them. Check "What you remember about this person" first: to change one that is there, use propose_memory_update. Never passwords, codes, health or contact details. Kept only when they press Apply (or at once with their auto-approve); from then on it is in your instructions on every message they send.',
+          inputSchema: z.object({
+            content: z
+              .string()
+              .min(1)
+              .max(500)
+              .describe('The memory, e.g. "Prefers answers as short bullet lists".'),
+            rationale: z.string().max(600),
+          }),
+          execute(input, ctx) {
+            return propose(scopeOf(ctx), ctx.session?.id ?? null, 'memory.create', input);
+          },
+        }),
+        propose_memory_update: defineTool({
+          description:
+            'Propose rewriting one of the memories listed under "What you remember about this person", when something they say refines or contradicts it. Give the whole new text. Applied only when they press Apply (or at once with their auto-approve).',
+          inputSchema: z.object({
+            id: z.string().uuid().describe('The memory id from your instructions.'),
+            content: z.string().min(1).max(500).describe('The whole memory as it should read.'),
+            rationale: z.string().max(600),
+          }),
+          execute(input, ctx) {
+            return propose(scopeOf(ctx), ctx.session?.id ?? null, 'memory.update', input);
+          },
+        }),
+        propose_forget_memory: defineTool({
+          description:
+            'Propose forgetting one of the memories listed under "What you remember about this person": when they ask you to forget it, or say it is no longer true. Applied only when they press Apply (or at once with their auto-approve).',
+          inputSchema: z.object({
+            id: z.string().uuid().describe('The memory id from your instructions.'),
+            rationale: z.string().max(600),
+          }),
+          execute(input, ctx) {
+            return propose(scopeOf(ctx), ctx.session?.id ?? null, 'memory.delete', input);
           },
         }),
         get_messages: defineTool({
@@ -1675,7 +2017,7 @@ export default defineDynamic({
         }),
         send_email: defineTool({
           description:
-            'Send an internal email now, from Pyre Agent on behalf of this person (replies go to them): a digest of shift notes, a re-order list from the inventory, a heads-up to the team. Only people on the staff roster can receive it — "me" (this person), "admins", "shift leads", "everyone", or a person by full display name (a first name works when only one person has it); any other recipient refuses the whole email, and the error lists the roster. Gather and check everything first, then send once, with the finished content: the body is markdown, links to dashboard pages may be relative (/admin/inventory). In a live conversation, send only when the person asked for an email and has seen the recipients, subject and body, or told you exactly what to send; in a routine run, send when the routine asks for an email. The result names who it reached and who it did not, and why.',
+            'Send an internal email now, from Pyre Agent on behalf of this person (replies go to them): a digest of shift notes, a re-order list from the inventory, a heads-up to the team. Only people on the staff roster can receive it — "me" (this person), "admins", "shift leads", "everyone", or a person by full display name (a first name works when only one person has it); any other recipient refuses the whole email, and the error lists the roster. Gather and check everything first, then send once, with the finished content: the body is markdown, links to dashboard pages may be relative (/admin/inventory). By default it goes out in the branded Pyre layout; set plain: true when the person asks for plain text, no template or no formatting, and the body is then sent exactly as written, as text alone, so write it without markdown. In a live conversation, send only when the person asked for an email and has seen the recipients, subject and body, or told you exactly what to send; in a routine run, send when the routine asks for an email. The result names who it reached and who it did not, and why.',
           inputSchema: z.object({
             to: z
               .array(z.string().min(1).max(120))
@@ -1687,10 +2029,34 @@ export default defineDynamic({
               .string()
               .min(1)
               .max(20000)
-              .describe('The email body in markdown: short paragraphs, bullets or a table, links to the dashboard pages it draws on.'),
+              .describe('The email body in markdown: short paragraphs, bullets or a table, links to the dashboard pages it draws on. With plain: true, plain text instead: no markdown syntax, links as bare paths or URLs.'),
+            plain: z
+              .boolean()
+              .optional()
+              .describe('true = a plain-text email with no branded template: the body alone, exactly as written. Only when asked for; default is the branded layout.'),
           }),
           execute(input, ctx) {
             return sendEmail(scopeOf(ctx), ctx.session?.id ?? null, routineRunOf(ctx.session?.auth), input);
+          },
+        }),
+        send_push: defineTool({
+          description:
+            'Send this person a push notification now: a short heads-up from Pyre Agent that lands in their notification inbox (the bell) and pops up on every phone or computer they turned push notifications on for. Only ever to this person (in a routine, its owner; on a task, whoever gave it to you) — never anyone else; for the team, use send_email. Use it when they ask to be alerted, pinged, notified or told on their phone ("push me who is on today", "let me know when it is done"), and in a routine whose request asks for a push or notification. Keep it short: a title that says the news, a line or two of text, and a link (url) to the dashboard page with the detail. Send once per thing to say. The result says whether it reached their inbox and how many devices it was pushed to; when it did not push (no device with push on, push switched off for Pyre Agent alerts, or alerts switched off altogether), tell them what the result says.',
+          inputSchema: z.object({
+            title: z.string().min(1).max(120).describe('The news in one short line: "3 items are low on stock".'),
+            body: z
+              .string()
+              .max(300)
+              .optional()
+              .describe('A line or two of plain text under the title. No markdown.'),
+            url: z
+              .string()
+              .max(500)
+              .optional()
+              .describe('The dashboard page that opens when they tap it: a url another tool returned, or a path such as /admin/inventory.'),
+          }),
+          execute(input, ctx) {
+            return sendPush(scopeOf(ctx), ctx.session?.id ?? null, input);
           },
         }),
         get_inventory: defineTool({

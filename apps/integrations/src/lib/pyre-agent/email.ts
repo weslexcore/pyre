@@ -10,7 +10,9 @@
 //
 // Each email goes through sendTemplate (the dev-mode gate, the send log), as
 // the 'pyre-agent-email' template, with Reply-To set to the person it is
-// from. The send_key is derived from the session and the email's content, so
+// from. An email asked for in plain text (`plain`) skips the branded layout:
+// the body goes out as the only part, text alone, with nothing added around
+// it — same template key, so the same gate, log and limits apply. The send_key is derived from the session and the email's content, so
 // a replayed tool step (eve redelivers after a timeout) cannot send the same
 // email twice, and a session may send at most MAX_EMAILS_PER_SESSION distinct
 // emails. Recipients come back to the agent by display name — no addresses
@@ -38,6 +40,8 @@ export interface EmailInput {
   to: string[];
   subject: string;
   bodyMd: string;
+  /** Plain text, no branded template: the body is sent as written. */
+  plain?: boolean;
 }
 
 export type ParsedEmail = { ok: true; email: EmailInput } | { ok: false; error: string };
@@ -62,7 +66,7 @@ export function parseEmailInput(input: Record<string, unknown>): ParsedEmail {
   if (bodyMd.length > BODY_MAX) {
     return { ok: false, error: `The body is too long (max ${BODY_MAX} characters).` };
   }
-  return { ok: true, email: { to, subject, bodyMd } };
+  return { ok: true, email: { to, subject, bodyMd, ...(input.plain === true && { plain: true }) } };
 }
 
 export type ResolvedRecipients =
@@ -148,9 +152,20 @@ export function resolveRecipients(
 /** One email's identity within a session: same session, content and recipients → same key. */
 export function emailDigest(email: EmailInput, recipients: string[]): string {
   return createHash('sha256')
-    .update(JSON.stringify([email.subject, email.bodyMd, recipients]))
+    .update(
+      JSON.stringify([email.subject, email.bodyMd, recipients, ...(email.plain ? ['plain'] : [])])
+    )
     .digest('hex')
     .slice(0, 16);
+}
+
+/**
+ * Dashboard paths in a plain-text body ("/admin/inventory") made absolute,
+ * since nothing there is a link to resolve. Markdown links are covered too,
+ * should the agent have written one anyway.
+ */
+export function absolutizePlainPaths(body: string, origin: string): string {
+  return body.replace(/(^|[\s(<[])(\/admin(?=[/?#\s)>\].,;:!]|$))/gm, `$1${origin}$2`);
 }
 
 export function sendKeyPrefix(sessionId: string): string {
@@ -236,7 +251,10 @@ export async function sendAgentEmail(
   const props = {
     senderName: nameFor(roster, senderEmail),
     subject: email.subject,
-    bodyMd: absolutizeLinks(email.bodyMd, origin),
+    bodyMd: email.plain
+      ? absolutizePlainPaths(email.bodyMd, origin)
+      : absolutizeLinks(email.bodyMd, origin),
+    ...(email.plain && { plain: true }),
     ...(routineTitle ? { routineTitle } : {}),
     agentUrl: `${origin}${PYRE_AGENT_HREF}`,
   };

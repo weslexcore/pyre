@@ -26,6 +26,7 @@ import {
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import type { ReactNode } from 'react';
 import type { BoardCardRow, BoardColumnRow } from '@/lib/db';
+import { SWIPE_SLOP } from '@/lib/sops/swipe';
 
 export type { DragEndEvent, DragStartEvent } from '@dnd-kit/core';
 export { DndContext, DragOverlay } from '@dnd-kit/core';
@@ -46,9 +47,16 @@ export const dayCollisions = closestCenter;
  * finger needs to hold for a moment, so a swipe still scrolls the page and a
  * tap still opens the card; a little wobble during the hold is tolerated.
  */
-export function useBoardSensors() {
+export function useBoardSensors({ swipeRows = false }: { swipeRows?: boolean } = {}) {
   return useSensors(
-    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(MouseSensor, {
+      // Where a row also swipes sideways (a board's columns), the mouse picks
+      // it up by moving it up or down first, or by holding it for a moment;
+      // a drag that starts sideways is left to the swipe.
+      activationConstraint: swipeRows
+        ? { delay: 220, distance: { y: 6 }, tolerance: { x: SWIPE_SLOP } }
+        : { distance: 6 },
+    }),
     useSensor(TouchSensor, { activationConstraint: { delay: 220, tolerance: 8 } })
   );
 }

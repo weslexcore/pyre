@@ -61,13 +61,18 @@ export type BatchDecision =
   | { id: string; ok: true; suggestion: SuggestionView; result?: SuggestionResultLink }
   | { id: string; ok: false; status: number; error: string; suggestion?: SuggestionView };
 
-/** Approve several at once (an inventory update); each succeeds or fails on its own. */
+/**
+ * Approve several at once (an inventory update); each succeeds or fails on
+ * its own. A reason is recorded on every one of them.
+ */
 export async function approveMany(
-  items: { id: string; payload: unknown }[]
+  items: { id: string; payload: unknown }[],
+  note?: string
 ): Promise<BatchDecision[]> {
   const { decisions } = await send<{ decisions: BatchDecision[] }>('POST', {
     action: 'approve_many',
     items,
+    ...(note ? { note } : {}),
   });
   return decisions;
 }

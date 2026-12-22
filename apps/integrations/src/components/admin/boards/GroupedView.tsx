@@ -15,7 +15,7 @@ import { groupCards } from '@/lib/boards/views';
 import type { BoardCardRow, BoardColumnRow, BoardFieldRow, BoardViewRow } from '@/lib/db';
 import type { PeopleNames } from '@/lib/sops/names';
 import { cardClass } from '../goalsUi';
-import { CardRow } from './CardRow';
+import { CardRow, type CardRowSwipe } from './CardRow';
 
 /** Where a view's folded sections are remembered, on this device only. */
 function foldKey(viewId: string): string {
@@ -51,6 +51,7 @@ export function GroupedView({
   viewerEmail,
   noun,
   onOpenCard,
+  swipe,
 }: {
   view: BoardViewRow;
   /** Already narrowed by the board's search and owner filter. */
@@ -63,6 +64,8 @@ export function GroupedView({
   viewerEmail?: string;
   noun: string;
   onOpenCard: (id: string) => void;
+  /** Swiping a row finishes, drops or deletes its card (CardRow). */
+  swipe?: CardRowSwipe;
 }) {
   const result = useMemo(
     () => groupCards(view, { cards, columns, fields, people, links, viewerEmail }),
@@ -112,6 +115,7 @@ export function GroupedView({
           // Grouped by column, each heading already says it.
           status={!view.show_status ? 'none' : view.group_by === 'column' ? 'dot' : 'label'}
           onOpen={(next) => onOpenCard(next.id)}
+          swipe={swipe}
         />
       ))
     );

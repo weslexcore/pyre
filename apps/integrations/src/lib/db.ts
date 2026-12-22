@@ -633,7 +633,7 @@ export interface AgentSuggestionRunRow {
 }
 
 /**
- * A board or inventory change Pyre Agent proposed in a conversation
+ * A board, inventory, schedule or memory change Pyre Agent proposed in a conversation
  * (/admin/ask), applied only when the asker presses Apply. See lib/pyre-agent.
  */
 export interface PyreAgentActionRow {
@@ -647,6 +647,7 @@ export interface PyreAgentActionRow {
     | 'board_card.update'
     | 'board_card.comment'
     | 'goal_kpi.measure'
+    | 'board_section.change'
     | 'inventory.update'
     | 'inventory.create'
     | 'inventory_order.create'
@@ -657,7 +658,10 @@ export interface PyreAgentActionRow {
     | 'schedule_shift.create'
     | 'schedule_crew.change'
     | 'schedule_request.decide'
-    | 'schedule_availability.change';
+    | 'schedule_availability.change'
+    | 'memory.create'
+    | 'memory.update'
+    | 'memory.delete';
   summary: string;
   details: string[];
   rationale: string;
@@ -667,6 +671,8 @@ export interface PyreAgentActionRow {
   result_label: string | null;
   result_href: string | null;
   error: string | null;
+  /** Applied as soon as it was proposed (the person's auto-approve). */
+  auto_applied?: boolean;
   decided_at: string | null;
   created_at: string;
   updated_at: string;
@@ -836,7 +842,8 @@ export type NotificationKind =
   | 'agent_suggestion'
   | 'inventory_low'
   | 'agent_routine'
-  | 'lost_found_claim';
+  | 'lost_found_claim'
+  | 'agent_alert';
 
 // One row in one person's inbox (see the staff notifications migration).
 // Written by the API routes that record the event; read/dismissed/expires
@@ -871,6 +878,26 @@ export interface StaffNotificationPrefsRow {
   user_email: string;
   /** Kinds this person has switched off (lib/notifications/types). */
   muted_kinds: NotificationKind[];
+  /** Kinds kept in the inbox but not sent as push notifications. */
+  push_muted_kinds: NotificationKind[];
+  created_at: string;
+  updated_at: string;
+}
+
+// One device a person turned push notifications on for (see the staff push
+// notifications migration). Keyed by the push service endpoint.
+export interface StaffPushSubscriptionRow {
+  id: string;
+  user_email: string;
+  endpoint: string;
+  /** The browser's P-256 public key, base64url. */
+  p256dh: string;
+  /** The browser's auth secret, base64url. */
+  auth: string;
+  device_label: string;
+  last_success_at: string | null;
+  last_failure_at: string | null;
+  failure_count: number;
   created_at: string;
   updated_at: string;
 }

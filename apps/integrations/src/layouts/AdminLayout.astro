@@ -19,6 +19,7 @@ import {
   toolsForAccess,
   visibleTools,
 } from '@/components/admin/adminTools';
+import { ArtifactPeek } from '@/components/admin/artifacts/ArtifactPeek';
 import { CardPeek } from '@/components/admin/boards/CardPeek';
 import { GlobalSearch } from '@/components/admin/GlobalSearch';
 import { NotificationBell } from '@/components/admin/NotificationBell';
@@ -41,6 +42,8 @@ interface Props {
   subtitle?: string;
   /** Widens the content column (email templates preview needs the room). */
   wide?: boolean;
+  /** No cap on the content column: the page (and the header over it) runs edge to edge. */
+  full?: boolean;
   /**
    * Pins the page to the viewport height and hands the slot the remaining
    * room (a flex column, min-height 0) instead of letting the document grow —
@@ -48,9 +51,22 @@ interface Props {
    * at the bottom.
    */
   fill?: boolean;
+  /**
+   * No heading on the page: the title is still the page's h1 for a screen
+   * reader and the tab, but takes no room (the Pyre Agent chat, which wants
+   * the height).
+   */
+  hideHeading?: boolean;
 }
 
-const { title, subtitle, wide = false, fill = false } = Astro.props;
+const {
+  title,
+  subtitle,
+  wide = false,
+  full = false,
+  fill = false,
+  hideHeading = false,
+} = Astro.props;
 
 Astro.response.headers.set('Cache-Control', 'private, no-store');
 
@@ -96,7 +112,7 @@ const canAddShiftNote = !!access && canViewPath(access, SHIFT_NOTES_HREF);
 const canAskAgent = allowed && !!access && canViewPath(access, ASK_HREF);
 // The count only shows beside a Suggestions entry that is actually in the menu.
 const pendingSuggestions = tools.some((tool) => tool.href === SUGGESTIONS_HREF) ? pendingCount : 0;
-const widthClass = wide ? 'max-w-7xl' : 'max-w-6xl';
+const widthClass = full ? 'max-w-none' : wide ? 'max-w-7xl' : 'max-w-6xl';
 ---
 
 <!doctype html>
@@ -158,7 +174,7 @@ const widthClass = wide ? 'max-w-7xl' : 'max-w-6xl';
             class="sticky top-0 z-40 shrink-0 border-b border-white/10 bg-[var(--pyre-black)]"
           >
             <div
-              class={`relative mx-auto flex ${widthClass} items-center justify-between gap-4 px-4 py-3`}
+              class={`relative mx-auto flex ${widthClass} items-center justify-between gap-4 bg-[var(--pyre-black)] px-4 py-3`}
             >
               <a
                 href="/admin"
@@ -196,7 +212,7 @@ const widthClass = wide ? 'max-w-7xl' : 'max-w-6xl';
               fill ? 'flex min-h-0 flex-1 flex-col pt-4 pb-3' : 'py-6'
             }`}
           >
-            <div class={fill ? 'mb-3 shrink-0' : 'mb-8'}>
+            <div class={hideHeading ? 'sr-only' : fill ? 'mb-3 shrink-0' : 'mb-8'}>
               <h1 class="text-2xl font-semibold">{title}</h1>
               {subtitle && <p class="mt-1 font-mono text-xs text-white/40">{subtitle}</p>}
             </div>
@@ -212,6 +228,8 @@ const widthClass = wide ? 'max-w-7xl' : 'max-w-6xl';
           </main>
           {/* A card link opens its drawer over this page, not on its board. */}
           <CardPeek client:load />
+          {/* So does a link to a Pyre Agent artifact: beside this page. */}
+          {canAskAgent && <ArtifactPeek client:load />}
           {/* Persisted across ClientRouter navigations, so a chat (and an
               answer still streaming into it) survives changing pages. */}
           {canAskAgent && access && (
@@ -226,11 +244,14 @@ const widthClass = wide ? 'max-w-7xl' : 'max-w-6xl';
       )
     }
     <script>
-      import type { TransitionBeforePreparationEvent } from 'astro:transitions/client';
+      import { navigate, type TransitionBeforePreparationEvent } from 'astro:transitions/client';
 
       import { warmJson } from '@/lib/client/cachedJson';
       import { holdLoadingBar } from '@/lib/client/loadingBar';
+      import { markIn, marksOf } from '@/lib/client/markText';
       import { isWarmableHref, jsonUrlsFor } from '@/lib/client/pageData';
+      import { showAgentChat } from '@/lib/pyre-agent/open-chat';
+      import { onGoToPage, onPageRequest } from '@/lib/pyre-agent/open-page';
 
       // Data warming. The ClientRouter prefetches the next *document* on
       // hover/tap; this fetches the next page's *JSON* on the same signals
@@ -278,6 +299,43 @@ const widthClass = wide ? 'max-w-7xl' : 'max-w-6xl';
             release();
           }
         };
+      });
+
+      // A link that points at words on the page (?mark=, lib/client/markText):
+      // scroll to them and highlight them, on every page. The address is
+      // noted as the page is swapped in, before its islands can rewrite it;
+      // the words are looked for once the page has loaded, and for a while
+      // after, since most pages draw their data later.
+      let markedSearch = window.location.search;
+      let clearMarks = () => {};
+      document.addEventListener('astro:after-swap', () => {
+        markedSearch = window.location.search;
+      });
+      document.addEventListener('astro:page-load', () => {
+        clearMarks();
+        const marks = marksOf(markedSearch);
+        const main = document.querySelector('main');
+        clearMarks = main && marks.length > 0 ? markIn(main, marks) : () => {};
+      });
+
+      // Pyre Agent taking the person to a page (lib/pyre-agent/open-page):
+      // the chat asks, the router goes. On desktop the chat window is then
+      // opened beside the page they land on. It already is when they asked
+      // from the dock; from the full chat page this is what brings the
+      // conversation along. On a phone the window would cover the page they
+      // asked to see, so it stays away and the launcher shows the answer's
+      // progress. Registered once: the router keeps this module loaded.
+      // A dashboard link followed out of an artifact: just go there.
+      onGoToPage((url) => void navigate(url));
+      onPageRequest((url) => {
+        document.addEventListener(
+          'astro:page-load',
+          () => {
+            if (window.matchMedia('(min-width: 48rem)').matches) showAgentChat();
+          },
+          { once: true }
+        );
+        void navigate(url);
       });
     </script>
     <PullToRefresh />

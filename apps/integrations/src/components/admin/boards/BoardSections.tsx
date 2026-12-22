@@ -14,6 +14,7 @@
 import { DndContext, DragOverlay, useDroppable } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { EditIcon, TrashIcon } from '@/components/admin/ChatIcons';
 import { formButtonClass } from '@/components/admin/ui';
 import {
   groupBySection,
@@ -396,16 +397,24 @@ function SectionBlock({
         )}
         {canManage && section && !renaming && (
           <span className="flex items-center gap-2 font-mono text-[11px] text-white/35">
-            <button type="button" className="underline hover:text-white/70" onClick={onRenameStart}>
-              rename
+            <button
+              type="button"
+              className="hover:text-white/70"
+              aria-label="rename"
+              title="Rename"
+              onClick={onRenameStart}
+            >
+              <EditIcon className="h-3.5 w-3.5" />
             </button>
             {boards.length === 0 && (
               <button
                 type="button"
-                className="underline hover:text-[var(--pyre-red)]"
+                className="hover:text-[var(--pyre-red)]"
+                aria-label="delete"
+                title="Delete"
                 onClick={onDelete}
               >
-                delete
+                <TrashIcon className="h-3.5 w-3.5" />
               </button>
             )}
           </span>

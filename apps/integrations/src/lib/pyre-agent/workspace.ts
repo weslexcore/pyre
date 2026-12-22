@@ -14,8 +14,16 @@ import type { PageAccess } from '@/components/admin/adminTools';
 import { canManageBoards, canViewBoard, visibleBoards } from '@/lib/boards/access';
 import { describeRepeat } from '@/lib/boards/recurrence';
 import { cardMatches, searchTerms } from '@/lib/boards/search';
-import { loadAllColumns, loadBoardBundle, loadBoards } from '@/lib/boards/store';
-import type { BoardCardRow, BoardColumnRow, BoardFieldRow, BoardRow, GoalKpiRow } from '@/lib/db';
+import { sectionsInOrder } from '@/lib/boards/sections';
+import { loadAllColumns, loadBoardBundle, loadBoards, loadSections } from '@/lib/boards/store';
+import type {
+  BoardCardRow,
+  BoardColumnRow,
+  BoardFieldRow,
+  BoardRow,
+  BoardSectionRow,
+  GoalKpiRow,
+} from '@/lib/db';
 import { buildGoalRows } from '@/lib/goals/overview';
 import { PACE_LABELS } from '@/lib/goals/progress';
 import { loadGoalsOverview } from '@/lib/goals/store';
@@ -81,9 +89,23 @@ export async function goalsForAgent(db: SupabaseClient, access: PageAccess) {
     tallies.set(card.board_id, tally);
   }
 
+  // The sections the index files boards under (propose_board_sections).
+  let sections: BoardSectionRow[] = [];
+  try {
+    sections = sectionsInOrder(await loadSections(db));
+  } catch (error) {
+    console.error('[pyre-agent] sections read failed:', error);
+  }
+  const sectionName = (id: string | null) =>
+    (id && sections.find((s) => s.id === id)?.name) || null;
+
   return {
     today: data.today,
     canManageBoards: manager,
+    sections: sections.map((s) => ({
+      name: s.name,
+      boards: boards.filter((b) => b.section_id === s.id).map((b) => b.slug),
+    })),
     goals: rows.map(({ goal, board, kpis, rollup }) => ({
       id: goal.id,
       title: goal.title,
@@ -116,6 +138,7 @@ export async function goalsForAgent(db: SupabaseClient, access: PageAccess) {
       description: b.description,
       cardNoun: b.card_noun,
       goal: b.goal_id ? (data.goals.find((g) => g.id === b.goal_id)?.title ?? null) : null,
+      section: sectionName(b.section_id),
       openCards: tallies.get(b.id)?.open ?? 0,
       totalCards: tallies.get(b.id)?.total ?? 0,
       url: boardHref(b.slug),

@@ -12,6 +12,7 @@
 import type { AstroCookies } from 'astro';
 import { normalizeEmail } from '@/lib/email/address';
 import { createSupabaseServerClient, hasSessionCookie } from '@/lib/supabase/server';
+import { currentActor } from './act-as';
 import type { SessionUser, ValidatedSession } from './types';
 
 const UNAUTHENTICATED: ValidatedSession = {
@@ -53,6 +54,15 @@ export function sessionUserFromClaims(claims: SessionClaims): SessionUser | null
 }
 
 export async function validateSession(cookies: AstroCookies): Promise<ValidatedSession> {
+  // A change Pyre Agent applies for someone on its own (lib/auth/act-as):
+  // the route sees that person, and nothing from the request decides it.
+  const actor = currentActor();
+  if (actor) {
+    return {
+      session: { isAuthenticated: true, user: actor, expiresAt: Date.now() + 60_000 },
+      accessToken: null,
+    };
+  }
   purgeLegacyCookies(cookies);
   if (!hasSessionCookie(cookies)) return UNAUTHENTICATED;
 

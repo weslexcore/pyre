@@ -1,9 +1,10 @@
 // The rows of someone's inbox, drawn the same way in the bell's popover and
 // on /admin/notifications: a kind chip, the title (a link when the event has
 // a page to open), the detail line, when it happened, an unread dot, and a
-// dismiss button. On touch, a row also swipes: left dismisses it, right marks
-// it read or unread. Reading and dismissing are the parent's to persist —
-// this component only says which row was touched.
+// dismiss button. A row also swipes: left dismisses it, right marks it read
+// or unread — with a finger or a sideways drag of the mouse. Reading and
+// dismissing are the parent's to persist — this component only says which
+// row was touched.
 
 import { etStamp } from '@/lib/client/format';
 import { timeAgo } from '@/lib/client/relativeTime';
@@ -30,6 +31,7 @@ export const KIND_STYLE: Record<StaffNotificationRow['kind'], string> = {
   inventory_low: 'border-[var(--pyre-red)]/40 text-[var(--pyre-red)]/90',
   agent_routine: 'border-[var(--pyre-gold)]/40 text-[var(--pyre-gold)]/90',
   lost_found_claim: 'border-[var(--pyre-creme)]/30 text-[var(--pyre-creme)]/80',
+  agent_alert: 'border-[var(--pyre-gold)]/40 text-[var(--pyre-gold)]/90',
 };
 
 // What a swipe in progress promises, drawn in the track the row uncovers.
@@ -87,6 +89,9 @@ function NotificationRow({
   const offered = { dismiss: !!onDismiss, toggleRead: !!onToggleRead };
   const swipe = useRowSwipe<InboxSwipe>({
     enabled: offered.dismiss || offered.toggleRead,
+    // A sideways mouse drag swipes too, here and in the popover alike: it is
+    // the only way to flip a row back to unread without a touch screen.
+    mouse: true,
     actionAt: (dx) => inboxSwipeAction(unread, dx, offered),
     onAction: (action) => {
       if (action === 'dismiss') onDismiss?.(n);
@@ -98,6 +103,8 @@ function NotificationRow({
     <a
       href={n.href}
       data-astro-prefetch="tap"
+      // A mouse drag that starts on the title swipes the row, not the link.
+      draggable={false}
       onClick={() => onOpen?.(n)}
       className="text-sm font-semibold text-[var(--pyre-creme)] hover:text-white hover:underline"
     >

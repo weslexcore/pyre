@@ -5,6 +5,7 @@
 // simply every row sharing a session id. Client-bundle-safe (types + pure
 // helpers); the reads live in /api/admin/knowledge-history.
 
+import type { SentFile } from './files';
 import type { TrailStep } from './trail';
 
 /**
@@ -29,17 +30,82 @@ export interface RoutineRunOrigin extends RoutineOrigin {
   prompt: string | null;
 }
 
+/** The task a conversation belongs to: the one whose comments named the agent into it. */
+export interface TaskLink {
+  cardId: string;
+  title: string;
+  /** What the board calls its cards ("task", "lead"). */
+  noun: string;
+  href: string;
+}
+
 /** One conversation in the sidebar list. */
 export interface ConversationSummary {
   sessionId: string;
   /** Set when a routine opened it; the list shows the routine's name and a marker. */
   routine?: RoutineOrigin | null;
-  /** The first question asked, shortened for a list row. */
+  /**
+   * What the row is called: the title a small model wrote for it once it had
+   * an answer, and until then the first question asked, shortened for a row.
+   */
   title: string;
+  /** Set once the title is the written one (lib/knowledge/title.ts). */
+  titled?: boolean;
   startedAt: string;
   /** When the latest question in it was asked — the list sorts by this. */
   lastAt: string;
   turnCount: number;
+  /** Set when its owner archived it: listed under Archived, not in the main list. */
+  archived?: boolean;
+  /** On the caller's own conversation: the people they shared it with. */
+  sharedWith?: string[];
+  /** On a conversation somebody shared with the caller: its owner's email. */
+  sharedBy?: string;
+  /** Set when it is a task's conversation (lib/pyre-agent/task-conversations). */
+  task?: TaskLink;
+}
+
+/** Who is in a conversation, as the route that opens it reports. */
+export interface ConversationSharing {
+  /** What the caller is to it. */
+  role: 'owner' | 'collaborator';
+  owner: string;
+  /** The people its owner shared it with. */
+  with: string[];
+  /** The caller's own email, to tell their questions from the others'. */
+  me: string;
+}
+
+/** How its owner wants a conversation listed (public.pyre_agent_conversation_states). */
+export interface ConversationStateRow {
+  conversation_id: string;
+  state: 'archived' | 'deleted';
+  updated_at: string;
+}
+
+/** What the history's archive and delete controls ask the route to do. */
+export type ConversationAction = 'archive' | 'unarchive' | 'delete';
+
+/**
+ * Apply the owner's archive and delete choices to their conversations: a
+ * deleted one is dropped, an archived one is marked — unless it has been
+ * written into since it was archived, which brings it back to the main list.
+ */
+export function applyConversationStates(
+  conversations: ConversationSummary[],
+  states: ConversationStateRow[]
+): ConversationSummary[] {
+  const byId = new Map(states.map((row) => [row.conversation_id, row]));
+  const listed: ConversationSummary[] = [];
+  for (const conversation of conversations) {
+    const state = byId.get(conversation.sessionId);
+    if (state?.state === 'deleted') continue;
+    const archived =
+      state?.state === 'archived' &&
+      new Date(conversation.lastAt).getTime() <= new Date(state.updated_at).getTime();
+    listed.push(archived ? { ...conversation, archived: true } : conversation);
+  }
+  return listed;
 }
 
 /** One question and its answer, as the log recorded them. */
@@ -56,6 +122,12 @@ export interface ConversationTurn {
    * ("Send now"), oldest first. The question is always the turn's first.
    */
   steers?: string[];
+  /** Passages the person highlighted in the conversation and sent with this question. */
+  quotes?: string[];
+  /** The files sent with this question; images and PDFs are kept and have a path. */
+  files?: SentFile[];
+  /** Who sent it into a shared conversation, when it was not the owner. */
+  sentBy?: string;
   askedAt: string;
   /**
    * Set on the first question a new session took after the conversation's
@@ -81,6 +153,58 @@ export function steersFromJson(raw: unknown): string[] {
         : ''
     )
     .filter(Boolean);
+}
+
+/** A written title is a handful of words; a model that runs on is cut here. */
+export const GENERATED_TITLE_MAX_LENGTH = 60;
+
+/**
+ * A title out of what the model returned: its first line, without the quotes,
+ * markdown or full stop models like to add. Empty when nothing usable is left.
+ */
+export function cleanGeneratedTitle(raw: string): string {
+  const line =
+    raw
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .find(Boolean) ?? '';
+  const title = line
+    .replace(/^[#*_\s"'“”‘’`]+/, '')
+    .replace(/^title\s*:\s*/i, '')
+    .replace(/[*_\s"'“”‘’`]+$/, '')
+    .replace(/\.$/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (title.length <= GENERATED_TITLE_MAX_LENGTH) return title;
+  return `${title.slice(0, GENERATED_TITLE_MAX_LENGTH - 1).trimEnd()}…`;
+}
+
+/** A title someone types; the column allows this much. */
+export const TYPED_TITLE_MAX_LENGTH = 80;
+
+/** A title as its owner typed it: one line, single-spaced; null when empty or too long. */
+export function cleanTypedTitle(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const title = raw.replace(/\s+/g, ' ').trim();
+  return title && title.length <= TYPED_TITLE_MAX_LENGTH ? title : null;
+}
+
+/** The written titles laid over the list: a conversation that has one is called by it. */
+export function applyConversationTitles(
+  conversations: ConversationSummary[],
+  titles: { conversation_id: string; title: string }[]
+): ConversationSummary[] {
+  const byId = new Map(titles.map((row) => [row.conversation_id, row.title]));
+  return conversations.map((conversation) => {
+    const title = byId.get(conversation.sessionId);
+    return title ? { ...conversation, title, titled: true } : conversation;
+  });
+}
+
+/** The quoted passages out of knowledge_queries.quotes (["...", "..."]), in order. */
+export function quotesFromJson(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.map((entry) => (typeof entry === 'string' ? entry.trim() : '')).filter(Boolean);
 }
 
 /** Sidebar rows are one line; anything past this is cut with an ellipsis. */

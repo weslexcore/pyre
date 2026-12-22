@@ -21,7 +21,7 @@ const access = Astro.locals.adminAccess ?? null;
 const allowed = !!access && canManageBoards(access);
 ---
 
-<AdminLayout title="All tasks" subtitle="Everything in flight, what is late, and who is on what">
+<AdminLayout title="All tasks">
   <BoardsTabs current={ALL_TASKS_HREF} />
   {
     allowed ? (

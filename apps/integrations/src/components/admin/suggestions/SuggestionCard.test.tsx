@@ -1,6 +1,6 @@
 // The suggestion card, rendered on the server: a pending suggestion opens as
-// its kind's editor with Approve and Dismiss, and a decided one folds to a
-// line with a link to what it made.
+// its kind's editor with the reason field beside Approve and Dismiss, and a
+// decided one folds to a line with a link to what it made.
 
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
@@ -61,9 +61,33 @@ describe('SuggestionCard', () => {
     expect(html).toContain('value="Replace left tub filter"');
     expect(html).toContain('value="2026-09-27"');
     expect(html).toContain('The note asks for it before Saturday.');
-    expect(html).toContain('>Approve<');
-    expect(html).toContain('>Dismiss<');
+    expect(html).toContain('aria-label="Approve"');
+    expect(html).toContain('aria-label="Dismiss"');
     expect(html).toContain('90% sure');
+  });
+
+  it('keeps the optional reason beside Approve and Dismiss, each one press', () => {
+    const html = renderToStaticMarkup(
+      <SuggestionCard suggestion={suggestion({})} names={{}} onChange={noop} />
+    );
+    expect(html).toContain('aria-label="Reason"');
+    expect(html).toContain('Reason (optional');
+    // No second step: nothing to cancel, and no box that only Dismiss opens.
+    expect(html).not.toContain('>Cancel<');
+    expect(html).not.toContain('Why not?');
+  });
+
+  it('swipes open or folded without taking the vertical scroll', () => {
+    const open = renderToStaticMarkup(
+      <SuggestionCard suggestion={suggestion({})} names={{}} onChange={noop} />
+    );
+    const folded = renderToStaticMarkup(
+      <SuggestionCard suggestion={suggestion({})} names={{}} onChange={noop} collapsible />
+    );
+    expect(open).toMatch(/^<div class="[^"]*touch-pan-y/);
+    expect(folded).toMatch(/^<div class="[^"]*touch-pan-y/);
+    // The track that names the decision is drawn only during a drag.
+    expect(open).not.toContain('pointer-events-none absolute inset-0');
   });
 
   it('folds to one line under a shift note until opened', () => {
@@ -71,7 +95,9 @@ describe('SuggestionCard', () => {
       <SuggestionCard suggestion={suggestion({})} names={{}} onChange={noop} collapsible />
     );
     expect(html).toContain('aria-expanded="false"');
-    expect(html).toContain('New task: Replace left tub filter');
+    // The chip says the kind; the line beside it is just the title.
+    expect(html).toContain('>Replace left tub filter<');
+    expect(html).not.toContain('New task: Replace left tub filter');
     expect(html).toContain('Review');
     // The editor isn't drawn until it is opened.
     expect(html).not.toContain('value="Replace left tub filter"');
@@ -137,6 +163,24 @@ describe('SuggestionCard', () => {
     expect(html).toContain('approved by Wes');
     expect(html).toContain(`href="/admin/boards/goals#card-${CARD}"`);
     expect(html).not.toContain('>Approve<');
+    // A decided line doesn't swipe.
+    expect(html).not.toContain('touch-pan-y');
+  });
+
+  it('shows the reason an approval was given', () => {
+    const html = renderToStaticMarkup(
+      <SuggestionCard
+        suggestion={suggestion({
+          status: 'approved',
+          decided_by: 'wes@pyresauna.com',
+          decided_at: '2026-09-25T12:10:00Z',
+          decision_note: 'Good catch',
+        })}
+        names={{ 'wes@pyresauna.com': 'Wes' }}
+        onChange={noop}
+      />
+    );
+    expect(html).toContain('approved by Wes: “Good catch”');
   });
 
   it('shows why a dismissed suggestion was turned down', () => {

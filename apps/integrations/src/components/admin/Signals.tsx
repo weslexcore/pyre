@@ -21,6 +21,7 @@ import {
 } from '@pyre/signals-core';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ClassificationView } from '@/lib/classify/view';
+import { WorkingSpinner } from './ChatIcons';
 import { FilterMultiSelect } from './FilterMultiSelect';
 
 const NEUTRAL_TONE = 'border-white/20 bg-white/5 text-white/70';
@@ -105,7 +106,8 @@ export function SignalChips({
   const note = 'font-mono text-[10px] leading-4 text-white/40';
   if (classification.state === 'pending') {
     return (
-      <span className={note} aria-live="polite">
+      <span className={`${note} inline-flex items-center gap-1.5`} aria-live="polite">
+        <WorkingSpinner className="h-4 w-4 shrink-0 text-sky-400" />
         Reading…
       </span>
     );

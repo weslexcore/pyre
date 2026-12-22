@@ -6,7 +6,7 @@
 import { LoginForm } from '@/components/admin/LoginForm';
 import Favicon from '@/components/Favicon.astro';
 import PullToRefresh from '@/components/PullToRefresh.astro';
-import { getAccess } from '@/lib/auth/access';
+import { getSessionAccess } from '@/lib/auth/access';
 import { safeReturnUrl } from '@/lib/auth/login';
 import { passkeysAvailable } from '@/lib/auth/methods';
 import { validateSession } from '@/lib/auth/session';
@@ -28,7 +28,7 @@ const user = session.isAuthenticated ? session.user : null;
 
 // Anyone with dashboard access (admin or page-granted) goes through; the
 // middleware and per-route gates enforce which pages they can actually open.
-if (user?.email && (await getAccess(user.email))) {
+if (user && (await getSessionAccess(user)).access) {
   return Astro.redirect(returnUrl, 302);
 }
 ---

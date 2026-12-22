@@ -6,14 +6,23 @@
 // Comments share the event store with changes. The card UI separates
 // discussion from the audit trail using the event action.
 //
-//   GET ?cardId=<uuid>   → { events, people, mentionPeople, attachments }
+//   GET ?cardId=<uuid>   → { events, people, mentionPeople, attachments, pyreAgent? }
+//     pyreAgent.work, when the agent's replies came with proposed changes or
+//     suggestions this viewer acts on (lib/pyre-agent/card-replies).
 //   GET ?goalId=<uuid>   → { events, people, mentionPeople }
 //   GET ?since=<iso>     → { events, people }   (the recent-activity read)
-//   POST { cardId? | goalId?, note, attachmentIds? } → { event, attachments? } 201
+//   POST { cardId? | goalId?, note, attachmentIds? } → { event, attachments?, pyreAgent? } 201
 //
 // A card comment may carry files its author staged through board-media
 // (for: 'comment'), and may be files alone; a goal has no board to keep
 // files on, so a goal comment is words only.
+//
+// A card comment that names Pyre Agent (@pyre, or the name set on
+// /admin/settings) also starts it, as the writer; its answer arrives as a
+// comment of its own (lib/pyre-agent/card-mentions). `pyreAgent` carries
+// that to the thread: on GET the name to type and whether a reply is on its
+// way, on POST whether this comment started one (and why not, when it named
+// the agent and could not).
 
 import { BOARDS_HREF } from '@/components/admin/adminTools';
 import { listStaff } from '@/lib/auth/access';
@@ -39,6 +48,14 @@ import {
 import { mentionedAddresses } from '@/lib/mentions';
 import { notifyGoalComment } from '@/lib/notifications/goals';
 import { markSourceRead } from '@/lib/notifications/notify';
+import {
+  agentMentionSettings,
+  canMentionAgent,
+  cardAgentWorking,
+  startCardMention,
+} from '@/lib/pyre-agent/card-mentions';
+import { cardAgentWork } from '@/lib/pyre-agent/card-replies';
+import { PYRE_AGENT_NAME } from '@/lib/pyre-agent/mention';
 import { getPeopleNames } from '@/lib/sops/people';
 
 /** How far back the recent-activity read may reach in one request. */
@@ -103,6 +120,16 @@ export const GET: APIRoute = async ({ cookies, url }) => {
   } else if (goalId) {
     slugs = (await boardsForGoal(db, goalId)).map((board) => board.slug);
   }
+  // A card's thread can call on Pyre Agent: its name leads the composer's
+  // suggestions for the people who may start it.
+  const agent = cardId ? await agentMentionSettings() : null;
+  const offerAgent = Boolean(agent?.enabled && canMentionAgent(gate.access));
+  const candidates = cardId || goalId ? mentionPeople((await listStaff()) ?? [], slugs) : [];
+  // What the agent's replies proposed and filed, drawn under them for whoever acts on it.
+  const agentWork =
+    cardId && agent?.enabled && viewer
+      ? await cardAgentWork(db, cardId, { email: viewer, access: gate.access })
+      : null;
   return json({
     events,
     // Names for the actors, and for whoever the comments @-mention.
@@ -110,8 +137,20 @@ export const GET: APIRoute = async ({ cookies, url }) => {
       ...events.map((event) => event.actor),
       ...events.flatMap((event) => mentionedAddresses(event.note ?? '')),
     ]),
-    mentionPeople: cardId || goalId ? mentionPeople((await listStaff()) ?? [], slugs) : [],
+    mentionPeople:
+      offerAgent && agent
+        ? [{ email: agent.handle, name: PYRE_AGENT_NAME, isAdmin: false }, ...candidates]
+        : candidates,
     ...(cardId ? { attachments: (await loadCommentAttachments(db, cardId)).map(summaryOf) } : {}),
+    ...(cardId && agent?.enabled
+      ? {
+          pyreAgent: {
+            handle: offerAgent ? agent.handle : null,
+            working: await cardAgentWorking(db, cardId),
+            ...(agentWork ? { work: agentWork } : {}),
+          },
+        }
+      : {}),
   });
 };
 
@@ -162,7 +201,21 @@ export const POST: APIRoute = async ({ cookies, request }) => {
   if (cardId) {
     const added = await addCardComment(db, { cardId, note, actor: email, attachmentIds });
     if (!added.ok) return json({ error: added.error }, added.status ?? 500);
-    return json({ event: added.event, attachments: added.attachments.map(summaryOf) }, 201);
+    // Naming Pyre Agent starts it as the writer. The comment is saved either
+    // way; a start that failed is told to them, not turned into an error.
+    const pyreAgent = await startCardMention(db, {
+      event: added.event,
+      askerEmail: email,
+      access: gate.access,
+    });
+    return json(
+      {
+        event: added.event,
+        attachments: added.attachments.map(summaryOf),
+        ...(pyreAgent ? { pyreAgent } : {}),
+      },
+      201
+    );
   }
 
   const { data, error } = await db

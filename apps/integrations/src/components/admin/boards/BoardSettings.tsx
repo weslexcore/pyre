@@ -32,6 +32,7 @@
 // stops being asked on new cards and stays on the cards that answered it.
 
 import { type Ref, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { TrashIcon } from '@/components/admin/ChatIcons';
 import { formButtonClass } from '@/components/admin/ui';
 import { columnKeyOf, isLastOpenColumn } from '@/lib/boards/columns';
 import { defaultDueRuleOf } from '@/lib/boards/default-due';
@@ -515,12 +516,13 @@ export function BoardSettings({
               </label>
               <button
                 type="button"
-                className="shrink-0 px-1 font-mono text-xs text-white/40 underline hover:text-[var(--pyre-red)] disabled:opacity-30"
+                className="shrink-0 px-1 text-white/40 hover:text-[var(--pyre-red)] disabled:opacity-30"
                 disabled={isLastOpenColumn(drafts, draft.key)}
                 aria-label={`Remove ${draft.label}`}
+                title="Remove"
                 onClick={() => removeDraft(index)}
               >
-                remove
+                <TrashIcon />
               </button>
             </div>
           )}
@@ -634,13 +636,14 @@ export function BoardSettings({
                 </label>
                 <button
                   type="button"
-                  className="shrink-0 px-1 font-mono text-xs text-white/40 underline hover:text-[var(--pyre-red)]"
+                  className="shrink-0 px-1 text-white/40 hover:text-[var(--pyre-red)]"
                   aria-label={`Remove ${draft.label}`}
+                  title="Remove"
                   onClick={() =>
                     savedByKey.has(draft.key) ? setRemovingField(draft) : removeFieldDraft(index)
                   }
                 >
-                  remove
+                  <TrashIcon />
                 </button>
               </div>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">

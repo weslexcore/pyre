@@ -5,6 +5,7 @@
 // the link to whoever may open the other side (lib/boards/sops).
 
 import { useEffect, useState } from 'react';
+import { CloseIcon } from '@/components/admin/ChatIcons';
 import type { LinkedSop, SopOption } from '@/lib/boards/sops';
 import { readError, sendJson } from '@/lib/client/api';
 import { labelClass, SectionTitle, selectClass } from '../goalsUi';
@@ -61,10 +62,6 @@ export function BoardSopLinks({ slug, onSaved }: { slug: string; onSaved: () => 
   return (
     <div className="mt-5 border-t border-white/10 pt-4">
       <SectionTitle note="how the work is done">SOPs</SectionTitle>
-      <p className="text-xs text-white/35">
-        Linked SOPs show at the top of the board, and each SOP links back here. People only see the
-        ones they are allowed to open.
-      </p>
 
       {linked === null && !error && (
         <p className="mt-2 font-mono text-xs text-white/40">Loading…</p>
@@ -85,11 +82,13 @@ export function BoardSopLinks({ slug, onSaved }: { slug: string; onSaved: () => 
               </a>
               <button
                 type="button"
-                className="shrink-0 font-mono text-[10px] uppercase tracking-wide text-white/50 hover:text-[var(--pyre-red)] disabled:opacity-40"
+                className="shrink-0 text-white/50 hover:text-[var(--pyre-red)] disabled:opacity-40"
                 disabled={saving}
+                aria-label={`Remove ${sop.title}`}
+                title="Remove"
                 onClick={() => void save(linked.filter((other) => other.id !== sop.id))}
               >
-                Remove
+                <CloseIcon />
               </button>
             </li>
           ))}

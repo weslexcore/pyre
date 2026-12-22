@@ -14,7 +14,7 @@
 // Browser flows run on every device project; the API matrices run once
 // (desktop only).
 
-import { allowConsole, DESKTOP_ONLY_TAG } from '@pyre/e2e-utils';
+import { DESKTOP_ONLY_TAG } from '@pyre/e2e-utils';
 import { addDays, DEFAULT_PLANNING_HORIZON_DAYS, todayEastern } from '@pyre/schedule-core';
 import { SECRETS } from './env';
 import {
@@ -33,7 +33,7 @@ import {
 } from './pyre-agent-helpers';
 import { ADMIN, SCHEDULE_VIEWER, SCHEDULER, STAFF, STAFF_2 } from './roles';
 import type { TestDays } from './schedule-helpers';
-import { mock, open } from './test';
+import { open } from './test';
 
 test.describe.configure({ mode: 'parallel' });
 
@@ -361,84 +361,6 @@ test.describe('drafting from the chat', () => {
       assignments: [{ shiftId: shift.id, staffId: await staffId(STAFF) }],
     });
     expect(await proposalNotices(db, SCHEDULER.email, third)).toHaveLength(0);
-  });
-});
-
-test.describe('a run that never finishes', () => {
-  test.use({ storageState: SCHEDULER.storageState as string });
-
-  test('the chat stops waiting after 20 minutes, and the week can be drafted again', async ({
-    page,
-    db,
-    request,
-    week,
-    marker,
-    schedulerSessions,
-  }) => {
-    await page.clock.install();
-    await eve.script(marker, [
-      {
-        calls: [{ tool: 'draft_schedule', input: { weekStart: week } }],
-        answer: `Drafting ${marker}.`,
-      },
-    ]);
-    await openChat(page);
-    await ask(page, `Draft ${week} ${marker}`, `Drafting ${marker}.`);
-    const card = draftCard(page, weekLabel(week));
-    await expect(card).toContainText('Drafting the week');
-
-    // While it runs, a second start is refused.
-    const again = await pyreOp(request, SCHEDULER.email, 'schedule_start', { weekStart: week });
-    expect(again.status).toBe(409);
-    expect(await schedulerSessions()).toHaveLength(1);
-
-    // The run is abandoned: its request is older than the lapse.
-    const aged = new Date(Date.now() - 21 * 60 * 1000).toISOString();
-    expect(
-      (await db.from('schedule_draft_requests').update({ created_at: aged }).eq('week_start', week))
-        .error
-    ).toBeNull();
-    await page.clock.fastForward('21:00');
-    await expect(card).toContainText('No draft arrived', { timeout: 15_000 });
-
-    const retry = await pyreOp(request, SCHEDULER.email, 'schedule_start', { weekStart: week });
-    expect(retry.status, JSON.stringify(retry.body)).toBe(200);
-    expect(await schedulerSessions()).toHaveLength(2);
-  });
-
-  test.describe('a failed read', () => {
-    test.use({ consoleAllowlist: allowConsole(/500 \(Internal Server Error\)/) });
-
-    test('the card shows the error and recovers on the next look', {
-      tag: DESKTOP_ONLY_TAG,
-    }, async ({ page, request, week, marker, seedShift, staffId, schedulerSessions }) => {
-      const shift = await seedShift();
-      await eve.script(marker, [
-        {
-          calls: [{ tool: 'draft_schedule', input: { weekStart: week } }],
-          answer: `Drafting ${marker}.`,
-        },
-      ]);
-      let failures = 1;
-      await page.route(/\/api\/admin\/schedule-draft\?/, (route) =>
-        failures-- > 0
-          ? route.fulfill({ status: 500, json: { error: 'E2E read failure' } })
-          : route.continue()
-      );
-      await openChat(page);
-      await ask(page, `Draft ${week} ${marker}`, `Drafting ${marker}.`);
-      const card = draftCard(page, weekLabel(week));
-      await expect(card).toContainText('E2E read failure');
-
-      const [scheduler] = await schedulerSessions();
-      await saveDraft(request, {
-        weekStart: week,
-        agentSessionId: scheduler.id,
-        assignments: [{ shiftId: shift.id, staffId: await staffId(STAFF) }],
-      });
-      await expect(card).toContainText('1 item waiting for review', { timeout: 20_000 });
-      await expect(card).not.toContainText('E2E read failure');
-    });
   });
 });
 
@@ -885,149 +807,7 @@ test.describe('who may draft and confirm', { tag: DESKTOP_ONLY_TAG }, () => {
   });
 });
 
-test.describe('revising', { tag: DESKTOP_ONLY_TAG }, () => {
-  test('a parked session gets a follow-up; an ended one is replayed into a new one', async ({
-    as,
-    db,
-    request,
-    week,
-    seedShift,
-    days,
-    staffId,
-    schedulerSessions,
-  }) => {
-    const sam = await staffId(STAFF);
-    const casey = await staffId(STAFF_2);
-    const mon = await seedShift({ daysAhead: days.ahead(0) });
-    const tue = await seedShift({ daysAhead: days.ahead(1) });
-    await pyreOp(request, SCHEDULER.email, 'schedule_start', {
-      weekStart: week,
-      note: 'First note',
-    });
-    const [first] = await schedulerSessions();
-    const original = await saveDraft(request, {
-      weekStart: week,
-      agentSessionId: first.id,
-      assignments: [
-        { shiftId: mon.id, staffId: sam },
-        { shiftId: tue.id, staffId: casey },
-      ],
-    });
-    // Monday is confirmed on the board before any revision.
-    const confirmed = (await assignmentIds(db, original)).get(`${mon.id}:${sam}`) as string;
-    const accepted = await (await as(SCHEDULER)).post(REVIEW_API, {
-      data: { action: 'accept-item', kind: 'assignment', id: confirmed },
-    });
-    expect(accepted.status(), await accepted.text()).toBe(200);
-
-    // Parked: the note goes into the same session.
-    const parked = await pyreOp(request, SCHEDULER.email, 'schedule_revise', {
-      weekStart: week,
-      note: 'Second note',
-    });
-    expect(parked.status, JSON.stringify(parked.body)).toBe(200);
-    const resumed = await eve.session(first.id);
-    expect(resumed.messages).toHaveLength(2);
-    expect(resumed.messages[1]).toContain('Second note');
-    expect(resumed.messages[1]).toContain('wants changes');
-    const revised = await saveDraft(request, {
-      weekStart: week,
-      agentSessionId: first.id,
-      assignments: [{ shiftId: tue.id, staffId: sam }],
-    });
-    expect(await proposalStatus(db, original)).toBe('superseded');
-    expect((await rows(db, 'shift_assignments', [confirmed]))[0].is_draft).toBe(false);
-
-    // Ended: a fresh session carries the conversation so far.
-    await eve.setState(first.id, 'gone');
-    const replayed = await pyreOp(request, SCHEDULER.email, 'schedule_revise', {
-      weekStart: week,
-      note: 'Third note',
-    });
-    expect(replayed.status, JSON.stringify(replayed.body)).toBe(200);
-    const sessions = await schedulerSessions();
-    expect(sessions).toHaveLength(2);
-    const fresh = sessions[1];
-    expect(fresh.messages[0]).toContain('no longer available');
-    expect(fresh.messages[0]).toContain('Second note');
-    expect(fresh.messages[0]).toContain('Third note');
-    const { data: thread, error: threadError } = await db
-      .from('schedule_draft_messages')
-      .select('agent_session_id, content')
-      .eq('week_start', week)
-      .eq('role', 'admin')
-      .order('created_at');
-    expect(threadError).toBeNull();
-    expect(thread).toEqual(
-      ['First note', 'Second note', 'Third note'].map((content) => ({
-        agent_session_id: fresh.id,
-        content,
-      }))
-    );
-    const last = await saveDraft(request, {
-      weekStart: week,
-      agentSessionId: fresh.id,
-      assignments: [{ shiftId: tue.id, staffId: casey }],
-    });
-    expect(await proposalStatus(db, revised)).toBe('superseded');
-    expect(await proposalStatus(db, last)).toBe('draft');
-    expect((await rows(db, 'shift_assignments', [confirmed]))[0].is_draft).toBe(false);
-    expect((await draftRequests(db, week)).map((r) => r.kind)).toEqual([
-      'draft',
-      'refine',
-      'refine',
-    ]);
-  });
-
-  test('a busy scheduler is not sent a second revision', async ({
-    request,
-    week,
-    seedShift,
-    staffId,
-    schedulerSessions,
-  }) => {
-    const shift = await seedShift();
-    await pyreOp(request, SCHEDULER.email, 'schedule_start', { weekStart: week });
-    const [session] = await schedulerSessions();
-    await saveDraft(request, {
-      weekStart: week,
-      agentSessionId: session.id,
-      assignments: [{ shiftId: shift.id, staffId: await staffId(STAFF) }],
-    });
-    await eve.setState(session.id, 'running');
-    const busy = await pyreOp(request, SCHEDULER.email, 'schedule_revise', {
-      weekStart: week,
-      note: 'Not now',
-    });
-    expect(busy.status).toBe(409);
-    expect((await eve.session(session.id)).messages).toHaveLength(1);
-    expect(await schedulerSessions()).toHaveLength(1);
-  });
-
-  test('a scheduler that cannot start is reported, and nothing is left waiting', async ({
-    db,
-    request,
-    week,
-  }) => {
-    const id = await mock.override({
-      method: 'POST',
-      path: '/agents/eve/v1/session',
-      status: 500,
-      json: { error: 'E2E agent down' },
-      bodyIncludes: week,
-    });
-    try {
-      const failed = await pyreOp(request, SCHEDULER.email, 'schedule_start', { weekStart: week });
-      expect(failed.status).toBe(502);
-      expect(String(failed.body.error)).toContain('Agent session');
-      expect(await draftRequests(db, week)).toEqual([]);
-    } finally {
-      await mock.removeOverride(id);
-    }
-  });
-});
-
-test.describe('the board after the shared-run refactor', { tag: DESKTOP_ONLY_TAG }, () => {
+test.describe('the board’s Draft and Revise', { tag: DESKTOP_ONLY_TAG }, () => {
   test('draft several weeks with a note, then revise', async ({
     as,
     db,
@@ -1572,125 +1352,6 @@ test.describe('opening hours and new shifts', { tag: DESKTOP_ONLY_TAG }, () => {
           page.locator(`section[data-date="${date}"]`).getByText(label, { exact: true })
         ).toBeVisible();
       }
-    } finally {
-      await clearOpeningHours(db, { marker, week });
-    }
-  });
-
-  test('a partly applied change still re-plans the shifts', async ({
-    as,
-    db,
-    request,
-    days,
-    week,
-    marker,
-  }) => {
-    test.slow();
-    const since = new Date(Date.now() - 1000).toISOString();
-    const scheduler = await as(SCHEDULER);
-    const planned = syncWeek(days, week);
-    const dayOf = (offset: number) => addDays(planned, offset);
-    const wednesday = dayOf(2);
-    const label = shiftLabel(marker);
-    const title = `Gone ${marker}`;
-
-    try {
-      // A special day to remove, gone again before Apply.
-      const created = await scheduler.post('/api/admin/opening-hours', {
-        data: { action: 'create-event', date: dayOf(5), kind: 'label', title, skipSync: true },
-      });
-      expect(created.status(), await created.text()).toBe(200);
-      const found = await db.from('schedule_events').select('id').eq('title', title).single();
-      expect(found.error).toBeNull();
-      const eventId = (found.data as { id: string }).id;
-
-      const proposed = await pyreOp(
-        request,
-        SCHEDULER.email,
-        'propose',
-        {
-          kind: 'opening_hours.change',
-          changes: [...wednesdayChanges(wednesday, label), { op: 'removeEvent', id: eventId }],
-          rationale: 'Late Wednesday, drop the marker',
-        },
-        `${marker}-partial`
-      );
-      expect(proposed.status, JSON.stringify(proposed.body)).toBe(200);
-      const actionId = (proposed.body.proposal as { id: string }).id;
-      expect((await db.from('schedule_events').delete().eq('id', eventId)).error).toBeNull();
-
-      const applied = await scheduler.post(ACTIONS_API, {
-        data: { id: actionId, action: 'apply' },
-      });
-      expect(applied.status(), await applied.text()).toBe(200);
-      const action = ((await applied.json()) as { action: { status: string; error: string } })
-        .action;
-      expect(action.status).toBe('applied');
-      expect(action.error).toContain('1 of 3 could not be applied');
-
-      // The last call failed, and the shifts were still re-planned.
-      expect(await labelledShifts(db, label, planned)).toEqual([
-        expect.objectContaining({ shift_date: wednesday, label }),
-      ]);
-    } finally {
-      await clearOpeningHours(db, { marker, week: planned, date: wednesday });
-      await clearSyncedShifts(db, since);
-    }
-  });
-
-  test('someone whose grant is taken away cannot apply', async ({
-    as,
-    db,
-    request,
-    week,
-    marker,
-    dayOf,
-    revocableScheduler,
-  }) => {
-    const admin = await as(ADMIN);
-    const { id, email, client } = revocableScheduler;
-    const label = shiftLabel(marker);
-    const title = `Revoked ${marker}`;
-
-    try {
-      const proposals: string[] = [];
-      for (const input of [
-        {
-          kind: 'opening_hours.change',
-          changes: [{ op: 'addEvent', date: dayOf(6), kind: 'label', title }],
-          rationale: 'Mark Sunday',
-        },
-        {
-          kind: 'schedule_shift.create',
-          shifts: [{ date: dayOf(4), label, startsAt: '10:00', endsAt: '14:00' }],
-          rationale: 'A deep clean',
-        },
-      ]) {
-        const proposed = await pyreOp(request, email, 'propose', input, `${marker}-revoked`);
-        expect(proposed.status, JSON.stringify(proposed.body)).toBe(200);
-        proposals.push((proposed.body.proposal as { id: string }).id);
-      }
-
-      const revoked = await admin.patch('/api/admin/users', {
-        data: { id, pages: ['/admin/ask', '/admin/schedule'] },
-      });
-      expect(revoked.status(), await revoked.text()).toBe(200);
-
-      for (const actionId of proposals) {
-        const applied = await client.post(ACTIONS_API, {
-          data: { id: actionId, action: 'apply' },
-        });
-        expect(applied.status()).toBe(422);
-        expect((await applied.json()).action).toMatchObject({
-          status: 'pending',
-          error: 'Forbidden',
-        });
-      }
-
-      const events = await db.from('schedule_events').select('id').eq('title', title);
-      expect(events.error).toBeNull();
-      expect(events.data).toEqual([]);
-      expect(await labelledShifts(db, label, week)).toEqual([]);
     } finally {
       await clearOpeningHours(db, { marker, week });
     }

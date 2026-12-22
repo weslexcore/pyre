@@ -169,7 +169,7 @@ export function shapeShifts(
         staffNeeded: shift.staff_needed,
         openSpots: Math.max(0, shift.staff_needed - crew.length),
         notes: shift.notes,
-        url: scheduleUrl(shift.shift_date),
+        url: scheduleUrl(shift.shift_date, shift.id),
         crew,
         myHours: round1(crew.filter((c) => c.isMe).reduce((sum, c) => sum + c.hours, 0)),
         onCall: shift.on_call_staff_id ? (nameOf.get(shift.on_call_staff_id) ?? 'Unknown') : null,
@@ -211,8 +211,9 @@ export async function getShifts(scope: KnowledgeScope, input: ShiftsInput) {
   if (!scope.schedule) {
     return {
       available: false as const,
-      error:
-        'This staff member does not hold the Schedule page, so the staff schedule is not available to them.',
+      error: scope.toolsOff.includes('schedule')
+        ? 'Schedule is switched off for this chat. The person can switch it back on from the options menu (+) beside the message box.'
+        : 'This staff member does not hold the Schedule page, so the staff schedule is not available to them.',
     };
   }
   const today = utcToEastern(new Date().toISOString()).date;

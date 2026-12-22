@@ -78,6 +78,25 @@ export async function suggest(
   };
 }
 
+/**
+ * Revise a suggestion that is waiting for the person's decision, on their
+ * feedback: the fields named replace the ones stored, and the rest stays. It
+ * is saved as their own edit of the card, so it is still theirs to approve.
+ */
+export async function reviseSuggestion(
+  scope: KnowledgeScope,
+  sessionId: string | null,
+  input: { id: string; changes: Record<string, unknown> }
+) {
+  if (!sessionId) return { error: 'No session to revise the suggestion from.' };
+  const result = await callPyre(scope, sessionId, 'revise_suggestion', input);
+  if ('error' in result) return result;
+  return {
+    ...result,
+    note: 'Revised, not applied: its card now shows this version in place of the earlier one, and nothing changes until they approve it there. Say what you changed, and that it is waiting for them.',
+  };
+}
+
 /** One inventory change read out of a shift note, as the model sends it. */
 export type InventoryChange =
   | {

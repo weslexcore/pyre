@@ -244,8 +244,10 @@ function preview(text: string | null | undefined, max = TEXT_PREVIEW): string | 
   return trimmed.length > max ? `${trimmed.slice(0, max - 1)}…` : trimmed;
 }
 
-export function scheduleWeekUrl(date: string): string {
-  return `${SCHEDULE_HREF}?view=week&date=${encodeURIComponent(date)}`;
+/** The board on the week holding `date`; with a shift, scrolled to it and ringed. */
+export function scheduleWeekUrl(date: string, shiftId?: string): string {
+  const week = `${SCHEDULE_HREF}?view=week&date=${encodeURIComponent(date)}`;
+  return shiftId ? `${week}&shift=${encodeURIComponent(shiftId)}` : week;
 }
 
 /**
@@ -379,7 +381,8 @@ export function shapeRequests(
           decidedAt: r.decided_at,
           decisionNote: preview(r.decision_note),
           url: scheduleWeekUrl(
-            rows.shifts.get(r.shift_id)?.shift_date ?? r.created_at.slice(0, 10)
+            rows.shifts.get(r.shift_id)?.shift_date ?? r.created_at.slice(0, 10),
+            rows.shifts.has(r.shift_id) ? r.shift_id : undefined
           ),
         }))
     : [];
@@ -421,7 +424,8 @@ export function shapeRequests(
             notifiedCount: viewer.canManage ? s.notified_count : undefined,
             requestedAt: s.created_at,
             url: scheduleWeekUrl(
-              rows.shifts.get(s.shift_id)?.shift_date ?? s.created_at.slice(0, 10)
+              rows.shifts.get(s.shift_id)?.shift_date ?? s.created_at.slice(0, 10),
+              rows.shifts.has(s.shift_id) ? s.shift_id : undefined
             ),
           };
         })
@@ -493,7 +497,8 @@ export function shapeRequests(
           decidedAt: r.decided_at,
           decisionNote: preview(r.decision_note),
           url: scheduleWeekUrl(
-            rows.shifts.get(r.shift_id)?.shift_date ?? r.created_at.slice(0, 10)
+            rows.shifts.get(r.shift_id)?.shift_date ?? r.created_at.slice(0, 10),
+            rows.shifts.has(r.shift_id) ? r.shift_id : undefined
           ),
         }))
     : [];

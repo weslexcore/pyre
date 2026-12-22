@@ -7,7 +7,7 @@
 // 401/403 instead of redirecting.
 
 import { defineMiddleware } from 'astro/middleware';
-import { getAccess } from '@/lib/auth/access';
+import { getSessionAccess } from '@/lib/auth/access';
 import { validateSession } from '@/lib/auth/session';
 
 export const onRequest = defineMiddleware(async (context, next) => {
@@ -22,7 +22,8 @@ export const onRequest = defineMiddleware(async (context, next) => {
     return context.redirect(`/?${params.toString()}`, 302);
   }
 
-  context.locals.adminUser = session.user;
-  context.locals.adminAccess = session.user.email ? await getAccess(session.user.email) : null;
+  const { access, email } = await getSessionAccess(session.user);
+  context.locals.adminUser = { ...session.user, email };
+  context.locals.adminAccess = access;
   return next();
 });

@@ -7,6 +7,14 @@
 export const buttonClass =
   'px-3 py-1.5 rounded border border-white/10 bg-white/5 text-xs font-mono uppercase tracking-wide text-white/70 hover:border-white/30 hover:text-white transition-colors disabled:opacity-40';
 
+/** The everyday button holding only an icon; give it an aria-label and a title. */
+export const iconButtonClass =
+  'inline-flex items-center justify-center p-1.5 rounded border border-white/10 bg-white/5 text-white/70 hover:border-white/30 hover:text-white transition-colors disabled:opacity-40';
+
+/** The small panel that names an icon on hover (IconTip, and SubNav's tabs). */
+export const tipClass =
+  'rounded border border-white/20 bg-[var(--pyre-black)] px-2 py-1 text-[11px] leading-snug text-white/80 shadow-lg';
+
 /** The same button a notch taller, to sit beside a form's py-2.5 fields. */
 export const formButtonClass =
   'px-3 py-2 rounded border border-white/10 bg-white/5 text-xs font-mono uppercase tracking-wide text-white/70 hover:border-white/30 hover:text-white transition-colors disabled:opacity-40';

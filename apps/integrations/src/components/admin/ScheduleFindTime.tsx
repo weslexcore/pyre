@@ -25,6 +25,7 @@ import {
 import { useMemo, useState } from 'react';
 import { buttonClass, compactInputClass } from '@/components/admin/ui';
 import { invalidateJson, useCachedJson } from '@/lib/client/cachedJson';
+import { shortNameOf } from '@/lib/staff/name';
 import type { ScheduleBoardPayload } from '@/pages/api/admin/schedule-board';
 import { StaffMultiSelect } from './StaffMultiSelect';
 
@@ -211,7 +212,7 @@ export function ScheduleFindTime() {
         ];
         return {
           staffId,
-          name: staffById.get(staffId)?.display_name ?? '?',
+          name: shortNameOf(staffById.get(staffId)) ?? '?',
           status: coverageStatus([...off, ...assigned], startMin, endMin),
           reasons,
         };
@@ -307,7 +308,7 @@ export function ScheduleFindTime() {
       });
       // 409 = already on the shift, which is what we wanted anyway.
       if (!res.ok && res.status !== 409) {
-        failed.push(staffById.get(staffId)?.display_name ?? staffId);
+        failed.push(shortNameOf(staffById.get(staffId)) ?? staffId);
       }
     }
 

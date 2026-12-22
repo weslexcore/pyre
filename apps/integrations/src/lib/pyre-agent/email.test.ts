@@ -3,7 +3,8 @@ import type { RosterRow } from '@/lib/notifications/recipients';
 
 vi.mock('@/lib/db', () => ({ getDb: () => null }));
 
-const { emailDigest, MAX_RECIPIENTS, parseEmailInput, resolveRecipients } = await import('./email');
+const { absolutizePlainPaths, emailDigest, MAX_RECIPIENTS, parseEmailInput, resolveRecipients } =
+  await import('./email');
 
 function row(
   display_name: string,
@@ -87,6 +88,16 @@ describe('parseEmailInput', () => {
     ).toEqual({ ok: true, email: { to: ['me'], subject: 'Re-order list', bodyMd: '- towels' } });
   });
 
+  it('keeps plain only when it is exactly true', () => {
+    const base = { to: ['me'], subject: 's', bodyMd: 'b' };
+    expect(parseEmailInput({ ...base, plain: true })).toEqual({
+      ok: true,
+      email: { ...base, plain: true },
+    });
+    expect(parseEmailInput({ ...base, plain: false })).toEqual({ ok: true, email: base });
+    expect(parseEmailInput({ ...base, plain: 'yes' })).toEqual({ ok: true, email: base });
+  });
+
   it('needs recipients, a subject and a body, within limits', () => {
     expect(parseEmailInput({ to: [], subject: 's', bodyMd: 'b' }).ok).toBe(false);
     expect(parseEmailInput({ to: ['me'], subject: ' ', bodyMd: 'b' }).ok).toBe(false);
@@ -105,5 +116,26 @@ describe('emailDigest', () => {
     expect(emailDigest({ ...email, to: ['someone else'] }, ['a@pyre.test'])).toBe(a);
     expect(emailDigest({ ...email, bodyMd: 'c' }, ['a@pyre.test'])).not.toBe(a);
     expect(emailDigest(email, ['b@pyre.test'])).not.toBe(a);
+  });
+
+  it('tells a plain email from the branded one with the same words', () => {
+    const email = { to: ['me'], subject: 's', bodyMd: 'b' };
+    expect(emailDigest({ ...email, plain: true }, ['a@pyre.test'])).not.toBe(
+      emailDigest(email, ['a@pyre.test'])
+    );
+  });
+});
+
+describe('absolutizePlainPaths', () => {
+  it('makes dashboard paths absolute and leaves everything else', () => {
+    const origin = 'https://x.test';
+    expect(
+      absolutizePlainPaths('See /admin/inventory.\n/admin\n(/admin/sops/a) and/or 1/admin', origin)
+    ).toBe(
+      'See https://x.test/admin/inventory.\nhttps://x.test/admin\n(https://x.test/admin/sops/a) and/or 1/admin'
+    );
+    expect(absolutizePlainPaths('https://x.test/admin/inventory /administer', origin)).toBe(
+      'https://x.test/admin/inventory /administer'
+    );
   });
 });

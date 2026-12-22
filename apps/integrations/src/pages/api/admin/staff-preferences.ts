@@ -14,6 +14,7 @@ import {
   actorFromGate,
   changedFields,
   logScheduleChange,
+  staffNameOf,
   summarizeDiff,
 } from '@/lib/schedule/change-log';
 import { parseShiftPrefs } from '@/lib/schedule/shift-prefs';
@@ -69,7 +70,7 @@ export const PATCH: APIRoute = async ({ cookies, request }) => {
       entityType: 'staff_prefs',
       entityId: id,
       action: 'update',
-      summary: `${row.display_name}'s preferences: ${summarizeDiff(diff)}`,
+      summary: `${await staffNameOf(db, id)}'s preferences: ${summarizeDiff(diff)}`,
       details: diff,
     });
   }

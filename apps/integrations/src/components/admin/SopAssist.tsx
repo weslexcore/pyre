@@ -45,6 +45,7 @@ import {
   type StoredAssistResult,
   writeStoredAssist,
 } from '@/lib/sops/assist-store';
+import { WorkingSpinner } from './ChatIcons';
 import { SopDiff } from './SopDiff';
 
 /** Where the create form leaves its rough notes for the new document's editor. */
@@ -301,7 +302,8 @@ export function SopAssist({
       )}
 
       {(busy === 'draft' || busy === 'review') && (
-        <p className="font-mono text-xs text-white/40">
+        <p className="flex items-center gap-2 font-mono text-xs text-white/40">
+          <WorkingSpinner className="h-5 w-5 shrink-0 text-sky-400" />
           This can take up to a minute for a long document.
         </p>
       )}
@@ -497,7 +499,8 @@ function AssistChat({
           )
         )}
         {busy && (
-          <div className="mr-8 w-fit rounded-lg rounded-tl-none bg-white/10 px-3 py-2 font-mono text-xs text-white/50">
+          <div className="mr-8 flex w-fit items-center gap-2 rounded-lg rounded-tl-none bg-white/10 px-3 py-2 font-mono text-xs text-white/50">
+            <WorkingSpinner className="h-4 w-4 shrink-0 text-sky-400" />
             Updating the draft…
           </div>
         )}

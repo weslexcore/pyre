@@ -174,12 +174,14 @@ export type BatchDecision = { id: string } & DecisionResult;
  * Each is approved on its own, in order, exactly as a single approval is —
  * there are no transactions to make the batch all-or-nothing — so one that
  * fails (an item deleted since, a name taken) stays pending with its error
- * and the rest still go through. The answer has one decision per item.
+ * and the rest still go through. The answer has one decision per item. A
+ * reason given for the batch is recorded on each.
  */
 export async function approveSuggestions(
   db: SupabaseClient,
   items: readonly { id: string; payload?: unknown }[],
-  by: string
+  by: string,
+  note?: string | null
 ): Promise<BatchDecision[]> {
   // Every inventory increase lands before any decrease (./inventory-order),
   // whatever order the rows were ticked in; the answers keep the caller's order.
@@ -203,6 +205,7 @@ export async function approveSuggestions(
   for (const item of ordered) {
     const decided = await approveSuggestion(db, item.id, {
       ...(item.payload !== undefined ? { payload: item.payload } : {}),
+      ...(note ? { note } : {}),
       by,
     });
     decisions.set(item.id, { id: item.id, ...decided });

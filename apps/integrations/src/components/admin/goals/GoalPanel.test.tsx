@@ -92,9 +92,9 @@ describe('GoalPanel', () => {
     expect(html).not.toContain('Detach');
   });
 
-  it('says so when every open board already serves a goal', () => {
+  it('says none is free when every open board already serves a goal', () => {
     const html = render([board('events', { goal_id: 'someone-else' })]);
-    expect(html).toContain('Every open board already serves a goal');
+    expect(html).toContain('None free');
     expect(html).not.toContain('Attach');
   });
 

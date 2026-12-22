@@ -36,6 +36,22 @@ scheduler. The initiator decides for the life of a session, so a follow-up
 can never flip a conversation to the other role, and a knowledge session
 never sees `save_proposal`.
 
+The chat's Intelligence choice rides on each message as
+`x-pyre-intelligence` and picks the model for that turn: `low` is Haiku,
+`medium` Sonnet, `high` Opus, all at low reasoning effort
+(`agent/lib/models.ts`). A routine carries the model chosen for it. A message
+without the header, such as a task comment, is answered by Opus. The audit log
+keeps each turn's model (`knowledge_queries.model`) and what every model call
+used (`knowledge_model_calls`), and `/admin/ask/log` compares the models' time
+and cost.
+
+For a question with separate parts, the agent can hand them to helpers with
+`delegate` (`agent/lib/knowledge/helpers.ts`): up to five bounded, read-only
+tool loops that run side by side inside the tool call, each on the level the
+agent picks, never above the message's own. They are not eve subagents, which
+answer in a later turn; the chat, the audit log, routines and task replies all
+take one turn to be one answer.
+
 Both roles run with eve's optional built-in tools off (`defaultTools: false`
 in `agent/agent.ts`: no sandbox, web, delegation, or question tools): the
 scheduler works from
@@ -43,6 +59,23 @@ scheduler works from
 never gets a shell. The assistant's reach onto the web is its own pair of
 tools (see "Web access" below), not eve's: a static `agent/tools/web_search.ts`
 would hand the web to the scheduler and the suggester too.
+
+### Looking at photos, video and files
+
+Staff attach photos, video and documents to shift notes, tasks and lost and
+found items, and the SOP library holds images and video. The assistant opens
+one with `look_at_media` (a `mediaId` from `find_photos` or a shift note's
+`attachments`); the integrations app's `media` read checks the person may see
+it and hands back a two-minute signed link. The suggester opens the files on
+its own note with `look_at_attachment` and is told to look at each before
+suggesting. Both go through `agent/lib/media/look.ts`:
+
+- JPEG, PNG, WebP and GIF up to 3 MB reach the model as the image itself (a
+  tool-result content part, via `toModelOutput`);
+- a PDF reaches it as its text, or as the PDF itself when it is a small scan;
+- video, HEIC phone photos and larger images are watched by `VISION_MODEL`
+  (a Gemini model with video input, through AI Gateway), and the model reads
+  its description of what is seen, said and heard.
 
 ### Knowledge assistant
 
@@ -137,6 +170,72 @@ would hand the web to the scheduler and the suggester too.
   refuses the rest before the network; the integrations app checks the live
   grant again on every call. `tests/area-reads.test.ts` here and the
   `*.test.ts` beside each read there pin the rules.
+- **Momence, directly (admins).** `query_momence`
+  (`agent/lib/knowledge/momence.ts`) answers what the shaped reads do not:
+  bookings and attendance per class, appointments, guests, memberships,
+  sales, payments and report runs. Its description carries the endpoint
+  overview and `reference: true` returns each endpoint's parameters, item
+  fields and recipes without a network call. This app still holds no
+  Momence credentials: the call is op `momence` on `POST /api/agent/pyre`
+  (`lib/pyre-agent/reads/momence.ts` in the integrations app), which is for
+  admins only, allows GET on a fixed list of `/host/*` paths (plus the
+  member search, `POST /host/members/list`), makes the call with the host
+  token, withholds contact details, addresses, birthdays and secrets, and
+  cuts long results. Nothing it can reach books, cancels, checks in, tags
+  or charges. `report` starts a total-sales report run, at most 10 a day
+  (Momence allows 100 creations a day and the nightly sync needs its
+  share). It is not an artifact source: a shared page would call Momence
+  on every view. Admins' delegate helpers get it too, for sweeps over many
+  sessions. Both apps' `momence.test.ts` pin the same endpoint list.
+- **Showing a page.** `open_page` puts a page of the dashboard on the
+  person's screen, with the chat beside it ("show me next week's schedule",
+  "take me to the inventory"), and `list_pages` is the directory of pages
+  they hold, with the views some addresses take (the schedule on a week, the
+  shifts still short of people). The agent only asks: the integrations app's
+  `POST /api/agent/pyre` (ops `pages`, `open_page`;
+  `lib/pyre-agent/pages.ts` there) checks the person's grant for the
+  address, and the chat they are in opens it when the tool's result arrives
+  (`lib/pyre-agent/open-page.ts` there). Only paths under `/admin` are
+  ever opened; `agent/lib/knowledge/pages.ts` cuts a dashboard link down to
+  its path and refuses any other site before the network, and a routine's
+  run or a task-comment reply, which nobody is watching, opens nothing. The
+  agent cannot see the page, so the prompt has it read what was asked about
+  with the other tools and say it in the chat as well. Links go to the thing
+  itself: the `url` a tool returns for a shift, a shift note, a task, a goal,
+  an SOP section, an inventory item or an order opens on it. For a spot with
+  no address of its own (a step of an SOP, a row of the timesheet),
+  `open_page` takes `highlight`, and any dashboard link can carry
+  `mark=<words>`: the page scrolls to those words and highlights them
+  (`lib/client/markText.ts` there, run by the admin layout on every page). `tests/pages.test.ts`
+  here and `pages.test.ts` there pin the rules.
+- **Artifacts.** `create_artifact` builds a page of the agent's own HTML,
+  CSS and script (a dashboard, a document, a one-off page) and draws it in
+  the chat; `update_artifact` changes one by exact find-and-replace edits or
+  a whole new page, `read_artifact` and `list_artifacts` find them again,
+  and `read_artifact_data` shows the agent the shape of a source before it
+  writes the script that draws it. An artifact lives with its conversation
+  until it is kept (`save`, or the Keep button), after which it is in the
+  person's library at `/admin/ask/artifacts`, opens beside any page or as a
+  full page, and can be shared with people or with everyone on Pyre Agent.
+  The page runs in a sandboxed frame with no network (`lib/pyre-agent/artifact-frame.ts`
+  in the integrations app): its only way to data is `pyre.read(source, input)`,
+  which the dashboard answers **with the access of the artifact's owner**,
+  whoever is looking: sharing an artifact shares everything it shows, and a
+  page may read only the sources its own text names, so a share is not a way
+  to the rest of what its owner can open. The sources are every read the
+  agent has plus the floor's records (shifts, roster, shift notes, water
+  log, incidents, SOPs: `lib/pyre-agent/reads/floor.ts` there), listed in
+  `ARTIFACT_SOURCES`
+  (`agent/lib/knowledge/artifacts.ts`), which must match
+  `artifactSources()` there; `tests/artifacts.test.ts` here and
+  `lib/pyre-agent/artifacts.test.ts` there pin the list. Store and rules:
+  `lib/pyre-agent/artifacts.ts` and `POST /api/agent/pyre` (ops
+  `artifact_create`, `artifact_update`, `artifact_get`, `artifacts`,
+  `artifact_data`). A page can carry markdown (`<script type="text/markdown">` blocks, drawn by
+  `lib/pyre-agent/artifact-markdown.ts` there); the checkboxes of its task
+  lists are live for the owner, and a tick is written back into the page's
+  own text as `[x]`, which is what `read_artifact` returns. The agents app, the integrations app and migration
+  `20261220192357_pyre_agent_artifacts.sql` go out together.
 - **Who may ask** is the "Ask" checkbox on `/admin/users` (the
   `/admin/ask` page grant); the dashboard's ask route checks it on every
   request.
@@ -230,6 +329,28 @@ would hand the web to the scheduler and the suggester too.
   `POST /api/agent/routines` (`agent/lib/knowledge/routines.ts`), which closes
   the run and notifies the owner. Tables: `pyre_agent_routines`,
   `pyre_agent_routine_runs` (migration `20261016170216_pyre_agent_routines`).
+- **Memories.** Short notes the agent keeps about each person
+  (`pyre_agent_memories`, migration `20261221191514_pyre_agent_memories`).
+  The instructions resolver reads the asker's memories straight from the
+  database at the start of every knowledge turn and lists them, with their
+  ids, at the end of the prompt (`agent/lib/knowledge/memories.ts`). The
+  agent never writes them: `propose_memory`, `propose_memory_update` and
+  `propose_forget_memory` are proposals like the board ones (kinds
+  `memory.create`, `memory.update`, `memory.delete`), applied when the
+  person presses Apply, or at once when their auto-approve covers the kind.
+  They need only the Pyre Agent page. The person browses, adds, edits and
+  deletes them on `/admin/ask/settings` (`/api/admin/agent-memories` in the
+  integrations app, the route Apply replays through too). Pages
+  (`pyre.write`) cannot change them.
+- **Task comments.** Naming the agent in a comment on a card (`@pyre`, or
+  the name set by `pyre_agent.mentionHandle` on `/admin/settings`) opens a
+  knowledge session as the person who wrote the comment, with the card and
+  its thread in the opening message and `x-pyre-card-mention: <mention id>`;
+  the channel stamps it on the session as `cardMention`, and when the turn
+  ends it reports to the integrations app's `POST /api/agent/card-mentions`
+  (`agent/lib/knowledge/card-mentions.ts`), which posts the answer on the
+  card as a comment from the agent. Proposals made there wait in the
+  conversation for the person who asked. Table: `pyre_agent_card_mentions`.
 - **Internal email.** `send_email` (`agent/lib/knowledge/email.ts`) sends an
   email now, written by the agent for the person in the conversation — or
   for a routine's owner, which is the point: "Every Monday, email the shift
@@ -240,7 +361,9 @@ would hand the web to the scheduler and the suggester too.
   leads", "everyone", a display name, or the email on their staff row — and
   refuses the whole email if any is not on it, so it can never reach a guest,
   a vendor, or an address read out of a document. It sends through
-  `sendTemplate` as the `pyre-agent-email` template (Reply-To: the person),
+  `sendTemplate` as the `pyre-agent-email` template (Reply-To: the person) —
+  in the branded layout, or, with `plain: true` (asked for in plain text),
+  as the body alone in a text-only email with nothing added —
   logged in `email_sends` with a send key of session + content, so a
   replayed tool step cannot send twice; a session may send at most 10
   emails. Recipients come back by display name only. Like every template,
@@ -248,6 +371,19 @@ would hand the web to the scheduler and the suggester too.
   `/admin/email-templates` (or `EMAIL_LIVE_TEMPLATES`). The prompt has the
   agent show a draft and wait for a yes in a live chat, and send without
   asking in a routine run.
+- **Push notifications.** `send_push` (`agent/lib/knowledge/push.ts`) sends
+  the person the agent works for (the asker, a routine's owner, or whoever
+  gave it a task) a short alert: a `agent_alert` row in their inbox and a
+  Web Push notification on every device they turned push on for at
+  `/admin/notifications`. It goes through `POST /api/agent/pyre` (op
+  `push`; `lib/pyre-agent/push.ts` in the integrations app) with no
+  recipient from the model, so it can only reach that one person, and their
+  own switches decide inbox and push. The link must be a dashboard page they
+  can open. A replay within 10 minutes is reported as already sent; at most
+  10 alerts per session and 20 per person per hour. Push itself needs
+  `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` on the integrations app; without
+  them the alert still lands in the inbox and the result says nothing was
+  pushed.
 - **Conversations that outlive their session.** When someone writes into a
   conversation whose session has ended, the integrations ask route starts a
   new session whose opening message carries the conversation so far in an

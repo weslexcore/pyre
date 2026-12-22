@@ -5,9 +5,13 @@
 // (staged, as a files field's do) and the comment claims them when it is
 // posted. A comment may be files alone. A goal has no board to keep files
 // on, so its comments are words only.
+//
+// A card's thread can call on Pyre Agent: naming it (@pyre, or the name the
+// admins chose) in a comment starts it as the writer, and its answer arrives
+// as a comment of its own. Until it does, the thread says a reply is on its
+// way.
 
 import { type FormEvent, useEffect, useMemo, useState } from 'react';
-import { formButtonClass } from '@/components/admin/ui';
 import { type AttachmentSummary, adminAttachmentHref } from '@/lib/boards/files';
 import { BOARD_LIVE_EVENT } from '@/lib/boards/realtime';
 import { BOARD_LIMITS } from '@/lib/boards/types';
@@ -17,10 +21,13 @@ import { isTempId, optimistic, tempId } from '@/lib/client/optimistic';
 import type { BoardColumnRow, BoardEventRow } from '@/lib/db';
 import { describeEvent, timeAgo } from '@/lib/goals/history';
 import { type MentionPerson, namesOf } from '@/lib/mentions';
+import type { CardAgentWork } from '@/lib/pyre-agent/card-replies';
 import { type PeopleNames, personName } from '@/lib/sops/names';
+import { AgentReplyWork } from '../boards/AgentReplyWork';
 import { FilesField } from '../boards/FilesField';
-import { SectionTitle, textareaClass } from '../goalsUi';
-import { MentionTextarea } from '../MentionTextarea';
+import { HistoryIcon, PaperclipIcon, WorkingSpinner } from '../ChatIcons';
+import { ComposerField, composerToolClass } from '../ComposerField';
+import { SectionTitle } from '../goalsUi';
 import { SopMarkdown } from '../SopMarkdown';
 import { StaffAvatar } from '../StaffAvatar';
 
@@ -30,7 +37,15 @@ interface EventsResponse {
   mentionPeople?: MentionPerson[];
   /** A card's comments' files. */
   attachments?: AttachmentSummary[];
+  /** Pyre Agent on a card's thread: the name this viewer may call it by, and whether a reply is on its way. */
+  pyreAgent?: { handle: string | null; working: boolean; work?: CardAgentWork };
 }
+
+/** What posting a comment that named Pyre Agent came to. */
+type AgentStart = { started: true } | { started: false; error: string };
+
+/** How often the thread looks for the agent's reply while one is on its way. */
+const AGENT_POLL_MS = 6000;
 
 /** Where a comment's file is uploaded before the comment is posted. */
 const COMMENT_UPLOAD = '/api/admin/board-media';
@@ -84,6 +99,15 @@ export function ActivityFeed({
     document.addEventListener(BOARD_LIVE_EVENT, onLive);
     return () => document.removeEventListener(BOARD_LIVE_EVENT, onLive);
   }, [reloadFeed]);
+  // The reply is a comment like any other and arrives over the board's
+  // channel; the poll is for a page that channel does not reach.
+  const agentWorking = feed.data?.pyreAgent?.working === true;
+  const agentHandle = feed.data?.pyreAgent?.handle ?? null;
+  useEffect(() => {
+    if (!agentWorking) return;
+    const timer = window.setInterval(() => void reloadFeed(), AGENT_POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [agentWorking, reloadFeed]);
   const events = feed.data?.events ?? [];
   const mentionPeople = feed.data?.mentionPeople ?? [];
   const attachments = feed.data?.attachments ?? [];
@@ -127,16 +151,16 @@ export function ActivityFeed({
       feed.setData,
       (current) => ({ ...current, events: [...(current?.events ?? []), pending] }),
       () =>
-        sendJson<{ event: BoardEventRow; attachments?: AttachmentSummary[] }>(
-          '/api/admin/board-events',
-          'POST',
-          {
-            cardId,
-            goalId,
-            note: body,
-            ...(sentFiles.length > 0 ? { attachmentIds: sentFiles } : {}),
-          }
-        ),
+        sendJson<{
+          event: BoardEventRow;
+          attachments?: AttachmentSummary[];
+          pyreAgent?: AgentStart;
+        }>('/api/admin/board-events', 'POST', {
+          cardId,
+          goalId,
+          note: body,
+          ...(sentFiles.length > 0 ? { attachmentIds: sentFiles } : {}),
+        }),
       {
         reconcile: (current, posted) => ({
           ...current,
@@ -144,6 +168,9 @@ export function ActivityFeed({
             entry.id === pendingId ? posted.event : entry
           ),
           attachments: [...(current?.attachments ?? []), ...(posted.attachments ?? [])],
+          ...(posted.pyreAgent?.started
+            ? { pyreAgent: { handle: current?.pyreAgent?.handle ?? null, working: true } }
+            : {}),
         }),
         onError: (message) => {
           setError(message);
@@ -151,7 +178,10 @@ export function ActivityFeed({
           setFiles(sentFiles);
         },
       }
-    );
+    ).then((posted) => {
+      // The comment is posted; the agent it named could not be started.
+      if (posted?.pyreAgent && !posted.pyreAgent.started) setError(posted.pyreAgent.error);
+    });
   };
 
   return (
@@ -172,14 +202,35 @@ export function ActivityFeed({
         <label className="sr-only" htmlFor={`comment-${cardId ?? goalId}`}>
           Add a comment
         </label>
-        <MentionTextarea
+        <ComposerField
           id={`comment-${cardId ?? goalId}`}
-          className={`${textareaClass} min-h-[70px]`}
+          size="comment"
           maxLength={BOARD_LIMITS.comment}
-          placeholder="Add a comment… Type @ to mention someone"
+          placeholder={
+            agentHandle
+              ? `Add a comment… Type @ to mention someone, or @${agentHandle} to ask Pyre Agent`
+              : 'Add a comment… Type @ to mention someone'
+          }
           value={note}
           onChange={setNote}
           people={mentionPeople}
+          // The file button opens the picker below, which shows what was picked.
+          start={
+            takesFiles && (
+              <label
+                htmlFor={`comment-files-${cardId}`}
+                title="Add files"
+                className={`${composerToolClass()} block cursor-pointer`}
+              >
+                <PaperclipIcon />
+              </label>
+            )
+          }
+          send={{
+            label: 'Comment',
+            disabled: uploading || (!note.trim() && files.length === 0),
+            busy: uploading,
+          }}
         />
         {takesFiles && boardId && (
           <div className="mt-2">
@@ -192,23 +243,21 @@ export function ActivityFeed({
               params={{ boardId, for: 'comment' }}
               href={adminAttachmentHref}
               unpick={unpickCommentFile}
+              hidePicker
               onBusyChange={setUploading}
               onChange={(ids) => setFiles(ids ?? [])}
             />
           </div>
         )}
-        <div className="mt-2 flex justify-end">
-          <button
-            type="submit"
-            className={formButtonClass}
-            disabled={uploading || (!note.trim() && files.length === 0)}
-          >
-            {uploading ? 'Uploading…' : 'Comment'}
-          </button>
-        </div>
       </form>
 
       {error && <p className="mb-2 text-sm text-[var(--pyre-red)]">{error}</p>}
+      {agentWorking && (
+        <p role="status" className="mb-2 flex items-center gap-1.5 text-sm text-white/60">
+          <WorkingSpinner className="h-5 w-5 shrink-0 text-sky-400" />
+          Working on a reply…
+        </p>
+      )}
       <EventEntries
         events={events}
         mode={cardId ? 'comments' : 'all'}
@@ -217,11 +266,17 @@ export function ActivityFeed({
         subjectTitle={subjectTitle}
         columns={columns}
         people={names}
+        agentWork={feed.data?.pyreAgent?.work}
+        onAgentWorkChanged={() => void reloadFeed()}
       />
       {cardId && (
         <details className="mt-5 border-t border-white/10 pt-4">
-          <summary className="cursor-pointer font-mono text-xs uppercase tracking-wide text-white/50">
-            Activity · {activity.length}
+          <summary
+            aria-label={`Activity, ${activity.length}`}
+            title="Activity"
+            className="cursor-pointer font-mono text-xs text-white/50 hover:text-white"
+          >
+            <HistoryIcon className="ml-1 inline h-4 w-4 align-text-bottom" /> {activity.length}
           </summary>
           <div className="mt-3">
             <EventEntries
@@ -248,6 +303,8 @@ export function EventEntries({
   subjectTitle,
   columns,
   people,
+  agentWork,
+  onAgentWorkChanged,
 }: {
   events: BoardEventRow[];
   mode: 'comments' | 'activity' | 'all';
@@ -257,6 +314,9 @@ export function EventEntries({
   subjectTitle: string;
   columns: BoardColumnRow[];
   people: PeopleNames;
+  /** What Pyre Agent's replies proposed and filed, drawn under each (a card's thread). */
+  agentWork?: CardAgentWork;
+  onAgentWorkChanged?: () => void;
 }) {
   const visible = events.filter(
     (entry) =>
@@ -271,15 +331,15 @@ export function EventEntries({
   }
   const nowIso = new Date().toISOString();
   if (visible.length === 0) {
+    // A card with no comments yet says nothing: the field above is the invitation.
+    if (mode === 'comments' && !loading) return null;
     return (
       <p className="font-mono text-xs text-white/35">
         {loading
           ? 'Loading…'
-          : mode === 'comments'
-            ? 'No comments yet.'
-            : mode === 'activity'
-              ? 'No changes yet.'
-              : 'Nothing has happened here yet.'}
+          : mode === 'activity'
+            ? 'No changes yet.'
+            : 'Nothing has happened here yet.'}
       </p>
     );
   }
@@ -320,8 +380,16 @@ export function EventEntries({
               </span>
               {entry.note?.trim() && (
                 <div className="[&>div>:first-child]:mt-0 [&>div>:last-child]:mb-0">
-                  <SopMarkdown content={entry.note} mentions={people} />
+                  {/* Pyre Agent writes some of these after reading the web. */}
+                  <SopMarkdown content={entry.note} mentions={people} remoteImages={false} />
                 </div>
+              )}
+              {agentWork?.replies[entry.id] && (
+                <AgentReplyWork
+                  work={agentWork.replies[entry.id]}
+                  context={agentWork.suggestions}
+                  onChanged={onAgentWorkChanged ?? (() => {})}
+                />
               )}
               {filesByEvent.has(entry.id) && (
                 <div className="mt-2">

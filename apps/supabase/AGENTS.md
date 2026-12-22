@@ -31,6 +31,11 @@ Database for every app: migrations in `migrations/`, auth and API config in `con
 - New tables need `grant select, insert, update, delete on public.<table> to service_role;`: the apps use the service role, and new tables do not inherit that grant.
 - Dashboard access is managed on `/admin/users` in `apps/integrations`; staff sign in with Supabase Auth magic links.
 
+## Columns that name a person
+
+- Staff are recorded by login email. When `staff.email` changes, the `staff_email_carry_records` trigger moves every such column to the new address, finding them by name: text columns `*_by`, `actor`, `actor_email`, `author_email`, `owner_email`, `user_email`, `recipient_email`, `asker_email`, `shared_with_email`, and `text[]` columns `*emails`. Use one of these names for a new column, or extend the trigger.
+- `staff.display_name` is derived from `first_name` and `last_name` by the `staff_sync_names` trigger. Write the two parts.
+
 ## SQL style
 
 - Lowercase keywords, snake_case, plural table names, `id uuid primary key default gen_random_uuid()`.

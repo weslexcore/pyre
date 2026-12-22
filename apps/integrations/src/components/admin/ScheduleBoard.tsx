@@ -57,11 +57,22 @@ import {
   workingOnCall,
 } from '@pyre/schedule-core';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  CheckIcon,
+  EditIcon,
+  PersonXIcon,
+  PlusIcon,
+  SlidersIcon,
+  WorkingSpinner,
+} from '@/components/admin/ChatIcons';
 import { confirmAction } from '@/components/admin/ConfirmDialog';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
-import { buttonClass } from '@/components/admin/ui';
+import { IconTip } from '@/components/admin/IconTip';
+import { buttonClass, iconButtonClass } from '@/components/admin/ui';
 import { clearBackup, readBackup, writeBackup } from '@/lib/client/autosave';
 import { invalidateJson, useCachedJson } from '@/lib/client/cachedJson';
+import { listParam, matchPeople } from '@/lib/client/linkFilters';
+import { MARK_PARAM } from '@/lib/client/markText';
 import { tempId } from '@/lib/client/optimistic';
 import type {
   HoursChangeRequestRow,
@@ -78,6 +89,7 @@ import type {
 import { MAX_DRAFT_PROMPT_LENGTH, MAX_DRAFT_WEEKS } from '@/lib/schedule/draft-prompt';
 import { formatSignups, type ShiftSignups } from '@/lib/schedule/signups-format';
 import type { SwapCandidate } from '@/lib/schedule/swap';
+import { shortNameOf } from '@/lib/staff/name';
 import { EmergencyChip, EmergencyToggle } from './EmergencyChip';
 import { readMyShiftsPref, writeMyShiftsPref } from './myShiftsPref';
 import { OffShiftDuties } from './OffShiftDuties';
@@ -368,17 +380,22 @@ const BOARD_VIEWS: readonly BoardView[] = [
  * — so the calendar's shift blocks land on the board with the right view and
  * range, scrolled to the shift. The board also writes its own state back
  * (view, date = the week's Monday, month = YYYY-MM, past=1) so a refresh
- * returns to the same place. Module scope: read once per page load (SSR
- * sees no window and falls back to the defaults; the loading placeholder is
- * identical either way, so hydration stays clean).
+ * returns to the same place. Read each time the board mounts, not once per
+ * script load: the router keeps this module across page changes, and a link
+ * followed later in the same tab (from the calendar, or Pyre Agent opening
+ * the board on a week) must land where it says. SSR sees no window and falls
+ * back to the defaults; the loading placeholder is identical either way, so
+ * hydration stays clean.
  */
-const initialLink = (() => {
+function readLink() {
   const none = {
     view: null as BoardView | null,
     date: null as string | null,
     month: null as string | null,
     past: false,
     shift: null as string | null,
+    people: [] as string[],
+    mine: false,
   };
   if (typeof window === 'undefined') return none;
   const params = new URLSearchParams(window.location.search);
@@ -391,8 +408,11 @@ const initialLink = (() => {
     month: month && /^\d{4}-\d{2}$/.test(month) ? `${month}-01` : null,
     past: params.get('past') === '1',
     shift: params.get('shift'),
+    // Filters a link asks for: whose shifts to show (names, manage side), or only the viewer's.
+    people: listParam(params, 'people'),
+    mine: params.get('mine') === '1',
   };
-})();
+}
 
 async function api(
   method: string,
@@ -479,6 +499,7 @@ interface PendingDraftRun {
 }
 
 export function ScheduleBoard() {
+  const [initialLink] = useState(readLink);
   // Opens on the Set view (the locked schedule); a link that names a date
   // without a view lands on that date's week.
   const [view, setView] = useState<BoardView>(
@@ -541,6 +562,10 @@ export function ScheduleBoard() {
     if (view === 'month') {
       params.set('month', monthStart.slice(0, 7));
       if (showPast) params.set('past', '1');
+    }
+    // Words a link asked to have marked (lib/client/markText) stay with it.
+    for (const mark of new URLSearchParams(window.location.search).getAll(MARK_PARAM)) {
+      params.append(MARK_PARAM, mark);
     }
     const next = `${window.location.pathname}?${params}${window.location.hash}`;
     if (next !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
@@ -612,6 +637,25 @@ export function ScheduleBoard() {
     reload,
     setData,
   } = useCachedJson<BoardData>(boardUrl);
+  // A link that names people (?people=Sam,Casey) sets that filter once the
+  // roster is here, for whoever has it; ?mine=1 turns My shifts on for this
+  // visit without changing the saved preference.
+  const linkedPeople = useRef(initialLink.people);
+  const linkRoster = data?.canManage ? data.staff : null;
+  useEffect(() => {
+    if (!linkRoster || linkedPeople.current.length === 0) return;
+    const ids = matchPeople(
+      linkedPeople.current,
+      linkRoster,
+      (s) => s.id,
+      (s) => s.display_name
+    );
+    linkedPeople.current = [];
+    if (ids.length > 0) setStaffFilter(new Set(ids));
+  }, [linkRoster]);
+  useEffect(() => {
+    if (initialLink.mine) setMineOnly(true);
+  }, [initialLink.mine]);
   const error = actionError ?? loadError;
   // The sync and draft flows below refetch by name; they mean a forced read.
   const load = reload;
@@ -639,7 +683,7 @@ export function ScheduleBoard() {
       scrolledToLinkRef.current = true;
       el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
-  }, [data]);
+  }, [data, initialLink.shift]);
 
   const canManage = data?.canManage ?? false;
   const canViewSops = data?.canViewSops ?? false;
@@ -1649,11 +1693,14 @@ export function ScheduleBoard() {
             )}
 
           {drafting && (
-            <p className="rounded border border-white/10 bg-white/5 px-3 py-2 font-mono text-xs text-white/60">
-              Syncing Momence and drafting{' '}
-              {draftingRun.weeks > 1 ? `${draftingRun.weeks} weeks` : 'the week'}
-              {draftingRun.withNote ? ' with your note' : ''} — proposals will appear here (usually
-              under a minute)…
+            <p className="flex items-center gap-2 rounded border border-white/10 bg-white/5 px-3 py-2 font-mono text-xs text-white/60">
+              <WorkingSpinner className="h-5 w-5 shrink-0 text-sky-400" />
+              <span>
+                Syncing Momence and drafting{' '}
+                {draftingRun.weeks > 1 ? `${draftingRun.weeks} weeks` : 'the week'}
+                {draftingRun.withNote ? ' with your note' : ''} — proposals will appear here
+                (usually under a minute)…
+              </span>
             </p>
           )}
 
@@ -1819,13 +1866,16 @@ export function ScheduleBoard() {
                           </button>
                         )}
                       {canManage && calendarView && (
-                        <button
-                          type="button"
-                          className={buttonClass}
-                          onClick={() => openNewShift(date)}
-                        >
-                          + Shift
-                        </button>
+                        <IconTip label="Add a shift">
+                          <button
+                            type="button"
+                            className={iconButtonClass}
+                            aria-label={`Add a shift on ${date}`}
+                            onClick={() => openNewShift(date)}
+                          >
+                            <PlusIcon />
+                          </button>
+                        </IconTip>
                       )}
                     </span>
                   </div>
@@ -1858,7 +1908,7 @@ export function ScheduleBoard() {
                         .filter((a) => restNotes.has(a.id))
                         .map(
                           (a) =>
-                            `${staffById.get(a.staff_id)?.display_name ?? '?'} ${restNotes.get(a.id)}`
+                            `${shortNameOf(staffById.get(a.staff_id)) ?? '?'} ${restNotes.get(a.id)}`
                         );
                       const selfWorks = selfShiftIds.has(shift.id);
                       const expanded = !collapsedIds.has(shift.id);
@@ -1985,7 +2035,7 @@ export function ScheduleBoard() {
                                     <span
                                       className={a.staff_id === selfId ? selfNameClass : undefined}
                                     >
-                                      {staffById.get(a.staff_id)?.display_name ?? '?'}
+                                      {shortNameOf(staffById.get(a.staff_id)) ?? '?'}
                                     </span>
                                   </Fragment>
                                 ))}
@@ -2004,36 +2054,40 @@ export function ScheduleBoard() {
                             )}
                             {shift.is_draft && (
                               <span className="flex gap-1">
-                                <button
-                                  type="button"
-                                  className={buttonClass}
-                                  title="Accept this shift"
-                                  disabled={busy}
-                                  onClick={() =>
-                                    void proposalAction({
-                                      action: 'accept-item',
-                                      kind: 'shift',
-                                      id: shift.id,
-                                    })
-                                  }
-                                >
-                                  ✓
-                                </button>
-                                <button
-                                  type="button"
-                                  className={`${buttonClass} text-[var(--pyre-red)]`}
-                                  title="Reject this shift"
-                                  disabled={busy}
-                                  onClick={() =>
-                                    void proposalAction({
-                                      action: 'reject-item',
-                                      kind: 'shift',
-                                      id: shift.id,
-                                    })
-                                  }
-                                >
-                                  ✗
-                                </button>
+                                <IconTip label="Accept this shift">
+                                  <button
+                                    type="button"
+                                    className={buttonClass}
+                                    aria-label="Accept this shift"
+                                    disabled={busy}
+                                    onClick={() =>
+                                      void proposalAction({
+                                        action: 'accept-item',
+                                        kind: 'shift',
+                                        id: shift.id,
+                                      })
+                                    }
+                                  >
+                                    ✓
+                                  </button>
+                                </IconTip>
+                                <IconTip label="Reject this shift">
+                                  <button
+                                    type="button"
+                                    className={`${buttonClass} text-[var(--pyre-red)]`}
+                                    aria-label="Reject this shift"
+                                    disabled={busy}
+                                    onClick={() =>
+                                      void proposalAction({
+                                        action: 'reject-item',
+                                        kind: 'shift',
+                                        id: shift.id,
+                                      })
+                                    }
+                                  >
+                                    ✗
+                                  </button>
+                                </IconTip>
                               </span>
                             )}
                           </div>
@@ -2480,10 +2534,6 @@ function ShiftDetail({
     !shift.is_draft &&
     shift.shift_date >= addDays(todayLocal(), -HOURS_CHANGE_LOOKBACK_DAYS);
 
-  // Add-to-calendar only means something for a shift you're actually on, and
-  // only while it's still ahead of you.
-  const canAddToCalendar = !!selfId && upcoming && assignedIds.has(selfId);
-
   // The first open sub request someone else made — what "Take this shift"
   // claims. (In practice there's at most one per shift.)
   const takeableSub =
@@ -2534,7 +2584,7 @@ function ShiftDetail({
       !(await confirmAction({
         title: `Take this shift (${formatCompactTime(sub.starts_at)}–${formatCompactTime(sub.ends_at)})?`,
         body: `You replace ${
-          staffById.get(sub.requester_staff_id)?.display_name ?? 'the requester'
+          shortNameOf(staffById.get(sub.requester_staff_id)) ?? 'the requester'
         } right away.`,
         confirmLabel: 'Take shift',
       }))
@@ -2590,7 +2640,7 @@ function ShiftDetail({
     );
 
   const decideSwap = async (offer: SubSwapOfferRow, action: 'accept' | 'decline') => {
-    const offererName = staffById.get(offer.offerer_staff_id)?.display_name ?? 'They';
+    const offererName = shortNameOf(staffById.get(offer.offerer_staff_id)) ?? 'They';
     if (action === 'accept') {
       const sub = subs.find((s) => s.id === offer.sub_request_id);
       if (
@@ -2644,10 +2694,10 @@ function ShiftDetail({
                     <StaffAvatar
                       email={person?.email}
                       staff={person}
-                      name={person?.display_name}
+                      name={shortNameOf(person)}
                       size="md"
                     />
-                    {person?.display_name ?? '?'}
+                    {shortNameOf(person) ?? '?'}
                   </span>
                   <span className="font-mono text-xs text-white/60">
                     {formatCompactTime(a.starts_at)}–{formatCompactTime(a.ends_at)} ·{' '}
@@ -2866,11 +2916,11 @@ function ShiftDetail({
                         className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded bg-[var(--pyre-sage)]/10 px-2 py-1.5"
                       >
                         <span className="font-medium">
-                          {staffById.get(offer.offerer_staff_id)?.display_name ?? '?'}
+                          {shortNameOf(staffById.get(offer.offerer_staff_id)) ?? '?'}
                         </span>
                         <span className="font-mono text-xs text-[var(--pyre-sage)]">
                           offers to swap: they take this shift,{' '}
-                          {isSelf ? 'you' : (person?.display_name ?? 'the requester')} take
+                          {isSelf ? 'you' : (shortNameOf(person) ?? 'the requester')} take
                           {isSelf ? '' : 's'} {describeOffered(offer)}
                         </span>
                         {offer.note && (
@@ -3186,7 +3236,7 @@ function ShiftDetail({
                 <li key={r.id} className="rounded bg-[var(--pyre-blue)]/10 px-2 py-1.5">
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                     <span className="font-medium">
-                      {staffById.get(r.staff_id)?.display_name ?? '?'}
+                      {shortNameOf(staffById.get(r.staff_id)) ?? '?'}
                     </span>
                     <span
                       className="font-mono text-xs text-[var(--pyre-creme)]"
@@ -3293,7 +3343,7 @@ function ShiftDetail({
                 className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded bg-[var(--pyre-gold)]/10 px-2 py-1.5"
               >
                 <span className="font-medium">
-                  {staffById.get(sub.requester_staff_id)?.display_name ?? '?'}
+                  {shortNameOf(staffById.get(sub.requester_staff_id)) ?? '?'}
                 </span>
                 <span className="font-mono text-xs text-[var(--pyre-gold)]">
                   needs a sub for {formatCompactTime(sub.starts_at)}–
@@ -3328,7 +3378,7 @@ function ShiftDetail({
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-2 rounded bg-[var(--pyre-gold)]/10 px-2 py-1.5">
             <span className="font-mono text-xs text-[var(--pyre-gold)]">
-              {staffById.get(takeableSub.requester_staff_id)?.display_name ?? 'Someone'} needs a sub
+              {shortNameOf(staffById.get(takeableSub.requester_staff_id)) ?? 'Someone'} needs a sub
               for {formatCompactTime(takeableSub.starts_at)}–
               {formatCompactTime(takeableSub.ends_at)} — first come, first served.
             </span>
@@ -3345,7 +3395,7 @@ function ShiftDetail({
               <>
                 <span className="font-mono text-xs text-[var(--pyre-sage)]">
                   You offered {describeOffered(myOfferOnTakeable)} — waiting on{' '}
-                  {staffById.get(takeableSub.requester_staff_id)?.display_name ?? 'them'}.
+                  {shortNameOf(staffById.get(takeableSub.requester_staff_id)) ?? 'them'}.
                 </span>
                 <button
                   type="button"
@@ -3379,7 +3429,7 @@ function ShiftDetail({
             <div className="space-y-2 rounded bg-white/5 px-2 py-2">
               <p className="font-mono text-xs text-white/50">
                 You take this shift, and{' '}
-                {staffById.get(takeableSub.requester_staff_id)?.display_name ?? 'they'} take the one
+                {shortNameOf(staffById.get(takeableSub.requester_staff_id)) ?? 'they'} take the one
                 you pick. Nothing changes until they accept.
               </p>
               <ul className="space-y-1">
@@ -3422,8 +3472,6 @@ function ShiftDetail({
           )}
         </div>
       )}
-
-      {canAddToCalendar && <AddToCalendar shiftId={shift.id} />}
 
       {canRequest && (
         <div className="space-y-2">
@@ -3600,11 +3648,11 @@ function ShiftDetail({
                   <StaffAvatar
                     email={s.email}
                     staff={s}
-                    name={s.display_name}
+                    name={shortNameOf(s)}
                     size="xs"
                     className="mr-1.5 align-middle"
                   />
-                  <span className="font-medium">{s.display_name}</span>{' '}
+                  <span className="font-medium">{shortNameOf(s)}</span>{' '}
                   <span className={`font-mono text-xs ${badge.className}`}>{badge.label}</span>{' '}
                   <span className="font-mono text-xs text-white/40">
                     {(weekHours[s.id] ?? 0).toFixed(1)}h wk
@@ -3631,52 +3679,71 @@ function ShiftDetail({
         </div>
       )}
 
+      {/* The card's icon actions sit together at its bottom right. */}
       {canManage && (
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
           {editMode ? (
             <>
-              <button type="button" className={buttonClass} onClick={onEdit}>
-                Edit shift
-              </button>
-              <button type="button" className={buttonClass} onClick={onToggleEditMode}>
-                Done
-              </button>
+              <IconTip label="Edit shift">
+                <button
+                  type="button"
+                  className={iconButtonClass}
+                  aria-label="Edit shift"
+                  onClick={onEdit}
+                >
+                  <SlidersIcon />
+                </button>
+              </IconTip>
+              <IconTip label="Done">
+                <button
+                  type="button"
+                  className={iconButtonClass}
+                  aria-label="Done"
+                  onClick={onToggleEditMode}
+                >
+                  <CheckIcon />
+                </button>
+              </IconTip>
             </>
           ) : (
-            <button
-              type="button"
-              className={buttonClass}
-              title="Change anyone's hours or duties or add people to this shift"
-              onClick={onToggleEditMode}
-            >
-              Edit
-            </button>
+            <IconTip label="Edit: change anyone's hours or duties or add people to this shift">
+              <button
+                type="button"
+                className={iconButtonClass}
+                aria-label="Edit"
+                onClick={onToggleEditMode}
+              >
+                <EditIcon />
+              </button>
+            </IconTip>
           )}
           {shift.assignments.some((a) => !a.is_draft) && (
-            <button
-              type="button"
-              className={`${buttonClass} text-[var(--pyre-red)]`}
-              title="Remove everyone from this shift so it can be set up from scratch"
-              disabled={busy}
-              onClick={async () => {
-                if (
-                  !(await confirmAction({
-                    title: 'Remove everyone from this shift?',
-                    body: 'All assignments are deleted (the shift itself stays), so it can be set up from scratch.',
-                    confirmLabel: 'Clear',
-                    danger: true,
-                  }))
-                ) {
-                  return;
-                }
-                void run(
-                  () => api('DELETE', `/api/admin/shift-assignments?shiftId=${shift.id}`),
-                  withShift(shift.id, (s) => ({ ...s, assignments: [] }))
-                );
-              }}
-            >
-              Clear
-            </button>
+            <IconTip label="Clear: remove everyone from this shift so it can be set up from scratch">
+              <button
+                type="button"
+                className={`${iconButtonClass} !text-[var(--pyre-red)]`}
+                aria-label="Clear"
+                disabled={busy}
+                onClick={async () => {
+                  if (
+                    !(await confirmAction({
+                      title: 'Remove everyone from this shift?',
+                      body: 'All assignments are deleted (the shift itself stays), so it can be set up from scratch.',
+                      confirmLabel: 'Clear',
+                      danger: true,
+                    }))
+                  ) {
+                    return;
+                  }
+                  void run(
+                    () => api('DELETE', `/api/admin/shift-assignments?shiftId=${shift.id}`),
+                    withShift(shift.id, (s) => ({ ...s, assignments: [] }))
+                  );
+                }}
+              >
+                <PersonXIcon />
+              </button>
+            </IconTip>
           )}
         </div>
       )}
@@ -3738,7 +3805,7 @@ function DayOnCall({
   if (!day && !draft) return null;
 
   const onCall = day?.on_call_staff_id ?? null;
-  const nameOf = (id: string) => staffById.get(id)?.display_name ?? '?';
+  const nameOf = (id: string) => shortNameOf(staffById.get(id)) ?? '?';
   const people = onCallPeople(staff);
   const value = day?.on_call_manual ? (onCall ?? 'none') : 'auto';
   const autoName = !day?.on_call_manual && onCall ? nameOf(onCall) : null;
@@ -3838,7 +3905,7 @@ function DayOnCall({
             <option value="auto">Auto{autoName ? ` (${autoName})` : ''}</option>
             {people.map((p) => (
               <option key={p.id} value={p.id}>
-                {p.display_name}
+                {shortNameOf(p)}
               </option>
             ))}
             {/* A hand-picked person who has since lost the flag stays selectable
@@ -3881,26 +3948,32 @@ function DayOnCall({
               draft-only shifts is settled when the draft is approved. */}
           {canManage && day && (
             <>
-              <button
-                type="button"
-                className="rounded border border-[var(--pyre-sage)]/50 px-1.5 text-[10px] text-[var(--pyre-sage)] hover:bg-[var(--pyre-sage)]/20 disabled:opacity-40"
-                title={`Accept: ${draft.staffId ? nameOf(draft.staffId) : 'nobody'} on call for the whole day`}
-                aria-label={`Accept the draft's on-call for ${date}`}
-                disabled={busy}
-                onClick={() => decideDraft(draft.staffId)}
+              <IconTip
+                label={`Accept: ${draft.staffId ? nameOf(draft.staffId) : 'nobody'} on call for the whole day`}
               >
-                ✓
-              </button>
-              <button
-                type="button"
-                className="rounded border border-[var(--pyre-red)]/50 px-1.5 text-[10px] text-[var(--pyre-red)] hover:bg-[var(--pyre-red)]/20 disabled:opacity-40"
-                title={`Reject: keep ${onCall ? nameOf(onCall) : 'nobody'} on call, even when the draft is approved`}
-                aria-label={`Reject the draft's on-call for ${date}`}
-                disabled={busy}
-                onClick={() => decideDraft(onCall)}
+                <button
+                  type="button"
+                  className="rounded border border-[var(--pyre-sage)]/50 px-1.5 text-[10px] text-[var(--pyre-sage)] hover:bg-[var(--pyre-sage)]/20 disabled:opacity-40"
+                  aria-label={`Accept the draft's on-call for ${date}`}
+                  disabled={busy}
+                  onClick={() => decideDraft(draft.staffId)}
+                >
+                  ✓
+                </button>
+              </IconTip>
+              <IconTip
+                label={`Reject: keep ${onCall ? nameOf(onCall) : 'nobody'} on call, even when the draft is approved`}
               >
-                ✗
-              </button>
+                <button
+                  type="button"
+                  className="rounded border border-[var(--pyre-red)]/50 px-1.5 text-[10px] text-[var(--pyre-red)] hover:bg-[var(--pyre-red)]/20 disabled:opacity-40"
+                  aria-label={`Reject the draft's on-call for ${date}`}
+                  disabled={busy}
+                  onClick={() => decideDraft(onCall)}
+                >
+                  ✗
+                </button>
+              </IconTip>
             </>
           )}
         </span>
@@ -3914,44 +3987,6 @@ function DayOnCall({
         </span>
       )}
     </>
-  );
-}
-
-/**
- * Drop one shift into a personal calendar. All three targets are plain links
- * to /api/schedule/shift-calendar — the server builds the provider URLs and
- * the .ics, so nothing about calendars ships in this bundle.
- *
- * This is the immediate path; the subscribed feed on the Calendar tab is the
- * standing one, and Google can take hours to re-poll it.
- */
-function AddToCalendar({ shiftId }: { shiftId: string }) {
-  const [open, setOpen] = useState(false);
-  const href = (to: string) => `/api/schedule/shift-calendar?shift=${shiftId}&to=${to}`;
-  const linkClass = 'font-mono text-xs text-[var(--pyre-creme)] underline hover:text-white';
-
-  return (
-    <div className="flex flex-wrap items-center gap-3">
-      <button type="button" className={buttonClass} onClick={() => setOpen(!open)}>
-        {open ? 'Close' : 'Add to calendar'}
-      </button>
-      {open && (
-        <>
-          <a className={linkClass} href={href('google')} target="_blank" rel="noreferrer">
-            Google
-          </a>
-          <a className={linkClass} href={href('outlook')} target="_blank" rel="noreferrer">
-            Outlook
-          </a>
-          <a className={linkClass} href={href('ics')}>
-            Apple / download
-          </a>
-          <span className="font-mono text-[10px] text-white/40">
-            Adds this one shift as it stands now — it won't follow later changes.
-          </span>
-        </>
-      )}
-    </div>
   );
 }
 
@@ -4420,7 +4455,8 @@ function ProposalBanner({
           )
         ))}
       {refining ? (
-        <p className="mt-2 rounded border border-white/10 bg-white/5 px-3 py-2 font-mono text-xs text-white/60">
+        <p className="mt-2 flex items-center gap-2 rounded border border-white/10 bg-white/5 px-3 py-2 font-mono text-xs text-white/60">
+          <WorkingSpinner className="h-5 w-5 shrink-0 text-sky-400" />
           Revising the draft with your note — the updated proposal will replace this one shortly…
         </p>
       ) : (

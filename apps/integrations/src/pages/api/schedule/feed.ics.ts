@@ -36,6 +36,7 @@ import {
 import { loadScheduleEventDates } from '@/lib/schedule/core-hours';
 import { loadDutyCatalog } from '@/lib/schedule/duties';
 import { getConfirmedHorizonDays } from '@/lib/schedule/settings';
+import { withShortNames } from '@/lib/staff/name';
 
 export const prerender = false;
 
@@ -138,7 +139,9 @@ export const GET: APIRoute = async ({ request, url }) => {
     }
   }
 
-  const staffById = new Map(((allStaffRes.data ?? []) as StaffRow[]).map((s) => [s.id, s]));
+  const staffById = new Map(
+    withShortNames((allStaffRes.data ?? []) as StaffRow[]).map((s) => [s.id, s])
+  );
   const origin = new URL(request.url).origin;
 
   // Schedule labels (Payday and the like) only ride in the personal feed,

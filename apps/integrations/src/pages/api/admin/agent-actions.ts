@@ -4,19 +4,21 @@
 // page grant (/admin/ask).
 //
 // Applying replays the stored request through the routes themselves
-// (board-cards, board-events, boards, goal-kpis, inventory, inventory orders
+// (board-cards, board-events, boards, board-sections and board-order for the
+// sections on the boards index, goal-kpis, inventory, inventory orders
 // and their deliveries, schedule-proposals for a schedule draft review,
 // opening-hours for the core hours, slots and one-off days, and shifts for
 // new shifts; shift-assignments for who is on a live shift; shift-requests,
 // hours-change-requests, shift-sub and shift-swap for decisions on requests;
-// schedule-time-off and staff-preferences for availability; sync-shifts
+// schedule-time-off and staff-preferences for availability; agent-memories
+// for what the agent remembers about the person; sync-shifts
 // re-plans after a partly applied opening hours change), handed this
 // request's own cookies — so the change is made by the person, under their
 // grants, with every rule, trail entry, and notification the page would give
 // a click. A refused or failed change puts the row back to pending with the
 // route's error, so the card can say why and be tried again.
 //
-//   GET  ?sessionId=…               → { actions, suggestions } — every session
+//   GET  ?sessionId=…&about=id,id    → { actions, suggestions } — every session
 //                                     of the conversation that session is in.
 //                                     `suggestions` are the SOP and message
 //                                     suggestions it filed (lib/pyre-agent/
@@ -25,10 +27,16 @@
 //                                     (the email kinds their pages let them
 //                                     decide too). They are decided
 //                                     through /api/admin/suggestions, like a
-//                                     shift note's, by whoever may.
+//                                     shift note's, by whoever may. `about`
+//                                     adds suggestions from anywhere in the
+//                                     queue that the chat is about or revised
+//                                     (only those the caller decides); with it
+//                                     sessionId may be left out, for a chat
+//                                     that has not sent its first message.
 //   POST { id, action: 'apply' }   → { action }   (409 when it is no longer pending)
 //   POST { id, action: 'dismiss' } → { action }
 
+import type { SupabaseClient } from '@supabase/supabase-js';
 import type { APIContext, APIRoute } from 'astro';
 import { assertSameOrigin, requirePage } from '@/lib/auth/admin';
 import { type AgentSuggestionRow, getDb, type PyreAgentActionRow } from '@/lib/db';
@@ -37,13 +45,20 @@ import { dbError, json } from '@/lib/http/route';
 import { conversationOf, sessionsOf } from '@/lib/knowledge/conversation';
 import { actionView, replayAction, type StepResponse } from '@/lib/pyre-agent/actions';
 import { SHIFT_SYNC_API } from '@/lib/pyre-agent/opening-hours';
-import { canDecideSuggestions, decidableKinds } from '@/lib/pyre-agent/suggestions';
-import { type ApplyStep, PYRE_AGENT_HREF } from '@/lib/pyre-agent/types';
+import {
+  canDecideSuggestion,
+  canDecideSuggestions,
+  decidableKinds,
+} from '@/lib/pyre-agent/suggestions';
+import { type ActionView, type ApplyStep, PYRE_AGENT_HREF } from '@/lib/pyre-agent/types';
 import { getPeopleNames } from '@/lib/sops/people';
 import { resolveLinks } from '@/lib/suggestions/store';
-import type { SuggestionView } from '@/lib/suggestions/types';
+import { currentPayload, isUuid, type SuggestionView } from '@/lib/suggestions/types';
+import * as agentMemories from './agent-memories';
 import * as boardCards from './board-cards';
 import * as boardEvents from './board-events';
+import * as boardOrder from './board-order';
+import * as boardSections from './board-sections';
 import * as boards from './boards';
 import * as goalKpis from './goal-kpis';
 import * as hoursChangeRequests from './hours-change-requests';
@@ -69,6 +84,8 @@ export const ROUTES: Record<string, Partial<Record<ApplyStep['method'], APIRoute
   '/api/admin/board-events': { POST: boardEvents.POST },
   '/api/admin/boards': { POST: boards.POST },
   '/api/admin/goal-kpis': { PATCH: goalKpis.PATCH },
+  '/api/admin/board-sections': { POST: boardSections.POST, PATCH: boardSections.PATCH },
+  '/api/admin/board-order': { PUT: boardOrder.PUT },
   '/api/admin/inventory': { POST: inventory.POST, PATCH: inventory.PATCH },
   '/api/admin/inventory-orders': { POST: inventoryOrders.POST, PATCH: inventoryOrders.PATCH },
   '/api/admin/inventory-order-receipts': { POST: inventoryOrderReceipts.POST },
@@ -93,6 +110,11 @@ export const ROUTES: Record<string, Partial<Record<ApplyStep['method'], APIRoute
     DELETE: scheduleTimeOff.DELETE,
   },
   '/api/admin/staff-preferences': { PATCH: staffPreferences.PATCH },
+  '/api/admin/agent-memories': {
+    POST: agentMemories.POST,
+    PATCH: agentMemories.PATCH,
+    DELETE: agentMemories.DELETE,
+  },
   // Not a step a proposal can hold: run after a partly applied opening hours change.
   [SHIFT_SYNC_API]: { POST: syncShifts.POST },
 };
@@ -110,29 +132,41 @@ export const GET: APIRoute = async ({ cookies, url }) => {
   if (!db) return json({ error: 'Storage unavailable' }, 503);
 
   const sessionId = (url.searchParams.get('sessionId') ?? '').trim();
-  if (!sessionId) return json({ error: 'sessionId is required' }, 400);
+  // Suggestions the chat is about ("Chat about this" on a card) or that the
+  // agent revised in it: drawn in the chat like the ones it filed, for
+  // whoever decides them. A conversation not yet started has only these.
+  const aboutIds = [
+    ...new Set((url.searchParams.get('about') ?? '').split(',').filter(isUuid)),
+  ].slice(0, MAX_ACTIONS);
+  if (!sessionId && aboutIds.length === 0) return json({ error: 'sessionId is required' }, 400);
 
   const email = normalizeEmail(gate.user.email);
-  const conversationId = await conversationOf(db, email, sessionId);
-  const sessions = await sessionsOf(db, email, conversationId);
-  const { data, error } = await db
-    .from('pyre_agent_actions')
-    .select('*')
-    .in('session_id', sessions)
-    .eq('asked_by', email)
-    .order('created_at', { ascending: true })
-    .limit(MAX_ACTIONS);
-  if (error) return dbError(error);
+  const conversationId = sessionId ? await conversationOf(db, email, sessionId) : '';
+  const sessions = sessionId ? await sessionsOf(db, email, conversationId) : [];
+  let data: unknown[] | null = [];
+  if (sessions.length > 0) {
+    const found = await db
+      .from('pyre_agent_actions')
+      .select('*')
+      .in('session_id', sessions)
+      .eq('asked_by', email)
+      .order('created_at', { ascending: true })
+      .limit(MAX_ACTIONS);
+    if (found.error) return dbError(found.error);
+    data = found.data;
+  }
 
   // The conversation's suggestions: only runs this person filed, so another
   // person's conversation id reads as empty.
-  const { data: runs, error: runError } = await db
-    .from('agent_suggestion_runs')
-    .select('id')
-    .eq('source_type', 'pyre_agent')
-    .eq('source_id', conversationId)
-    .eq('requested_by', email)
-    .limit(MAX_ACTIONS);
+  const { data: runs, error: runError } = conversationId
+    ? await db
+        .from('agent_suggestion_runs')
+        .select('id')
+        .eq('source_type', 'pyre_agent')
+        .eq('source_id', conversationId)
+        .eq('requested_by', email)
+        .limit(MAX_ACTIONS)
+    : { data: [], error: null };
   // A failed read (e.g. before the pyre_agent_suggestions migration, when
   // source_id is still a uuid) must not take the proposals down with it.
   if (runError) console.error('[agent-actions] suggestion runs read failed:', runError.message);
@@ -149,6 +183,27 @@ export const GET: APIRoute = async ({ cookies, url }) => {
       console.error('[agent-actions] suggestions read failed:', suggestionError.message);
     } else {
       rows = (found ?? []) as AgentSuggestionRow[];
+    }
+  }
+  // The ones it is about come from anywhere in the queue, so only those this
+  // person decides are shown; another person's id reads as nothing.
+  const wanted = aboutIds.filter((id) => !rows.some((r) => r.id === id));
+  if (wanted.length > 0) {
+    const { data: found, error: aboutError } = await db
+      .from('agent_suggestions')
+      .select('*')
+      .in('id', wanted)
+      .neq('status', 'superseded')
+      .order('created_at', { ascending: true });
+    if (aboutError) {
+      console.error('[agent-actions] about suggestions read failed:', aboutError.message);
+    } else {
+      rows = [
+        ...rows,
+        ...((found ?? []) as AgentSuggestionRow[]).filter((row) =>
+          canDecideSuggestion(gate.access, row.kind, currentPayload(row))
+        ),
+      ];
     }
   }
   const links = await resolveLinks(db, rows);
@@ -170,8 +225,14 @@ export const GET: APIRoute = async ({ cookies, url }) => {
   });
 };
 
-/** One stored call, run through its route as the person making this request. */
-function runAsCaller(context: APIContext) {
+/**
+ * One stored call, run through its route as the person making this request
+ * (their own cookies), or — with `forwardHeaders` false — as whoever an
+ * enclosing actAs names (lib/auth/act-as: Pyre Agent applying a change on its
+ * own for someone with auto-approve on), with nothing of the request it came
+ * in on passed along.
+ */
+export function runAsCaller(context: APIContext, forwardHeaders = true) {
   return async (step: ApplyStep): Promise<StepResponse> => {
     const handler = ROUTES[step.path]?.[step.method];
     if (!handler) return { status: 400, body: { error: 'Not a change Pyre Agent can apply' } };
@@ -180,9 +241,11 @@ function runAsCaller(context: APIContext) {
       target.searchParams.set(key, value);
     }
     const headers = new Headers({ 'content-type': 'application/json' });
-    for (const name of ['cookie', 'origin', 'referer', 'host']) {
-      const value = context.request.headers.get(name);
-      if (value) headers.set(name, value);
+    if (forwardHeaders) {
+      for (const name of ['cookie', 'origin', 'referer', 'host']) {
+        const value = context.request.headers.get(name);
+        if (value) headers.set(name, value);
+      }
     }
     const response = await handler({
       ...context,
@@ -246,22 +309,43 @@ export const POST: APIRoute = async (context) => {
 
   if (body.action !== 'apply') return json({ error: "action must be 'apply' or 'dismiss'" }, 400);
 
+  const applied = await applyAction(db, row.id, runAsCaller(context));
+  if ('dbError' in applied) return dbError(applied.dbError);
+  if (applied.conflict) return json({ error: 'That proposal was already decided' }, 409);
+  return json({ action: applied.action }, applied.ok ? 200 : 422);
+};
+
+/**
+ * Claim a pending proposal, replay it through `run`, and close it: applied
+ * with a link to what it made, or back to pending with the route's error.
+ * Pressing Apply and auto-approve (/api/agent/pyre) both come through here.
+ */
+export async function applyAction(
+  db: SupabaseClient,
+  id: string,
+  run: (step: ApplyStep) => Promise<StepResponse>,
+  options: { auto?: boolean } = {}
+): Promise<
+  | { ok: boolean; conflict?: false; action: ActionView }
+  | { ok: false; conflict: true }
+  | { dbError: { message: string } }
+> {
   // Claim it, so a double click or a second tab cannot apply it twice. A
   // claim left behind by a function that died mid-apply lapses after a while.
   const stale = new Date(Date.now() - CLAIM_LAPSE_MS).toISOString();
   const { data: claimed, error: claimError } = await db
     .from('pyre_agent_actions')
     .update({ status: 'applying', error: null })
-    .eq('id', row.id)
+    .eq('id', id)
     .or(`status.eq.pending,and(status.eq.applying,updated_at.lt.${stale})`)
     .select('*')
     .maybeSingle();
-  if (claimError) return dbError(claimError);
-  if (!claimed) return json({ error: 'That proposal was already decided' }, 409);
+  if (claimError) return { dbError: claimError };
+  if (!claimed) return { ok: false, conflict: true };
 
   let outcome: Awaited<ReturnType<typeof replayAction>>;
   try {
-    outcome = await replayAction(db, claimed as PyreAgentActionRow, runAsCaller(context));
+    outcome = await replayAction(db, claimed as PyreAgentActionRow, run);
   } catch (error) {
     outcome = { ok: false, error: error instanceof Error ? error.message : 'The change failed' };
   }
@@ -273,15 +357,15 @@ export const POST: APIRoute = async (context) => {
         result_label: outcome.label.slice(0, 300),
         result_href: outcome.href,
         error: outcome.warning,
+        ...(options.auto ? { auto_applied: true } : {}),
       }
     : { status: 'pending', error: outcome.error.slice(0, 1000) };
   const { data, error } = await db
     .from('pyre_agent_actions')
     .update(update)
-    .eq('id', row.id)
+    .eq('id', id)
     .select('*')
     .single();
-  if (error) return dbError(error);
-  const action = actionView(data as PyreAgentActionRow);
-  return json({ action }, outcome.ok ? 200 : 422);
-};
+  if (error) return { dbError: error };
+  return { ok: outcome.ok, action: actionView(data as PyreAgentActionRow) };
+}

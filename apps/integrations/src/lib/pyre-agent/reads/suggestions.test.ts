@@ -81,6 +81,7 @@ const {
   shapeList,
   suggestionDetail,
   cleanPayload,
+  fullPayload,
   DEFAULT_LIMIT,
   MAX_LIMIT,
 } = await import('./suggestions');
@@ -350,6 +351,31 @@ describe('shaping', () => {
     expect(out.tags).toHaveLength(21);
     expect(out.tags.at(-1)).toBe('…10 more');
     expect(cleanPayload('mail x@y.com', {})).toBe('mail [email removed]');
+  });
+
+  it('gives a suggestion whole to be revised: uncut, ids kept, still no address', () => {
+    const cardId = '9d1e2f3a-4b5c-4d6e-8f70-112233445566';
+    const out = fullPayload(
+      {
+        cardId,
+        contentMd: 'x'.repeat(5000),
+        tags: Array.from({ length: 30 }, (_, i) => `t${i}`),
+        by: 'x@y.com',
+        empty: '',
+      },
+      {}
+    ) as { cardId: string; contentMd: string; tags: string[]; by: string; empty: string };
+    expect(out.cardId).toBe(cardId);
+    expect(out.contentMd).toHaveLength(5000);
+    expect(out.tags).toHaveLength(30);
+    expect(out.by).toBe('[email removed]');
+    expect(out.empty).toBe('');
+    expect(suggestionDetail(task, ADMIN, CTX, true).details).toMatchObject({
+      title: 'Order eucalyptus oil',
+      assigneeEmails: ['Wes Moon'],
+    });
+    expect(parseSuggestionsInput({ id: cardId, full: true }).full).toBe(true);
+    expect(parseSuggestionsInput({}).full).toBe(false);
   });
 });
 

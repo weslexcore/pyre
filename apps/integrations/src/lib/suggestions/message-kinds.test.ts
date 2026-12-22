@@ -91,6 +91,7 @@ describe('Pyre Agent as a source', () => {
 
   it('finds the suggestion a suggest tool filed', () => {
     expect(isSuggestTool('suggest_sop_edit')).toBe(true);
+    expect(isSuggestTool('revise_suggestion')).toBe(true);
     expect(isSuggestTool('propose_card')).toBe(false);
     expect(suggestionIdOf(JSON.stringify({ suggestion: { id: UUID } }))).toBe(UUID);
     expect(suggestionIdOf(JSON.stringify({ proposal: { id: UUID } }))).toBeNull();

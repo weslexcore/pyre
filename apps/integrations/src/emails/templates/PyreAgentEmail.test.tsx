@@ -1,5 +1,6 @@
 import { render } from '@react-email/components';
 import { describe, expect, it } from 'vitest';
+import { EMAIL_TEMPLATES } from '../registry';
 import type { PyreAgentEmailProps } from '../types';
 import { PyreAgentEmail } from './PyreAgentEmail';
 
@@ -27,5 +28,13 @@ describe('PyreAgentEmail', () => {
     const html = await render(<PyreAgentEmail {...base} routineTitle="Weekly re-order" />);
     expect(html).toContain('routine');
     expect(html).toContain('Weekly re-order');
+  });
+
+  it('is the body alone when asked for in plain text, and the layout otherwise', () => {
+    const { plainText } = EMAIL_TEMPLATES['pyre-agent-email'];
+    expect(plainText?.({ ...base, bodyMd: 'Towels are low.', plain: true })).toBe(
+      'Towels are low.'
+    );
+    expect(plainText?.(base)).toBeNull();
   });
 });

@@ -10,6 +10,7 @@ import type { AstroCookies } from 'astro';
 import { SHIFT_NOTES_HREF } from '@/components/admin/adminTools';
 import { type AdminGate, requirePage } from '@/lib/auth/admin';
 import { json } from '@/lib/http/json';
+import { loadNoteClassifyText, loadNoteClassifyTexts } from '@/lib/shift-notes/classify-text';
 
 function forbidden(message: string): Response {
   return json({ error: message }, 403);
@@ -37,17 +38,8 @@ export const SUBJECT_SOURCES: Record<SubjectType, SubjectSource> = {
       if (gate instanceof Response) return gate;
       return gate.access.isAdmin ? gate : forbidden('Only admins see shift note signals');
     },
-    async loadText(db, id) {
-      const { data } = await db.from('shift_notes').select('body').eq('id', id).maybeSingle();
-      return (data as { body: string } | null)?.body ?? null;
-    },
-    async loadTexts(db, ids) {
-      const { data, error } = await db
-        .from('shift_notes')
-        .select('id, body')
-        .in('id', [...ids]);
-      if (error) throw new Error(error.message);
-      return new Map(((data ?? []) as { id: string; body: string }[]).map((n) => [n.id, n.body]));
-    },
+    // The note with the replies under it: a reply can settle or add to it.
+    loadText: loadNoteClassifyText,
+    loadTexts: loadNoteClassifyTexts,
   },
 };

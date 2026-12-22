@@ -170,11 +170,22 @@ export const GET: APIRoute = async ({ cookies, url }) => {
 
   const db = getDb();
   if (!db) return json({ error: 'Storage unavailable' }, 503);
+  return businessOverview(db, url.searchParams);
+};
 
+/**
+ * The read itself, behind the gate: `params` are the route's query (group,
+ * start, end). Also called by Pyre Agent's business_overview read
+ * (lib/pyre-agent/reads/business), which checks the same page grant first.
+ */
+export async function businessOverview(
+  db: NonNullable<ReturnType<typeof getDb>>,
+  params: URLSearchParams
+): Promise<Response> {
   const today = utcToEastern(new Date().toISOString()).date;
   const thisWeek = weekStartOf(today);
 
-  const groupParam = url.searchParams.get('group') ?? 'week';
+  const groupParam = params.get('group') ?? 'week';
   if (!(GROUPS as string[]).includes(groupParam)) {
     return json({ error: `group must be one of: ${GROUPS.join(', ')}` }, 400);
   }
@@ -182,8 +193,8 @@ export const GET: APIRoute = async ({ cookies, url }) => {
 
   // Default range mirrors the dashboard's old fixed window: the last
   // DEFAULT_WEEKS completed weeks plus the in-progress one.
-  let start = url.searchParams.get('start');
-  let end = url.searchParams.get('end');
+  let start = params.get('start');
+  let end = params.get('end');
   if (start === null && end === null) {
     start = completedWeekStarts(today, DEFAULT_WEEKS)[0] ?? thisWeek;
     end = addDays(thisWeek, 6);
@@ -471,4 +482,4 @@ export const GET: APIRoute = async ({ cookies, url }) => {
   };
 
   return json(payload);
-};
+}

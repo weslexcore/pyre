@@ -25,6 +25,7 @@ import { type AuthFn, extractBearerToken, localDev, vercelOidc } from 'eve/chann
 import { defaultEveAuth, eveChannel } from 'eve/channels/eve';
 import {
   auditAnswer,
+  auditModel,
   auditOutcome,
   auditThought,
   auditToolCalls,
@@ -32,11 +33,17 @@ import {
   auditTrailResult,
   auditTurnStarted,
 } from '../lib/knowledge/audit';
+import { reportCardMentionEnded } from '../lib/knowledge/card-mentions';
 import { reportRoutineEnded } from '../lib/knowledge/routines';
+import { knowledgeModelOf } from '../lib/models';
 import { reportTurnEnded } from '../lib/suggester/report';
 import {
   AGENT_HEADER,
+  CARD_MENTION_HEADER,
+  cardMentionOf,
+  INTELLIGENCE_HEADER,
   type KnowledgeScope,
+  parseIntelligence,
   parseKnowledgeScope,
   parseSuggestRun,
   parseSuggestSource,
@@ -118,6 +125,10 @@ export default eveChannel({
     // A saved routine's run (Pyre Agent routines): reported back on when the
     // turn ends, so its owner is told the answer is ready.
     const routine = parseSuggestRun(ctx.eve.request.headers.get(ROUTINE_RUN_HEADER));
+    // A task comment that named the agent: reported back on when the turn
+    // ends, so the answer is posted on the task as a comment. Per message:
+    // a task's mentions all continue one session, each with its own id.
+    const cardMention = parseSuggestRun(ctx.eve.request.headers.get(CARD_MENTION_HEADER));
     return {
       auth: {
         ...caller,
@@ -125,7 +136,10 @@ export default eveChannel({
           ...caller.attributes,
           agent: 'knowledge',
           scope: JSON.stringify(scope),
+          // Which model answers this message (lib/models.ts).
+          intelligence: parseIntelligence(ctx.eve.request.headers.get(INTELLIGENCE_HEADER)),
           ...(routine ? { routine } : {}),
+          ...(cardMention ? { cardMention } : {}),
         },
       },
     };
@@ -133,7 +147,17 @@ export default eveChannel({
   events: {
     async 'turn.started'(data, _channel, ctx) {
       const scope = knowledgeScopeOf(ctx);
-      if (scope) await auditTurnStarted(ctx.session.id, data.turnId, scope);
+      // The scope is the person asking this turn; the row stays in the
+      // conversation of whoever opened the session.
+      if (scope) {
+        await auditTurnStarted(
+          ctx.session.id,
+          data.turnId,
+          scope,
+          resolveRole(ctx.session.auth).owner
+        );
+        await auditModel(ctx.session.id, data.turnId, knowledgeModelOf(ctx.session.auth));
+      }
     },
     async 'actions.requested'(data, _channel, ctx) {
       if (!knowledgeScopeOf(ctx)) return;
@@ -198,6 +222,8 @@ export default eveChannel({
       await auditOutcome(ctx.session.id, data.turnId, 'answered');
       const routine = routineRunOf(ctx.session.auth);
       if (routine) await reportRoutineEnded(routine, ctx.session.id);
+      const mention = cardMentionOf(ctx.session.auth);
+      if (mention) await reportCardMentionEnded(mention, ctx.session.id, data.turnId);
     },
     async 'turn.failed'(data, _channel, ctx) {
       const run = suggestRunOf(ctx);
@@ -209,6 +235,8 @@ export default eveChannel({
       await auditOutcome(ctx.session.id, data.turnId, 'failed', `${data.code}: ${data.message}`);
       const routine = routineRunOf(ctx.session.auth);
       if (routine) await reportRoutineEnded(routine, ctx.session.id, `${data.code}: ${data.message}`);
+      const mention = cardMentionOf(ctx.session.auth);
+      if (mention) await reportCardMentionEnded(mention, ctx.session.id, data.turnId, `${data.code}: ${data.message}`);
     },
     async 'turn.cancelled'(data, _channel, ctx) {
       const run = suggestRunOf(ctx);
@@ -220,6 +248,8 @@ export default eveChannel({
       await auditOutcome(ctx.session.id, data.turnId, 'cancelled');
       const routine = routineRunOf(ctx.session.auth);
       if (routine) await reportRoutineEnded(routine, ctx.session.id, 'The run was cancelled');
+      const mention = cardMentionOf(ctx.session.auth);
+      if (mention) await reportCardMentionEnded(mention, ctx.session.id, data.turnId, 'The reply was cancelled');
     },
   },
 });

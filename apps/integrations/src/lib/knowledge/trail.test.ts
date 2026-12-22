@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   describeToolCall,
+  plainToolCall,
   serializeToolOutput,
   summarizeToolResult,
   summarizeTrail,
@@ -54,6 +55,29 @@ describe('trail building', () => {
   });
 });
 
+describe('helpers', () => {
+  const tasks = [{ title: 'Vendor prices' }, { title: 'Harvia E2 error' }];
+  const step = (output: unknown): TrailStep => ({
+    kind: 'tool',
+    callId: 'h',
+    tool: 'delegate',
+    input: { tasks },
+    status: 'completed',
+    output: JSON.stringify(output),
+  });
+
+  it('says what each was asked to do, and whether any did not finish', () => {
+    expect(plainToolCall({ tool: 'delegate', input: { tasks } })).toBe(
+      'Got help with Vendor prices, Harvia E2 error'
+    );
+    const summary = (output: unknown) => summarizeToolResult(step(output) as never);
+    expect(summary({ reports: [{ report: 'a' }, { report: 'b' }] })).toBe('2 helpers');
+    expect(summary({ reports: [{ report: 'a' }, { error: 'b' }] })).toBe(
+      '2 helpers, 1 did not finish'
+    );
+  });
+});
+
 describe('describing steps', () => {
   it('names the tool and its key argument', () => {
     expect(describeToolCall({ tool: 'search_knowledge_base', input: { query: 'shock' } })).toBe(
@@ -63,6 +87,19 @@ describe('describing steps', () => {
       describeToolCall({ tool: 'read_sop', input: { slug: 'closing', section: 'fire' } })
     ).toBe('Read closing#fire');
     expect(describeToolCall({ tool: 'list_sops', input: {} })).toBe('Browsed the library');
+  });
+
+  it('puts a call in plain words, with no tool name or JSON', () => {
+    expect(plainToolCall({ tool: 'get_shifts', input: { from: '2026-12-01' } })).toBe(
+      'Read the schedule'
+    );
+    expect(plainToolCall({ tool: 'open_page', input: { url: '/admin/schedule?view=week' } })).toBe(
+      'Opened a page'
+    );
+    expect(plainToolCall({ tool: 'suggest_sop_edit', input: {} })).toBe('Suggest sop edit');
+    expect(plainToolCall({ tool: 'search_knowledge_base', input: { query: 'shock' } })).toBe(
+      'Searched "shock"'
+    );
   });
 
   it('names a web search by its query and a web page by its site', () => {
@@ -94,6 +131,9 @@ describe('describing steps', () => {
     );
     expect(summarizeToolResult(done('search_knowledge_base', { count: 1 }) as never)).toBe('1 hit');
     expect(summarizeToolResult(done('search_web', { count: 6 }) as never)).toBe('6 results');
+    expect(
+      summarizeToolResult(done('open_page', { open: { title: 'Staff Schedule' } }) as never)
+    ).toBe('Staff Schedule');
     expect(
       summarizeToolResult(done('read_web_page', { kind: 'page', title: 'Cilindro' }) as never)
     ).toBe('Cilindro');
@@ -129,7 +169,7 @@ describe('describing steps', () => {
   });
 
   it('summarises a trail by what it did', () => {
-    expect(summarizeTrail([])).toBe('Answered without looking anything up');
+    expect(summarizeTrail([search])).toBe('Worked through 1 step');
     expect(
       summarizeTrail([
         { kind: 'thought', text: 'x' },
@@ -137,6 +177,6 @@ describe('describing steps', () => {
         { ...search, callId: 'b' },
         { kind: 'tool', callId: 'c', tool: 'read_sop', input: {}, status: 'completed' },
       ])
-    ).toBe('Searched · Read — 3 lookups');
+    ).toBe('Worked through 4 steps');
   });
 });

@@ -25,7 +25,8 @@ export function usePresence(open: boolean, ms = PRESENCE_MS) {
   return { mounted: open || rendered, closing: !open && rendered };
 }
 
-/** A panel dropping out of the header: fades and slides down 4px. */
-export const DROPDOWN_MOTION =
-  'transition duration-150 ease-out starting:-translate-y-1 starting:opacity-0 motion-reduce:transition-none';
-export const DROPDOWN_CLOSED = '-translate-y-1 opacity-0';
+/**
+ * How long the menu and notifications panels stay mounted while they close:
+ * the longer of their two closing animations (.header-panel, styles/admin.css).
+ */
+export const HEADER_PANEL_EXIT_MS = 200;

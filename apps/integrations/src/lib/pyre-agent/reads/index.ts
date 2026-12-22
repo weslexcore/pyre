@@ -5,6 +5,7 @@
 // with their input. Server-only.
 
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { businessOverviewRead } from './business';
 import { campaignPerformanceRead, campaignsRead } from './campaigns';
 import { checklistRunsRead } from './checklists';
 import { emailStatsRead } from './email-stats';
@@ -13,8 +14,11 @@ import { findATimeRead } from './find-a-time';
 import { guestCheckinsRead, guestProfileRead, guestSessionsRead } from './guests';
 import { journeyRead, journeysRead } from './journeys';
 import { LOST_FOUND_READ } from './lost-found';
+import { mediaRead } from './media';
+import { momenceRead } from './momence';
 import { newsletterRead, newslettersRead } from './newsletters';
 import { myNotificationsRead } from './notifications';
+import { photosRead } from './photos';
 import { scheduleLintRead } from './schedule-lint';
 import { socialDesignRead, socialDesignsRead, socialGuideRead } from './social';
 import { SUGGESTIONS_READ } from './suggestions';
@@ -24,6 +28,8 @@ export const AGENT_READS: Record<string, AgentRead> = {
   checklist_runs: checklistRunsRead,
   my_notifications: myNotificationsRead,
   lost_found: LOST_FOUND_READ,
+  photos: photosRead,
+  media: mediaRead,
   suggestions: SUGGESTIONS_READ,
   schedule_lint: scheduleLintRead,
   find_a_time: findATimeRead,
@@ -38,6 +44,8 @@ export const AGENT_READS: Record<string, AgentRead> = {
   newsletters: newslettersRead,
   newsletter: newsletterRead,
   email_templates: emailTemplatesRead,
+  business_overview: businessOverviewRead,
+  momence: momenceRead,
   social_designs: socialDesignsRead,
   social_design: socialDesignRead,
   social_guide: socialGuideRead,

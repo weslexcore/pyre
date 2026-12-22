@@ -18,6 +18,7 @@ import { sendJson } from '@/lib/client/api';
 import { invalidateJson, useCachedJson } from '@/lib/client/cachedJson';
 import { optimistic, tempId } from '@/lib/client/optimistic';
 import type { ShiftAssignmentRow, ShiftRow, StaffRow, TimeOffRow } from '@/lib/db';
+import { shortNameOf } from '@/lib/staff/name';
 import { EmergencyChip, EmergencyToggle } from './EmergencyChip';
 import { ScheduleShiftPrefs } from './ScheduleShiftPrefs';
 import { StaffMultiSelect } from './StaffMultiSelect';
@@ -132,7 +133,7 @@ export function ScheduleTimeOff() {
     const today = todayLocal();
     // The rows arrive in insertion order — sort by date so the lists read as a
     // timeline: soonest first for upcoming, most recent first for past.
-    const nameOf = (e: TimeOffRow) => staffById.get(e.staff_id)?.display_name ?? '';
+    const nameOf = (e: TimeOffRow) => shortNameOf(staffById.get(e.staff_id)) ?? '';
     const byDate = (a: TimeOffRow, b: TimeOffRow) =>
       (a.start_date ?? '').localeCompare(b.start_date ?? '') ||
       (a.end_date ?? '').localeCompare(b.end_date ?? '') ||
@@ -270,7 +271,7 @@ export function ScheduleTimeOff() {
           : 'bg-white/5'
       }`}
     >
-      <span className="font-medium">{staffById.get(entry.staff_id)?.display_name ?? '?'}</span>
+      <span className="font-medium">{shortNameOf(staffById.get(entry.staff_id)) ?? '?'}</span>
       <span className="font-mono text-xs text-white/60">{describeEntry(entry)}</span>
       <EmergencyChip emergency={entry.is_emergency} />
       {entry.note && <span className="font-mono text-xs text-white/40">{entry.note}</span>}
@@ -309,7 +310,7 @@ export function ScheduleTimeOff() {
           <ul className="space-y-1 text-sm">
             {conflicts.map((c) => (
               <li key={c.assignment.id} className="font-mono text-xs text-white/70">
-                {c.shiftDate} — {staffById.get(c.assignment.staff_id)?.display_name ?? '?'}{' '}
+                {c.shiftDate} — {shortNameOf(staffById.get(c.assignment.staff_id)) ?? '?'}{' '}
                 {hhmm(c.assignment.starts_at)}–{hhmm(c.assignment.ends_at)} (
                 {c.conflicts.map((b) => b.note || 'time off').join('; ')})
               </li>
@@ -352,10 +353,10 @@ export function ScheduleTimeOff() {
         >
           <h2 className="font-mono text-xs font-bold uppercase tracking-wide text-white/50">
             {editingId
-              ? `Edit time off — ${staffById.get(staffId)?.display_name ?? ''}`
+              ? `Edit time off — ${shortNameOf(staffById.get(staffId)) ?? ''}`
               : canManage
                 ? 'Add time off'
-                : `Add your time off — ${staffById.get(selfId ?? '')?.display_name ?? 'you'}`}
+                : `Add your time off — ${shortNameOf(staffById.get(selfId ?? '')) ?? 'you'}`}
           </h2>
           <div className="flex flex-wrap items-center gap-2">
             {canManage && (
@@ -370,7 +371,7 @@ export function ScheduleTimeOff() {
                   .filter((s) => s.active)
                   .map((s) => (
                     <option key={s.id} value={s.id}>
-                      {s.display_name}
+                      {shortNameOf(s)}
                     </option>
                   ))}
               </select>

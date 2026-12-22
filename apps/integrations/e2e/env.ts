@@ -86,6 +86,9 @@ const BLANK = Object.fromEntries(
     'VERCEL_URL',
     'VERCEL_ENV',
     'VERCEL_GIT_COMMIT_REF',
+    'VAPID_PUBLIC_KEY',
+    'VAPID_PRIVATE_KEY',
+    'VAPID_SUBJECT',
   ].map((name) => [name, ''])
 );
 

@@ -5,15 +5,12 @@
 // own board, drawer and all (#card-<id>, useCardDeepLink). A vertical rule
 // marks where this week (Monday to Sunday, as "Due this week" counts it)
 // ends and later weeks begin. The strip holds the first UP_NEXT_LIMIT; a
-// tally at its end counts the rest. Once the row overflows, its left and
-// right edges bend away (BendRow), so cards slide round a gentle curve
-// rather than off a hard edge.
+// tally at its end counts the rest.
 
 import { addDays, weekStartOf } from '@pyre/schedule-core';
 import { Fragment } from 'react';
 import { describeRepeat, repeatRuleOf } from '@/lib/boards/recurrence';
 import type { UpNextCard } from '@/lib/boards/store';
-import { BendRow } from '../BendRow';
 import { DueChip, QuietChip } from '../goalsUi';
 
 export function UpNext({
@@ -41,17 +38,7 @@ export function UpNext({
       {cards.length === 0 ? (
         <p className="font-mono text-xs text-white/35">Nothing with a due date is on you.</p>
       ) : (
-        <BendRow
-          className="-mx-4 sm:mx-0"
-          contentClassName="snap-x snap-mandatory scroll-px-4 overscroll-x-contain sm:scroll-px-0"
-          zone={96}
-          angle={55}
-          rounding={64}
-          perspective={500}
-          direction="out"
-          ease={120}
-          tilt={0}
-        >
+        <div className="-mx-4 -mb-2 snap-x snap-mandatory scroll-px-4 overflow-x-auto overscroll-x-contain sm:mx-0 sm:scroll-px-0">
           <ul className="flex w-max gap-2 px-4 pb-2 sm:px-0">
             {cards.map((card, index) => {
               const repeat = repeatRuleOf(card);
@@ -94,7 +81,7 @@ export function UpNext({
               </li>
             )}
           </ul>
-        </BendRow>
+        </div>
       )}
     </section>
   );

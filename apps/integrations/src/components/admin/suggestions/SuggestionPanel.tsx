@@ -6,7 +6,8 @@
 import { useState } from 'react';
 import type { PeopleNames } from '@/lib/sops/names';
 import type { RunView, SuggestionResultLink, SuggestionView } from '@/lib/suggestions/types';
-import { SparkleIcon } from '../Signals';
+import { ChevronDownIcon, ChevronUpIcon, CircleCheckIcon, WorkingSpinner } from '../ChatIcons';
+import { IconTip } from '../IconTip';
 import { groupForReview } from './grouping';
 import { InventoryBatch } from './InventoryBatch';
 import { SuggestionCard } from './SuggestionCard';
@@ -18,7 +19,7 @@ function RunLine({ run, onRetry }: { run: RunView; onRetry: () => void }) {
     case 'running':
       return (
         <p className={`${text} flex items-center gap-1.5`} aria-live="polite">
-          <SparkleIcon className="animate-pulse text-[var(--pyre-gold)]" />
+          <WorkingSpinner className="h-4 w-4 shrink-0 text-sky-400" />
           Looking for follow-up work…
         </p>
       );
@@ -86,15 +87,29 @@ export function SuggestionPanel({
       )}
       {decided.length > 0 && (
         <div>
-          <button
-            type="button"
-            className="font-mono text-[10px] uppercase tracking-wide text-white/40 hover:text-white"
-            aria-expanded={showDecided}
-            onClick={() => setShowDecided((on) => !on)}
+          <IconTip
+            label={`${showDecided ? 'Hide' : 'Show'} ${decided.length} decided suggestion${
+              decided.length === 1 ? '' : 's'
+            }`}
           >
-            {showDecided ? 'Hide' : 'Show'} {decided.length} decided suggestion
-            {decided.length === 1 ? '' : 's'}
-          </button>
+            <button
+              type="button"
+              className="inline-flex items-center gap-1 font-mono text-[10px] text-white/40 hover:text-white"
+              aria-expanded={showDecided}
+              aria-label={`${showDecided ? 'Hide' : 'Show'} ${decided.length} decided suggestion${
+                decided.length === 1 ? '' : 's'
+              }`}
+              onClick={() => setShowDecided((on) => !on)}
+            >
+              <CircleCheckIcon className="h-3.5 w-3.5" />
+              {decided.length}
+              {showDecided ? (
+                <ChevronUpIcon className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronDownIcon className="h-3.5 w-3.5" />
+              )}
+            </button>
+          </IconTip>
           {showDecided &&
             decided.map((suggestion) => (
               <SuggestionCard
