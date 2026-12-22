@@ -4,7 +4,7 @@
 import { DESKTOP_ONLY_TAG, emailLinks, mailpitClient, uniqueEmail } from '@pyre/e2e-utils';
 import { SUPABASE } from './env';
 import { ADMIN } from './roles';
-import { expect, open, openAdminMenu, test } from './test';
+import { expect, expectSameRowOnceSaved, holdSave, open, openAdminMenu, test } from './test';
 
 const mailpit = mailpitClient(SUPABASE.mailpitUrl);
 
@@ -24,7 +24,14 @@ test('a new person signs in and has the pages they were given', async ({
     await admin.getByLabel('Last name').fill('Newhire');
     await admin.getByLabel('Login email').fill(email);
     await admin.getByRole('checkbox', { name: 'Water', exact: true }).check();
+    const { save } = await holdSave(admin, '/api/admin/users');
     await admin.getByRole('button', { name: 'Add person', exact: true }).click();
+    // Once saved, their row opens by itself.
+    await expectSameRowOnceSaved(
+      admin.getByRole('button', { name: new RegExp(email) }),
+      save,
+      (row) => expect(row).toHaveAttribute('aria-expanded', 'true')
+    );
     await expect
       .poll(async () => (await db.from('staff').select('pages').eq('email', email)).data?.length)
       .toBe(1);

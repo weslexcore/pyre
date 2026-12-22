@@ -7,7 +7,7 @@ import type { APIRequestContext } from '@playwright/test';
 import { DESKTOP_ONLY_TAG, uniqueTag } from '@pyre/e2e-utils';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { ADMIN, STAFF } from './roles';
-import { expect, open, test } from './test';
+import { expect, expectSameRowOnceSaved, holdSave, open, test } from './test';
 
 test.use({ storageState: ADMIN.storageState as string });
 
@@ -40,11 +40,16 @@ test('an admin adds a plunge, then renames and resizes it', async ({ page, db },
 
   await page.getByPlaceholder('e.g. Garden plunge').fill(name);
   await page.getByLabel('Gallons').last().fill('90');
+  const { save } = await holdSave(page, '/api/admin/cold-plunges');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
 
   const row = page.getByRole('listitem').filter({ hasText: name });
   await expect(row).toBeVisible();
-  // Edit stays disabled until the add has saved (the click waits for it).
+  // Edit stays disabled until the add has saved.
+  await expect(row.getByRole('button', { name: 'Edit', exact: true })).toBeDisabled();
+  await expectSameRowOnceSaved(row, save, () =>
+    expect(row.getByRole('button', { name: 'Edit', exact: true })).toBeEnabled()
+  );
   await row.getByRole('button', { name: 'Edit', exact: true }).click();
   const editing = page
     .getByRole('listitem')

@@ -73,7 +73,7 @@ import { clearBackup, readBackup, writeBackup } from '@/lib/client/autosave';
 import { invalidateJson, useCachedJson } from '@/lib/client/cachedJson';
 import { listParam, matchPeople } from '@/lib/client/linkFilters';
 import { MARK_PARAM } from '@/lib/client/markText';
-import { tempId } from '@/lib/client/optimistic';
+import { rowKey, settleRow, tempId } from '@/lib/client/optimistic';
 import type {
   HoursChangeRequestRow,
   ScheduleDraftMessageRow,
@@ -414,11 +414,14 @@ function readLink() {
   };
 }
 
+/** `body` is what the route answered, once it agreed. */
+type ApiResult = { error?: string; body?: unknown };
+
 async function api(
   method: string,
   path: string,
   body?: Record<string, unknown>
-): Promise<{ error?: string }> {
+): Promise<ApiResult> {
   const res = await fetch(path, {
     method,
     headers: body ? { 'Content-Type': 'application/json' } : undefined,
@@ -429,7 +432,7 @@ async function api(
     // tabs read through lib/client/cachedJson. Drop their entries so those
     // tabs can't repaint a pre-edit snapshot from cache.
     invalidateJson('/api/admin/schedule-board');
-    return {};
+    return { body: await res.json().catch(() => undefined) };
   }
   try {
     return { error: ((await res.json()) as { error?: string }).error ?? `HTTP ${res.status}` };
@@ -480,8 +483,9 @@ const toTime = (t: string): string => (t.length === 5 ? `${t}:00` : t);
 
 type BoardApply = (current: BoardData) => BoardData;
 type BoardRun = (
-  action: () => Promise<{ error?: string }>,
-  apply?: BoardApply
+  action: () => Promise<ApiResult>,
+  apply?: BoardApply,
+  settle?: (current: BoardData, body: unknown) => BoardData
 ) => Promise<string | null>;
 
 /** Where a draft or refine run in flight is kept, so a reload resumes the wait. */
@@ -994,13 +998,15 @@ export function ScheduleBoard() {
   // on the board before the request leaves (an assignment gone the moment
   // "remove" is tapped), the board stays live meanwhile, and the reload that
   // follows only brings what the server derives (coverage, hours, sync
-  // flags); a refusal puts the snapshot back and shows why. Without it —
+  // flags); a refusal puts the snapshot back and shows why. `settle` swaps a
+  // row drawn under a temporary id for the one in the answer. Without `apply` —
   // creates whose rows the server shapes, batch actions — the board waits
   // on the reload as before, with the controls held.
   const run = useCallback(
     async (
-      action: () => Promise<{ error?: string }>,
-      apply?: (current: BoardData) => BoardData
+      action: () => Promise<ApiResult>,
+      apply?: BoardApply,
+      settle?: (current: BoardData, body: unknown) => BoardData
     ) => {
       setError(null);
       if (apply) {
@@ -1009,12 +1015,13 @@ export function ScheduleBoard() {
           snapshot = current;
           return current ? apply(current) : current;
         });
-        const { error: actionError } = await action();
+        const { error: actionError, body } = await action();
         if (actionError) {
           setData(() => snapshot);
           setError(actionError);
           return actionError;
         }
+        if (settle) setData((current) => (current ? settle(current, body) : current));
         void reload();
         return null;
       }
@@ -2030,7 +2037,7 @@ export function ScheduleBoard() {
                               )}
                               <span className="text-sm text-white/70">
                                 {selfFirst(shift.assignments, selfId).map((a, i) => (
-                                  <Fragment key={a.id}>
+                                  <Fragment key={rowKey(a.id)}>
                                     {i > 0 && ', '}
                                     <span
                                       className={a.staff_id === selfId ? selfNameClass : undefined}
@@ -2684,7 +2691,7 @@ function ShiftDetail({
             const editing = canManage && editMode;
             return (
               <li
-                key={a.id}
+                key={rowKey(a.id)}
                 className={`rounded px-2 py-1.5 ${isSelf ? 'bg-[var(--pyre-gold)]/10' : 'bg-white/5'}`}
               >
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -3613,7 +3620,8 @@ function ShiftDetail({
                       ...(workingNote ? [`Already working today: ${workingNote}`] : []),
                     ].join('; ') || undefined
                   }
-                  onClick={() =>
+                  onClick={() => {
+                    const pendingId = tempId();
                     void run(
                       () =>
                         api('POST', '/api/admin/shift-assignments', {
@@ -3628,7 +3636,7 @@ function ShiftDetail({
                         assignments: [
                           ...sh.assignments,
                           {
-                            id: tempId(),
+                            id: pendingId,
                             shift_id: sh.id,
                             staff_id: s.id,
                             starts_at: sh.starts_at,
@@ -3641,9 +3649,18 @@ function ShiftDetail({
                             updated_at: new Date().toISOString(),
                           },
                         ],
-                      }))
-                    )
-                  }
+                      })),
+                      (board, body) => {
+                        const saved = (body as { assignment?: ShiftAssignmentRow } | undefined)
+                          ?.assignment;
+                        if (!saved) return board;
+                        return withShift(shift.id, (sh) => ({
+                          ...sh,
+                          assignments: settleRow(sh.assignments, pendingId, saved),
+                        }))(board);
+                      }
+                    );
+                  }}
                 >
                   <StaffAvatar
                     email={s.email}

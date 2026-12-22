@@ -1,7 +1,12 @@
 // The integrations suite's `test`, built on @pyre/e2e-utils. Specs import
 // from here, never from @playwright/test directly.
 
-import { type APIRequestContext, type Page, request as playwrightRequest } from '@playwright/test';
+import {
+  type APIRequestContext,
+  type Locator,
+  type Page,
+  request as playwrightRequest,
+} from '@playwright/test';
 import {
   createTest,
   ensureAuthUser,
@@ -139,6 +144,49 @@ export {
 export async function open(page: Page, path: string): Promise<void> {
   await page.goto(path);
   await waitForHydration(page);
+}
+
+/**
+ * Hold what the page saves through `route` until `save()`, to look at
+ * the row it shows meanwhile. `edit` changes the answer, for a list where the
+ * saved row looks just like the pending one.
+ */
+export async function holdSave(
+  page: Page,
+  route: string,
+  // biome-ignore lint/suspicious/noExplicitAny: whatever the route answers
+  edit?: (answer: any) => void
+): Promise<{ save: () => void }> {
+  let save = () => {};
+  const held = new Promise<void>((resolve) => {
+    save = resolve;
+  });
+  await page.route(`**${route}`, async (request) => {
+    if (request.request().method() === 'GET') return request.fallback();
+    await held;
+    if (!edit) return request.fallback();
+    const response = await request.fetch();
+    const json = await response.json();
+    edit(json);
+    await request.fulfill({ response, json });
+  });
+  return { save: () => save() };
+}
+
+/**
+ * The saved row is drawn in the element the pending one was (a new one would
+ * lose a tap in progress). Call while the save is held; `landed` finds, in
+ * the row, something only the saved one shows.
+ */
+export async function expectSameRowOnceSaved(
+  row: Locator,
+  save: () => void,
+  landed: (row: Locator) => Promise<void>
+): Promise<void> {
+  const pending = await row.elementHandle();
+  save();
+  await landed(row);
+  expect(await pending?.evaluate((el) => el.isConnected), 'the same row, not a new one').toBe(true);
 }
 
 /** The mock upstreams' control API (requests received, overrides). */

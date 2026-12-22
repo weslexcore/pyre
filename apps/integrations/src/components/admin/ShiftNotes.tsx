@@ -73,7 +73,7 @@ import { readError } from '@/lib/client/api';
 import { primeJson, useCachedJson } from '@/lib/client/cachedJson';
 import { etStamp, etTime } from '@/lib/client/format';
 import { listParam, matchPeople } from '@/lib/client/linkFilters';
-import { isTempId, optimistic, tempId } from '@/lib/client/optimistic';
+import { isTempId, optimistic, rowKey, settleRow, tempId } from '@/lib/client/optimistic';
 import { useBroadcastTopic } from '@/lib/client/realtime';
 import type {
   ShiftNoteAttachmentRow,
@@ -1007,7 +1007,9 @@ export function ShiftNotes() {
         reconcile: (prev, data) => ({
           ...prev,
           [note.id]: [
-            ...(prev[note.id] ?? []).filter((r) => r.id !== pending.id && r.id !== data.reply.id),
+            ...settleRow(prev[note.id] ?? [], pending.id, data.reply).filter(
+              (r) => r.id !== data.reply.id
+            ),
             data.reply,
           ].sort((a, b) => a.created_at.localeCompare(b.created_at)),
         }),
@@ -1734,7 +1736,7 @@ export function ShiftNotes() {
                         ) : null
                       ) : (
                         <div
-                          key={reply.id}
+                          key={rowKey(reply.id)}
                           className={`rounded border px-3 py-2 ${
                             reply.is_private
                               ? 'border-dashed border-white/20 bg-transparent'

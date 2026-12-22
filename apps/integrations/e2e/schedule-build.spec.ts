@@ -5,7 +5,7 @@ import { uniqueTag } from '@pyre/e2e-utils';
 import { addDays, todayEastern } from '@pyre/schedule-core';
 import { MANAGER, STAFF } from './roles';
 import { expect, test } from './schedule-helpers';
-import { open } from './test';
+import { expectSameRowOnceSaved, holdSave, open } from './test';
 
 test.use({ storageState: MANAGER.storageState as string });
 
@@ -31,8 +31,20 @@ test('a manager adds a shift, puts someone on it, and they see it', async ({
   const shift = page.getByRole('button', { name: new RegExp(`^${label}`) });
   await expect(shift).toContainText('0/2');
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  // Sessions from noon to one, so the hours the server gives (it adds time to
+  // set up and close) differ from the shift's own, shown until it answers.
+  await db
+    .from('shifts')
+    .update({ sessions_start_at: '12:00', sessions_end_at: '13:00' })
+    .eq('label', label)
+    .throwOnError();
+  const { save } = await holdSave(page, '/api/admin/shift-assignments');
   await page.getByRole('button', { name: /^Sam .*h wk/ }).click();
   await expect(shift).toContainText('1/2');
+  const remove = page.getByRole('button', { name: 'remove', exact: true });
+  const onIt = page.getByRole('listitem').filter({ has: remove });
+  await expect(onIt).toContainText('· 4h');
+  await expectSameRowOnceSaved(remove, save, () => expect(onIt).not.toContainText('· 4h'));
 
   // Saved, not only drawn: the board shows an assignment before the server answers.
   await expect
