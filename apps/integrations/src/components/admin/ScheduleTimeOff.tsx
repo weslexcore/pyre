@@ -360,9 +360,7 @@ export function ScheduleTimeOff() {
           <h2 className="font-mono text-xs font-bold uppercase tracking-wide text-white/50">
             {editingId
               ? `Edit time off — ${shortNameOf(staffById.get(staffId)) ?? ''}`
-              : canManage
-                ? 'Add time off'
-                : `Add your time off — ${shortNameOf(staffById.get(selfId ?? '')) ?? 'you'}`}
+              : 'Add time off'}
           </h2>
           <div className="flex flex-wrap items-center gap-2">
             {canManage && (
