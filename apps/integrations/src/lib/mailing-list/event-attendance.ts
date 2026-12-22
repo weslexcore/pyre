@@ -77,10 +77,13 @@ async function listEvents(
 }
 
 /** Over, tagged, and not read since: the first time, or the second a day on. Newest first. */
-async function eventsToRead(db: SupabaseClient, now: number): Promise<EventRow[]> {
-  const { data, error } = await db
+async function eventsToRead(
+  db: SupabaseClient,
+  now: number
+): Promise<{ due: EventRow[]; total: number }> {
+  const { data, count, error } = await db
     .from('momence_events')
-    .select('session_id, tags, ends_at')
+    .select('session_id, tags, ends_at', { count: 'exact' })
     .eq('settled', false)
     .neq('tags', '{}')
     .lt('ends_at', new Date(now).toISOString())
@@ -88,7 +91,8 @@ async function eventsToRead(db: SupabaseClient, now: number): Promise<EventRow[]
     .order('ends_at', { ascending: false })
     .limit(PER_RUN);
   if (error) throw new Error(`Could not read the events: ${error.message}`);
-  return (data ?? []) as EventRow[];
+  const due = (data ?? []) as EventRow[];
+  return { due, total: count ?? due.length };
 }
 
 async function readEvent(db: SupabaseClient, event: EventRow, now: number): Promise<void> {
@@ -125,8 +129,8 @@ export async function syncEventAttendance(ctx: CronJobContext): Promise<Record<s
     console.error('[Event attendance] Could not list the events:', e);
   }
 
-  const due = await eventsToRead(db, now);
-  if (ctx.dryRun) return { events, due: due.length };
+  const { due, total } = await eventsToRead(db, now);
+  if (ctx.dryRun) return { events, due: total };
 
   let read = 0;
   let failed = 0;
@@ -142,5 +146,5 @@ export async function syncEventAttendance(ctx: CronJobContext): Promise<Record<s
       console.error(`[Event attendance] Session ${batch[i].session_id}:`, result.reason);
     });
   }
-  return { events, read, failed, left: due.length - read - failed };
+  return { events, read, failed, left: total - read - failed };
 }

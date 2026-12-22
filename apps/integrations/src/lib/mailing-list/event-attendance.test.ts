@@ -5,6 +5,8 @@ const HOUR = 60 * 60 * 1000;
 const ago = (hours: number) => new Date(Date.now() - hours * HOUR).toISOString();
 
 let due: { session_id: number; tags: string[]; ends_at: string }[] = [];
+/** Due too, but past the limit of one run. */
+let waiting = 0;
 let kept: { session_id: number }[] = [];
 const upsert = vi.fn(async (_rows: unknown, _options: unknown) => ({ error: null }));
 const rpc = vi.fn(async (_name: string, _args: Record<string, unknown>) => ({ error: null }));
@@ -17,7 +19,11 @@ function table() {
     ordered = true;
     return query;
   };
-  query.limit = async () => ({ data: ordered ? due : kept, error: null });
+  query.limit = async () => ({
+    data: ordered ? due : kept,
+    count: ordered ? due.length + waiting : null,
+    error: null,
+  });
   return query;
 }
 vi.mock('@/lib/db', () => ({ getDb: () => ({ from: table, rpc }) }));
@@ -63,6 +69,7 @@ beforeEach(() => {
   fetchHostSessions.mockResolvedValue([]);
   fetchSessionBookings.mockResolvedValue([booking({})]);
   due = [];
+  waiting = 0;
   kept = [{ session_id: 1 }];
 });
 
@@ -114,7 +121,8 @@ describe('the hourly job', () => {
       { session_id: 1, tags: ['guided'], ends_at: ago(1) },
       { session_id: 2, tags: ['guided'], ends_at: ago(25) },
     ];
-    expect(await syncEventAttendance(ctx)).toEqual({ events: 0, read: 2, failed: 0, left: 0 });
+    waiting = 30;
+    expect(await syncEventAttendance(ctx)).toEqual({ events: 0, read: 2, failed: 0, left: 30 });
     expect(rpc.mock.calls.map(([, args]) => [args.p_session, args.p_settled])).toEqual([
       [1, false],
       [2, true],
