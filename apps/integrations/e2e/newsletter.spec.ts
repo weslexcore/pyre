@@ -5,6 +5,7 @@
 
 import { DESKTOP_ONLY_TAG, uniqueEmail } from '@pyre/e2e-utils';
 import { SECRETS } from './env';
+import { holdTurn } from './take-turns';
 import { expect, test } from './test';
 import { type SentEmail, upstreamRequests } from './upstream';
 
@@ -34,6 +35,21 @@ async function batchedTo(email: string, campaign: string): Promise<BatchEmail[]>
 
 test.describe.configure({ mode: 'serial' });
 test.describe('newsletter send', { tag: DESKTOP_ONLY_TAG }, () => {
+  let release: (() => Promise<void>) | undefined;
+  test.beforeEach(async () => {
+    release = await holdTurn('newsletter send');
+  });
+  test.afterEach(async ({ db }) => {
+    // Every newsletter goes to everyone on the list, so a big list left behind
+    // slows each one sent after it, and more with every repeat.
+    try {
+      await db.from('newsletter_subscribers').delete().like('email', 'bulk-%').throwOnError();
+    } finally {
+      await release?.();
+      release = undefined;
+    }
+  });
+
   test('sends each person their own copy, skips the suppressed, and never twice', async ({
     request,
     db,

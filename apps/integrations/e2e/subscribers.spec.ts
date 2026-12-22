@@ -2,17 +2,21 @@
 // who left, segments of it, and a newsletter sent to a segment
 // reaching those people and nobody else.
 
-import type { Page } from '@playwright/test';
+import type { Page, TestInfo } from '@playwright/test';
 import { clickAndHydrate, DESKTOP_ONLY_TAG, uniqueEmail, uniqueTag } from '@pyre/e2e-utils';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { SECRETS } from './env';
 import { momence } from './momence';
 import { ADMIN, EVERY_PAGE, NEWSLETTER_EDITOR } from './roles';
+import { takeTurn } from './take-turns';
 import { expect, open, test } from './test';
 import { expectUnsubscribeMirrored, type SentEmail, upstreamRequests } from './upstream';
 
 const API = '/api/admin/subscribers';
 const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+
+/** For someone whose emails a test counts: newsletters other tests send don't reach this list. */
+const NO_NEWSLETTERS = { lists: ['volunteer'] };
 
 /** A sign-up source only this test uses, so a segment by source holds only its people. */
 const ownSource = () => `e2e-${crypto.randomUUID().slice(0, 12)}`;
@@ -25,6 +29,14 @@ async function subscribe(db: SupabaseClient, rows: Record<string, unknown>[]): P
     .throwOnError();
   const ids = new Map((data ?? []).map((row) => [row.email, row.id as string]));
   return rows.map((row) => ids.get(row.email) as string);
+}
+
+/** Segments this test made. The app stops at a set number, so they don't stay. */
+let segments: string[] = [];
+function segmentName(testInfo: TestInfo, label: string): string {
+  const name = uniqueTag(testInfo, label).slice(0, 60);
+  segments.push(name);
+  return name;
 }
 
 /** Who the table shows: everyone, or those who stand one way. */
@@ -57,6 +69,20 @@ async function draft(db: SupabaseClient, subject: string, extra: Record<string, 
 test.describe('subscribers', { tag: DESKTOP_ONLY_TAG }, () => {
   test.use({ storageState: ADMIN.storageState as string });
 
+  test.afterEach(async ({ db }) => {
+    const made = segments;
+    segments = [];
+    if (made.length === 0) return;
+    const { data } = await db
+      .from('newsletter_segments')
+      .select('id')
+      .in('name', made)
+      .throwOnError();
+    const ids = (data ?? []).map((row) => row.id);
+    await db.from('newsletters').delete().in('segment_id', ids).throwOnError();
+    await db.from('newsletter_segments').delete().in('id', ids).throwOnError();
+  });
+
   test('a segment is made on the page, and a newsletter to it reaches only its people', async ({
     page,
     db,
@@ -76,7 +102,7 @@ test.describe('subscribers', { tag: DESKTOP_ONLY_TAG }, () => {
       .from('email_suppressions')
       .insert({ email: optedOut, reason: 'unsubscribe', source: 'e2e' })
       .throwOnError();
-    const name = uniqueTag(testInfo, 'Seg').slice(0, 60);
+    const name = segmentName(testInfo, 'Seg');
     const subject = uniqueTag(testInfo, 'E2E to a segment');
     const issue = await draft(db, subject);
 
@@ -135,19 +161,15 @@ test.describe('subscribers', { tag: DESKTOP_ONLY_TAG }, () => {
     await page.getByLabel('List or segment').selectOption({ label: name });
     await expect(page.getByText(/^3 in the segment now; 2 would get it\./)).toBeVisible();
     await page.getByRole('button', { name: 'Send now' }).click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Send to 2' }).click();
-    await expect(page.getByText('Sent', { exact: true })).toBeVisible({ timeout: 60_000 });
+    await takeTurn('newsletter send', async () => {
+      await page.getByRole('dialog').getByRole('button', { name: 'Send to 2' }).click();
+      await expect(page.getByText('Sent', { exact: true })).toBeVisible({ timeout: 60_000 });
+    });
 
-    // Polled: another spec's send job can be the one handing the batch over,
-    // and still at it when the page says the issue is sent.
-    await expect
-      .poll(async () => {
-        const recipients = (await upstreamRequests('POST', '/resend/emails/batch', issue.campaign))
-          .flatMap((r) => r.body as SentEmail[])
-          .flatMap((e) => e.to);
-        return [...new Set(recipients)].sort();
-      })
-      .toEqual([matching, ticked].sort());
+    const recipients = (await upstreamRequests('POST', '/resend/emails/batch', issue.campaign))
+      .flatMap((r) => r.body as SentEmail[])
+      .flatMap((e) => e.to);
+    expect([...new Set(recipients)].sort()).toEqual([matching, ticked].sort());
 
     await open(page, '/admin/newsletters');
     await expect(page.getByRole('link', { name: subject })).toContainText(`to ${name}`);
@@ -179,14 +201,21 @@ test.describe('subscribers', { tag: DESKTOP_ONLY_TAG }, () => {
     const email = uniqueEmail(testInfo, 'profile');
     const source = ownSource();
     const [id] = await subscribe(db, [
-      { email, first_name: 'Pia', last_name: 'Moss', phone: '+17575550144', source },
+      {
+        email,
+        first_name: 'Pia',
+        last_name: 'Moss',
+        phone: '+17575550144',
+        source,
+        ...NO_NEWSLETTERS,
+      },
     ]);
     await db
       .from('newsletter_subscribers')
       .update({ momence_tags: ['founding member'] })
       .eq('id', id)
       .throwOnError();
-    const name = uniqueTag(testInfo, 'Profile people');
+    const name = segmentName(testInfo, 'Profile people');
     await db
       .from('newsletter_segments')
       .insert({ name, rules: { sources: [source] } })
@@ -514,11 +543,14 @@ test.describe('subscribers', { tag: DESKTOP_ONLY_TAG }, () => {
   }, testInfo) => {
     const source = ownSource();
     const [ann, bo, cy] = ['ann', 'bo', 'cy'].map((who) => uniqueEmail(testInfo, who));
-    await subscribe(db, [
-      { email: ann, first_name: 'Ann', last_name: 'Young', source, created_at: daysAgo(3) },
-      { email: bo, first_name: 'bo', last_name: 'Adams', source, created_at: daysAgo(100) },
-      { email: cy, source, created_at: daysAgo(50) },
-    ]);
+    await subscribe(
+      db,
+      [
+        { email: ann, first_name: 'Ann', last_name: 'Young', source, created_at: daysAgo(3) },
+        { email: bo, first_name: 'bo', last_name: 'Adams', source, created_at: daysAgo(100) },
+        { email: cy, source, created_at: daysAgo(50) },
+      ].map((person) => ({ ...person, ...NO_NEWSLETTERS }))
+    );
     const inMomence = { firstName: 'E2E', lastName: 'Phone' };
     await momence.addMember({ ...inMomence, email: ann, phoneNumber: '+12125550188' });
     await momence.addMember({ ...inMomence, email: bo.toUpperCase(), phoneNumber: '7575550123' });
@@ -603,6 +635,8 @@ test.describe('subscribers', { tag: DESKTOP_ONLY_TAG }, () => {
     await dialog.getByRole('button', { name: 'Add', exact: true }).click();
     await expect(dialog).toBeHidden();
     await expect(page.getByText(`Added ${email}.`)).toBeVisible();
+    // Searched for: other tests add people too, enough to fill the first page.
+    await page.getByLabel('Search people').fill(email);
     await expect(page.getByRole('row').filter({ hasText: email })).toContainText('Hana');
 
     const { data } = await db
@@ -728,7 +762,7 @@ test.describe('subscribers', { tag: DESKTOP_ONLY_TAG }, () => {
     await open(page, '/admin/segments');
     await page.getByRole('button', { name: 'New segment' }).click();
     const dialog = page.getByRole('dialog', { name: 'New segment' });
-    const name = uniqueTag(testInfo, 'Tagged').slice(0, 60);
+    const name = segmentName(testInfo, 'Tagged');
     await dialog.getByLabel('Name').fill(name);
     await dialog.getByText('Tagged', { exact: true }).click();
     await dialog
@@ -806,7 +840,7 @@ test.describe('subscribers', { tag: DESKTOP_ONLY_TAG }, () => {
       { email: uniqueEmail(testInfo, 'first'), source: 'e2e' },
       { email: uniqueEmail(testInfo, 'second'), source: 'e2e' },
     ]);
-    const name = uniqueTag(testInfo, 'Held').slice(0, 60);
+    const name = segmentName(testInfo, 'Held');
     const made = await request.post(`${API}/segments`, { data: { name, subscriberIds: [first] } });
     expect(made.status(), await made.text()).toBe(201);
     const { id } = (await made.json()) as { id: string };

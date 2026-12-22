@@ -4,6 +4,7 @@
 
 import { allowConsole, DESKTOP_ONLY_TAG, uniqueEmail, uniqueTag } from '@pyre/e2e-utils';
 import { ADMIN, NEWSLETTER_EDITOR, STAFF } from './roles';
+import { takeTurn } from './take-turns';
 import { expect, open, test } from './test';
 import { type SentEmail, upstreamRequests } from './upstream';
 
@@ -103,27 +104,14 @@ test.describe('an admin', { tag: DESKTOP_ONLY_TAG }, () => {
     await page.getByRole('button', { name: 'Send now' }).click();
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByText(subject)).toBeVisible();
-    await dialog.getByRole('button', { name: /^Send to \d+$/ }).click();
-    await expect(page.getByText('Sent', { exact: true })).toBeVisible({ timeout: 60_000 });
+    await takeTurn('newsletter send', async () => {
+      await dialog.getByRole('button', { name: /^Send to \d+$/ }).click();
+      await expect(page.getByText('Sent', { exact: true })).toBeVisible({ timeout: 60_000 });
+    });
 
-    // One copy: a batch asked for twice under one Idempotency-Key (this send
-    // and another spec's send job, both working the issue) is delivered once.
-    const received = async () => {
-      const keys = new Set<string>();
-      return (await upstreamRequests('POST', '/resend/emails/batch', subject))
-        .filter((r) => {
-          if (!r.idempotencyKey) return true;
-          if (keys.has(r.idempotencyKey)) return false;
-          keys.add(r.idempotencyKey);
-          return true;
-        })
-        .flatMap((r) => r.body as SentEmail[])
-        .filter((e) => [e.to].flat().includes(reader) && e.subject === subject);
-    };
-    // That other job can still be handing over its batches when this send, which
-    // found them taken, says the issue is sent. (The app's lock is in Redis.)
-    await expect.poll(async () => (await received()).length).toBeGreaterThan(0);
-    const copies = await received();
+    const copies = (await upstreamRequests('POST', '/resend/emails/batch', subject))
+      .flatMap((r) => r.body as SentEmail[])
+      .filter((e) => [e.to].flat().includes(reader) && e.subject === subject);
     expect(copies).toHaveLength(1);
     expect(copies[0].html).toMatch(/<hr[^>]*style="[^"]*#dbb155/);
     expect(copies[0].html).toMatch(/<p[^>]*style="[^"]*text-align:center[^"]*"[^>]*>Hi Rae,/);
@@ -504,7 +492,11 @@ test.describe('an editor who is not an admin', { tag: DESKTOP_ONLY_TAG }, () => 
       expect(stillDraft).toEqual({ status: 'draft' });
 
       // Scheduled by an admin: the editor can't call it off either.
-      await db.from('newsletters').update({ status: 'sending' }).eq('id', id).throwOnError();
+      await db
+        .from('newsletters')
+        .update({ status: 'sending', send_after: '2099-01-05T14:00:00Z' })
+        .eq('id', id)
+        .throwOnError();
       const cancel = await request.post(`/api/admin/newsletters/${id}/cancel`, { data: {} });
       expect(cancel.status()).toBe(403);
       const { data: stillSending } = await db
