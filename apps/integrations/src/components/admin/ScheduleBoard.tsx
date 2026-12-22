@@ -310,6 +310,10 @@ const coverageTone = (shift: BoardShift): CoverageTone => {
   return 'covered';
 };
 
+/** A day's ✓ / ✗ on its draft: buttonClass's size, without its colours. */
+const dayDraftButtonClass =
+  'px-3 py-1.5 rounded border text-xs font-mono transition-colors disabled:opacity-40';
+
 const toneBorder: Record<CoverageTone, string> = {
   empty: 'border-[var(--pyre-red)]/60',
   under: 'border-[var(--pyre-gold)]/60',
@@ -1800,6 +1804,16 @@ export function ScheduleBoard() {
                 beyondHorizon && shifts.length > 0 && tentativeShiftIds.length === 0;
               const dayMixed =
                 beyondHorizon && tentativeShiftIds.length > 0 && shifts.some((s) => s.confirmed_at);
+              // The open draft with anything left to review on this day (a week
+              // has at most one). The whole day counts, whatever the filters hide.
+              const dayHasDraft =
+                allShifts.some((s) => s.is_draft || s.assignments.some((a) => a.is_draft)) ||
+                dayDuties.some((d) => d.is_draft);
+              const dayProposal = dayHasDraft
+                ? data?.proposals?.find(
+                    (p) => p.status === 'draft' && p.week_start === weekStartOf(date)
+                  )
+                : undefined;
               return (
                 <section
                   key={date}
@@ -1850,6 +1864,53 @@ export function ScheduleBoard() {
                         >
                           Confirm day
                         </button>
+                      )}
+                      {canManage && calendarView && dayProposal && (
+                        <span className="inline-flex gap-1">
+                          <IconTip label="Approve this day's draft">
+                            <button
+                              type="button"
+                              className={`${dayDraftButtonClass} border-[var(--pyre-sage)]/60 text-[var(--pyre-sage)] hover:bg-[var(--pyre-sage)]/20`}
+                              aria-label={`Approve the draft for ${formatChipDate(date)}`}
+                              disabled={busy}
+                              onClick={() =>
+                                void proposalAction({
+                                  action: 'approve-day',
+                                  proposalId: dayProposal.id,
+                                  date,
+                                })
+                              }
+                            >
+                              ✓
+                            </button>
+                          </IconTip>
+                          <IconTip label="Reject this day's draft">
+                            <button
+                              type="button"
+                              className={`${dayDraftButtonClass} border-[var(--pyre-red)]/60 text-[var(--pyre-red)] hover:bg-[var(--pyre-red)]/20`}
+                              aria-label={`Reject the draft for ${formatChipDate(date)}`}
+                              disabled={busy}
+                              onClick={async () => {
+                                if (
+                                  await confirmAction({
+                                    title: `Reject the draft for ${formatChipDate(date)}?`,
+                                    body: 'Everything drafted for this day is removed. What is already on the schedule stays.',
+                                    confirmLabel: 'Reject day',
+                                    danger: true,
+                                  })
+                                ) {
+                                  void proposalAction({
+                                    action: 'discard-day',
+                                    proposalId: dayProposal.id,
+                                    date,
+                                  });
+                                }
+                              }}
+                            >
+                              ✗
+                            </button>
+                          </IconTip>
+                        </span>
                       )}
                       {/* Undo a hand confirmation. Only past the horizon: inside it the
                           date alone sets the day in stone, so clearing would change nothing. */}
@@ -4418,7 +4479,7 @@ function ProposalBanner({
               if (
                 await confirmAction({
                   title: 'Discard the whole draft?',
-                  body: 'Individual ✓/✗ is also available on each item.',
+                  body: '✓/✗ is also available on each day and each item.',
                   confirmLabel: 'Discard',
                   danger: true,
                 })
@@ -4511,9 +4572,9 @@ function ProposalBanner({
         </div>
       )}
       <p className="mt-2 font-mono text-[10px] text-white/40">
-        Dashed cards and "AI draft" chips are proposals — ✓/✗ individually, approve the whole week,
-        or just edit an entry: saving an edit accepts it onto the live schedule with your changes.
-        Nothing else is live until accepted.
+        Dashed cards and "AI draft" chips are proposals — ✓/✗ one item or a whole day, approve the
+        whole week, or just edit an entry: saving an edit accepts it onto the live schedule with
+        your changes. Nothing else is live until accepted.
       </p>
     </section>
   );
