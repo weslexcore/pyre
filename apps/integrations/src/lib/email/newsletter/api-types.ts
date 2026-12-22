@@ -155,8 +155,15 @@ export interface PersonProfileResponse {
   historyCut: boolean;
   /** Their page in Guests, for someone who can open it. */
   guestHref: string | null;
+  /** They may have one all the same: ask Momence, through the guest route. */
+  findGuest: boolean;
   /** Admins only, and only someone on the list: the others have nothing to edit. */
   canEdit: boolean;
+}
+
+export interface PersonGuestResponse {
+  /** Null when Momence has nobody with that address. */
+  href: string | null;
 }
 
 /** The columns the Subscribers table sorts by. */

@@ -377,6 +377,37 @@ test.describe('subscribers', { tag: DESKTOP_ONLY_TAG }, () => {
     expect((await reader.get(`${url}${idOf('journey')}`)).status()).toBe(200);
   });
 
+  test('a profile links to the guest Momence has under the same email', async ({
+    page,
+    db,
+    as,
+  }, testInfo) => {
+    const email = uniqueEmail(testInfo, 'guest');
+    const stranger = uniqueEmail(testInfo, 'stranger');
+    const { id } = await momence.addMember({ firstName: 'Gil', lastName: 'Guest', email });
+    await subscribe(db, [
+      { email, first_name: 'Gil', source: 'e2e' },
+      { email: stranger, first_name: 'Stan', source: 'e2e' },
+    ]);
+    await open(page, '/admin/subscribers');
+    await page.getByLabel('Search people').fill(email);
+    await page.getByRole('button', { name: email, exact: true }).click();
+    const profile = page.getByRole('dialog', { name: 'Gil' });
+    await expect(profile.getByRole('link', { name: 'Guest profile' })).toHaveAttribute(
+      'href',
+      `/admin/guests/${id}`
+    );
+    await profile.getByRole('button', { name: 'Close' }).click();
+    await page.getByLabel('Search people').fill(stranger);
+    await page.getByRole('button', { name: stranger, exact: true }).click();
+    await expect(
+      page.getByRole('dialog', { name: 'Stan' }).getByText('No guest profile with this email')
+    ).toBeVisible();
+    // Only for someone who can open Guests.
+    const editor = await as(NEWSLETTER_EDITOR);
+    expect((await editor.get(`${API}/guest?email=${email}`)).status()).toBe(403);
+  });
+
   test('a profile shows each step of a journey, and what comes next', async ({
     page,
     db,

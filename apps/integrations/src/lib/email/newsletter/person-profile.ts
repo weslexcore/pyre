@@ -73,7 +73,10 @@ export async function loadPersonProfile(
   email: string,
   isAdmin: boolean
 ): Promise<
-  (Omit<PersonProfileResponse, 'guestHref' | 'canEdit'> & { memberId: number | null }) | null
+  | (Omit<PersonProfileResponse, 'guestHref' | 'findGuest' | 'canEdit'> & {
+      memberId: number | null;
+    })
+  | null
 > {
   const person = await findPerson(db, email);
   if (!person) return null;

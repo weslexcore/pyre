@@ -27,12 +27,11 @@ export const GET: APIRoute = async ({ cookies, url }) => {
     const profile = await loadPersonProfile(ready.db, email, ready.gate.access.isAdmin);
     if (!profile) return json(NOBODY, 404);
     const { memberId, ...rest } = profile;
+    const guests = canViewPage(ready.gate.access, '/admin/guests');
     const body: PersonProfileResponse = {
       ...rest,
-      guestHref:
-        memberId !== null && canViewPage(ready.gate.access, '/admin/guests')
-          ? `/admin/guests/${memberId}`
-          : null,
+      guestHref: guests && memberId !== null ? `/admin/guests/${memberId}` : null,
+      findGuest: guests && memberId === null,
       canEdit: ready.gate.access.isAdmin && rest.person.subscriberId !== null,
     };
     return json(body);

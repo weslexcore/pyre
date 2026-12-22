@@ -21,6 +21,7 @@ import type {
   PersonDto,
   PersonEmailDto,
   PersonEventDto,
+  PersonGuestResponse,
   PersonJourneyDto,
   PersonProfileResponse,
 } from '@/lib/email/newsletter/api-types';
@@ -32,6 +33,7 @@ import { EmailViewer } from './EmailViewer';
 import { PersonForm } from './PersonForm';
 import { fmtDay, howTheyLeft, STATUS_LABELS } from './person';
 import { Timeline } from './Timeline';
+import { useJsonOnce } from './useJsonOnce';
 
 const JOURNEY_LABELS: Record<PersonJourneyDto['status'], string> = {
   active: 'In it now',
@@ -79,11 +81,8 @@ export function PersonPanel({
           {person.status !== 'subscribed' && (
             <span className="text-xs text-white/45">{howTheyLeft(person)}</span>
           )}
-          {data?.guestHref && (
-            <a href={data.guestHref} className="text-xs text-white/55 underline hover:text-white">
-              Guest profile
-            </a>
-          )}
+          {data?.guestHref && <GuestLink href={data.guestHref} />}
+          {data?.findGuest && <FoundGuest email={person.email} />}
         </>
       }
       canClose={() => {
@@ -179,6 +178,24 @@ export function PersonPanel({
       </div>
     </SideDrawer>
   );
+}
+
+function GuestLink({ href }: { href: string }) {
+  return (
+    <a href={href} className="text-xs text-white/55 underline hover:text-white">
+      Guest profile
+    </a>
+  );
+}
+
+/** Looked up in Momence, which takes a moment, so the rest doesn't wait for it. */
+function FoundGuest({ email }: { email: string }) {
+  const { data, error } = useJsonOnce<PersonGuestResponse>(
+    `/api/admin/subscribers/guest?email=${encodeURIComponent(email)}`
+  );
+  if (data?.href) return <GuestLink href={data.href} />;
+  const text = error ?? (data ? 'No guest profile with this email' : null);
+  return text && <span className="text-xs text-white/45">{text}</span>;
 }
 
 /** Icons only: the heading under them names the one that is open. */
