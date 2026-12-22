@@ -26,6 +26,7 @@
 import type { APIRoute } from 'astro';
 import {
   ADMIN_TOOLS,
+  BUSINESS_DATA,
   CAPABILITIES_BY_PAGE,
   EMAIL_VIEW_GRANTS,
   USERS_HREF,
@@ -55,6 +56,9 @@ const GRANTABLE_PAGES = new Set([
   // One view of Emails, without the rest of it.
   ...EMAIL_VIEW_GRANTS.map((view) => view.href),
   ...Object.keys(MANAGE_IMPLIED_PAGE),
+  // Offered under Pyre Agent, but opens no page: holding it alone must not
+  // open Pyre Agent, so it is not one of the capabilities above.
+  BUSINESS_DATA,
 ]);
 
 // Grants for pages that are gone. A row may still hold one, and the form sends

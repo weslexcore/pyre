@@ -484,7 +484,7 @@ export default defineDynamic({
         }),
         read_artifact_data: defineTool({
           description:
-            'Make one read exactly as an artifact page would with pyre.read(source, input), as this person: the real result, in the shape the page will receive. Call it before writing a page against a source, so the script uses field names that exist. Sources are listed under create_artifact; business_overview is only available this way.',
+            'Make one read exactly as an artifact page would with pyre.read(source, input), as this person: the real result, in the shape the page will receive. Call it before writing a page against a source, so the script uses field names that exist. Sources are listed under create_artifact.',
           inputSchema: z.object({
             source: z.string().min(1).max(60).describe('The source name, e.g. business_overview or schedule_timesheet.'),
             input: z.record(z.string(), z.unknown()).optional().describe('The input the page will pass.'),
@@ -937,6 +937,18 @@ export default defineDynamic({
           }),
           execute(input, ctx) {
             return readArea(scopeOf(ctx), 'email_stats', input, ctx.abortSignal);
+          },
+        }),
+        get_business_numbers: defineTool({
+          description:
+            'The business numbers for a date range, by day, week or month: revenue (net of refunds, on the day paid), labor cost and operating costs (fixed, rent, fees), profit and margin, open hours, revenue and labor per open hour, labor as a share of revenue, visits (attendance), no-shows, occupancy, new members and active recurring members. Returns `buckets` (one per period), `summary` (totals for the range through today, and for the equal-length period just before, to compare), `costs` (each operating cost as entered in Settings) and `sync` (when the Momence half was last pulled, and whether it is stale). Null means no data covers that period; 0 is a real zero. A bucket marked `future` is still in progress. Labor comes live from the schedule; the rest is pulled from Momence once a day. For "how did we do last month", "are we profitable", "labor as a percent of revenue by week", "what do we pay for software". Only for people given the business numbers.',
+          inputSchema: z.object({
+            group: z.enum(['day', 'week', 'month']).optional().describe('Size of each bucket (default week; weeks start Monday).'),
+            start: dateString.optional().describe('First day (Eastern), with end. Omit both for the last eight weeks and this one.'),
+            end: dateString.optional().describe('Last day (Eastern), inclusive. At most 400 days by day, 800 by week, 1600 by month.'),
+          }),
+          execute(input, ctx) {
+            return readArea(scopeOf(ctx), 'business_overview', input, ctx.abortSignal);
           },
         }),
         get_journeys: defineTool({

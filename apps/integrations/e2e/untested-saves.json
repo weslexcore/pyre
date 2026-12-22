@@ -14,7 +14,6 @@
   "POST /api/admin/journeys/[id]/campaign": "Kept in Redis, which the suite has no stand-in for.",
   "POST /api/admin/shortlinks": "Kept in Redis, which the suite has no stand-in for.",
   "DELETE /api/quickbooks/status": "Needs a QuickBooks login.",
-  "POST /api/admin/business-sync": "Needs a QuickBooks login.",
   "POST /api/cron/business-backfill": "Needs a QuickBooks login.",
   "POST /api/quickbooks/test-charge": "Needs a QuickBooks login.",
   "DELETE /api/auth/account/passkey": "Needs a passkey device. Its rules are unit-tested; sign-in by link and password have e2e tests.",

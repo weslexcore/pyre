@@ -1,18 +1,19 @@
-# Business overview: metric sources and calculations
+# Business numbers: metric sources and calculations
 
-Every number rendered on **`/admin/business`**, traced back to the row it came
-from and the arithmetic applied on the way. Written for the moment someone asks
-"where does that figure come from?" — for the architecture, see the
-[README](../README.md); for how events move through the service, see
+Every business number Pyre Agent reports (`get_business_numbers` in chat,
+`pyre.read('business_overview')` in the dashboards it builds), traced back to
+the row it came from and the arithmetic applied on the way. Written for the
+moment someone asks "where does that figure come from?" — for the architecture,
+see the [README](../README.md); for how events move through the service, see
 [event-flows.md](event-flows.md).
 
 - [1. The short version](#1-the-short-version)
 - [2. Where the data comes from](#2-where-the-data-comes-from)
-- [3. Storage: the two tables the page reads](#3-storage-the-two-tables-the-page-reads)
+- [3. Storage](#3-storage)
 - [4. How the raw metrics are produced](#4-how-the-raw-metrics-are-produced)
 - [5. Labor cost and open hours](#5-labor-cost-and-open-hours)
 - [6. Read-time aggregation](#6-read-time-aggregation)
-- [7. Every rendered number, one by one](#7-every-rendered-number-one-by-one)
+- [7. What the read returns](#7-what-the-read-returns)
 - [8. Time, calendars, and period boundaries](#8-time-calendars-and-period-boundaries)
 - [9. Freshness: last synced and next sync](#9-freshness-last-synced-and-next-sync)
 - [10. Known caveats](#10-known-caveats)
@@ -21,28 +22,29 @@ from and the arithmetic applied on the way. Written for the moment someone asks
 
 ## 1. The short version
 
-The dashboard renders **nothing it computes itself**. Every value arrives
-pre-computed from one admin-only endpoint:
+Everything is computed in one place, for people who hold the business numbers
+(ticked under Pyre Agent on `/admin/users`; `BUSINESS_DATA` in `adminTools.ts`):
 
 | Layer | File |
 | --- | --- |
-| Page shell (admin gate) | `src/pages/admin/business.astro` |
-| Rendering island (charts, tiles, formatting) | `src/components/admin/BusinessOverview.tsx` |
-| **All arithmetic** | `src/pages/api/admin/business-overview.ts` |
+| Pyre Agent's read (access check, input) | `src/lib/pyre-agent/reads/business.ts` |
+| **All arithmetic** | `src/lib/business/overview.ts` |
 | Labor math | `src/lib/schedule/labor.ts` + `@pyre/schedule-core` |
+| Operating costs, spread over days | `src/lib/business/costs.ts` |
+| Where operating costs are entered | `/admin/settings` (`src/components/admin/BusinessCosts.tsx`) |
 | Momence revenue ingestion | `src/lib/reports/sync.ts` → `src/lib/reports/normalize.ts` |
 | Momence activity ingestion | `src/lib/reports/activity.ts` |
 | Sync-schedule math (last/next sync) | `src/lib/reports/schedule.ts` |
-| Manual "Sync now" | `src/pages/api/admin/business-sync.ts` |
 | What counts as a membership | `src/lib/momence/memberships.ts` |
 
-Two independent inputs are joined at read time:
+Three independent inputs are joined at read time:
 
 1. **Momence-sourced metrics** — revenue, attendance, no-shows, occupancy,
    memberships — read out of `business_metrics_daily`, which two daily cron
-   jobs keep fresh. Momence is **never** called on the page's request path.
+   jobs keep fresh. Momence is **never** called when the numbers are read.
 2. **Labor cost and open hours** — computed live, on every request, from the
    `shifts` / `shift_assignments` / `staff` tables.
+3. **Operating costs** — the `business_costs` rows entered in Settings.
 
 ## 2. Where the data comes from
 
@@ -64,10 +66,11 @@ flowchart TD
         SNAP[("momence_report_snapshots<br/>raw items, verbatim")]
         BMD[("business_metrics_daily<br/>metric_date, metric, value")]
         SHIFTS[("shifts / shift_assignments / staff")]
+        COSTS[("business_costs")]
     end
 
-    API["/api/admin/business-overview<br/>bucketing + all formulas"]
-    UI["BusinessOverview.tsx<br/>tiles + SVG charts"]
+    API["lib/business/overview.ts<br/>bucketing + all formulas"]
+    UI["Pyre Agent<br/>answers + dashboards"]
 
     REP --> RSYNC --> SNAP
     RSYNC -->|normalizeReport| BMD
@@ -77,6 +80,7 @@ flowchart TD
     ASYNC --> BMD
     BMD --> API
     SHIFTS -->|computeDailyLabor| API
+    COSTS -->|computeDailyCosts| API
     API --> UI
 ```
 
@@ -89,7 +93,7 @@ check-ins self-heal on the next day's run without any incremental bookkeeping.
 Historical fills use `/api/cron/business-backfill?weeks=N` (same machinery,
 caller-chosen window, separate Redis cursor namespace).
 
-## 3. Storage: the two tables the page reads
+## 3. Storage
 
 `apps/supabase/migrations/20260821180001_business_metrics_daily.sql`
 
@@ -112,8 +116,8 @@ percentage: grouping by week or month then computes the true
 `Σbooked / Σcapacity` ratio instead of averaging daily percentages.
 
 **`momence_report_snapshots`** — the raw `total-sales` items, verbatim, one row
-per `(report_type, snapshot_date)`. The dashboard reads it only for the
-freshness banner (§9); its real job is letting normalization be re-run without
+per `(report_type, snapshot_date)`. The read uses it only for
+freshness (§9); its real job is letting normalization be re-run without
 re-spending Momence's 100-report-runs/day budget.
 
 > `business_metrics_weekly` (from the earlier migration
@@ -247,8 +251,7 @@ lands on the sweep's date each day and history accrues going forward. It cannot
 be backfilled.
 
 > Membership **cancellations** are not collected — no host endpoint exposes
-> them. The membership chart shows arrivals only rather than an always-empty
-> half.
+> them. Only arrivals are reported.
 
 ## 5. Labor cost and open hours
 
@@ -281,7 +284,7 @@ founder would start contributing cost until their rate is set.
 
 `pay_rate` is nullable in the *type* only as a redaction marker for non-admin API
 responses; this path uses the service-role client, so every rate is real. That,
-plus revenue sitting beside it, is why the whole page is admin-only.
+plus revenue sitting beside it, is why the numbers have a grant of their own.
 
 **Open hours.** `openHoursByDay()`
 (`packages/schedule-core/src/insights.ts:30`) — the denominator for both unit
@@ -307,16 +310,16 @@ day as `cost 0, openHours 0` when summing.
 
 ## 6. Read-time aggregation
 
-`src/pages/api/admin/business-overview.ts`
+`src/lib/business/overview.ts`
 
-**Query params:** `start`, `end` (`YYYY-MM-DD`), `group` (`day` | `week` |
+**Input:** `start`, `end` (`YYYY-MM-DD`), `group` (`day` | `week` |
 `month`). Guards: `end >= start`; span ≤ 400/800/1600 days by grain; `end` ≤
 366 days ahead. Default with no range: the last 8 completed weeks plus the
 in-progress one.
 
 Rows are fetched **once** for `prevStart..end` and indexed into
-`byDate: Map<date, Map<metric, value>>`. Every rendered figure is then a call to
-`totalsOver(from, to)` (line 219), which walks day by day:
+`byDate: Map<date, Map<metric, value>>`. Every figure is then a call to
+`totalsOver(from, to)`, which walks day by day:
 
 ```
 revenue      = Σ revenue_total    over days that HAVE the row, else null
@@ -330,7 +333,7 @@ openHours    = round1( Σ computeDailyLabor openHours )
 ```
 
 The `null`-if-absent rule is load-bearing: a period with **no Momence data at
-all** renders as `—` / a gap in the chart, never as a `$0` that would read like a
+all** comes back as `null`, never as a `0` that would read like a
 day with no sales. Only `session_capacity` / `session_booked` default to 0,
 because their guard is `capacity > 0`.
 
@@ -347,64 +350,27 @@ Derived values, all `round2` (`round2(n) = Math.round(n * 100) / 100`):
 **Buckets.** The range is tiled by grain (`periodStartOf` / `nextPeriodStart`),
 each bucket being one `totalsOver()` call. Edge buckets are clipped — a quarter
 grouped by week starts mid-week — and a bucket is flagged `future: true` when
-`bucketEnd >= today`, which is what dims it in the UI and draws the dashed
-"in progress" divider.
+`bucketEnd >= today`: its numbers are still partial.
 
-## 7. Every rendered number, one by one
+## 7. What the read returns
 
-### 7.1 KPI tiles
+- `buckets`: one entry per period, with every field in §6 plus `fixedCosts`,
+  `rentCost`, `feesCost`, `totalCosts` (labor plus those three), `profit`
+  (`revenue − totalCosts`) and `profitMarginPct`.
+- `summary.range`: the same totals over `start .. min(end, today)`, clamped so a
+  forward-looking range never counts scheduled labor against revenue that hasn't
+  happened yet.
+- `summary.previous`: the **equal-length period immediately before**:
+  `prevEnd = start − 1 day`, `prevStart = start − (elapsed days in range)`. A
+  range clamped to 5 elapsed days compares against the 5 days before it, not the
+  full selected span. `null` when the range is entirely in the future.
+- `costs`: the operating costs as entered in Settings.
+- `sync`: how current the Momence half is (§9).
 
-All five cover `start .. min(end, today)` — clamped at today so a forward-looking
-range never counts scheduled labor against revenue that hasn't happened yet.
-
-| Tile | Value | Sub-line |
-| --- | --- | --- |
-| **Revenue** | `summary.range.revenue` — Σ `revenue_total` | `+N% vs prior`, else the date range |
-| **Revenue / open hour** | `revenue / openHours` | `vs $X labor break-even` = `laborCost / openHours` |
-| **Labor % of revenue** | `laborCost / revenue × 100` | `$X labor cost` = raw `laborCost` |
-| **Active members** | last `active_members` at or before the range end — recurring monthly plans only (§4.3) | `+N% vs prior` |
-| **Visits** | Σ `attendance` | `N% occupancy` = `Σbooked / Σcapacity × 100` |
-
-**The delta.** `periodDelta()` in `BusinessOverview.tsx`:
-
-```
-pct = round( (current − previous) / previous × 100 )
-```
-
-`previous` is the **equal-length period immediately before the range**:
-`prevEnd = start − 1 day`, `prevStart = start − (elapsed days in range)`. So a
-range clamped to 5 elapsed days compares against the 5 days before it, not the
-full selected span. The delta is suppressed when either side is `null` or the
-prior period is `0`. Only Revenue and Active members show one.
-
-### 7.2 Revenue vs labor cost (bar chart)
-
-- Gold bar = `bucket.revenue`; narrower creme bar = `bucket.laborCost`.
-- Y axis is scaled to `max(revenue, laborCost)` across buckets, floored at 1.
-- Tooltip adds `laborPctOfRevenue`.
-- A **missing gold bar** means `revenue === null` — no Momence data covers that
-  bucket. A **dimmed** bar means `future: true`, i.e. partial.
-
-### 7.3 Per open hour: revenue vs labor break-even (line chart)
-
-- Gold line = `revenuePerOpenHour`; dashed creme line = `costPerOpenHour`.
-- Null buckets are rendered as **gaps** — the polyline is split into segments at
-  each null so a missing bucket never draws a line down through zero.
-- Gold above dashed = the customer-facing hours pay for the labor staffing them.
-
-### 7.4 Memberships (bar chart)
-
-Gold bars = `bucket.newMembers` (Σ `new_members`) — first-time arrivals, not
-new subscriptions. Tooltip appends `bucket.activeMembers`, the latest stock
-observation at or before the bucket's end — **not** a sum, and counting
-recurring plans only (§4.3).
-
-### 7.5 Attendance (bar chart)
-
-Gold bars = `bucket.attendance` (seats checked in); the thin creme overlay =
-`bucket.noShows`. Occupancy appears in the tooltip only. Note that the two bars
-are drawn on the same axis but are **not** a stacked total — a booked seat is
-counted in exactly one of them, and both exclude cancelled bookings.
+`newMembers` counts first-time arrivals, not new subscriptions. `activeMembers`
+is the latest observation at or before the period's end, **not** a sum, and counts
+recurring plans only (§4.3). A booked seat is counted in exactly one of
+`attendance` and `noShows`, and both exclude cancelled bookings.
 
 ## 8. Time, calendars, and period boundaries
 
@@ -412,38 +378,27 @@ counted in exactly one of them, and both exclude cancelled bookings.
   instants and are converted with `utcToEastern()` at ingestion, never sliced.
 - **Weeks are Monday-start** (`weekStartOf()`), matching the schedule tables.
 - **Months are ET calendar months.**
-- The browser computes `today` with `utcToEastern()` too, so a laptop in another
-  timezone gets the same preset boundaries as the server.
-- Preset ranges (`presetRange()` in `BusinessOverview.tsx`) each open at the
-  grain they read best at — quarters at week grain, YTD at month — and the
-  Group-by buttons override afterwards.
 
 ## 9. Freshness: last synced and next sync
 
-The line under the range controls answers "how current is this?" without anyone
-having to open the cron logs:
-
-> Momence data synced **3h ago** · next sync **in 21h** · labor cost is live from
-> the schedule
-
-It renders from `payload.sync` (`SyncStatus`), and hovering the first item breaks
-the timestamp out per feed.
+`sync` (`SyncStatus`) answers "how current is this?" without anyone having to
+open the cron logs:
 
 | Field | Source | Meaning |
 | --- | --- | --- |
 | `reportsSyncedAt` | newest `momence_report_snapshots.created_at` | when revenue last landed |
 | `activitySyncedAt` | newest `business_metrics_daily.updated_at` where `source_report_type = 'HOST_API'` | when attendance / occupancy / members last landed |
-| `lastSyncedAt` | the **older** of the two above | the page's freshness floor — it is only as current as its stalest feed |
+| `lastSyncedAt` | the **older** of the two above | the freshness floor: the numbers are only as current as its stalest feed |
 | `nextSyncAt` | derived, see below | the soonest either job runs again |
-| `stale` | `lastSyncedAt` missing or older than `SYNC_STALE_HOURS` (26) | drives the warning banner |
+| `stale` | `lastSyncedAt` missing or older than `SYNC_STALE_HOURS` (26) | the agent says so |
 | `missingReportTypes` | `DAILY_REPORTS` minus types seen in the last 3 days | non-empty means revenue ingestion is failing |
 
 Both freshness reads are **unbounded by date**: a sync that died a week ago has
 to report as a week old, not as "never run".
 
 When one feed has never synced at all, `lastSyncedAt` falls back to the other
-rather than reading "never" — the missing feed's metrics are already visibly
-absent from the charts, and `missingReportTypes` names it.
+rather than reading "never" — the missing feed's metrics are already
+`null`, and `missingReportTypes` names it.
 
 ### Deriving `nextSyncAt`
 
@@ -467,41 +422,15 @@ next tick, which this reports as tomorrow morning. It errs late, never early —
 promising a refresh that isn't coming would be the worse failure.
 
 **Labor cost and open hours have no sync time** because they are computed from
-the shifts tables on the request itself. That is why the line says so
-explicitly: without it, "synced 3h ago" reads as if the whole page were 3h old.
+the shifts tables on the request itself.
 
-### Sync now
-
-The button at the end of the freshness line runs today's pull on demand rather
-than waiting for the 6am ET gate — `POST /api/admin/business-sync`, admin-only.
-
-It runs the same two jobs the cron tick runs, with `force: true` (past the day
-gate and the done-key) and **the daily cursor namespace**, so a press *resumes*
-whatever the cron parked instead of starting a rival sweep beside it. It does
-not set the done-key, so the day's scheduled run still happens.
-
-Guards, in order:
-
-| Guard | Why |
-| --- | --- |
-| `requireAdmin` | Same boundary as the page. |
-| `assertSameOrigin` + JSON content-type | It is a cookie-authed mutation, and global CSRF checking is off (see `astro.config.mjs`). |
-| Redis `nx` lock, 90s TTL | Report-run creation spends a 100/day Momence budget, so a double-click, two admins, or an impatient tab must not burn it or run two sweeps over each other. A second press inside the window gets a 429. The lock is deleted on failure so a genuine error is retryable at once. |
-
-The response carries both raw job summaries plus a `message` composed
-server-side (the UI shouldn't have to know job internals) and a `pending` flag
-when either job parked work — the button then says what is left and invites
-another press. On success the client drops **every** cached range for
-`/api/admin/business-overview`, not just the one on screen, since the sync
-rewrote rows underneath all of them.
-
-Budget: 45s, under the 60s `maxDuration`. Anything unfinished parks in the
-cursor exactly as it would on a cron tick.
+There is no button to sync early. To pull history again, use
+`/api/cron/business-backfill` (§2).
 
 ## 10. Known caveats
 
 1. **`active_members` has no history.** It is sampled at sync time and cannot be
-   backfilled, so buckets before the first sync show `—`. Its "delta vs prior"
+   backfilled, so buckets before the first sync are `null`. Its "delta vs prior"
    compares two point-in-time samples, not two sums. Values recorded before the
    recurring-plan narrowing (§4.3) are Momence's inflated count, so the series
    has a **step down** at the point that shipped — it is a definition change,
@@ -519,7 +448,7 @@ cursor exactly as it would on a cron tick.
    at their stored rate of 0. Weekly stipend hours (`staff_stipends`) are NOT
    included here — they are week-granular, not day-granular, so they appear in
    the hours report but not in this
-   dashboard's daily labor series.
+   daily labor series.
 5. **Open hours exclude manual shifts entirely**, while their labor cost is
    included. That is intentional (maintenance work is not sellable time) but it
    means a maintenance-heavy period will show a worse `costPerOpenHour`.
@@ -532,12 +461,11 @@ cursor exactly as it would on a cron tick.
 8. **Revenue counts `paymentValue − refunded` on succeeded rows only.** It is net
    collected cash, not accrual revenue, and it is not reconciled against
    QuickBooks anywhere in this codebase.
-9. **A stalled activity sweep is now visible** in the freshness line and banner
-   (§9), but its symptom is still missing attendance/membership bars rather
-   than an error — the revenue half of the page keeps working normally.
+9. **A stalled activity sweep is now visible** in `sync`
+   (§9), but its symptom is still `null` attendance and membership figures rather
+   than an error — the revenue half keeps working normally.
 10. **`null` and `0` mean different things** throughout the payload: `null` is "no
-    data covers this period", `0` is a real measured zero. The UI honors the
-    distinction (`—` and chart gaps vs. a zero-height bar).
+    data covers this period", `0` is a real measured zero.
 11. **The 12-week trailing sync window is the self-healing horizon.** A refund or
     corrected check-in older than ~12 weeks will never be picked up by the daily
     jobs; it needs a manual `business-backfill` run.

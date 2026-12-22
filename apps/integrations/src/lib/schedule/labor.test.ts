@@ -1,4 +1,4 @@
-// What a day's staffing cost, as the business page shows it.
+// What a day's staffing cost, as the business numbers show it.
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { expect, it, vi } from 'vitest';
 

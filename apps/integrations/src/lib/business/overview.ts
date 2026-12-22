@@ -1,4 +1,5 @@
-// Read side of /admin/business — one GET, gated on the page grant, returning the business
+// The business numbers behind Pyre Agent's business_overview read and the
+// dashboards it builds: the
 // series over a caller-chosen date range, grouped by day, week, or month:
 // Momence-sourced metrics (revenue, memberships, attendance) from
 // business_metrics_daily, joined with labor cost computed live from the
@@ -12,22 +13,17 @@
 // clamped at today: a range reaching into the future would otherwise count
 // scheduled labor against revenue that hasn't happened yet.
 //
-// Admin-only on purpose: revenue and labor cost together are the most
-// sensitive numbers in the building.
+// Nothing here checks access: revenue and labor cost together are the most
+// sensitive numbers in the building, so callers must check hasBusinessData.
 
 import { addDays, completedWeekStarts, utcToEastern, weekStartOf } from '@pyre/schedule-core';
-import type { APIRoute } from 'astro';
-import { BUSINESS_TOOL } from '@/components/admin/adminTools';
-import { requirePage } from '@/lib/auth/admin';
 import { computeDailyCosts } from '@/lib/business/costs';
-import { type BusinessCostRow, type BusinessMetricRow, getDb } from '@/lib/db';
+import type { BusinessCostRow, BusinessMetricRow, getDb } from '@/lib/db';
 import { dbError, json } from '@/lib/http/route';
 import { HOST_API_SOURCE } from '@/lib/reports/activity';
 import { hoursSince, nextSyncAfter, SYNC_STALE_HOURS } from '@/lib/reports/schedule';
 import { DAILY_REPORTS } from '@/lib/reports/sync';
 import { computeDailyLabor } from '@/lib/schedule/labor';
-
-export const prerender = false;
 
 export type BucketGroup = 'day' | 'week' | 'month';
 
@@ -137,8 +133,25 @@ export interface BusinessOverviewPayload {
    * period immediately before, for deltas; null when the range is entirely
    * in the future. */
   summary: { range: RangeTotals; previous: RangeTotals | null };
+  /** What the profit math charges: every operating cost as entered in Settings. */
+  costs: OperatingCost[];
   sync: SyncStatus;
 }
+
+/** One operating cost. `amount` reads by `kind` (see BusinessCostRow). */
+export type OperatingCost = Pick<
+  BusinessCostRow,
+  | 'name'
+  | 'category'
+  | 'kind'
+  | 'amount'
+  | 'cadence'
+  | 'monthly_cap'
+  | 'incurred_on'
+  | 'effective_from'
+  | 'effective_to'
+  | 'notes'
+>;
 
 const round2 = (n: number): number => Math.round(n * 100) / 100;
 
@@ -164,19 +177,9 @@ function nextPeriodStart(periodStart: string, group: BucketGroup): string {
   return month === 12 ? `${year + 1}-01-01` : `${year}-${String(month + 1).padStart(2, '0')}-01`;
 }
 
-export const GET: APIRoute = async ({ cookies, url }) => {
-  const gate = await requirePage(cookies, BUSINESS_TOOL.href);
-  if (gate instanceof Response) return gate;
-
-  const db = getDb();
-  if (!db) return json({ error: 'Storage unavailable' }, 503);
-  return businessOverview(db, url.searchParams);
-};
-
 /**
- * The read itself, behind the gate: `params` are the route's query (group,
- * start, end). Also called by Pyre Agent's business_overview read
- * (lib/pyre-agent/reads/business), which checks the same page grant first.
+ * The read itself, for a caller who may see it. `params`: group (day, week or
+ * month), start, end.
  */
 export async function businessOverview(
   db: NonNullable<ReturnType<typeof getDb>>,
@@ -272,9 +275,10 @@ export async function businessOverview(
   }
   const laborByDate = new Map(labor.map((d) => [d.date, d]));
 
+  const costRows = (costsRes.data ?? []) as BusinessCostRow[];
   // Operating costs amortized per day over the same span as the metrics.
   const dailyCosts = computeDailyCosts({
-    costs: (costsRes.data ?? []) as BusinessCostRow[],
+    costs: costRows,
     start: prevStart,
     end,
     openHoursByDate: new Map(labor.map((d) => [d.date, d.openHours])),
@@ -478,6 +482,18 @@ export async function businessOverview(
     end,
     buckets,
     summary,
+    costs: costRows.map((cost) => ({
+      name: cost.name,
+      category: cost.category,
+      kind: cost.kind,
+      amount: Number(cost.amount),
+      cadence: cost.cadence,
+      monthly_cap: cost.monthly_cap === null ? null : Number(cost.monthly_cap),
+      incurred_on: cost.incurred_on,
+      effective_from: cost.effective_from,
+      effective_to: cost.effective_to,
+      notes: cost.notes,
+    })),
     sync,
   };
 

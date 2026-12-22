@@ -42,7 +42,7 @@ export interface AdminTool {
 //   team       — the schedule, the work, and the agent that helps with both
 //   marketing  — email, campaigns, and everything guests see from us
 //   community  — partners and referrals
-//   admin      — money, people, and app-wide settings (the biggest grants)
+//   admin      — people and app-wide settings (the biggest grants)
 //   monitoring — checks and logs that run behind the scenes
 //
 // A new page goes in the section of the people who will open it most, and
@@ -103,17 +103,17 @@ function isStaffPagePath(pathname: string): boolean {
 // /admin/users — but they hand out the most, so they sit in their own
 // section and are worth a second look before ticking.
 
-// Revenue and labor cost together are the most sensitive numbers in the
-// building.
-export const BUSINESS_TOOL: AdminTool = {
-  href: '/admin/business',
-  title: 'Business Overview',
-  navLabel: 'Business',
-  description:
-    'Revenue, labor cost vs revenue, memberships, and attendance — Momence reports joined with the schedule.',
-  section: 'admin',
-  keywords: ['revenue', 'finance', 'money', 'costs', 'memberships', 'attendance'],
-};
+// The business numbers: revenue, labor and operating costs, profit, attendance
+// and members, the most sensitive figures in the building. Not a page: Pyre
+// Agent reads them for whoever holds this (lib/pyre-agent/reads/business), and
+// Settings shows them the operating costs. Ticked under Pyre Agent on
+// /admin/users. The key is the address of the page that used to show the
+// numbers, so everyone who held that page still holds this.
+export const BUSINESS_DATA = '/admin/business';
+
+export function hasBusinessData(access: PageAccess): boolean {
+  return access.pages.includes(BUSINESS_DATA);
+}
 
 // Whoever holds People can grant anything, themselves included — admin and
 // every other page.
@@ -148,7 +148,15 @@ export const SETTINGS_TOOL: AdminTool = {
   description:
     'Turn features on and off and adjust how they behave, without changing environment variables or redeploying.',
   section: 'admin',
-  keywords: ['features', 'toggles', 'flags', 'configuration', 'preferences'],
+  keywords: [
+    'features',
+    'toggles',
+    'flags',
+    'configuration',
+    'preferences',
+    'operating costs',
+    'rent',
+  ],
 };
 
 // Email to customers: one tool in the menu, with a view for each part of it.
@@ -440,7 +448,6 @@ export const ADMIN_TOOLS: AdminTool[] = [
     section: 'monitoring',
   },
   SUGGESTIONS_TOOL,
-  BUSINESS_TOOL,
   USERS_TOOL,
   SETTINGS_TOOL,
 ];

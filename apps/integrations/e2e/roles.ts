@@ -5,6 +5,7 @@
 
 import {
   ADMIN_TOOLS,
+  BUSINESS_DATA,
   GUESTS_MANAGE,
   INVENTORY_MANAGE,
   LOST_FOUND_MANAGE,
@@ -47,7 +48,7 @@ export const ADMIN: Role = {
   displayName: 'Avery Admin',
   isAdmin: true,
   // Admins hold pages like everyone else; admin only unlocks the manage side.
-  pages: ADMIN_TOOLS.map((tool) => tool.href),
+  pages: [...ADMIN_TOOLS.map((tool) => tool.href), BUSINESS_DATA],
   storageState: state('admin'),
 };
 

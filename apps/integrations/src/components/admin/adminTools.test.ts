@@ -5,11 +5,12 @@ import {
   ADMIN_TOOLS,
   ALL_TASKS_HREF,
   BOARDS_HREF,
-  BUSINESS_TOOL,
+  BUSINESS_DATA,
   canViewPage,
   canViewPath,
   GOALS_HREF,
   HIDEABLE_TOOLS,
+  hasBusinessData,
   hasIncidentsManage,
   hasScheduleChanges,
   hasScheduleManage,
@@ -116,7 +117,7 @@ describe('every page is an explicit grant', () => {
   it('opens no page for the admin flag alone', () => {
     const bareAdmin = { isAdmin: true, pages: [] };
     expect(toolsForAccess(bareAdmin)).toEqual([]);
-    expect(canViewPage(bareAdmin, BUSINESS_TOOL.href)).toBe(false);
+    expect(hasBusinessData(bareAdmin)).toBe(false);
     expect(canViewPath(bareAdmin, '/admin/users')).toBe(false);
     expect(canViewPath(bareAdmin, '/admin/schedule/changes')).toBe(false);
     // The directory and the staff pages are still everyone's.
@@ -125,13 +126,20 @@ describe('every page is an explicit grant', () => {
   });
 
   it('grants the formerly admin-only pages like any other', () => {
-    const finance = { isAdmin: false, pages: [BUSINESS_TOOL.href] };
-    expect(toolsForAccess(finance)).toEqual([BUSINESS_TOOL]);
-    expect(canViewPath(finance, BUSINESS_TOOL.href)).toBe(true);
-    expect(canViewPath(finance, SETTINGS_TOOL.href)).toBe(false);
-    for (const tool of [BUSINESS_TOOL, USERS_TOOL, SUGGESTIONS_TOOL, SETTINGS_TOOL]) {
+    for (const tool of [USERS_TOOL, SUGGESTIONS_TOOL, SETTINGS_TOOL]) {
       expect(ADMIN_TOOLS).toContain(tool);
     }
+  });
+
+  it('keeps the business numbers a grant of their own, with no page', () => {
+    const finance = { isAdmin: false, pages: [BUSINESS_DATA] };
+    expect(hasBusinessData(finance)).toBe(true);
+    // It opens nothing: not a page of its own, nor Pyre Agent, nor Settings.
+    expect(toolsForAccess(finance)).toEqual([]);
+    expect(canViewPath(finance, BUSINESS_DATA)).toBe(false);
+    expect(canViewPage(finance, '/admin/ask')).toBe(false);
+    // And no page brings it along.
+    expect(hasBusinessData(everyPage)).toBe(false);
   });
 
   it('splits the schedule back office from managing it', () => {

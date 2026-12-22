@@ -96,7 +96,8 @@ describe('GET /api/admin/link-targets', () => {
     expect(list).toContain('/admin/sops/leads-only');
     expect(list).not.toContain('/admin/sops/old');
     expect(list).toContain('/admin/users');
-    expect(list).toContain('/admin/business');
+    // A grant with no page of its own.
+    expect(list).not.toContain('/admin/business');
     expect(list).not.toContain('/admin/settings');
   });
 });

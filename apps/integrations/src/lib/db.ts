@@ -366,7 +366,7 @@ export interface MomenceReportSnapshotRow {
   created_at: string;
 }
 
-// The normalized daily series /admin/business reads (ET calendar days).
+// The normalized daily series lib/business/overview reads (ET calendar days).
 export interface BusinessMetricRow {
   metric_date: string;
   metric: string;
@@ -1186,7 +1186,7 @@ export interface QuickBooksTokenRow {
   updated_at: string;
 }
 
-// An admin-entered operating cost on /admin/business (see the business_costs
+// An admin-entered operating cost, from /admin/settings (see the business_costs
 // migration). `amount` means dollars-per-cadence, total dollars, dollars per
 // open hour, or a percent of revenue depending on `kind`; the amortization
 // math lives in lib/business/costs.ts.

@@ -70,6 +70,7 @@ export const TOOL_LABELS: Record<string, string> = {
   list_artifacts: 'Looked up the artifacts',
   list_routines: 'Looked up the routines',
   read_artifact_data: 'Tried a data read',
+  get_business_numbers: 'Read the business numbers',
 };
 
 /** The same tools, present tense, for the line shown while one runs. */
@@ -114,6 +115,7 @@ export const TOOL_ACTIVITY_LABELS: Record<string, string> = {
   list_artifacts: 'Looking up the artifacts',
   list_routines: 'Looking up the routines',
   read_artifact_data: 'Trying a data read',
+  get_business_numbers: 'Reading the business numbers',
 };
 
 /** A tool's output as one string for the trail, cut to the cap with a marker. */

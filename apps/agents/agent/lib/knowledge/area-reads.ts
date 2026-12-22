@@ -1,7 +1,7 @@
 // Pyre Agent's area reads: checklist runs, the asker's notifications, guests
 // (who's coming, check-ins, profiles), lost & found, photos and the files people attached, the suggestions queue,
 // schedule lint, find a time, campaigns and their performance, email stats,
-// journeys, newsletters, and the email templates. Each is one op on the
+// journeys, newsletters, the email templates, and the business numbers. Each is one op on the
 // integrations app's /api/agent/pyre, called as
 // the person in the conversation; that side owns the grant check, the
 // filters, and what each person may see (lib/pyre-agent/reads there). Every
@@ -35,6 +35,7 @@ export const AREA_READS = {
   newsletters: 'the Newsletters view of Emails (/admin/newsletters)',
   newsletter: 'the Newsletters view of Emails (/admin/newsletters)',
   email_templates: 'the Templates view of Emails (/admin/email-templates)',
+  business_overview: 'the business numbers (ticked under Pyre Agent)',
   momence: 'admin access (querying Momence directly is for admins)',
 } as const;
 

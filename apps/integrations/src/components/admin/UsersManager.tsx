@@ -20,7 +20,9 @@ import { joinName, namePartsOf } from '@/lib/staff/name';
 import {
   ADMIN_TOOL_SECTIONS,
   ADMIN_TOOLS,
+  ASK_HREF,
   BOARDS_HREF,
+  BUSINESS_DATA,
   EMAIL_VIEW_GRANTS,
   EMAILS_HREF,
   GUESTS_MANAGE,
@@ -104,6 +106,13 @@ interface Capability {
 }
 
 const MANAGE_CAPABILITIES: Record<string, Capability[]> = {
+  [ASK_HREF]: [
+    {
+      key: BUSINESS_DATA,
+      label: 'business numbers',
+      hint: 'Ask about and build dashboards from revenue, labor and operating costs, profit, attendance and members. With the Settings page too: edit the operating costs. Without it: Pyre Agent refuses those figures.',
+    },
+  ],
   '/admin/schedule': [
     {
       key: SCHEDULE_MANAGE,

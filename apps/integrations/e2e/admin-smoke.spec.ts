@@ -22,7 +22,6 @@ const SECTIONS: Record<string, RegExp> = {
   '/admin/referrals': /^Discount tiers$/i,
   '/admin/email': /^Daily sends$/i,
   '/admin/webhooks': /^Health$/i,
-  '/admin/business': /^Revenue vs total cost$/i,
   '/admin/settings': /^Page visibility$/i,
   '/admin/schedule/calendar': /^Subscribe to your shifts$/i,
   '/admin/schedule/timesheet': /^Stipend hours$/i,

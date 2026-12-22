@@ -24,7 +24,7 @@ import { callPyre, type MemoryKind, type ProposalKind } from './boards';
  */
 export const ARTIFACT_SOURCES: Record<string, string> = {
   business_overview:
-    'revenue, labor and operating costs, profit, attendance, occupancy, members; input { group: day | week | month, start, end } (the Business page; default the last eight weeks by week)',
+    'get_business_numbers (revenue, labor and operating costs, profit, attendance, occupancy, members by day, week or month)',
   goals: 'get_goals_and_boards',
   board: 'read_board',
   cards: 'find_cards',

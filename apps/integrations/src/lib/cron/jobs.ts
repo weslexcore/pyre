@@ -83,7 +83,7 @@ export const CRON_JOBS: CronJob[] = [
   },
   {
     // Daily (first tick at/after 6am ET): pull the Momence total-sales report
-    // into Supabase for /admin/business. Runs after sync-shifts so the
+    // into Supabase for the business numbers. Runs after sync-shifts so the
     // dashboard's labor join sees fresh shifts.
     name: 'business-report-sync',
     run: async (ctx) => {
@@ -92,7 +92,7 @@ export const CRON_JOBS: CronJob[] = [
     },
   },
   {
-    // Daily companion to business-report-sync: the /admin/business metrics
+    // Daily companion to business-report-sync: the business numbers
     // with no report behind them (attendance, no-shows, occupancy, member
     // counts), swept a week at a time out of the host endpoints. Resumes on
     // later ticks when the shared budget runs out mid-sweep.

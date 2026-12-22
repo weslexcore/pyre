@@ -24,7 +24,7 @@ const pageOf = (scope: Page | ReturnType<Page['locator']>) =>
 
 const cardOf = (page: Page, title: string) => page.getByRole('article', { name: title });
 
-/** A dashboard that reads the timesheet and the shifts (live), asks for the Business page, and tries the network. */
+/** A dashboard that reads the timesheet and the shifts (live), asks for the business numbers, and tries the network. */
 function dashboard(marker: string): string {
   return `
 <h1>Hours ${marker}</h1>
@@ -95,7 +95,7 @@ test.describe('artifacts', () => {
     // A read its owner holds the page for comes back; one they do not is refused.
     await expect(drawn.getByText('timesheet read')).toBeVisible({ timeout: 20_000 });
     await expect(drawn.getByText('shifts read')).toBeVisible();
-    await expect(drawn.getByText(/^refused: .*Business page/)).toBeVisible();
+    await expect(drawn.getByText(/^refused: .*business numbers/)).toBeVisible();
     // The frame has no network of its own.
     await expect(drawn.getByText('no network')).toBeVisible();
     expect(escaped).toEqual([]);
@@ -104,7 +104,7 @@ test.describe('artifacts', () => {
     const href = await card.getByRole('link', { name: 'Full page' }).getAttribute('href');
     const id = href?.split('/').pop() ?? '';
     expect(id).toMatch(/^[0-9a-f-]{36}$/);
-    // Holds Pyre Agent, but neither the Schedule nor the Business page.
+    // Holds Pyre Agent, but neither the Schedule nor the business numbers.
     const viewer = await pageAs(EMAIL_EDITOR);
     expect((await viewer.request.get(`${API}?id=${id}`)).status()).toBe(404);
 
@@ -265,7 +265,7 @@ test.describe('artifacts', () => {
     // Someone it is shared with, looking at it on its page.
     const shared = await page.request.post(API, { data: { id, action: 'share_staff', on: true } });
     expect(shared.status()).toBe(200);
-    // Holds Pyre Agent, but neither the Schedule nor the Business page.
+    // Holds Pyre Agent, but neither the Schedule nor the business numbers.
     const viewer = await pageAs(EMAIL_EDITOR);
     await open(viewer, `/admin/ask/artifacts/${id}`);
     await expect(pageOf(viewer).getByText('changed twice')).toBeVisible();
@@ -388,7 +388,7 @@ test.describe('artifacts', () => {
       data: { action: 'share_staff', id, on: true },
     });
     expect(shared.ok()).toBe(true);
-    // Holds Pyre Agent, but neither the Schedule nor the Business page.
+    // Holds Pyre Agent, but neither the Schedule nor the business numbers.
     const viewer = await pageAs(EMAIL_EDITOR);
     await open(viewer, `/admin/ask/artifacts/${id}`);
     const theirs = pageOf(viewer).getByRole('checkbox', { name: 'Order towels' });

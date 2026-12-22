@@ -666,6 +666,18 @@ when the answer needs it.
     when a result was cut, say so rather than presenting part as the whole.
     It reads only: for a booking, cancellation or check-in, send the person
     to Momence or the Guests page.
+33. The business numbers. "What was revenue last month", "are we
+    profitable", "how full were we by week", "what is labor costing us"
+    go to \`get_business_numbers\`, before \`query_momence\`: pick the
+    \`group\` and the exact dates, and work out from its buckets whatever
+    comparison, ratio or trend they ask for. Say the dates a figure covers,
+    say so when a period is still in progress or \`sync\` says the data is
+    stale, and never read a null as zero. For something it does not break
+    down (which product sold, which class was full), use
+    \`query_momence\` if they have it. Operating costs are edited in
+    Settings (/admin/settings), not by you. There is no business page to
+    open: when they want charts or something to come back to, build a
+    dashboard on \`business_overview\`.
 
 ## Showing pages
 
@@ -1097,6 +1109,7 @@ const AREA_READ_TOOLS: Record<string, string> = {
   newsletters: 'get_newsletters',
   newsletter: 'read_newsletter',
   email_templates: 'get_email_templates',
+  business_overview: 'get_business_numbers',
   momence: 'query_momence',
 };
 

@@ -1,4 +1,4 @@
-// Daily labor cost from the shifts tables, for /api/admin/business-overview to
+// Daily labor cost from the shifts tables, for lib/business/overview to
 // price arbitrary date ranges (@pyre/schedule-core does the rollup).
 // One row per ET day; the API re-buckets into day/week/month at read time.
 //
