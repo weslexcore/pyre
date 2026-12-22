@@ -1,14 +1,18 @@
 // ReferralCard component
 // The member's personal referral code, shareable link, and stats.
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useReferral } from '@/hooks/useReferral';
 import { accountConfig } from '@/lib/account-config';
 
 const copy = accountConfig.referral;
 
-export function ReferralCard() {
+export function ReferralCard({ onSettled }: { onSettled?: () => void }) {
   const { referral, loading, error } = useReferral();
+  // Tells the page this card has reached its full height, loaded or not.
+  useEffect(() => {
+    if (!loading) onSettled?.();
+  }, [loading, onSettled]);
   const [copied, setCopied] = useState(false);
 
   if (loading) {

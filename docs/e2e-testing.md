@@ -79,6 +79,9 @@ ones marked *(checked)*, and CI runs it on every PR.
 | Delete a test's data while its page is still open and asking for it | Close the page first (the `marker` fixture does) |
 | Click in a list other tests add to: rows move between press and release, and the click is lost | Filter the page to your own rows first (`guests-checkins.spec.ts` shows its own session) |
 | Change a setting other tests read | Set it in `auth.setup.ts`, or leave it to a unit test |
+| Count animation frames, or time how long something took | Listen for what the browser reports: `transitionrun`, `animation.finished` (`pyre-agent-steps-aside.spec.ts`) |
+| Depend on something that ends on a date (an offer, an announcement) | `page.clock.setFixedTime(…)` from the date itself (`announcement.spec.ts`) |
+| Write a mock list that ignores `page` | Page it: the app asks until a page comes back short, and never stops |
 | Use today's date on the schedule | The `days` fixture: each running test has a week of its own |
 | Make a mock fail for everyone | Limit it to this test's request with `bodyIncludes` |
 | Raise a timeout until it passes | Find out what is slow |
@@ -106,7 +109,13 @@ would hit too. Tracing flakes in these suites found that
 
 - two questions queued for Pyre Agent were sent at once, and the second showed the first one's answer;
 - an artifact stayed blank for good when the page was busy as it loaded;
-- a task opened right after being added closed itself.
+- a task opened right after being added closed itself;
+- a question queued as an answer ended was sent twice;
+- things moved out from under a tap: guests on Check Ins at every refresh, bookings on the account page as the cards above them loaded, and every public page when the announcement opened.
+
+**A click that did nothing** (the click passes, and what it opens never shows)
+is nearly always that last one: something above it changed height. Reserve the
+space in the app, or show the part people press once what is above it is in.
 
 So:
 
