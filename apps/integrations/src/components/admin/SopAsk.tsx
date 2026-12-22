@@ -3170,7 +3170,9 @@ export function SopAsk({
                 voiceOn ? 'invisible grid-rows-[0fr] opacity-0' : 'grid-rows-[1fr] opacity-100'
               }`}
             >
-              <div className={composerFolding ? 'min-h-0 overflow-hidden' : 'min-h-0'}>
+              <div
+                className={composerFolding ? 'min-h-0 min-w-0 overflow-hidden' : 'min-h-0 min-w-0'}
+              >
                 <label htmlFor={docked ? 'ask-question-dock' : 'ask-question'} className="sr-only">
                   Your question
                 </label>
@@ -3198,7 +3200,7 @@ export function SopAsk({
                   <textarea
                     id={docked ? 'ask-question-dock' : 'ask-question'}
                     ref={composerRef}
-                    className="max-h-40 min-h-[1.5rem] flex-1 resize-none bg-transparent text-sm leading-6 text-[var(--pyre-creme)] placeholder-white/30 focus:outline-none"
+                    className="max-h-40 min-h-[1.5rem] min-w-0 flex-1 resize-none bg-transparent text-sm leading-6 text-[var(--pyre-creme)] placeholder-white/30 focus:outline-none"
                     rows={1}
                     placeholder={
                       about
