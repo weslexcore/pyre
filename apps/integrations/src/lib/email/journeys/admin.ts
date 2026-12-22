@@ -4,7 +4,7 @@ import { plainEmailPage } from '@/emails/plain';
 import { EMAIL_TEMPLATES } from '@/emails/registry';
 import { allRows } from '@/lib/all-rows';
 import { isHtml } from '@/lib/email/custom-html';
-import { isUnpicked } from '@/lib/email/events/fill';
+import { eventBlocksIn, isUnpicked } from '@/lib/email/events/fill';
 import { fillJourneyEvents } from '@/lib/email/events/source';
 import type { Db } from '@/lib/http/route';
 import {
@@ -57,11 +57,11 @@ export async function renderStep(
   if (content.type === 'none') return { error: 'This step sends no email' };
 
   const events = await fillJourneyEvents(content, { samples: true });
-  const unpicked = (isHtml(content) ? [] : content.blocks).flatMap((b, i) =>
-    b.type === 'event' && isUnpicked(b)
-      ? [`Block ${i + 1} (event) has no ${b.tags ? 'tag' : 'event'} picked yet, so it is left out.`]
-      : []
-  );
+  const unpicked = eventBlocksIn(content).flatMap(({ block: b, index }) => {
+    if (!isUnpicked(b)) return [];
+    const what = `has no ${b.tags ? 'tag' : 'event'} picked yet, so it is left out.`;
+    return [isHtml(content) ? `The event ${what}` : `Block ${index + 1} (event) ${what}`];
+  });
 
   let values: MergeValues = sampleMergeValues();
   if (memberId !== undefined || memberEmail) {

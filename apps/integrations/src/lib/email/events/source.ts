@@ -1,5 +1,6 @@
 import { cachedQuery } from '@/lib/cached-query';
 import { resolveDestination } from '@/lib/campaigns/links';
+import { isHtml } from '@/lib/email/custom-html';
 import {
   type BlockContent,
   EMAIL_IMAGE_URL_RE,
@@ -17,11 +18,11 @@ import {
 import { siteOrigin } from '@/lib/origins';
 import {
   detailsOf,
+  eventBlocksIn,
   eventKey,
   eventsByTag,
   type FilledEvents,
   fillEvents,
-  hasEventBlocks,
   isUnpicked,
 } from './fill';
 
@@ -178,6 +179,9 @@ export async function listEmailEvents(now = new Date()): Promise<EmailEventOptio
     );
 }
 
+const blockName = (content: BlockContent, index: number) =>
+  isHtml(content) ? 'The event' : `Block ${index + 1} (event)`;
+
 export interface EventProblem {
   /** The block's place in the content. */
   index: number;
@@ -198,24 +202,22 @@ export async function refreshEvents(
   content: BlockContent,
   { at = new Date() }: { at?: Date } = {}
 ): Promise<{ content: BlockContent; problems: EventProblem[] }> {
-  if (
-    !hasEventBlocks(content) ||
-    !content.blocks.some((b) => b.type === 'event' && !isUnpicked(b))
-  ) {
+  const used = new Set(eventBlocksIn(content).map(({ index }) => index));
+  if (!eventBlocksIn(content).some(({ block }) => !isUnpicked(block))) {
     return { content, problems: [] };
   }
   const events = await feed.get();
   const upcoming = await listEmailEvents(at);
   const problems: EventProblem[] = [];
   const featured = new Set(
-    content.blocks.flatMap((b) => {
-      if (b.type !== 'event' || b.tags || b.eventId === null) return [];
+    eventBlocksIn(content).flatMap(({ block: b }) => {
+      if (b.tags || b.eventId === null) return [];
       const title = events?.find((e) => Number(e.id) === b.eventId)?.title ?? detailsOf(b)?.title;
       return title ? [eventKey(title)] : [];
     })
   );
   const blocks = content.blocks.map((block, index) => {
-    if (block.type !== 'event' || isUnpicked(block)) return block;
+    if (block.type !== 'event' || !used.has(index) || isUnpicked(block)) return block;
     if (block.tags) {
       const found = upcoming
         ? eventsByTag(upcoming, block, featured)
@@ -228,7 +230,7 @@ export async function refreshEvents(
     const event = now && events ? withHours(now, events) : detailsOf(block);
     const name = event ? `"${event.title}"` : `event ${block.eventId}`;
     const problem = (reason: EventProblem['reason'], what: string) =>
-      problems.push({ index, reason, message: `Block ${index + 1} (event): ${name} ${what}` });
+      problems.push({ index, reason, message: `${blockName(content, index)}: ${name} ${what}` });
 
     if (event && Date.parse(event.startsAt) <= at.getTime()) {
       problem('started', 'will already have started when this goes out. Pick another event.');
@@ -253,12 +255,14 @@ export async function fillJourneyEvents(
   { samples = false }: { samples?: boolean } = {}
 ): Promise<FilledEvents & { problems: EventProblem[]; empty: string[] }> {
   const { content: fresh, problems } = await refreshEvents(content);
-  const empty = (hasEventBlocks(fresh) ? fresh.blocks : []).flatMap((b, i) =>
-    b.type === 'event' && b.tags?.length && !b.events?.length
-      ? [`Block ${i + 1} (event): no upcoming event is tagged ${b.tags.join(' or ')}.`]
+  const empty = eventBlocksIn(fresh).flatMap(({ block: b, index }) =>
+    b.tags?.length && !b.events?.length
+      ? [`${blockName(fresh, index)}: no upcoming event is tagged ${b.tags.join(' or ')}.`]
       : []
   );
   const dropped = new Set(problems.map((p) => p.index));
-  const blocks = fresh.blocks.filter((_, i) => !dropped.has(i));
+  // In custom HTML only the first event counts, so no other takes its place.
+  const none = isHtml(fresh) && dropped.size > 0;
+  const blocks = fresh.blocks.filter((b, i) => !dropped.has(i) && !(none && b.type === 'event'));
   return { ...fillEvents({ ...fresh, blocks }, { samples }), problems, empty };
 }

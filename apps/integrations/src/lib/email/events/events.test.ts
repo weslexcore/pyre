@@ -115,6 +115,54 @@ describe('event fields', () => {
     expect(copy.html).toContain('Open Hours');
   });
 
+  it('are encoded inside an address, and can start one only as an address', async () => {
+    const url = 'https://pyresauna.com/book?for={{eventTitle}}&back={{eventLink}}';
+    const { content } = await source.refreshEvents(
+      email([
+        { type: 'button', label: 'Book', url },
+        { type: 'paragraph', text: `[Book](${url})` },
+        { type: 'event', eventId: 7 },
+      ])
+    );
+    expect(newsletterProblems(content)).toEqual([]);
+    const [button, paragraph] = fill.fillEvents(content).content.blocks as unknown as {
+      url: string;
+      text: string;
+    }[];
+    expect(button.url).toMatch(/for=Full%20\S+&back=https%3A%2F%2Fpyresauna\.com%2Fevents%2F7$/);
+    expect(paragraph.text).toBe(`[Book](${button.url})`);
+    const start = email([
+      { type: 'button', label: 'Book', url: '{{eventTitle}}' },
+      { type: 'event', eventId: 7 },
+    ]);
+    expect(newsletterProblems(start).join()).toContain("can't be the start of");
+  });
+
+  it('work in custom HTML, from the event picked under it', async () => {
+    const html =
+      '<h1>{{eventTitle}}</h1><p>{{eventDescription}}</p><a href="{{eventLink}}">Go</a><img alt="{{eventDescription}}" src="{{eventImage}}">';
+    const { content, problems } = await source.refreshEvents(
+      email([{ type: 'event', eventId: 7 }], { format: 'html', html, subject: '{{eventTitle}}' })
+    );
+    expect(problems).toEqual([]);
+    expect(newsletterProblems(content)).toEqual([]);
+    const filled = fill.fillEvents(content).content;
+    expect(filled.html).not.toContain('{{');
+    expect(filled.html).toContain('<a href="https://pyresauna.com/events/7">Go</a>');
+    expect(filled.html).not.toMatch(/alt="[^"]*<br>/);
+    expect(filled.subject).toMatch(/^Full/);
+
+    // One that is over stops a newsletter, and leaves a journey to its fallbacks.
+    fetchMomenceEvents.mockResolvedValue([{ ...MOON, isCancelled: true }]);
+    vi.resetModules();
+    const later = await import('./source');
+    expect((await later.refreshEvents(content)).problems[0].message).toMatch(/^The event: /);
+    expect((await later.fillJourneyEvents(content)).content.html).toContain('{{eventTitle}}');
+    // HTML that names no event isn't held up by one left in its blocks.
+    const unused = { ...content, subject: 'Hi', html: '<p>Hi</p>' };
+    expect((await later.refreshEvents(unused)).problems).toEqual([]);
+  });
+
   it('need an event in a newsletter, and are known to journeys', () => {
     const content = email([{ type: 'heading', text: '{{eventTitle}}' }]);
     expect(newsletterProblems(content).join()).toContain('needs an event');

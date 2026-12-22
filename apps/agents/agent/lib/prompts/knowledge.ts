@@ -549,7 +549,9 @@ directly, and never through \`send_email\`.
   PM – 8:00 PM EST" and "4 hours"), \`{{eventLocation}}\`,
   \`{{eventDescription}}\`, \`{{eventLink}}\` and \`{{eventImage}}\` are
   filled in: from its own event inside an event block, from the email's first
-  event elsewhere. Leave out the block's \`event\` details: they are filled
+  event elsewhere. Any field can also go inside a link or image address, after
+  its start (\`https://pyresauna.com/events?for={{firstName|you}}\`), and is
+  encoded for you. Leave out the block's \`event\` details: they are filled
   in for you. To bring in whatever is coming up instead, give the block
   \`tags\` and a \`limit\` (1 to 10, normally 3) and no \`eventId\`:
   \`{ "type": "event", "tags": ["Special Event"], "limit": 3 }\` shows the
@@ -569,10 +571,10 @@ directly, and never through \`send_email\`.
   block exactly as they should be read, with no markdown and links written
   out in full. \`"html"\` when they ask for custom HTML, paste some, or want
   a layout blocks can't make: put the whole email in \`html\` and leave
-  \`blocks\` empty. Write HTML for inboxes: inline styles, tables or simple
+  \`blocks\` empty, or holding one event block to use its fields: the block
+  itself is not shown, so write \`{{eventTitle}}\` and the rest in the HTML. Write HTML for inboxes: inline styles, tables or simple
   divs up to about 600px wide, full https image addresses with alt text, no
-  scripts, forms or web fonts it depends on. Event blocks and event fields
-  don't work in it. \`{{firstName|there}}\` works in all three, and the
+  scripts, forms or web fonts it depends on. \`{{firstName|there}}\` works in all three, and the
   postal address and unsubscribe link are added at the end, so never write
   your own. When changing an email, keep the format it has unless asked.
 - Images: you cannot upload. Apart from an event block's picture, use only Pyre's photos or image addresses

@@ -1,6 +1,6 @@
 // The email body editor for one journey step: subject, inbox preview line,
-// background, and an ordered list of blocks. Each text input has a menu of the
-// variables that work in it (VariableField). The coded
+// background, and an ordered list of blocks. Each text input has the same menu
+// of variables (VariableField). The coded
 // emails moved into the database (/admin/email-templates) use it too, with
 // their own fields, their slots (coded sections that can be moved but not
 // written), and links left untagged.
@@ -30,6 +30,7 @@ import {
   type EmailBackgroundPreset,
   type EmailBlock,
   type EmailBlockType,
+  type EventBlock,
   isBackgroundPreset,
   TEXT_ALIGNS,
   type TextAlign,
@@ -82,6 +83,9 @@ const JOURNEY_MERGE_FIELDS: EditorMergeField[] = MERGE_FIELD_KEYS.map((key) => (
   sample: MERGE_FIELDS[key].sample,
 }));
 
+const EVENT_NOTE_SEND =
+  'Checked against Momence again when this sends. It will not send if the event was cancelled or has started.';
+
 const TIPS = {
   subject:
     'The first thing people see in their inbox. Keep it short and specific; merge fields like {{firstName|friend}} work here too.',
@@ -94,6 +98,14 @@ const TIPS = {
   plain:
     'Sent exactly as typed, with no formatting: symbols like ** and # stay as they are. Write links out in full, like https://pyresauna.com/events; ours are tagged for the campaign.',
   html: 'The whole email as HTML. Put styles inline, since many inboxes drop stylesheets, and give images a full https address. Scripts and forms are not allowed. Links to our site and Momence are tagged automatically.',
+} as const;
+
+/** What becomes of a custom HTML email's fields if its event changes. */
+const HTML_EVENT_NOTES = {
+  newsletter: EVENT_NOTE_SEND,
+  journey:
+    "Checked against Momence each time this sends. Once the event starts or is cancelled, its variables use their fallback, and without one the email isn't sent.",
+  template: 'Leave this empty to have the event picked each time the template is used.',
 } as const;
 
 /** Said above a person's variables, for each kind of email that has event blocks. */
@@ -115,13 +127,9 @@ const EVENT_VARIABLES: Variable[] = EVENT_FIELD_KEYS.map((key) => {
     example: key === 'eventDescription' ? undefined : (field.example ?? field.sample) || undefined,
   };
 });
-/** The ones that are addresses, for a link or an image. */
-const EVENT_ADDRESSES = EVENT_VARIABLES.filter(
-  ({ token }) => token === '{{eventLink}}' || token === '{{eventImage}}'
-);
 
-/** Where an input is, which decides the variables that work in it. */
-type VariablesFor = (where?: { address?: boolean; inEvent?: boolean }) => readonly VariableGroup[];
+/** The same variables for every input; only what the event ones say differs inside an event block. */
+type VariablesFor = (where?: { inEvent?: boolean }) => readonly VariableGroup[];
 
 /** What the footer adds to an email with no layout of its own. */
 const FOOTER_NOTE = 'The Pyre address and an unsubscribe link are added at the end.';
@@ -146,8 +154,7 @@ const BLOCK_HINTS: Record<EmailBlockType, string> = {
 
 /** Where an event block can go, and what becomes of it if the event changes. */
 const EVENT_NOTES = {
-  newsletter:
-    'Checked against Momence again when this sends. It will not send if the event was cancelled or has started.',
+  newsletter: EVENT_NOTE_SEND,
   journey:
     'Checked against Momence each time this sends. Once the event starts or is cancelled, the email goes out without this block.',
   template: 'Leave this empty to have the event picked each time the template is used.',
@@ -194,7 +201,7 @@ export function BlockEditor<C extends EditableContent>({
   const plain = isPlain(content);
   const html = isHtml(content);
   const designed = !plain && !html;
-  const hasEvent = !html && content.blocks.some((b) => b.type === 'event');
+  const hasEvent = content.blocks.some((b) => b.type === 'event');
   const tracked = (label: string, url: string) =>
     trackLinks ? (
       <TrackedLink url={url} label={label} campaign={campaign} stepKey={stepKey} />
@@ -210,35 +217,26 @@ export function BlockEditor<C extends EditableContent>({
     label,
     example: sample,
   }));
-  const variablesFor: VariablesFor = ({ address = false, inEvent = false } = {}) => {
-    const groups: VariableGroup[] = [];
-    // A person's details don't go in addresses; a coded email's own links do.
-    if (!address || !events) {
-      groups.push({
-        title: events ? 'About the person' : 'From this email',
-        note: mergeTip ?? (events && PERSON_NOTES[events]),
-        variables: person,
-      });
-    }
-    if (hasEvent) {
-      const event = {
-        title: 'About the event',
-        note: inEvent
-          ? "Filled in from this block's event, or from each one it brings in."
-          : 'Filled in from the first event in the email.',
-        variables: address ? EVENT_ADDRESSES : EVENT_VARIABLES,
-      };
-      if (inEvent) groups.unshift(event);
-      else groups.push(event);
-    } else if (events && !html && !address) {
-      groups.push({
-        title: 'About an event',
-        note: "Add an Event block to the email to use its event's title, date and more here.",
-        variables: [],
-      });
-    }
-    return groups;
-  };
+  const variablesFor: VariablesFor = ({ inEvent = false } = {}) => [
+    {
+      title: events ? 'About the person' : 'From this email',
+      note: mergeTip ?? (events && PERSON_NOTES[events]),
+      variables: person,
+    },
+    ...(events
+      ? [
+          {
+            title: 'About the event',
+            note: inEvent
+              ? "Filled in from this block's event, or from each one it brings in."
+              : hasEvent
+                ? `Filled in from the ${html ? 'event picked under the HTML' : 'first event in the email'}.`
+                : `To fill these in, ${html ? 'pick an event under the HTML' : 'add an Event block to the email'}.`,
+            variables: EVENT_VARIABLES,
+          },
+        ]
+      : []),
+  ];
 
   // Blocks have no id of their own; drag-and-drop needs one that follows a
   // block when it moves. Kept alongside the list, position for position.
@@ -327,6 +325,18 @@ export function BlockEditor<C extends EditableContent>({
           value={content.html ?? ''}
           onChange={(next) => onChange({ ...content, html: next } as C)}
           groups={variablesFor()}
+        />
+      )}
+      {html && events && (
+        <HtmlEvent
+          block={content.blocks.find((b) => b.type === 'event')}
+          note={HTML_EVENT_NOTES[events]}
+          onChange={(block) => {
+            const index = content.blocks.findIndex((b) => b.type === 'event');
+            if (block === null) removeBlock(index);
+            else if (index < 0) setBlocks([...content.blocks, block]);
+            else updateBlock(index, block);
+          }}
         />
       )}
       {!html && (
@@ -486,6 +496,60 @@ function HtmlField({
   );
 }
 
+/** The event a custom HTML email's fields are about: kept as a block, which HTML never shows. */
+function HtmlEvent({
+  block,
+  note,
+  onChange,
+}: {
+  block: EventBlock | undefined;
+  note: string;
+  /** Null takes it off. */
+  onChange: (block: EventBlock | null) => void;
+}) {
+  if (!block) {
+    return (
+      <div>
+        <button
+          type="button"
+          className={buttonClass}
+          onClick={() => {
+            const added = newBlock('event');
+            if (added.type === 'event') onChange(added);
+          }}
+        >
+          + Event
+        </button>
+        <p className="mt-1 text-xs text-white/45">
+          Pick one to use its title, date, link and more in the HTML.
+        </p>
+      </div>
+    );
+  }
+  return (
+    <div className="rounded border border-white/10 bg-white/[0.03] p-2">
+      <div className="mb-1.5 flex items-center justify-between gap-2">
+        <span className="text-xs font-medium text-white/70">Event</span>
+        <IconTip label="Remove">
+          <button
+            type="button"
+            className={`${iconButtonClass} hover:!border-[var(--pyre-red)]/60 hover:!text-[var(--pyre-red)]`}
+            aria-label="Remove Event"
+            onClick={() => onChange(null)}
+          >
+            <TrashIcon />
+          </button>
+        </IconTip>
+      </div>
+      <EventSource block={block} note={note} onChange={onChange} />
+      <p className="mt-2 text-xs text-white/45">
+        Nothing shows by itself: put its variables in the HTML. With several events, the first is
+        used.
+      </p>
+    </div>
+  );
+}
+
 function BlockFields({
   block,
   onChange,
@@ -603,7 +667,7 @@ function BlockFields({
             label="Links to"
             value={block.url}
             onChange={(url) => onChange({ ...block, url })}
-            groups={variablesFor({ address: true })}
+            groups={variablesFor()}
           >
             {(props) => (
               <input
@@ -654,7 +718,7 @@ function BlockFields({
             className="sm:col-span-2"
             value={block.src}
             onChange={(src) => onChange({ ...block, src })}
-            groups={variablesFor({ address: true })}
+            groups={variablesFor()}
           >
             {(props) => (
               <div className="flex gap-1.5">
@@ -686,7 +750,7 @@ function BlockFields({
             className="sm:col-span-3"
             value={block.href ?? ''}
             onChange={(href) => onChange({ ...block, ...(href ? { href } : { href: undefined }) })}
-            groups={variablesFor({ address: true })}
+            groups={variablesFor()}
           >
             {(props) => (
               <input

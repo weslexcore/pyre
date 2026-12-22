@@ -274,23 +274,27 @@ test.describe('the variables menu', { tag: DESKTOP_ONLY_TAG }, () => {
       await heading.evaluate((el: HTMLInputElement) => el.setSelectionRange(3, 3));
       await variables('Heading').click();
       const menu = page.getByRole('menu');
-      // Only what a newsletter can fill in, until there is an event to draw on.
-      await expect(menu.getByRole('menuitem')).toHaveCount(1);
-      await expect(menu.getByText(/Add an Event block/)).toBeVisible();
+      await expect(menu.getByText(/add an Event block/)).toBeVisible();
+      const all = await menu.getByRole('menuitem').allInnerTexts();
+      expect(all.join()).toMatch(/firstName[\s\S]*eventTitle[\s\S]*eventImage/);
       await menu.getByRole('menuitem', { name: /First name/ }).click();
       await expect(menu).toBeHidden();
       await expect(heading).toHaveValue('Hi {{firstName|there}}, welcome');
       await expect(heading).toBeFocused();
-      // An address takes nothing yet, so it has no menu.
-      await expect(variables('Links to')).toHaveCount(0);
 
       await page.getByRole('button', { name: '+ Event' }).click();
+      // The same ones, in the same order, whatever the input.
+      const fields = ['Subject line', 'Inbox preview line', 'Button text', 'Title', 'Text'];
+      for (const field of fields) {
+        await variables(field).last().click();
+        expect(await menu.getByRole('menuitem').allInnerTexts()).toEqual(all);
+        await page.keyboard.press('Escape');
+        await expect(menu).toBeHidden();
+      }
       await variables('Links to').click();
-      await expect(menu.getByRole('menuitem')).toHaveCount(2);
+      expect(await menu.getByRole('menuitem').allInnerTexts()).toEqual(all);
       await menu.getByRole('menuitem', { name: /{{eventLink}}/ }).click();
       await expect(page.getByLabel('Links to', { exact: true })).toHaveValue('{{eventLink}}');
-      // Focus goes back to the input a frame later; the keys below need it settled.
-      await expect(page.getByLabel('Links to', { exact: true })).toBeFocused();
 
       // By keyboard, into an input nobody has been in: at the end.
       await variables('Title').focus();
@@ -298,15 +302,30 @@ test.describe('the variables menu', { tag: DESKTOP_ONLY_TAG }, () => {
       await expect(
         menu.getByText('From its first slot that day to the end of its last.')
       ).toBeVisible();
-      await expect(menu.getByRole('menuitem', { name: /{{eventTitle}}/ })).toBeFocused();
+      await expect(menu.getByRole('menuitem', { name: /{{firstName/ })).toBeFocused();
+      await page.keyboard.press('ArrowDown');
       await page.keyboard.press('ArrowDown');
       await page.keyboard.press('Enter');
       await expect(page.getByLabel('Title', { exact: true })).toHaveValue(
         '{{eventTitle}}{{eventDate}}'
       );
-      await variables('Title').click();
-      await page.keyboard.press('Escape');
-      await expect(menu).toBeHidden();
+
+      // Custom HTML too, filled from the event picked under it.
+      await page.locator('label').filter({ hasText: 'Your own HTML' }).click();
+      const html = page.getByRole('textbox', { name: 'HTML', exact: true });
+      await html.fill('<p></p>');
+      await html.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(3, 3));
+      await variables('HTML').click();
+      expect(await menu.getByRole('menuitem').allInnerTexts()).toEqual(all);
+      await menu.getByRole('menuitem', { name: /{{eventTitle}}/ }).click();
+      await expect(html).toHaveValue('<p>{{eventTitle}}</p>');
+      await page.getByLabel('Which event').fill('full moon');
+      await page
+        .getByRole('option', { name: /E2E Full Moon Sauna/ })
+        .first()
+        .click();
+      const preview = page.frameLocator('iframe[title="Newsletter preview"]');
+      await expect(preview.getByText('E2E Full Moon Sauna', { exact: true })).toBeVisible();
     } finally {
       await db.from('newsletters').delete().eq('id', issue.id);
     }

@@ -36,10 +36,14 @@ function wordsOf(html: string): string {
 
 /** The email with words in its blocks: from its HTML when it was only ever written as that. */
 function withWords(content: BlockContent): BlockContent {
-  const says =
-    content.blocks.some((block) => block.type === 'event') || plainWords(content.blocks) !== '';
-  if (says || content.format !== 'html' || !content.html) return content;
-  return { ...content, blocks: [{ type: 'paragraph', text: wordsOf(content.html) }] };
+  if (content.format !== 'html' || !content.html || plainWords(content.blocks) !== '') {
+    return content;
+  }
+  // An event may only be there to fill the HTML's fields, so the words come
+  // too, unless the HTML is still the page made from these blocks.
+  if (content.blocks.length > 0 && content.html === starterHtml('')) return content;
+  const events = content.blocks.filter((block) => block.type === 'event');
+  return { ...content, blocks: [{ type: 'paragraph', text: wordsOf(content.html) }, ...events] };
 }
 
 export function FormatPicker({

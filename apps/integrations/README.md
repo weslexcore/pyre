@@ -346,7 +346,8 @@ says how it goes out:
   only the `utm_` tags on its links show what it brought in.
 - **`html`:** the author's own HTML, in `html`, in place of the blocks
   ([src/emails/custom-html.ts](src/emails/custom-html.ts)). Scripts, forms and frames are
-  refused when it is saved. It can't hold event blocks.
+  refused when it is saved. An event picked under it is kept as an event block that is
+  never drawn and only fills its `{{event...}}` fields.
 
 The postal address and unsubscribe link are added to all three. The emails the app sends
 by itself (`email_templates`) are always designed.
@@ -359,8 +360,10 @@ its picture, title, date, description and a button to its page. The block's word
 `{{eventTitle}}`, `{{eventDescription}}` and so on (`EVENT_FIELDS` in
 [merge-fields.ts](src/lib/email/journeys/merge-fields.ts)); outside a block those fields
 mean the email's first event, so a subject can say `{{eventTitle}}` too. The "Insert
-variable" menu above each input lists the fields that work there, from the `label`, `help`
-and `example` in `EVENT_FIELDS`.
+variable" menu is the same above every input, from the `label`, `help` and `example` in
+`EVENT_FIELDS`. Fields work in link and image addresses too, URL-encoded, anywhere after
+the start of the address (`inAddress`); only `{{eventLink}}` and `{{eventImage}}` can be
+the start.
 
 A block can go by Momence tag instead of naming one event: it repeats for the next few
 upcoming events with any of its tags (1 to 10, 3 unless changed), looked up at each send,

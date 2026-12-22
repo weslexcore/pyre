@@ -76,11 +76,11 @@ export function VariableField({
     if (!el) return;
     const start = visited.current ? (el.selectionStart ?? el.value.length) : el.value.length;
     const end = visited.current ? (el.selectionEnd ?? start) : start;
-    onChange(el.value.slice(0, start) + token + el.value.slice(end));
-    requestAnimationFrame(() => {
-      el.focus();
-      el.setSelectionRange(start + token.length, start + token.length);
-    });
+    // Written at once, so the cursor can go after it now: a frame later it
+    // could take the focus back from wherever the person went next.
+    flushSync(() => onChange(el.value.slice(0, start) + token + el.value.slice(end)));
+    el.focus();
+    el.setSelectionRange(start + token.length, start + token.length);
   };
 
   return (

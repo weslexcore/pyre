@@ -93,6 +93,7 @@ function linesOf(content: BlockContent): string[] {
       `Subject: ${subject}`,
       `Preview: ${preview}`,
       'Custom HTML, in place of blocks',
+      ...(hasEventBlocks(content) ? ['Its {{event...}} fields come from an event'] : []),
       ...toPlainText(content.html ?? '').split('\n'),
     ].filter((line) => line.trim());
   }

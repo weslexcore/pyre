@@ -1,7 +1,10 @@
-import { isHtml } from '@/lib/email/custom-html';
+import { escapeEmailHtml, isHtml } from '@/lib/email/custom-html';
 import {
+  contentTokens,
   EVENT_FIELDS,
   type EventFieldKey,
+  encodeForAddress,
+  inAddress,
   isEventFieldKey,
   TOKEN_RE,
 } from '@/lib/email/journeys/merge-fields';
@@ -88,9 +91,19 @@ export function eventsByTag(
   });
 }
 
-export function hasEventBlocks(content: BlockContent): boolean {
-  return !isHtml(content) && content.blocks.some((b) => b.type === 'event');
+/**
+ * The event blocks an email draws on, with their places in it. Custom HTML
+ * doesn't show its blocks, but the first event among them fills its fields.
+ */
+export function eventBlocksIn(content: BlockContent): { index: number; block: EventBlock }[] {
+  const all = content.blocks.flatMap((block, index) =>
+    block.type === 'event' ? [{ index, block }] : []
+  );
+  if (!isHtml(content)) return all;
+  return contentTokens(content).some(({ key }) => isEventFieldKey(key)) ? all.slice(0, 1) : [];
 }
+
+export const hasEventBlocks = (content: BlockContent): boolean => eventBlocksIn(content).length > 0;
 
 /**
  * Text from Momence, safe to put in an email that still has fields to fill:
@@ -124,11 +137,15 @@ const SAMPLE_VALUES = Object.fromEntries(
 function replaceFields(
   text: string,
   values: EventValues,
-  write: (key: EventFieldKey, value: string) => string
+  write: (key: EventFieldKey, value: string, before: string) => string,
+  /** The whole text is an address. */
+  isAddress = false
 ): string {
-  return text.replace(TOKEN_RE, (token, key: string, fallback: string | undefined) => {
+  return text.replace(TOKEN_RE, (token, key: string, fallback: string | undefined, at: number) => {
     if (!isEventFieldKey(key)) return token;
-    return values[key] ? write(key, values[key]) : (fallback ?? '').trim();
+    const before = text.slice(0, at);
+    if (inAddress(before, isAddress)) return encodeForAddress(values[key] || (fallback ?? ''));
+    return values[key] ? write(key, values[key], before) : (fallback ?? '').trim();
   });
 }
 
@@ -151,8 +168,6 @@ export function fillEvents(
   content: BlockContent,
   { samples = false, fallbacks = false }: { samples?: boolean; fallbacks?: boolean } = {}
 ): FilledEvents {
-  // Custom HTML has no blocks, so no event to fill in.
-  if (isHtml(content)) return { content, fills: [] };
   const fromMarkdown = markdownFills();
   const fills = fromMarkdown.values;
   // A plain text email is never read as Markdown, so its values go straight in.
@@ -161,7 +176,15 @@ export function fillEvents(
   const plain = (text: string, values: EventValues) =>
     replaceFields(text, values, (_, value) => value.replace(/\s+/g, ' '));
   const address = (text: string, values: EventValues) =>
-    replaceFields(text, values, (_, value) => value);
+    replaceFields(text, values, (_, value) => value, true);
+  // Paragraphs keep their breaks, except inside a tag (an image's alt text).
+  const markup = (text: string, values: EventValues) =>
+    replaceFields(text, values, (_, value, before) =>
+      escapeEmailHtml(value).replace(
+        /\s*\n\s*/g,
+        before.lastIndexOf('<') > before.lastIndexOf('>') ? ' ' : '<br>'
+      )
+    );
   // Held out of the Markdown so a title reads as written, except the link,
   // which should work as one. A description keeps its paragraphs.
   const markdown = (text: string, values: EventValues) =>
@@ -212,9 +235,7 @@ export function fillEvents(
   };
 
   let first: EventValues | null = null;
-  for (const block of content.blocks) {
-    if (block.type === 'event') first ??= valuesFor(block)[0] ?? null;
-  }
+  for (const { block } of eventBlocksIn(content)) first ??= valuesFor(block)[0] ?? null;
   if (fallbacks && hasEventBlocks(content)) first ??= NO_VALUES;
 
   const outside = (block: Exclude<EmailBlock, EventBlock>): EmailBlock => {
@@ -246,6 +267,19 @@ export function fillEvents(
         return block;
     }
   };
+
+  if (isHtml(content)) {
+    if (!first) return { content, fills: [] };
+    return {
+      content: {
+        ...content,
+        subject: plain(content.subject, first),
+        preview: plain(content.preview, first),
+        html: markup(content.html ?? '', first),
+      },
+      fills: [],
+    };
+  }
 
   return {
     content: {

@@ -120,6 +120,36 @@ export interface FillableContent<B extends AnyBlock = AnyBlock> {
   html?: string;
 }
 
+/** Fields whose value is itself an address. */
+const ADDRESS_KEYS = ['eventLink', 'eventImage'];
+
+/**
+ * Whether what follows `before` is part of an address: a link in Markdown, in
+ * HTML or typed out. `field` is for an input that holds only an address. A
+ * value put there is encoded, so a name with a space can't break the link.
+ */
+export function inAddress(before: string, field = false): boolean {
+  const text = before.replace(TOKEN_RE, (_, key: string) =>
+    ADDRESS_KEYS.includes(key) ? 'https://x' : 'x'
+  );
+  return field
+    ? /^\s*(?:https?:\/\/[^\s/]|mailto:)/i.test(text)
+    : /(?:(?:https?:\/\/|www\.)[^\s<>"')\]]+|mailto:[^\s<>"')\]]*|<(?:https?:\/\/|mailto:)[^<>\n]+)$/i.test(
+        text
+      );
+}
+
+/** Whether a field can go here in an address: anywhere past its start, which only an address can be. */
+export const fitsAddress = (key: string, before: string): boolean =>
+  ADDRESS_KEYS.includes(key) || inAddress(before, true);
+
+/** A value as part of an address, with nothing left that Markdown or HTML would read. */
+export const encodeForAddress = (value: string): string =>
+  encodeURIComponent(value.replace(/\s+/g, ' ').trim()).replace(
+    /[!'()*_~]/g,
+    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`
+  );
+
 /** Field names used anywhere in a string. */
 export function tokensIn(text: string): { key: string; hasFallback: boolean }[] {
   return [...text.matchAll(TOKEN_RE)].map((m) => ({ key: m[1], hasFallback: m[2] !== undefined }));
@@ -128,18 +158,26 @@ export function tokensIn(text: string): { key: string; hasFallback: boolean }[] 
 /**
  * The text with every {{field}} filled. `escapeValue` is applied to filled values
  * only (never to the text around them or a fallback the author wrote).
+ * Inside an address both are encoded instead; `address` says the whole text is
+ * one. A coded template's own fields are left alone there: some are addresses.
  */
 export function fillText(
   text: string,
   values: FieldValues,
   missing: Set<string>,
-  escapeValue?: (value: string) => string
+  escapeValue?: (value: string) => string,
+  address = false
 ): string {
-  return text.replace(TOKEN_RE, (_, key: string, fallback: string | undefined) => {
+  return text.replace(TOKEN_RE, (_, key: string, fallback: string | undefined, at: number) => {
+    const encoded =
+      (isMergeFieldKey(key) || isEventFieldKey(key)) && inAddress(text.slice(0, at), address);
     // biome-ignore lint/suspicious/noPrototypeBuiltins: the TS lib target predates Object.hasOwn
     const value = Object.prototype.hasOwnProperty.call(values, key)
       ? values[key]?.trim()
       : undefined;
+    if (encoded && (value || fallback !== undefined)) {
+      return encodeForAddress(value || (fallback ?? ''));
+    }
     if (value) return escapeValue ? escapeValue(value) : value;
     if (fallback !== undefined) return fallback.trim();
     missing.add(key);
@@ -216,6 +254,7 @@ export function fillContent<C extends FillableContent>(
 ): { content: C; missing: string[] } {
   const missing = new Set<string>();
   const fill = (s: string) => fillText(s, values, missing);
+  const fillAddress = (s: string) => fillText(s, values, missing, undefined, true);
   const fillMarkdown = (s: string) => fillText(s, values, missing, options.markdown);
   if (isHtml(content)) {
     return {
@@ -239,13 +278,13 @@ export function fillContent<C extends FillableContent>(
       case 'list':
         return { ...block, items: block.items.map(fillMarkdown) };
       case 'button':
-        return { ...block, label: fill(block.label), url: fill(block.url) };
+        return { ...block, label: fill(block.label), url: fillAddress(block.url) };
       case 'image':
         return {
           ...block,
-          src: fill(block.src),
+          src: fillAddress(block.src),
           alt: fill(block.alt),
-          ...(block.href !== undefined && { href: fill(block.href) }),
+          ...(block.href !== undefined && { href: fillAddress(block.href) }),
         };
       default:
         return anyBlock;

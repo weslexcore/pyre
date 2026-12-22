@@ -149,7 +149,7 @@ describe('a custom HTML email', () => {
     expect(text).toContain('https://pyre.example/u?token=a&b=1');
   });
 
-  it('is refused with scripts, a name in a link, an event field, or nothing in it', async () => {
+  it('is refused with scripts, a name for an address, an event field with no event, or nothing in it', async () => {
     for (const html of [
       '<script>x</script>',
       '<p onclick="x()">Hi</p>',
@@ -162,10 +162,10 @@ describe('a custom HTML email', () => {
       blockContentSchema.safeParse(content({ format: 'html', html: '<p>Sale on = now</p>' }))
         .success
     ).toBe(true);
-    const link = content({ format: 'html', html: '<a href="https://x.co/{{firstName|a}}">Hi</a>' });
+    const link = content({ format: 'html', html: '<a href="{{firstName|a}}">Hi</a>' });
     await expect(renderNewsletter(link, 'c')).rejects.toThrow(NewsletterContentError);
-    const field = content({ format: 'html', html: '<p>{{eventTitle}}</p>', blocks: [event] });
-    expect(newsletterProblems(field).join()).toContain('has no Event block');
+    const field = content({ format: 'html', html: '<p>{{eventTitle}}</p>', blocks: [] });
+    expect(newsletterProblems(field).join()).toContain('needs an event');
     expect(newsletterProblems(content({ format: 'html', html: ' ' }))).toHaveLength(1);
   });
 

@@ -101,11 +101,11 @@ export async function renderNewsletter(
     [html, text] = await Promise.all([render(element), render(element, { plainText: true })]);
   }
 
-  // newsletterProblems keeps fields out of addresses by reading the Markdown;
+  // newsletterProblems finds names that can't be in an address by reading the Markdown;
   // this checks the links the renderer made of it.
   if (!allowProblems && hasPlaceholderInAddress(html)) {
     throw new NewsletterContentError([
-      "{{firstName}} can't go in a link or image address. Use it in the text of the email.",
+      "{{firstName}} can't be how a link or image address starts. Put it after a full address, or in the text.",
     ]);
   }
 

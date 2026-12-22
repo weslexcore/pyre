@@ -1,8 +1,15 @@
 import { htmlAddresses, isHtml } from '@/lib/email/custom-html';
-import { isUnpicked } from '@/lib/email/events/fill';
-import { isEventFieldKey, isMergeFieldKey, tokensIn } from '@/lib/email/journeys/merge-fields';
+import { eventBlocksIn, isUnpicked } from '@/lib/email/events/fill';
+import {
+  fitsAddress,
+  inAddress,
+  isEventFieldKey,
+  isMergeFieldKey,
+  TOKEN_RE,
+} from '@/lib/email/journeys/merge-fields';
 import type { BlockContent } from '@/lib/email/journeys/schema';
 import { isPlain, plainWords } from '@/lib/email/plain-text';
+import { addressName, fillAddressNames, withoutAddressNames } from './address-name';
 
 // Newsletter content is written in the same blocks as a journey email. It is
 // rendered ONCE per issue with placeholders, and each person's copy is that
@@ -11,8 +18,8 @@ import { isPlain, plainWords } from '@/lib/email/plain-text';
 //     come from Momence at send time and only work in journeys;
 //   - a field can't make one person's copy skip, as a journey step does, so
 //     every field needs a fallback ({{firstName|there}});
-//   - no fields inside link or image addresses, where a name would need URL
-//     encoding and could break the link.
+//   - a name inside a link or image address is encoded (./address-name.ts),
+//     and can't be how the address starts.
 // Event fields ({{eventTitle}}) are the same for everyone, so they are written
 // in before that (lib/email/events) and only need the email to have an event.
 // Pure, so the editor can show the same problems the send would refuse.
@@ -21,9 +28,15 @@ import { isPlain, plainWords } from '@/lib/email/plain-text';
 export const UNSUBSCRIBE_PLACEHOLDER = '{{{UNSUBSCRIBE_URL}}}';
 
 const FIRST_NAME_PLACEHOLDER_RE = /\{\{\{first_name\|([^}]*)\}\}\}/g;
-const TOKEN_RE = /\{\{\s*([a-zA-Z]+)\s*(?:\|([^}]*))?\}\}/g;
 
-type Located = { where: string; text: string; isAddress?: boolean; inEvent?: boolean };
+type Located = {
+  where: string;
+  text: string;
+  isAddress?: boolean;
+  /** Its fields are written without their fallbacks, which are checked in the text it is from. */
+  bare?: boolean;
+  inEvent?: boolean;
+};
 
 // Link and image addresses written inside Markdown text: [x](url) and
 // ![x](url), reference definitions ([x]: url), <autolinks>, and bare URLs
@@ -39,7 +52,7 @@ const MARKDOWN_ADDRESS_RES = [
 ];
 
 /**
- * Every address Markdown text links to, so fields in them can be refused.
+ * Every address Markdown text links to, so fields they can't hold are refused.
  * Fields are read as the send reads them (TOKEN_RE, spaces and fallback
  * included) and written back bare before the addresses are picked out: a
  * field with a space in it, {{ firstName|my friend }}, would otherwise cut the
@@ -72,6 +85,7 @@ function markdownParts(where: string, text: string): Located[] {
       where: `${where} link`,
       text: address,
       isAddress: true,
+      bare: true,
     })),
   ];
 }
@@ -137,30 +151,33 @@ export function newsletterProblems(content: BlockContent): string[] {
       : content.blocks.length === 0;
   if (empty) problems.push('The newsletter has no content yet.');
   if (!content.subject.trim()) problems.push('The newsletter needs a subject.');
-  const blocks = isHtml(content) ? [] : content.blocks;
-  blocks.forEach((block, i) => {
-    if (block.type === 'event' && isUnpicked(block)) {
-      problems.push(`Block ${i + 1} (event) has no ${block.tags ? 'tag' : 'event'} picked yet.`);
+  const eventBlocks = eventBlocksIn(content);
+  eventBlocks.forEach(({ block, index }) => {
+    if (isUnpicked(block)) {
+      const which = isHtml(content) ? 'The event' : `Block ${index + 1} (event)`;
+      problems.push(`${which} has no ${block.tags ? 'tag' : 'event'} picked yet.`);
     }
   });
-  const eventBlocks = blocks.filter((b) => b.type === 'event');
   const hasEvent = eventBlocks.length > 0;
   // Every block goes by tag and, when last looked up, none found an event.
-  const foundNone = hasEvent && eventBlocks.every((b) => b.tags?.length && b.events?.length === 0);
-  for (const { where, text, isAddress, inEvent } of locate(content)) {
-    for (const { key, hasFallback } of tokensIn(text)) {
+  const foundNone =
+    hasEvent && eventBlocks.every(({ block: b }) => b.tags?.length && b.events?.length === 0);
+  for (const { where, text, isAddress, bare, inEvent } of locate(content)) {
+    for (const token of text.matchAll(TOKEN_RE)) {
+      const key = token[1];
+      const hasFallback = bare || token[2] !== undefined;
       const field = `{{${key}}}`;
+      const startsAddress = isAddress && !fitsAddress(key, text.slice(0, token.index));
+      const tooEarly = `${field} can't be the start of ${where}. Put it after a full address, like https://pyresauna.com/events?for=${field}.`;
       if (isEventFieldKey(key)) {
         if (!hasEvent) {
           problems.push(
             isHtml(content)
-              ? `${field} in ${where} can't be filled in: a custom HTML email has no Event block. Write the event's details in.`
+              ? `${field} in ${where} needs an event: pick one under the HTML.`
               : `${field} in ${where} needs an event: add an Event block to the email.`
           );
-        } else if (isAddress && key !== 'eventLink' && key !== 'eventImage') {
-          problems.push(
-            `${field} can't go in ${where}. Use {{eventLink}} or {{eventImage}} there.`
-          );
+        } else if (startsAddress) {
+          problems.push(tooEarly);
         } else if (foundNone && !inEvent && !hasFallback) {
           problems.push(
             `${field} in ${where} has no event to fill it: no upcoming event has the tags chosen. Give it a fallback, like {{${key}|...}}, or take it out.`
@@ -172,8 +189,8 @@ export function newsletterProblems(content: BlockContent): string[] {
         problems.push(
           `${field} in ${where} only works in journeys. A newsletter can only fill in {{firstName}}.`
         );
-      } else if (isAddress) {
-        problems.push(`${field} can't go in ${where}. Use it in the text of the email.`);
+      } else if (startsAddress) {
+        problems.push(tooEarly);
       } else if (!hasFallback) {
         problems.push(
           `${field} in ${where} needs a fallback for people with no name on file, like {{${key}|there}}.`
@@ -187,8 +204,17 @@ export function newsletterProblems(content: BlockContent): string[] {
 /** Content with merge fields swapped for the placeholders the shared render keeps. */
 export function toTemplateContent(content: BlockContent): BlockContent {
   const swap = (text: string) =>
-    text.replace(TOKEN_RE, (token, key: string, fallback: string | undefined) =>
-      key === 'firstName' ? `{{{first_name|${(fallback ?? '').trim()}}}}` : token
+    text.replace(TOKEN_RE, (token, key: string, fallback: string | undefined, at: number) => {
+      if (key !== 'firstName') return token;
+      return inAddress(text.slice(0, at))
+        ? addressName(fallback ?? '')
+        : `{{{first_name|${(fallback ?? '').trim()}}}}`;
+    });
+  const swapAddress = (text: string) =>
+    text.replace(TOKEN_RE, (token, key: string, fallback: string | undefined, at: number) =>
+      key === 'firstName' && inAddress(text.slice(0, at), true)
+        ? addressName(fallback ?? '')
+        : token
     );
   return {
     ...content,
@@ -204,9 +230,14 @@ export function toTemplateContent(content: BlockContent): BlockContent {
         case 'list':
           return { ...block, items: block.items.map(swap) };
         case 'button':
-          return { ...block, label: swap(block.label) };
+          return { ...block, label: swap(block.label), url: swapAddress(block.url) };
         case 'image':
-          return { ...block, alt: swap(block.alt) };
+          return {
+            ...block,
+            src: swapAddress(block.src),
+            alt: swap(block.alt),
+            ...(block.href !== undefined && { href: swapAddress(block.href) }),
+          };
         default:
           return block;
       }
@@ -243,7 +274,7 @@ export function fillPlaceholders(
   html: boolean
 ): string {
   const name = cleanFirstName(firstName);
-  return text
+  return fillAddressNames(text, name)
     .replace(FIRST_NAME_PLACEHOLDER_RE, (_, fallback: string) =>
       name ? (html ? escapeHtml(name) : name) : fallback
     )
@@ -253,5 +284,9 @@ export function fillPlaceholders(
 
 /** True while any placeholder is left unfilled. */
 export function hasPlaceholders(text: string): boolean {
-  return text.includes(UNSUBSCRIBE_PLACEHOLDER) || /\{\{\{first_name\|/.test(text);
+  return (
+    text.includes(UNSUBSCRIBE_PLACEHOLDER) ||
+    /\{\{\{first_name\|/.test(text) ||
+    withoutAddressNames(text) !== text
+  );
 }
