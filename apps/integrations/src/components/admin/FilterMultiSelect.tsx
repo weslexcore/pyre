@@ -54,8 +54,10 @@ export function FilterMultiSelect<T extends string>({
   // the viewport and scroll the whole page sideways — nudge it back inside.
   // A ref callback (rather than a layout effect, which React warns about in the
   // server render Astro does for this island) runs on commit, before paint, so
-  // the panel is never seen in the wrong place.
-  const positionPanel = useCallback((panel: HTMLDivElement | null) => {
+  // the panel is never seen in the wrong place. Deliberately not memoised, so
+  // it runs again on every render: a pick changes the button's width, which can
+  // move it to another line with the panel open.
+  const positionPanel = (panel: HTMLDivElement | null) => {
     if (!panel || !rootRef.current) return;
     panel.style.transform = '';
     const viewport = document.documentElement.clientWidth;
@@ -63,7 +65,7 @@ export function FilterMultiSelect<T extends string>({
     const rightmost = Math.max(EDGE_MARGIN, viewport - EDGE_MARGIN - panel.offsetWidth);
     const offset = Math.min(Math.max(left, EDGE_MARGIN), rightmost) - left;
     if (offset !== 0) panel.style.transform = `translateX(${offset}px)`;
-  }, []);
+  };
 
   const picked = options.filter((o) => selected.has(o.value));
   const label =

@@ -110,21 +110,21 @@ test('a manager narrows the board to some of the team', async ({ page, days, see
   await expect(shift(nobodys)).toBeVisible();
 
   const filter = page.getByRole('button', { name: 'Filter by person' });
-  await expect(filter).toHaveText('Everyone');
+  await expect(filter).toHaveAccessibleDescription('Everyone');
   await filter.click();
   await page.getByRole('checkbox', { name: 'Sam', exact: true }).check();
-  await expect(filter).toContainText('Sam');
+  await expect(filter).toHaveAccessibleDescription('Sam');
   await expect(shift(sams)).toBeVisible();
   await expect(shift(caseys)).toHaveCount(0);
   await expect(shift(nobodys)).toHaveCount(0);
 
   await page.getByRole('checkbox', { name: 'Casey', exact: true }).check();
-  await expect(filter).toContainText('2 people');
+  await expect(filter).toHaveAccessibleDescription(/^(Sam, Casey|Casey, Sam)$/);
   await expect(shift(caseys)).toBeVisible();
   await expect(shift(nobodys)).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Show everyone' }).click();
-  await expect(filter).toHaveText('Everyone');
+  await expect(filter).toHaveAccessibleDescription('Everyone');
   await expect(shift(nobodys)).toBeVisible();
 });
 
@@ -154,6 +154,6 @@ test.describe('someone who does not manage the schedule', () => {
     await expect(page.locator(`#shift-${sams.id}`)).toBeVisible();
     await expect(page.locator(`#shift-${caseys.id}`)).toHaveCount(0);
     await open(page, '/admin/schedule/calendar');
-    await expect(filter).toContainText('Sam');
+    await expect(filter).toHaveAccessibleDescription('Sam');
   });
 });

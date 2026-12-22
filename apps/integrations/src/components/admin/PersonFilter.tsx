@@ -1,11 +1,11 @@
 // The people filter, wherever a page can be narrowed to some of the team: the
 // schedule, shift notes, boards, tasks, goals, checklist runs, the question
-// log. A chip showing who is picked by their photo, and a list to tick them
-// in. An empty selection means everyone: it only narrows, never hides it all.
+// log. A chip with only a people icon, or the photos of whoever is picked (their
+// names are its tooltip), and a list to tick them in. An empty selection means everyone: it only narrows, never hides it all.
 
 import type { StaffRow } from '@/lib/db';
 import { shortNameOf } from '@/lib/staff/name';
-import { ChevronDownIcon, PeopleIcon } from './ChatIcons';
+import { PeopleIcon } from './ChatIcons';
 import { FilterMultiSelect } from './FilterMultiSelect';
 import { StaffAvatar } from './StaffAvatar';
 import { filterChipClass } from './scheduleUi';
@@ -47,7 +47,7 @@ export const matchesOwners = (selected: ReadonlySet<string>, emails: readonly st
     ? selected.has(UNASSIGNED.value)
     : emails.some((email) => selected.has(email)));
 
-/** How many badges the chip shows before it only counts. */
+/** How many badges the chip shows before it counts the rest. */
 const MAX_BADGES = 3;
 
 function Badge({ person, ring = false }: { person: FilterPerson; ring?: boolean }) {
@@ -74,12 +74,6 @@ export function PersonFilter({
   className?: string;
 }) {
   const picked = people.filter((p) => selected.has(p.value));
-  const label =
-    selected.size === 0
-      ? 'Everyone'
-      : selected.size === 1
-        ? (picked[0]?.name ?? '1 person')
-        : `${selected.size} ${picked.some((p) => p.nobody) ? 'picked' : 'people'}`;
 
   return (
     <FilterMultiSelect
@@ -87,23 +81,22 @@ export function PersonFilter({
       options={people.map((p) => ({ value: p.value, label: p.name, icon: <Badge person={p} /> }))}
       selected={selected}
       onChange={onChange}
-      buttonClassName={`${filterChipClass(selected.size > 0)} inline-flex max-w-full items-center gap-1.5 whitespace-nowrap ${className}`}
-      title={picked.length > 0 ? picked.map((p) => p.name).join(', ') : 'Show only some people'}
+      buttonClassName={`${filterChipClass(selected.size > 0)} inline-flex items-center ${className}`}
+      title={picked.length > 0 ? picked.map((p) => p.name).join(', ') : 'Everyone'}
       renderLabel={() => (
-        <>
-          {/* Pulled in, so a photo doesn't make the chip taller than its neighbours. */}
-          <span className="-my-1 inline-flex shrink-0 items-center -space-x-1">
-            {picked.length === 0 ? (
-              <PeopleIcon />
-            ) : (
-              picked
-                .slice(0, MAX_BADGES)
-                .map((p) => <Badge key={p.value} person={p} ring={picked.length > 1} />)
-            )}
-          </span>
-          <span className="truncate">{label}</span>
-          <ChevronDownIcon className="h-3 w-3 shrink-0" />
-        </>
+        // As tall as a line of text, so the chip matches its neighbours whatever it holds.
+        <span className="inline-flex h-4 shrink-0 items-center -space-x-1">
+          {picked.length === 0 ? (
+            <PeopleIcon />
+          ) : (
+            picked
+              .slice(0, MAX_BADGES)
+              .map((p) => <Badge key={p.value} person={p} ring={picked.length > 1} />)
+          )}
+          {picked.length > MAX_BADGES && (
+            <span className="!ml-1.5">+{picked.length - MAX_BADGES}</span>
+          )}
+        </span>
       )}
       clearLabel="Show everyone"
       emptyLabel="Nobody to pick yet."
