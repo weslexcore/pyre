@@ -4241,9 +4241,7 @@ function AssignmentEditor({
         </div>
       ))}
       <label className="block">
-        <span className="font-mono text-[10px] uppercase tracking-wide text-white/40">
-          Note for them on this shift
-        </span>
+        <span className="font-mono text-[10px] uppercase tracking-wide text-white/40">Note</span>
         <input
           className={`${inputClass} mt-1 w-full`}
           maxLength={500}
