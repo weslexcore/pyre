@@ -11,6 +11,7 @@ export function SearchToolbar({
   label,
   value,
   onChange,
+  summary,
   children,
 }: {
   filter?: ReactNode;
@@ -18,12 +19,19 @@ export function SearchToolbar({
   label: string;
   value: string;
   onChange: (next: string) => void;
+  /** What the list shows now, at the left; on a phone, beside the buttons. */
+  summary?: ReactNode;
   /** The icon buttons after it. */
   children: ReactNode;
 }) {
   return (
     <div className="flex flex-wrap items-center justify-end gap-2 sm:flex-nowrap">
-      <div className="flex w-full min-w-0 items-center gap-2 sm:w-auto">
+      {summary && (
+        <div className="order-1 min-w-0 flex-1 break-words text-xs text-white/45 sm:order-none">
+          {summary}
+        </div>
+      )}
+      <div className="flex w-full min-w-0 items-center gap-2 sm:w-auto sm:shrink-0">
         {filter}
         <input
           type="search"
@@ -34,7 +42,7 @@ export function SearchToolbar({
           onChange={(e) => onChange(e.target.value)}
         />
       </div>
-      {children}
+      <div className="order-2 flex shrink-0 items-center gap-2 sm:order-none">{children}</div>
     </div>
   );
 }

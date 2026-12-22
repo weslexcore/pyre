@@ -159,6 +159,12 @@ export function SubscribersView({ segmentId }: { segmentId: string }) {
     <div className="flex flex-col gap-3">
       <SearchToolbar
         label="Search people"
+        summary={
+          <p role="status">
+            {notice ? `${notice} ` : ''}
+            {data && `${showing}: ${people(data.total)}`}
+          </p>
+        }
         value={typed}
         onChange={setTyped}
         filter={
@@ -252,11 +258,6 @@ export function SubscribersView({ segmentId }: { segmentId: string }) {
       {!data && !error && <p className="text-sm text-white/50">Loading...</p>}
       {data && (
         <>
-          <p role="status" className="text-xs text-white/45">
-            {notice ? `${notice} ` : ''}
-            {showing}: {people(data.total)}
-          </p>
-
           <div className="relative overflow-x-auto rounded border border-white/10">
             <table
               aria-label="People"

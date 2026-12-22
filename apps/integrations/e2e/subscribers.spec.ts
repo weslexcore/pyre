@@ -3,7 +3,7 @@
 // reaching those people and nobody else.
 
 import type { Page } from '@playwright/test';
-import { DESKTOP_ONLY_TAG, uniqueEmail, uniqueTag } from '@pyre/e2e-utils';
+import { clickAndHydrate, DESKTOP_ONLY_TAG, uniqueEmail, uniqueTag } from '@pyre/e2e-utils';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { SECRETS } from './env';
 import { momence } from './momence';
@@ -84,7 +84,7 @@ test.describe('subscribers', { tag: DESKTOP_ONLY_TAG }, () => {
     await open(page, '/admin/emails');
     await expect(page).toHaveURL(/\/admin\/newsletters$/);
     await expect(page.getByRole('link', { name: 'Journeys', exact: true })).toBeVisible();
-    await page.getByRole('link', { name: 'Subscribers', exact: true }).click();
+    await clickAndHydrate(page.getByRole('link', { name: 'Subscribers', exact: true }));
     await expect(page).toHaveURL(/\/admin\/subscribers$/);
 
     // Who left, and who didn't.
