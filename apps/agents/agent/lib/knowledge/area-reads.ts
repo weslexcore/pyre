@@ -29,7 +29,7 @@ export const AREA_READS = {
   guest_profile: 'the Guests page (/admin/guests)',
   campaigns: 'the Campaigns or Journeys page',
   campaign_performance: 'the Campaigns or Journeys page',
-  email_stats: 'the Email Performance page (/admin/email)',
+  email_stats: 'the Performance view of Emails (/admin/email)',
   journeys: 'the Journeys view of Emails (/admin/journeys)',
   journey: 'the Journeys view of Emails (/admin/journeys)',
   newsletters: 'the Newsletters view of Emails (/admin/newsletters)',

@@ -264,6 +264,15 @@ test.describe('newsletter sections', { tag: DESKTOP_ONLY_TAG }, () => {
         .toEqual({ section_id: made.id, updated_at });
       await page.reload();
       await expect(section.getByRole('link', { name: subject })).toBeVisible();
+
+      // A search keeps the sections it finds something in.
+      const search = page.getByLabel('Search newsletters');
+      await search.fill('no newsletter has these words');
+      await expect(page.getByText('No newsletters match. Try another search.')).toBeVisible();
+      await expect(section).toHaveCount(0);
+      await search.fill(subject.toUpperCase());
+      await expect(section.getByRole('link', { name: subject })).toBeVisible();
+      await expect(page.getByRole('button', { name: /^Move E2E/ })).toHaveCount(1);
     } finally {
       await db.from('newsletters').delete().eq('id', id);
       await db.from('newsletter_sections').delete().eq('name', name);

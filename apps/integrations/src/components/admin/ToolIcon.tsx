@@ -60,6 +60,8 @@ const TOOL_ICON_PATHS: Record<string, string> = {
   // Two people and a list.
   '/admin/subscribers':
     'M14 20v-1.5a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4V20M8 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM16 6h6M16 10h6M18 14h4',
+  // Two overlapping circles.
+  '/admin/segments': 'M15 12a6 6 0 1 1-12 0 6 6 0 0 1 12 0ZM21 12a6 6 0 1 1-12 0 6 6 0 0 1 12 0Z',
   // A path between two stops.
   '/admin/journeys':
     'M6 21a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM18 8a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM8.5 18.5H16a3.25 3.25 0 0 0 0-6.5H8a3.25 3.25 0 0 1 0-6.5h7.5',

@@ -1,6 +1,5 @@
 // The Subscribers view (/admin/subscribers): GET one page of everyone on the
-// mailing list or off it, with the head counts, the sign-up sources a segment
-// can go by, and the segments with their sizes.
+// mailing list or off it, with the head counts and the segments.
 //
 //   ?status=subscribed|unsubscribed|bounced|complained &segment=<id>
 //   &q=<words in the name, email, phone number or source>
@@ -58,7 +57,7 @@ export const GET: APIRoute = async ({ cookies, url }) => {
   }
 
   try {
-    const [people, summary, segments] = await Promise.all([
+    const [people, { counts }, segments] = await Promise.all([
       listPeople(ready.db, {
         status: (status as PersonStatus) || null,
         segmentId: segmentId || null,
@@ -72,7 +71,7 @@ export const GET: APIRoute = async ({ cookies, url }) => {
     ]);
     const body: PeopleResponse = {
       ...people,
-      ...summary,
+      counts,
       segments,
       pageSize: PEOPLE_PER_PAGE,
     };

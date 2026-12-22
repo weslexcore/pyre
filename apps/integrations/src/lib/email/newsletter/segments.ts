@@ -11,6 +11,7 @@ import type {
   PersonDto,
   PersonStatus,
   SegmentDto,
+  SegmentOptions,
   SegmentPersonDto,
 } from './api-types';
 import { SEGMENT_LIMITS, type SegmentRules } from './segment-rules';
@@ -243,7 +244,7 @@ export async function listPeople(
 /** How many stand where, and every source people joined through (commonest first). */
 export async function peopleSummary(
   db: SupabaseClient
-): Promise<Pick<PeopleResponse, 'counts' | 'sources'>> {
+): Promise<Pick<PeopleResponse, 'counts'> & Pick<SegmentOptions, 'sources'>> {
   const { data, error } = await db.rpc('newsletter_people_summary');
   if (error) throw new Error(`Could not count the subscribers: ${error.message}`);
   const counts: PeopleResponse['counts'] = {

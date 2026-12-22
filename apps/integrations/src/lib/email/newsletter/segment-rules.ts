@@ -7,13 +7,26 @@
 
 import { z } from 'zod';
 
-export const SEGMENT_LIMITS = { name: 60, sources: 40, days: 3650, segments: 100, addAtOnce: 500 };
+export const SEGMENT_LIMITS = {
+  name: 60,
+  sources: 40,
+  tags: 40,
+  days: 3650,
+  segments: 100,
+  addAtOnce: 500,
+};
 
 const days = z
   .number({ error: 'Days must be a number' })
   .int('Days must be a whole number')
   .min(1, 'Days must be at least 1')
   .max(SEGMENT_LIMITS.days, `Days can be at most ${SEGMENT_LIMITS.days}`);
+
+/** Momence tag names, in lower case as the mailing list keeps them. */
+const tags = z
+  .array(z.string().trim().toLowerCase().min(1, 'A tag needs a name').max(200, 'Unknown tag'))
+  .min(1)
+  .max(SEGMENT_LIMITS.tags, `Choose at most ${SEGMENT_LIMITS.tags} tags`);
 
 // Strict: a key Postgres doesn't read would match more people than it says.
 export const segmentRulesSchema = z.strictObject({
@@ -25,6 +38,10 @@ export const segmentRulesSchema = z.strictObject({
     .min(1)
     .max(SEGMENT_LIMITS.sources)
     .optional(),
+  /** Has any of these tags in Momence. */
+  tags: tags.optional(),
+  /** Has none of these. */
+  withoutTags: tags.optional(),
   joinedWithinDays: days.optional(),
   joinedBeforeDays: days.optional(),
   /** Clicked a link in any of our emails. */
@@ -56,6 +73,8 @@ export function describeSegmentRules(rules: SegmentRules): string[] {
   const lines: string[] = [];
   if (rules.list) lines.push('On the volunteer list');
   if (rules.sources) lines.push(`Joined through ${rules.sources.map(sourceLabel).join(' or ')}`);
+  if (rules.tags) lines.push(`Tagged ${rules.tags.join(' or ')} in Momence`);
+  if (rules.withoutTags) lines.push(`Not tagged ${rules.withoutTags.join(' or ')} in Momence`);
   if (rules.joinedWithinDays) lines.push(`Joined in the last ${dayCount(rules.joinedWithinDays)}`);
   if (rules.joinedBeforeDays) {
     lines.push(

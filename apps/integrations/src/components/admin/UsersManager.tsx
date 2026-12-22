@@ -21,7 +21,7 @@ import {
   ADMIN_TOOL_SECTIONS,
   ADMIN_TOOLS,
   BOARDS_HREF,
-  EMAIL_VIEWS,
+  EMAIL_VIEW_GRANTS,
   EMAILS_HREF,
   GUESTS_MANAGE,
   INCIDENTS_MANAGE,
@@ -448,7 +448,7 @@ function PagePicker({
     const revoked = new Set(revoke.filter((key) => !locked.includes(key)));
     for (const key of revoke) {
       for (const capability of MANAGE_CAPABILITIES[key] ?? []) revoked.add(capability.key);
-      if (key === EMAILS_HREF) for (const view of EMAIL_VIEWS) revoked.add(view.href);
+      if (key === EMAILS_HREF) for (const view of EMAIL_VIEW_GRANTS) revoked.add(view.href);
     }
     let next = [...pages.filter((p) => !revoked.has(p)), ...grant];
     if (grant.includes(BOARDS_HREF)) next = next.filter((p) => !isBoardGrantKey(p));
@@ -534,7 +534,7 @@ function PagePicker({
                     {tool.href === EMAILS_HREF && !on && (
                       <div className="ml-5 space-y-1">
                         <p className="font-mono text-[10px] text-white/30">or only these views:</p>
-                        {EMAIL_VIEWS.map((view) => (
+                        {EMAIL_VIEW_GRANTS.map((view) => (
                           <label
                             key={view.href}
                             className="flex items-center gap-1.5 font-mono text-xs text-[var(--pyre-gold)]"

@@ -3,7 +3,12 @@
 // top). Client-bundle-safe pure functions shared by the dashboard island and
 // the nav menu; the server read side lives in ./toolPins.
 
-import { EMAILS_HREF, JOURNEYS_HREF, NEWSLETTERS_HREF } from '@/components/admin/adminTools';
+import {
+  EMAIL_PERFORMANCE_HREF,
+  EMAILS_HREF,
+  JOURNEYS_HREF,
+  NEWSLETTERS_HREF,
+} from '@/components/admin/adminTools';
 
 /**
  * CustomEvent fired on `document` by the dashboard island after a saved pin
@@ -16,6 +21,7 @@ export const TOOL_PINS_EVENT = 'pyre:tool-pins';
 const MERGED_INTO: Record<string, string> = {
   [NEWSLETTERS_HREF]: EMAILS_HREF,
   [JOURNEYS_HREF]: EMAILS_HREF,
+  [EMAIL_PERFORMANCE_HREF]: EMAILS_HREF,
 };
 
 /** Dedupe (first occurrence wins) and drop hrefs not in `validHrefs`,

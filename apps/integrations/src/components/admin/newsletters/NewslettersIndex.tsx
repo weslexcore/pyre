@@ -1,6 +1,6 @@
 // /admin/newsletters: every issue under its section, with how far its send
-// got. Sections are made here and issues
-// dragged between them (SectionShelf). A new issue starts as a draft for this
+// got, and a search over them. Sections are made here and issues dragged
+// between them (SectionShelf). A new issue starts as a draft for this
 // month (next month from the 20th), in no section, and opens in the editor.
 
 import { type ReactNode, useMemo, useState } from 'react';
@@ -8,6 +8,7 @@ import { FolderPlusIcon, PlusIcon } from '@/components/admin/ChatIcons';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
 import { IconTip } from '@/components/admin/IconTip';
 import { badgeClass, cardClass } from '@/components/admin/journeys/journeyUi';
+import { SearchToolbar } from '@/components/admin/SearchToolbar';
 import { NewSectionForm, SectionShelf } from '@/components/admin/SectionShelf';
 import { iconButtonClass } from '@/components/admin/ui';
 import { sendJson } from '@/lib/client/api';
@@ -19,28 +20,46 @@ import { fmtWhen, scheduledFor, statusLabel } from './newsletterUi';
 
 const LIST_URL = '/api/admin/newsletters';
 
+/** Every word is in the subject, the campaign or the name of the segment it goes to. */
+function matchesSearch(issue: NewsletterDto, segment: string | undefined, query: string): boolean {
+  const text = [issue.content.subject, issue.campaign, segment ?? ''].join(' ').toLowerCase();
+  return query
+    .toLowerCase()
+    .split(/\s+/)
+    .every((word) => text.includes(word));
+}
+
 export function NewslettersIndex() {
   const { data, error, reload } = useCachedJson<NewsletterListResponse>(LIST_URL);
+  const [query, setQuery] = useState('');
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [addingSection, setAddingSection] = useState(false);
   const [savingSection, setSavingSection] = useState(false);
 
-  // The same array until the list itself changes: the shelf takes a new one
-  // as a new arrangement, which would undo a drag under way.
-  const items = useMemo(
-    () =>
-      data
-        ? issuesInOrder(data.issues, data.sections).map((issue) => ({
-            id: issue.id,
-            name: issue.content.subject,
-            section_id: issue.sectionId,
-            sort_order: issue.sortOrder,
-            issue,
-          }))
-        : [],
-    [data]
-  );
+  // The same arrays until the list or the search changes: the shelf takes new
+  // ones as a new arrangement, which would undo a drag under way. A search
+  // shows only the sections with something in them; what it hides keeps its
+  // place when the rest is dragged (lib/email/section-routes).
+  const narrowed = query.trim() !== '';
+  const { items, sections } = useMemo(() => {
+    if (!data) return { items: [], sections: [] };
+    const shown = issuesInOrder(data.issues, data.sections)
+      .filter((issue) => matchesSearch(issue, data.segmentNames[issue.segmentId ?? ''], query))
+      .map((issue) => ({
+        id: issue.id,
+        name: issue.content.subject,
+        section_id: issue.sectionId,
+        sort_order: issue.sortOrder,
+        issue,
+      }));
+    return {
+      items: shown,
+      sections: narrowed
+        ? data.sections.filter((s) => shown.some((item) => item.section_id === s.id))
+        : data.sections,
+    };
+  }, [data, query, narrowed]);
 
   const addSection = async (name: string) => {
     setSavingSection(true);
@@ -71,7 +90,7 @@ export function NewslettersIndex() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-center justify-end gap-2">
+      <SearchToolbar label="Search newsletters" value={query} onChange={setQuery}>
         <IconTip label="New section">
           <button
             type="button"
@@ -95,7 +114,7 @@ export function NewslettersIndex() {
             <PlusIcon />
           </button>
         </IconTip>
-      </div>
+      </SearchToolbar>
 
       {addingSection && (
         <NewSectionForm
@@ -121,20 +140,25 @@ export function NewslettersIndex() {
       {data && data.issues.length === 0 && (
         <p className="text-sm text-white/50">No newsletters yet.</p>
       )}
+      {data && data.issues.length > 0 && narrowed && items.length === 0 && (
+        <p className="rounded border border-dashed border-white/15 p-6 text-center text-sm text-white/50">
+          No newsletters match. Try another search.
+        </p>
+      )}
 
-      {data && (data.issues.length > 0 || data.sections.length > 0) && (
+      {data && (items.length > 0 || sections.length > 0) && (
         <SectionShelf
-          sections={data.sections}
+          sections={sections}
           items={items}
           api={NEWSLETTER_SHELF}
           words={{
-            loose: data.sections.length > 0 ? 'Not in a section' : null,
+            loose: sections.length > 0 ? 'Not in a section' : null,
             empty: 'No newsletters here.',
           }}
           itemsClass="flex flex-col gap-2"
           canManage
           busy={false}
-          looseFirst
+          looseFirst={!narrowed || items.some((item) => item.section_id === null)}
           addButton={false}
           renderItem={({ issue }, handle) => (
             <IssueRow

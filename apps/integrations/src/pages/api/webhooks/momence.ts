@@ -188,6 +188,7 @@ async function handleMemberEvent(
         firstName,
         lastName,
         phone: member.phone,
+        tags: member.tags,
         list: 'newsletter',
         source: 'momence',
       }),

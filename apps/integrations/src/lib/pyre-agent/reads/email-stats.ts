@@ -600,6 +600,7 @@ export function canReadEmailStats(access: PageAccess): boolean {
 
 export const emailStatsRead: AgentRead = {
   canRead: canReadEmailStats,
-  noAccess: 'Email performance is on the Email page, which this person does not hold.',
+  noAccess:
+    'Email performance is on the Performance view of Emails, which this person does not hold.',
   read: (db, reader, input) => readEmailStats(db, reader, input),
 };

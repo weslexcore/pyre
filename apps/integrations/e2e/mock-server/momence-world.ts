@@ -143,7 +143,16 @@ export function momenceWorld(): MockRoute[] {
     {
       method: 'POST',
       path: '/__momence/members',
-      handler: ({ body }) => ({ json: { id: newMember(body as Omit<WorldMember, 'id'>) } }),
+      handler: ({ body }): MockResponse => {
+        const { tags: names = [], ...input } = body as Omit<WorldMember, 'id'> & {
+          tags?: string[];
+        };
+        const tagIds = [...tags].filter(([, name]) => names.includes(name)).map(([id]) => id);
+        if (tagIds.length < names.length) return badRequest('unknown tag: add it first');
+        const id = newMember(input as Omit<WorldMember, 'id'>);
+        if (tagIds.length > 0) memberTags.set(id, new Set(tagIds));
+        return { json: { id } };
+      },
     },
     {
       path: /^\/__momence\/members\/(\d+)$/,

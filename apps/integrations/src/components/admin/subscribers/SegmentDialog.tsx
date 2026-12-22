@@ -15,7 +15,12 @@ import {
 } from '@/components/admin/ui';
 import { sendJson } from '@/lib/client/api';
 import { useCachedJson } from '@/lib/client/cachedJson';
-import type { AudienceCount, SegmentDto, SegmentPersonDto } from '@/lib/email/newsletter/api-types';
+import type {
+  AudienceCount,
+  SegmentDto,
+  SegmentOptions,
+  SegmentPersonDto,
+} from '@/lib/email/newsletter/api-types';
 import {
   SEGMENT_LIMITS,
   type SegmentRules,
@@ -38,14 +43,12 @@ const DAY_RULES = [
 
 export function SegmentDialog({
   segment,
-  sources,
   subscriberIds,
   onClose,
   onSaved,
 }: {
   /** The one being edited; null for a new one. */
   segment: SegmentDto | null;
-  sources: string[];
   /** People to put in a new one by hand. */
   subscriberIds: string[];
   onClose: () => void;
@@ -63,6 +66,8 @@ export function SegmentDialog({
     segment ? `${API}/segment-people?segment=${segment.id}` : null,
     { freshMs: 0 }
   );
+  const options = useCachedJson<SegmentOptions>(`${API}/segment-options`);
+  const tags = options.data?.tags ?? [];
   const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
   const kept = byHand.data?.people.filter((p) => !removed.has(p.id)) ?? [];
 
@@ -211,30 +216,29 @@ export function SegmentDialog({
               </div>
             );
           })}
-          {sources.length > 0 && (
-            <details open={!!rules.sources}>
-              <summary className="cursor-pointer">Joined through</summary>
-              <div className="mt-2 grid gap-1.5 pl-4 sm:grid-cols-2">
-                {[...new Set([...sources, ...(rules.sources ?? [])])].map((source) => {
-                  const chosen = rules.sources ?? [];
-                  return (
-                    <label key={source} className="flex items-center gap-2 text-white/70">
-                      <input
-                        type="checkbox"
-                        checked={chosen.includes(source)}
-                        onChange={(e) => {
-                          const next = e.target.checked
-                            ? [...chosen, source]
-                            : chosen.filter((s) => s !== source);
-                          set({ sources: next.length > 0 ? next : undefined });
-                        }}
-                      />
-                      {sourceLabel(source)}
-                    </label>
-                  );
-                })}
-              </div>
-            </details>
+          <Choices
+            title="Joined through"
+            options={options.data?.sources ?? []}
+            chosen={rules.sources ?? []}
+            labelOf={sourceLabel}
+            onChange={(sources) => set({ sources })}
+          />
+          <Choices
+            title="Tagged in Momence"
+            options={tags}
+            chosen={rules.tags ?? []}
+            onChange={(next) => set({ tags: next })}
+          />
+          <Choices
+            title="Not tagged in Momence"
+            options={tags}
+            chosen={rules.withoutTags ?? []}
+            onChange={(next) => set({ withoutTags: next })}
+          />
+          {options.data?.tags === null && (
+            <p className="text-xs text-white/45">
+              Momence's tags could not be read. Open this again to retry.
+            </p>
           )}
         </fieldset>
 
@@ -264,7 +268,7 @@ export function SegmentDialog({
 
         <p role="status" className="text-sm text-white/60">
           {!hasRules && !hasPeople
-            ? 'Tick a rule, or tick people in the list and add them.'
+            ? 'Tick a rule, or tick people on Subscribers and add them.'
             : size && hasRules
               ? `${size.subscribers} on the list match now${segment && segment.addedByHand > 0 ? ', with those added by hand' : ''}; a newsletter would reach ${size.reachable}.`
               : ' '}
@@ -284,5 +288,54 @@ export function SegmentDialog({
         </div>
       </form>
     </Modal>
+  );
+}
+
+/** A rule that is any of a list, folded away until it is used. */
+function Choices({
+  title,
+  options,
+  chosen,
+  labelOf = (option) => option,
+  onChange,
+}: {
+  title: string;
+  options: string[];
+  chosen: string[];
+  labelOf?: (option: string) => string;
+  /** Undefined when nothing is ticked: the rule is off. */
+  onChange: (next: string[] | undefined) => void;
+}) {
+  const [startsOpen] = useState(chosen.length > 0);
+  // One that is gone from Momence can still be unticked.
+  const all = [...new Set([...options, ...chosen])];
+  if (all.length === 0) return null;
+  return (
+    <details open={startsOpen}>
+      <summary className="cursor-pointer">
+        {title}
+        {chosen.length > 0 && <span className="text-white/45"> ({chosen.length})</span>}
+      </summary>
+      <fieldset
+        aria-label={title}
+        className="mt-2 grid max-h-48 gap-1.5 overflow-y-auto pl-4 sm:grid-cols-2"
+      >
+        {all.map((option) => (
+          <label key={option} className="flex min-w-0 items-center gap-2 text-white/70">
+            <input
+              type="checkbox"
+              checked={chosen.includes(option)}
+              onChange={(e) => {
+                const next = e.target.checked
+                  ? [...chosen, option]
+                  : chosen.filter((other) => other !== option);
+                onChange(next.length > 0 ? next : undefined);
+              }}
+            />
+            <span className="min-w-0 break-words">{labelOf(option)}</span>
+          </label>
+        ))}
+      </fieldset>
+    </details>
   );
 }

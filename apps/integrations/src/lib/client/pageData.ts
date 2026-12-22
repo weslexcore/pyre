@@ -134,6 +134,7 @@ const RULES: Array<[RegExp, Rule]> = [
   [/^\/admin\/users$/, () => [`${API}/users`]],
   [/^\/admin\/partners$/, () => [`${API}/partners`]],
   [/^\/admin\/referrals$/, () => [`${API}/referrals?`]],
+  [/^\/admin\/segments$/, () => [`${API}/subscribers/segments`]],
   [/^\/admin\/email$/, () => [`${API}/email-stats?days=14`]],
   [
     /^\/admin\/webhooks$/,

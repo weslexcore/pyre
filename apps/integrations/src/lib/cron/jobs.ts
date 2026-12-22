@@ -103,9 +103,9 @@ export const CRON_JOBS: CronJob[] = [
     },
   },
   {
-    // Once a day: everyone's phone number in Momence, onto the mailing list.
-    name: 'mailing-list-phones',
-    run: async (ctx) => (await import('@/lib/mailing-list/phones')).refreshPhones(ctx),
+    // Once a day: everyone's phone number and tags in Momence, onto the mailing list.
+    name: 'mailing-list-momence',
+    run: async (ctx) => (await import('@/lib/mailing-list/from-momence')).refreshFromMomence(ctx),
   },
   {
     // Flags lost-and-found items nobody claimed in 30 days as due for

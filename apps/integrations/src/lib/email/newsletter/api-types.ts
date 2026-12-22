@@ -64,7 +64,7 @@ export interface PersonDto {
   subscriberId: string | null;
   firstName: string;
   lastName: string;
-  /** From Momence (lib/mailing-list/phones). */
+  /** From Momence (lib/mailing-list/from-momence). */
   phone: string | null;
   source: string | null;
   joinedAt: string | null;
@@ -92,8 +92,15 @@ export interface PeopleResponse {
   pageSize: number;
   /** Everyone, whatever the filters. */
   counts: Record<PersonStatus, number>;
-  sources: string[];
   segments: SegmentDto[];
+}
+
+/** What a segment's rules can choose from. */
+export interface SegmentOptions {
+  /** Where people joined, the most common first. */
+  sources: string[];
+  /** Momence's tag names in lower case; null when it can't be asked. */
+  tags: string[] | null;
 }
 
 export interface NewsletterListResponse {

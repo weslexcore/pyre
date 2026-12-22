@@ -11,6 +11,7 @@ import { FilterMenu } from '@/components/admin/FilterMenu';
 import { IconTip } from '@/components/admin/IconTip';
 import { InfoTip } from '@/components/admin/InfoTip';
 import { Modal, modalPanelClass } from '@/components/admin/Modal';
+import { SearchToolbar } from '@/components/admin/SearchToolbar';
 import { NewSectionForm, SectionShelf } from '@/components/admin/SectionShelf';
 import { Toggle } from '@/components/admin/Toggle';
 import { iconButtonClass } from '@/components/admin/ui';
@@ -149,49 +150,45 @@ export function JourneysIndex() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-center justify-end gap-2">
-        <FilterMenu
-          options={FILTERS.map((value) => ({
-            value,
-            label: FILTER_LABELS[value],
-            count: counts[value],
-          }))}
-          value={filter}
-          usual="all"
-          onChange={setFilter}
-        />
-        <input
-          type="search"
-          className={`${inputClass} min-w-0 flex-1 self-stretch !py-0 sm:max-w-sm`}
-          placeholder="Search journeys"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          aria-label="Search journeys"
-        />
-        <div className="flex items-center gap-2">
-          <IconTip label="New section">
-            <button
-              type="button"
-              className={iconButtonClass}
-              aria-label="New section"
-              aria-expanded={addingSection}
-              onClick={() => setAddingSection((open) => !open)}
-            >
-              <FolderPlusIcon />
-            </button>
-          </IconTip>
-          <IconTip label="New journey">
-            <button
-              type="button"
-              className={`${iconButtonClass} !border-[var(--pyre-gold)]/40 !bg-[var(--pyre-gold)]/10 !text-[var(--pyre-gold)] hover:!border-[var(--pyre-gold)]`}
-              aria-label="New journey"
-              onClick={() => setCreating({})}
-            >
-              <PlusIcon />
-            </button>
-          </IconTip>
-        </div>
-      </div>
+      <SearchToolbar
+        label="Search journeys"
+        value={query}
+        onChange={setQuery}
+        filter={
+          <FilterMenu
+            options={FILTERS.map((value) => ({
+              value,
+              label: FILTER_LABELS[value],
+              count: counts[value],
+            }))}
+            value={filter}
+            usual="all"
+            onChange={setFilter}
+          />
+        }
+      >
+        <IconTip label="New section">
+          <button
+            type="button"
+            className={iconButtonClass}
+            aria-label="New section"
+            aria-expanded={addingSection}
+            onClick={() => setAddingSection((open) => !open)}
+          >
+            <FolderPlusIcon />
+          </button>
+        </IconTip>
+        <IconTip label="New journey">
+          <button
+            type="button"
+            className={`${iconButtonClass} !border-[var(--pyre-gold)]/40 !bg-[var(--pyre-gold)]/10 !text-[var(--pyre-gold)] hover:!border-[var(--pyre-gold)]`}
+            aria-label="New journey"
+            onClick={() => setCreating({})}
+          >
+            <PlusIcon />
+          </button>
+        </IconTip>
+      </SearchToolbar>
 
       {addingSection && (
         <NewSectionForm

@@ -87,8 +87,9 @@ Key design decisions:
 - **Momence is never mirrored.** Journeys and sweeps read member state live from the
   Momence Host API at decision time. The only durable state we keep is *our own*:
   enrollments, the send log, suppressions, and the mailing list. The list keeps
-  each customer's name and phone number from Momence: they arrive with the member
-  webhook, and the daily `mailing-list-phones` job refreshes the numbers.
+  each customer's name, phone number and tags from Momence (segments go by the tags):
+  they arrive with the member webhook, and the daily `mailing-list-momence` job
+  refreshes the numbers and the tags.
 - **All email flows through one function.** `sendTemplate()`
   ([src/lib/email/send.ts](src/lib/email/send.ts)) applies the dev-mode whitelist,
   the marketing suppression check, send-key dedupe, unsubscribe headers, and
@@ -155,14 +156,15 @@ Monitoring.
 | `/admin/water` | Operations | Cold tub water log — test results, chemical doses, dosing recommendations |
 | `/admin/schedule-lint` | Operations | The checks run against the Momence schedule: switch built-in rules off or tune them, add opening-hours / required-tag / expected-capacity / duration-variants rules, preview what they catch, mark a finding resolved so it stops being emailed, run the email by hand |
 | `/admin/guests` | Operations | Guest profiles — staff-facing preferences and notes per Momence member, beside their live Momence account; `/admin/guests/sessions` shows who is booked into each session |
-| `/admin/emails` | Marketing | Opens on the first of its three views the person holds. A grant of `/admin/emails` opens all three; each can also be granted alone |
+| `/admin/emails` | Marketing | Opens on the first of its views the person holds. A grant of `/admin/emails` opens them all; each can also be granted alone, except Segments, which comes with Subscribers |
 | `/admin/newsletters` | Emails | Newsletters: write, file into sections, schedule and send |
 | `/admin/journeys` | Emails | The automatic email series: file into sections, steps, audiences, on and off |
-| `/admin/subscribers` | Emails | Who is on the mailing list, who left and how, as a table to sort and search, people added by hand, and segments of it. Phone numbers are kept on the list, from Momence |
+| `/admin/subscribers` | Emails | Who is on the mailing list, who left and how, as a table to sort and search, and people added by hand. Phone numbers and tags are kept on the list, from Momence |
+| `/admin/segments` | Emails | Parts of the mailing list to send a newsletter to, by rules (sign-up source, Momence tags, dates, clicks) and people added by hand |
+| `/admin/email` | Emails | Performance: sends, errors, deliverability, journeys |
 | `/admin/email-templates` | Marketing | Every registered template rendered with editable props |
 | `/admin/utm-assist` | Marketing | Tracked-link builder: UTM links, QR codes, short links, shared campaigns |
 | `/admin/campaigns` | Marketing | Campaign performance (short-link clicks + PostHog attribution) |
-| `/admin/email` | Monitoring | Email performance — sends, errors, deliverability, journeys |
 | `/admin/webhooks` | Monitoring | Webhook execution log + health stats |
 
 The UTM/webhook/campaign tools were ported from the landing-page admin and read

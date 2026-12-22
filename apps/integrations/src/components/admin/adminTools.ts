@@ -151,15 +151,18 @@ export const SETTINGS_TOOL: AdminTool = {
   keywords: ['features', 'toggles', 'flags', 'configuration', 'preferences'],
 };
 
-// Email to customers: one tool in the menu, three views. They keep the
-// addresses and grants they had as separate pages, because a person can be
-// given one view and not the others: a grant for the tool opens all three, a
-// grant for a view opens that one (canViewPage). /admin/emails itself goes to
-// the first view the person may open.
+// Email to customers: one tool in the menu, with a view for each part of it.
+// They keep the addresses and grants they had as separate pages, because a
+// person can be given one view and not the others: a grant for the tool opens
+// them all, a grant for a view opens that one (canViewPage). Segments are part
+// of the subscriber list and have no grant of their own. /admin/emails itself
+// goes to the first view the person may open.
 export const EMAILS_HREF = '/admin/emails';
 export const NEWSLETTERS_HREF = '/admin/newsletters';
 export const JOURNEYS_HREF = '/admin/journeys';
 export const SUBSCRIBERS_HREF = '/admin/subscribers';
+export const SEGMENTS_HREF = '/admin/segments';
+export const EMAIL_PERFORMANCE_HREF = '/admin/email';
 
 export const EMAIL_VIEWS = [
   {
@@ -178,9 +181,24 @@ export const EMAIL_VIEWS = [
     href: SUBSCRIBERS_HREF,
     title: 'Subscribers',
     hint: 'Everyone on the mailing list by name and email, who unsubscribed, and segments. Admins with Newsletters have this already.',
-    keywords: ['mailing list', 'unsubscribed', 'segments', 'audience', 'opt out', 'bounced'],
+    keywords: ['mailing list', 'unsubscribed', 'opt out', 'bounced', 'contacts'],
+  },
+  {
+    href: SEGMENTS_HREF,
+    title: 'Segments',
+    hint: 'Parts of the mailing list to send a newsletter to.',
+    keywords: ['audience', 'momence tags', 'mailing list', 'groups'],
+  },
+  {
+    href: EMAIL_PERFORMANCE_HREF,
+    title: 'Performance',
+    hint: 'What was sent, delivered, opened and clicked, and what failed.',
+    keywords: ['email performance', 'deliverability', 'sends', 'errors', 'clicks', 'opens'],
   },
 ] as const;
+
+/** The views someone can be given on their own. Segments come with Subscribers. */
+export const EMAIL_VIEW_GRANTS = EMAIL_VIEWS.filter((view) => view.href !== SEGMENTS_HREF);
 
 export const isEmailView = (href: string): boolean =>
   EMAIL_VIEWS.some((view) => view.href === href);
@@ -197,7 +215,7 @@ const EMAILS_TOOL: AdminTool = {
   title: 'Emails',
   navLabel: 'Emails',
   description:
-    'Newsletters, automated journeys, and the mailing list behind them: who is subscribed, who left, and segments to send to.',
+    'Newsletters, automated journeys, the mailing list and segments of it, and how our emails perform.',
   section: 'marketing',
   keywords: ['email', 'newsletters', 'journeys', 'subscribers', 'mailing list', 'mailchimp'],
 };
@@ -407,13 +425,6 @@ export const ADMIN_TOOLS: AdminTool[] = [
     section: 'community',
   },
   {
-    href: '/admin/email',
-    title: 'Email Performance',
-    navLabel: 'Email',
-    description: 'Sends, errors, deliverability, and journeys.',
-    section: 'monitoring',
-  },
-  {
     href: '/admin/webhooks',
     title: 'Webhook Executions',
     navLabel: 'Webhooks',
@@ -573,6 +584,7 @@ export function canViewPage(access: PageAccess, href: string): boolean {
   // slug against the grant (lib/boards/access). Without this the community
   // manager would hold a board they could not navigate to.
   if (href === BOARDS_HREF && access.pages.some(isBoardGrantKey)) return true;
+  if (href === SEGMENTS_HREF) return canViewPage(access, SUBSCRIBERS_HREF);
   if (isEmailView(href)) {
     // The list of names and addresses is the manage side of Newsletters.
     return (

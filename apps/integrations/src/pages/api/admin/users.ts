@@ -27,7 +27,7 @@ import type { APIRoute } from 'astro';
 import {
   ADMIN_TOOLS,
   CAPABILITIES_BY_PAGE,
-  EMAIL_VIEWS,
+  EMAIL_VIEW_GRANTS,
   USERS_HREF,
 } from '@/components/admin/adminTools';
 import { getEnvAllowlist, invalidateAccessCache, listStaff } from '@/lib/auth/access';
@@ -53,7 +53,7 @@ const MANAGE_IMPLIED_PAGE: Record<string, string> = Object.fromEntries(
 const GRANTABLE_PAGES = new Set([
   ...ADMIN_TOOLS.map((t) => t.href),
   // One view of Emails, without the rest of it.
-  ...EMAIL_VIEWS.map((view) => view.href),
+  ...EMAIL_VIEW_GRANTS.map((view) => view.href),
   ...Object.keys(MANAGE_IMPLIED_PAGE),
 ]);
 

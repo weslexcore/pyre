@@ -1,20 +1,26 @@
 // Segments of the mailing list, for anyone who holds the Subscribers view.
 //
+//   GET                                     → { segments }, with their sizes
 //   POST   { name, rules, subscriberIds? }  → { id } 201
 //   PATCH  { id, name?, rules? }            → { ok: true }
 //   DELETE ?id=<uuid>                       → { ok: true }
 //
 // Refused while an issue is scheduled or sending to it (segmentInUse). A
 // removed segment is archived, so the issues it went to can still name it.
-// Reading them is part of GET /api/admin/subscribers.
 
 import { parseSegmentRules, SEGMENT_LIMITS } from '@/lib/email/newsletter/segment-rules';
-import { addPeople, readSubscriberIds, segmentInUse } from '@/lib/email/newsletter/segments';
+import {
+  addPeople,
+  loadSegments,
+  readSubscriberIds,
+  segmentInUse,
+} from '@/lib/email/newsletter/segments';
 import type { Db } from '@/lib/http/route';
 import {
   type APIRoute,
   beginDelete,
   beginMutation,
+  beginRead,
   dbError,
   isUuidParam,
   json,
@@ -31,6 +37,16 @@ function readName(value: unknown): string | null {
   return name && name.length <= SEGMENT_LIMITS.name ? name : null;
 }
 const BAD_NAME = `Give the segment a name of up to ${SEGMENT_LIMITS.name} characters`;
+
+export const GET: APIRoute = async ({ cookies }) => {
+  const ready = await beginRead(cookies, PAGE);
+  if (ready instanceof Response) return ready;
+  try {
+    return json({ segments: await loadSegments(ready.db) });
+  } catch (e) {
+    return storeError('Segments', e);
+  }
+};
 
 export const POST: APIRoute = async ({ cookies, request }) => {
   const ready = await beginMutation(cookies, request, PAGE);

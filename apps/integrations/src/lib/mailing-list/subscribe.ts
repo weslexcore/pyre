@@ -2,7 +2,7 @@ import { waitUntil } from '@vercel/functions';
 import { getDb } from '@/lib/db';
 import { isSignupSource } from '@/lib/email/journeys/schema';
 import { dispatchTrigger } from '@/lib/triggers/dispatch';
-import { storedPhone } from './phones';
+import { saveFromMomence, storedPhone } from './from-momence';
 
 // The mailing list: newsletter_subscribers in Supabase. Joined from the
 // landing page forms (the footer form, the promo popup, partner and
@@ -43,6 +43,8 @@ export interface SubscribeInput {
   lastName?: string;
   /** Known for Momence customers; the forms ask for none. */
   phone?: string;
+  /** A Momence customer's tags, all of them: they replace the ones on the list. */
+  tags?: string[];
 }
 
 export async function subscribeToMailingList({
@@ -52,6 +54,7 @@ export async function subscribeToMailingList({
   firstName,
   lastName,
   phone,
+  tags,
 }: SubscribeInput): Promise<SubscribeOutcome> {
   const db = getDb();
   if (!db) {
@@ -75,6 +78,15 @@ export async function subscribeToMailingList({
   }
 
   console.info(`[Mailing list] ${email} joined ${list} via ${source}`);
+
+  if (tags) {
+    // They are on the list either way; the daily refresh reads the tags again.
+    await saveFromMomence(db, {
+      [email.trim().toLowerCase()]: { phone: storedPhone(phone), tags },
+    }).catch((e) =>
+      console.error(`[Mailing list] ${email}: ${e instanceof Error ? e.message : e}`)
+    );
+  }
 
   // The lists this sign-up added; none for a repeat sign-up.
   const added = Array.isArray(data) ? data.filter(isMailingList) : [];
