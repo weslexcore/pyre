@@ -204,9 +204,8 @@ test.describe('a manager', () => {
     await (await listed).finished();
     await page.getByLabel('Search inventory').fill(name);
     await expect(row(page, name)).toHaveCount(1);
-    // By keyboard, as the menu supports: it closes on any scroll, and a
-    // scripted click scrolls the item into view first. Delete is last, so
-    // ArrowUp wraps to it. Deleting asks with the browser's own confirm().
+    // By keyboard, as the menu supports. Delete is last, so ArrowUp wraps to
+    // it. Deleting asks with the browser's own confirm().
     page.on('dialog', (dialog) => void dialog.accept());
     await page.getByRole('button', { name: `Options for ${name}` }).click();
     await expect(page.getByRole('menuitem').first()).toBeFocused();
