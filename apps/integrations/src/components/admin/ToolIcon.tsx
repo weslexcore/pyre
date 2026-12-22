@@ -6,7 +6,7 @@
 import {
   ASK_HREF,
   BOARDS_HREF,
-  BUSINESS_TOOL,
+  EMAILS_HREF,
   MESSAGES_HREF,
   NOTIFICATIONS_HREF,
   SETTINGS_TOOL,
@@ -53,6 +53,14 @@ const TOOL_ICON_PATHS: Record<string, string> = {
   // A calendar with a check.
   '/admin/schedule-lint':
     'M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1ZM4 10h16M8 3v4M16 3v4M9 15l2 2 4-4',
+  // An envelope with a letter coming out of it.
+  [EMAILS_HREF]:
+    'M3.5 10.5V19a1 1 0 0 0 1 1h15a1 1 0 0 0 1-1v-8.5M3.5 10.5L12 16l8.5-5.5M3.5 10.5L6 8.7M20.5 10.5L18 8.7M6 12V4h12v8M9 7.5h6M9 10.5h6',
+  // Two people and a list.
+  '/admin/subscribers':
+    'M14 20v-1.5a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4V20M8 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM16 6h6M16 10h6M18 14h4',
+  // Two overlapping circles.
+  '/admin/segments': 'M15 12a6 6 0 1 1-12 0 6 6 0 0 1 12 0ZM21 12a6 6 0 1 1-12 0 6 6 0 0 1 12 0Z',
   // A path between two stops.
   '/admin/journeys':
     'M6 21a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM18 8a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM8.5 18.5H16a3.25 3.25 0 0 0 0-6.5H8a3.25 3.25 0 0 1 0-6.5h7.5',
@@ -79,8 +87,6 @@ const TOOL_ICON_PATHS: Record<string, string> = {
   '/admin/webhooks': 'M3 12h4l3-8 4 16 3-8h4',
   // A light bulb.
   [SUGGESTIONS_HREF]: 'M9 17c0-2-3-3.5-3-7.5a6 6 0 0 1 12 0c0 4-3 5.5-3 7.5H9ZM9.5 20.5h5',
-  // A rising line.
-  [BUSINESS_TOOL.href]: 'M3 17l6-6 4 4 8-8M15.5 7H21v5.5',
   // Two people.
   [USERS_HREF]:
     'M16 20v-1.5a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4V20M9.5 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM21 20v-1.5a4 4 0 0 0-3-3.85M15.5 4.15a3.5 3.5 0 0 1 0 6.7',

@@ -1,0 +1,56 @@
+# Unit and property tests, type-check, and the rules for e2e specs, on every
+# PR. Fast (a few minutes) and needs nothing but Node, so it says no before
+# the browser suites (e2e.yml) do. `Checks` is the status to require on PRs.
+
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      # Node and Yarn, at the versions pinned in mise.toml (see e2e.yml).
+      - uses: jdx/mise-action@v5
+        with:
+          version: 2026.12.6
+
+      - name: Get Yarn cache directory
+        id: yarn-cache
+        run: echo "dir=$(yarn config get cacheFolder)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v4
+        with:
+          path: ${{ steps.yarn-cache.outputs.dir }}
+          key: yarn-${{ runner.os }}-${{ hashFiles('yarn.lock') }}
+          restore-keys: yarn-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: yarn install --immutable
+
+      - name: E2E specs follow the rules
+        run: yarn e2e:check
+
+      # Both run even if the other failed, so one push shows everything.
+      - name: Unit and property tests
+        if: ${{ !cancelled() }}
+        run: yarn test
+
+      - name: Type-check
+        if: ${{ !cancelled() }}
+        run: yarn type-check

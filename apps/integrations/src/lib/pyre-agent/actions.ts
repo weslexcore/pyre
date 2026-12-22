@@ -52,6 +52,23 @@ import { OPENING_HOURS_API } from '@/lib/schedule/core-hours';
 import { cardHref } from '@/lib/suggestions/types';
 import { checkSectionChange, replaySectionChange, SECTION_STEPS } from './board-sections';
 import {
+  ARRANGED_PAGES,
+  type ArrangedPage,
+  checkEmailSectionChange,
+  JOURNEYS,
+  NEWSLETTERS,
+  replayEmailSectionChange,
+  sectionSteps,
+  TEMPLATES,
+} from './email-sections';
+import {
+  checkTemplateChange,
+  checkTemplateCreate,
+  TEMPLATE_CHANGE_STEPS,
+  TEMPLATE_CREATE_STEPS,
+  templateCardHref,
+} from './email-templates';
+import {
   checkMemoryCreate,
   checkMemoryDelete,
   checkMemoryUpdate,
@@ -75,6 +92,12 @@ import {
   checkRequestDecisions,
   REQUEST_STEPS,
 } from './schedule-edits';
+import {
+  checkSubscriberAction,
+  SUBSCRIBER_STEPS,
+  type SubscriberKind,
+  segmentHref,
+} from './subscribers';
 import type { ActionKind, ActionRequest, ActionView, ApplyStep } from './types';
 import { boardHref } from './workspace';
 
@@ -803,7 +826,36 @@ const PROPOSERS: Record<
   'memory.create': proposeMemoryCreate,
   'memory.update': proposeMemoryUpdate,
   'memory.delete': proposeMemoryDelete,
+  'newsletter_section.change': arranging('newsletter_section.change', NEWSLETTERS),
+  'journey_section.change': arranging('journey_section.change', JOURNEYS),
+  'email_template_section.change': arranging('email_template_section.change', TEMPLATES),
+  'email_template.create': async (db, access, input) => {
+    const checked = await checkTemplateCreate(db, access, input);
+    return checked.ok
+      ? { ok: true, proposal: { kind: 'email_template.create', ...checked.proposal } }
+      : checked;
+  },
+  'email_template.change': async (db, access, input) => {
+    const checked = await checkTemplateChange(db, access, input);
+    return checked.ok
+      ? { ok: true, proposal: { kind: 'email_template.change', ...checked.proposal } }
+      : checked;
+  },
+  'subscriber.add': onSubscribers('subscriber.add'),
+  'subscriber.change': onSubscribers('subscriber.change'),
+  'subscriber.unsubscribe': onSubscribers('subscriber.unsubscribe'),
+  'segment.create': onSubscribers('segment.create'),
+  'segment.change': onSubscribers('segment.change'),
+  'segment.remove': onSubscribers('segment.remove'),
 };
+
+/** Changes to the mailing list and its segments (./subscribers). */
+function onSubscribers(kind: SubscriberKind): (typeof PROPOSERS)[ActionKind] {
+  return async (db, access, input) => {
+    const checked = await checkSubscriberAction(db, access, kind, input);
+    return checked.ok ? { ok: true, proposal: { kind, ...checked.proposal } } : checked;
+  };
+}
 
 /** Something new to remember about the asker (./memories); theirs alone, so no page beyond Pyre Agent. */
 async function proposeMemoryCreate(
@@ -850,6 +902,18 @@ async function proposeSectionChange(
   const checked = await checkSectionChange(db, access, input);
   if (!checked.ok) return checked;
   return { ok: true, proposal: { kind: 'board_section.change', ...checked.proposal } };
+}
+
+/** The sections on the newsletters, journeys or templates page, and what sits where (./email-sections). */
+function arranging(kind: ActionKind, page: ArrangedPage) {
+  return async (
+    db: SupabaseClient,
+    access: PageAccess,
+    input: Record<string, unknown>
+  ): Promise<Checked> => {
+    const checked = await checkEmailSectionChange(db, page, access, input);
+    return checked.ok ? { ok: true, proposal: { kind, ...checked.proposal } } : checked;
+  };
 }
 
 /** Change who is on live shifts, their hours and duties (lib/pyre-agent/schedule-edits). */
@@ -1039,6 +1103,12 @@ export const ALLOWED_STEPS: ReadonlySet<string> = new Set([
   ...REQUEST_STEPS,
   ...AVAILABILITY_STEPS,
   ...MEMORY_STEPS,
+  ...sectionSteps(NEWSLETTERS.shelf),
+  ...sectionSteps(JOURNEYS.shelf),
+  ...sectionSteps(TEMPLATES.shelf),
+  ...TEMPLATE_CREATE_STEPS,
+  ...TEMPLATE_CHANGE_STEPS,
+  ...Object.values(SUBSCRIBER_STEPS).flatMap((steps) => [...steps]),
 ]);
 
 /**
@@ -1051,6 +1121,11 @@ const RUN_ALL_STEPS: Partial<Record<ActionKind, ReadonlySet<string>>> = {
   'schedule_crew.change': CREW_STEPS,
   'schedule_request.decide': REQUEST_STEPS,
   'schedule_availability.change': AVAILABILITY_STEPS,
+  'email_template.change': TEMPLATE_CHANGE_STEPS,
+  'subscriber.add': SUBSCRIBER_STEPS['subscriber.add'],
+  'subscriber.change': SUBSCRIBER_STEPS['subscriber.change'],
+  'subscriber.unsubscribe': SUBSCRIBER_STEPS['subscriber.unsubscribe'],
+  'segment.change': SUBSCRIBER_STEPS['segment.change'],
 };
 
 function isQuery(value: unknown): value is Record<string, string> | undefined {
@@ -1171,6 +1246,26 @@ export async function replayAction(
     };
   }
 
+  // The newsletters, journeys and templates pages: the same, each against its own sections.
+  const arranged = ARRANGED_PAGES[row.kind];
+  if (arranged) {
+    const allowed = sectionSteps(arranged.shelf);
+    if (!request.steps.every((s) => allowed.includes(`${s.method} ${s.path}`))) {
+      return fail('This proposal is malformed and cannot be applied');
+    }
+    const outcome = await replayEmailSectionChange(db, arranged, request.steps, run);
+    if (!outcome.ok) return outcome;
+    return {
+      ok: true,
+      label: arranged.shelf.title,
+      href: arranged.shelf.page,
+      warning:
+        outcome.failed.length > 0
+          ? `These could not be applied: ${outcome.failed.join(', ')}`
+          : null,
+    };
+  }
+
   // Opening hours, new shifts, and the changes to the live schedule (crews,
   // request decisions, time off): every call runs, and the result says how
   // many did not go. Each kind may only replay its own routes.
@@ -1234,6 +1329,7 @@ export async function replayAction(
   const card = head.body.card as { id?: string; title?: string } | undefined;
   const item = head.body.item as { id?: string; name?: string } | undefined;
   const memory = head.body.memory as { id?: string } | undefined;
+  const starter = head.body.starter as { id?: string; name?: string } | undefined;
   if (row.kind === 'memory.create' && memory?.id) {
     href = memoryHref(memory.id);
   } else if (row.kind === 'board.create' && board?.slug) {
@@ -1245,6 +1341,11 @@ export async function replayAction(
   } else if (row.kind === 'inventory.create' && item?.id) {
     label = item.name ?? label;
     href = inventoryItemHref(item.id);
+  } else if (row.kind === 'email_template.create' && starter?.id) {
+    label = starter.name ?? label;
+    href = templateCardHref(starter.id);
+  } else if (row.kind === 'segment.create' && typeof head.body.id === 'string') {
+    href = segmentHref(head.body.id);
   } else if (row.kind === 'inventory_order.create') {
     const order = head.body.order as
       | { id?: string; vendor?: string | null; reference?: string | null; ordered_on?: string }

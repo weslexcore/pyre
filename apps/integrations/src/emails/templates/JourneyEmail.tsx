@@ -247,6 +247,9 @@ function Block({
         img
       );
     }
+    case 'event':
+      // Already turned into the blocks above by fillEvents (lib/email/events).
+      return null;
     case 'signoff':
       return (
         <Text style={text}>
@@ -296,6 +299,7 @@ export function JourneyEmail({
   background,
   logo,
   blocks,
+  fills,
   campaign,
   stepKey,
   unsubscribeUrl,
@@ -307,7 +311,7 @@ export function JourneyEmail({
       logo={logo}
       unsubscribeUrl={unsubscribeUrl}
     >
-      <EmailBlocks blocks={blocks} campaign={campaign} stepKey={stepKey} />
+      <EmailBlocks blocks={blocks} fills={fills} campaign={campaign} stepKey={stepKey} />
     </EmailLayout>
   );
 }
@@ -326,7 +330,7 @@ JourneyEmail.PreviewProps = {
     },
     { type: 'button', label: 'Book your next session', url: 'https://pyresauna.com/events' },
     { type: 'divider' },
-    { type: 'signoff', text: 'Wes + Julien' },
+    { type: 'paragraph', text: 'Wes + Julien' },
   ],
   unsubscribeUrl: 'https://pyre-integrations.vercel.app/api/unsubscribe?token=preview',
 } satisfies JourneyEmailProps;

@@ -10,7 +10,7 @@ import { buttonClass, inputClass } from '@/components/admin/ui';
 import { sendJson } from '@/lib/client/api';
 import { useCachedJson } from '@/lib/client/cachedJson';
 import { fmtShortDate } from '@/lib/client/format';
-import { optimistic, tempId } from '@/lib/client/optimistic';
+import { optimistic, rowKey, settleRow, tempId } from '@/lib/client/optimistic';
 import type { PartnerRow, PartnerVerificationRow } from '@/lib/db';
 
 const pillClass = (active: boolean) =>
@@ -589,8 +589,17 @@ export function PartnersManager() {
         );
         return { ...prev, partners: [...prev.partners, fresh] };
       },
-      () => sendJson<{ retagWarningCount?: number }>(PARTNERS_URL, id ? 'PATCH' : 'POST', payload),
-      { onError: setError }
+      () =>
+        sendJson<{ partner: PartnerRow; retagWarningCount?: number }>(
+          PARTNERS_URL,
+          id ? 'PATCH' : 'POST',
+          payload
+        ),
+      {
+        reconcile: (prev, { partner }) =>
+          prev && { ...prev, partners: settleRow(prev.partners, pendingId, partner) },
+        onError: setError,
+      }
     );
     setSaving(false);
     if (!body) return;
@@ -600,7 +609,7 @@ export function PartnersManager() {
       );
     }
     setAdding(false);
-    // The tag status and counts, and a new partner's real id, come from the server.
+    // The tag status and counts come from the server.
     void partners.reload();
   };
 
@@ -750,7 +759,7 @@ export function PartnersManager() {
 
           {data.partners.map((partner) => (
             <PartnerCard
-              key={partner.id}
+              key={rowKey(partner.id)}
               partner={partner}
               data={data}
               canManage={canManage}

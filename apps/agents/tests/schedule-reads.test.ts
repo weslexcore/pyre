@@ -45,6 +45,12 @@ describe('areaOf', () => {
     expect(areaOf('propose', 'inventory_order.update')).toBe('inventory');
     expect(areaOf('propose', 'inventory_order.receive')).toBe('inventory');
     expect(areaOf('propose', 'board_card.create')).toBe('boards');
+    expect(areaOf('propose', 'newsletter_section.change')).toBe('newsletters');
+    expect(areaOf('propose', 'journey_section.change')).toBe('journeys');
+    expect(areaOf('propose', 'email_template_section.change')).toBe('email_templates');
+    expect(areaOf('propose', 'email_template.change')).toBe('email_templates');
+    expect(areaOf('propose', 'subscriber.add')).toBe('subscribers');
+    expect(areaOf('propose', 'segment.change')).toBe('subscribers');
   });
 
   it('keeps crew changes to schedule managers, and lets anyone on the schedule decide their own', () => {

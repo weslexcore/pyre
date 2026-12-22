@@ -7,7 +7,7 @@ import type { APIRequestContext } from '@playwright/test';
 import { DESKTOP_ONLY_TAG, uniqueTag } from '@pyre/e2e-utils';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { ADMIN, STAFF } from './roles';
-import { expect, open, test } from './test';
+import { expect, expectSameRowOnceSaved, holdSave, open, test } from './test';
 
 test.use({ storageState: ADMIN.storageState as string });
 
@@ -40,11 +40,16 @@ test('an admin adds a plunge, then renames and resizes it', async ({ page, db },
 
   await page.getByPlaceholder('e.g. Garden plunge').fill(name);
   await page.getByLabel('Gallons').last().fill('90');
+  const { save } = await holdSave(page, '/api/admin/cold-plunges');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
 
   const row = page.getByRole('listitem').filter({ hasText: name });
   await expect(row).toBeVisible();
-  // Edit stays disabled until the add has saved (the click waits for it).
+  // Edit stays disabled until the add has saved.
+  await expect(row.getByRole('button', { name: 'Edit', exact: true })).toBeDisabled();
+  await expectSameRowOnceSaved(row, save, () =>
+    expect(row.getByRole('button', { name: 'Edit', exact: true })).toBeEnabled()
+  );
   await row.getByRole('button', { name: 'Edit', exact: true }).click();
   const editing = page
     .getByRole('listitem')
@@ -146,23 +151,20 @@ test('plunges can be re-ordered', { tag: DESKTOP_ONLY_TAG }, async ({ page, db }
   await open(page, '/admin/water/plunges');
   await expect(page.getByRole('button', { name: `Move ${second.name} up` })).toBeVisible();
 
-  // The order covers every plunge, so a re-order from another test running
-  // at the same time can overwrite this one: re-read and retry until ours sticks.
-  await expect(async () => {
-    const { plunges } = (await (await page.request.get('/api/admin/cold-plunges')).json()) as {
-      plunges: Plunge[];
-    };
-    const ids = plunges.map((p) => p.id).filter((id) => id !== second.id);
-    ids.splice(ids.indexOf(first.id), 0, second.id);
-    const reorder = await page.request.patch('/api/admin/cold-plunges', { data: { order: ids } });
-    expect(reorder.status()).toBe(200);
-    const { data } = await db
-      .from('cold_plunges')
-      .select('id, sort_order')
-      .in('id', [first.id, second.id]);
-    const order = new Map((data ?? []).map((row) => [row.id, row.sort_order as number]));
-    expect(order.get(second.id) ?? 0).toBeLessThan(order.get(first.id) ?? 0);
-  }).toPass({ timeout: 15_000 });
+  // The only test that re-orders, so nothing else can move these two.
+  const { plunges } = (await (await page.request.get('/api/admin/cold-plunges')).json()) as {
+    plunges: Plunge[];
+  };
+  const ids = plunges.map((p) => p.id).filter((id) => id !== second.id);
+  ids.splice(ids.indexOf(first.id), 0, second.id);
+  const reorder = await page.request.patch('/api/admin/cold-plunges', { data: { order: ids } });
+  expect(reorder.status()).toBe(200);
+  const { data } = await db
+    .from('cold_plunges')
+    .select('id, sort_order')
+    .in('id', [first.id, second.id]);
+  const order = new Map((data ?? []).map((row) => [row.id, row.sort_order as number]));
+  expect(order.get(second.id)).toBeLessThan(order.get(first.id) as number);
 
   // The seeded tubs keep their place at the top.
   const { data: top } = await db

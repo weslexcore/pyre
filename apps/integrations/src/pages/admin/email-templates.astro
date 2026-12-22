@@ -1,41 +1,13 @@
 ---
-// Email template browser. Auth + header live in AdminLayout; the
-// /api/admin/email-preview route it calls re-checks the session on every
-// request (the page gate is UX; the API gate is the security boundary).
-import { EmailTemplatePreview } from '@/components/admin/EmailTemplatePreview';
-import { EMAIL_PREVIEW_PROPS } from '@/emails/preview-props';
-import { EMAIL_TEMPLATES } from '@/emails/registry';
-import type { EmailTemplateKey } from '@/emails/types';
+// The Templates view of Emails: the emails the app sends and the templates
+// people made. The /api/admin/email-templates and email-starters routes
+// re-check access on every request.
+import EmailTabs from '@/components/admin/EmailTabs.astro';
+import { TemplatesIndex } from '@/components/admin/email-templates/TemplatesIndex';
 import AdminLayout from '@/layouts/AdminLayout.astro';
-import { CONFIRMATION_SESSION_TYPES } from '@/lib/email/confirmation-content';
-import { getEmailGate } from '@/lib/email/dev-mode';
-
-// Registry order; each entry pre-filled with the same sample props the React
-// Email dev server (`yarn email`) uses. Live status is computed per-request
-// from the effective gate (env baseline + dashboard overrides in Supabase).
-const gate = await getEmailGate();
-const templates = (Object.keys(EMAIL_TEMPLATES) as EmailTemplateKey[]).map((key) => ({
-  key,
-  defaultProps: EMAIL_PREVIEW_PROPS[key] as unknown as Record<string, unknown>,
-  live: gate.isLive(key),
-  source: (key in gate.overrides ? 'db' : 'env') as 'db' | 'env',
-}));
-
-const liveTemplatesConfig =
-  import.meta.env.EMAIL_LIVE_TEMPLATES ?? process.env.EMAIL_LIVE_TEMPLATES ?? '(unset)';
 ---
 
-<AdminLayout
-  title="Email Templates"
-  subtitle="Every registered template, rendered with editable props — Pyre integrations service."
-  wide
->
-  <EmailTemplatePreview
-    client:load
-    templates={templates}
-    confirmationSessionTypes={CONFIRMATION_SESSION_TYPES}
-    liveTemplatesConfig={liveTemplatesConfig}
-    whitelist={gate.whitelist}
-    dbAvailable={gate.dbAvailable}
-  />
+<AdminLayout title="Emails" wide>
+  <EmailTabs current="/admin/email-templates" />
+  <TemplatesIndex client:load />
 </AdminLayout>

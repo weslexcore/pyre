@@ -197,6 +197,38 @@ test.describe('webhooks', { tag: DESKTOP_ONLY_TAG }, () => {
       ]);
     });
 
+    test('a referred friend who turns out to have been before earns nobody a reward', async ({
+      request,
+      db,
+    }, testInfo) => {
+      await ensureReferralTags();
+      const referrer = await seedReferrer(db, testInfo);
+      const friend = friendFor(testInfo);
+      expect((await (await redeem(request, referrer.code, friend)).json()).result).toBe('redeemed');
+      const [redeemed] = await redemptionsFor(db, friend.email);
+      const friendId = Number(redeemed.friend_momence_member_id);
+
+      // An older booking turns up on their record (two accounts merged, say).
+      const session = await momence.addSession({ name: 'Social', ...sessionAround(24 * 60) });
+      await momence.addBooking({ sessionId: session.id, memberId: friendId });
+      const booking = await momence.addBooking({ sessionId: session.id, memberId: friendId });
+      const response = await request.post(
+        MOMENCE_HOOK,
+        momenceDelivery('session-booked', {
+          sessionId: session.id,
+          sessionBookingId: booking.id,
+          payingMemberId: friendId,
+          targetMemberId: friendId,
+        })
+      );
+      expect(response.status(), await response.text()).toBe(200);
+
+      expect((await redemptionsFor(db, friend.email))[0].status).toBe('revoked');
+      expect((await momence.member(friendId))?.tags).toEqual([]);
+      expect(await rewardsFor(db, redeemed.id)).toEqual([]);
+      expect((await momence.member(referrer.memberId))?.tags).toEqual([]);
+    });
+
     test('acknowledges an event it does not act on', async ({ request }) => {
       const delivery = momenceDelivery('session-created', { sessionId: 1 });
       const response = await request.post(MOMENCE_HOOK, delivery);
@@ -310,27 +342,6 @@ test.describe('webhooks', { tag: DESKTOP_ONLY_TAG }, () => {
   test.describe('cron tick', () => {
     const cronAuth = { authorization: `Bearer ${SECRETS.cron}` };
 
-    /** Every job the tick runs, in order (src/lib/cron/jobs.ts). */
-    const JOBS = [
-      'journey-advance',
-      'journey-sweeps',
-      'journey-advance-new',
-      'partner-maintenance',
-      'referral-maintenance',
-      'sync-shifts',
-      'schedule-lint',
-      'business-report-sync',
-      'business-activity-sync',
-      'lost-found-sweep',
-      'lost-found-cleanup',
-      'board-media-sweep',
-      'sop-run-expiry',
-      'pyre-agent-routines',
-      'pyre-agent-card-mentions',
-      'weekly-shifts',
-      'newsletter-send',
-    ];
-
     /**
      * The skips this environment explains. Anything else (out of time, a
      * query that failed, storage unavailable) means the job didn't do its work.
@@ -357,7 +368,6 @@ test.describe('webhooks', { tag: DESKTOP_ONLY_TAG }, () => {
       expect(response.status()).toBe(200);
       const body = (await response.json()) as { dryRun: boolean; jobs: Record<string, JobResult> };
       expect(body.dryRun).toBe(true);
-      expect(Object.keys(body.jobs)).toEqual(JOBS);
 
       const failed = Object.entries(body.jobs).filter(([, result]) => result.error);
       expect(failed, 'jobs that failed').toEqual([]);

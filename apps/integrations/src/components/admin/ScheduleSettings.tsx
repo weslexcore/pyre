@@ -284,7 +284,7 @@ export function ScheduleSettings({ isAdmin }: { isAdmin: boolean }) {
       <Section
         id="pay"
         title="Pay"
-        description="Hours that pay more than each person's own rate, as the timesheet, insights and labor cost price them. Holidays and other special days get their own pay on the special day itself (Hours & shifts, above)."
+        description="Hours that pay more than each person's own rate, as the timesheet and labor cost price them. Holidays and other special days get their own pay on the special day itself (Hours & shifts, above)."
       >
         {isAdmin ? <OvertimeSettings /> : <AdminsOnly what="Pay settings" />}
       </Section>
@@ -357,7 +357,7 @@ function OvertimeSettings() {
       res.setData({ overtime: body.overtime });
       setDraft(overtimeDraft(body.overtime));
       invalidateJson('/api/admin/schedule-board');
-      setNotice('Saved. The timesheet and insights price every week with it, past weeks included.');
+      setNotice('Saved. The timesheet prices every week with it, past weeks included.');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not save overtime');
     } finally {

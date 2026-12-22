@@ -45,8 +45,8 @@ See `.env.example`. The base path is `PUBLIC_ASTRO_BASE` (default `/`); the site
 - Unit: `yarn workspace @pyre/landing-page test`.
 - E2E: `yarn test:e2e:landing`. First run: `yarn workspace @pyre/landing-page playwright install chromium webkit`.
 - Most customers are on phones, so every test runs on three projects: `chromium` (desktop), `mobile-chrome` (Pixel 7) and `mobile-safari` (iPhone 15, WebKit). Run one with `--project=mobile-safari`. Tag phone-only tests with `MOBILE_ONLY_TAG` and desktop-only ones with `DESKTOP_ONLY_TAG`; branch on `isMobile` where layouts differ. The smoke spec fails any page that scrolls sideways.
-- The suite starts `astro dev` on port 4329 and a mock upstream server on 4330 (`e2e/mock-server/`). Momence, Turnstile's siteverify and the integrations service point at the mock; all other credentials are blanked in `e2e/env.ts`, so tests never reach real services. `e2e/test.ts` fakes the Turnstile widget on every page.
+- The suite serves the production build (`E2E_DEV=1`: `astro dev`) on port 4329 and a mock upstream server on 4330 (`e2e/mock-server/`). Momence, Turnstile's siteverify and the integrations service point at the mock; all other credentials are blanked in `e2e/env.ts`, so tests never reach real services. `e2e/test.ts` fakes the Turnstile widget on every page.
 - Specs import `test` / `expect` from `e2e/test.ts`. Test the app's own form handlers through the real route, and assert on the mock's request log with `upstreamRequests()`.
 - Any browser `console.error` or page error fails a test; allow expected ones with `test.use({ consoleAllowlist: allowConsole(...) })`.
 - Selectors: roles and accessible names first, then existing `data-*` hooks and ids; add `data-testid` only when neither exists.
-- Shared config, fixtures and how to add a suite: `packages/e2e-utils/README.md`.
+- How to write one: `docs/e2e-testing.md`. Shared config, fixtures and how to add a suite: `packages/e2e-utils/README.md`.

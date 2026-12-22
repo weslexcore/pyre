@@ -225,6 +225,8 @@ export const getWeekContextTool = defineTool({
       // The hours someone gets when an assignment leaves startsAt/endsAt out.
       defaultHours: defaultAssignmentWindow(shift, buffers),
       staffNeeded: shift.staff_needed,
+      // False on shifts nobody has to lead (a set-up).
+      needsShiftLead: shift.needs_shift_lead ?? true,
       notes: shift.notes,
       syncFlag: shift.sync_flag,
       // Made from a shift slot: who usually works it (staff ids), first

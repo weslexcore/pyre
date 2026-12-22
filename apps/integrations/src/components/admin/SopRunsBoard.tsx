@@ -17,6 +17,7 @@ import { useBroadcastTopic } from '@/lib/client/realtime';
 import { type PeopleNames, personName, sameActor } from '@/lib/sops/names';
 import { SOP_RUNS_TOPIC } from '@/lib/sops/realtime';
 import { BackLink } from './BackLink';
+import { emailsAsPeople, PersonFilter } from './PersonFilter';
 import { type RunEntry, RunsList } from './SopRunsList';
 
 // 'Left unfinished' is the abandoned status: Start fresh, or a run still open
@@ -73,7 +74,7 @@ export function SopRunsBoard({ isAdmin }: { isAdmin: boolean }) {
   const [status, setStatus] = useState<(typeof STATUS_FILTERS)[number]['key']>('all');
   const [onlyMine, setOnlyMine] = useState(false);
   const [sopFilter, setSopFilter] = useState('all');
-  const [personFilter, setPersonFilter] = useState('all');
+  const [personFilter, setPersonFilter] = useState<ReadonlySet<string>>(new Set());
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [itemQuery, setItemQuery] = useState('');
@@ -117,7 +118,8 @@ export function SopRunsBoard({ isAdmin }: { isAdmin: boolean }) {
       if (status !== 'all' && run.status !== status) return false;
       if (onlyMine && !sameActor(run.started_by, viewerEmail)) return false;
       if (sopFilter !== 'all' && run.sop_id !== sopFilter) return false;
-      if (personFilter !== 'all' && !participants(run).includes(personFilter)) return false;
+      if (personFilter.size > 0 && !participants(run).some((p) => personFilter.has(p)))
+        return false;
       if (from !== null && runTime(run) < from) return false;
       if (to !== null && runTime(run) >= to) return false;
       if (query && !run.sop_run_checks.some((c) => c.item_text.toLowerCase().includes(query))) {
@@ -173,21 +175,11 @@ export function SopRunsBoard({ isAdmin }: { isAdmin: boolean }) {
             ))}
           </select>
         </label>
-        <label className="flex items-center gap-2 font-mono text-xs text-white/60">
-          person
-          <select
-            className={compactSelectClass}
-            value={personFilter}
-            onChange={(e) => setPersonFilter(e.target.value)}
-          >
-            <option value="all">Anyone</option>
-            {personOptions.map((p) => (
-              <option key={p} value={p}>
-                {personName(p, names)}
-              </option>
-            ))}
-          </select>
-        </label>
+        <PersonFilter
+          people={emailsAsPeople(personOptions, (p) => personName(p, names))}
+          selected={personFilter}
+          onChange={setPersonFilter}
+        />
         <label className="flex items-center gap-2 font-mono text-xs text-white/60">
           from
           <input
@@ -217,7 +209,7 @@ export function SopRunsBoard({ isAdmin }: { isAdmin: boolean }) {
         {(status !== 'all' ||
           onlyMine ||
           sopFilter !== 'all' ||
-          personFilter !== 'all' ||
+          personFilter.size > 0 ||
           fromDate ||
           toDate ||
           itemQuery) && (
@@ -228,7 +220,7 @@ export function SopRunsBoard({ isAdmin }: { isAdmin: boolean }) {
               setStatus('all');
               setOnlyMine(false);
               setSopFilter('all');
-              setPersonFilter('all');
+              setPersonFilter(new Set());
               setFromDate('');
               setToDate('');
               setItemQuery('');

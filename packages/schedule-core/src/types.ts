@@ -118,6 +118,10 @@ export interface ShiftRow {
 	 * (see staffing.ts). Optional until every reader selects it.
 	 */
 	staff_needed_manual?: boolean;
+	/** Someone on it must be able to lead (leads.ts). Absent reads as true. */
+	needs_shift_lead?: boolean;
+	/** needs_shift_lead was set by hand; the sync leaves it alone. */
+	needs_shift_lead_manual?: boolean;
 	source: "momence" | "manual";
 	momence_session_ids: Array<{ type: string; id: number | string }>;
 	sync_locked: boolean;

@@ -16,7 +16,9 @@
     "check": "turbo run check",
     "check:fix": "turbo run check:fix",
     "type-check": "turbo run type-check",
+    "test": "turbo run test",
     "test:e2e": "turbo run test:e2e",
+    "e2e:check": "node packages/e2e-utils/scripts/check-specs.mjs",
     "test:e2e:landing": "yarn workspace @pyre/landing-page test:e2e",
     "test:e2e:integrations": "yarn workspace @pyre/integrations test:e2e"
   },

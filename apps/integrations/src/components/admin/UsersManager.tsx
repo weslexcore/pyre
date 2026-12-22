@@ -14,22 +14,26 @@ import { ErrorBanner } from '@/components/admin/ErrorBanner';
 import { buttonClass, inputClass } from '@/components/admin/ui';
 import { readError, sendJson } from '@/lib/client/api';
 import { invalidateJson, useCachedJson } from '@/lib/client/cachedJson';
-import { optimistic, tempId } from '@/lib/client/optimistic';
+import { optimistic, rowKey, settleRow, tempId } from '@/lib/client/optimistic';
 import type { StaffRow, StaffStipendRow } from '@/lib/db';
 import { joinName, namePartsOf } from '@/lib/staff/name';
 import {
   ADMIN_TOOL_SECTIONS,
   ADMIN_TOOLS,
+  ASK_HREF,
   BOARDS_HREF,
+  BUSINESS_DATA,
+  EMAIL_VIEW_GRANTS,
+  EMAILS_HREF,
   GUESTS_MANAGE,
   INCIDENTS_MANAGE,
   INVENTORY_MANAGE,
   isBoardGrantKey,
+  isEmailView,
   LOST_FOUND_MANAGE,
   PARTNERS_MANAGE,
   REFERRALS_MANAGE,
   SCHEDULE_CHANGES,
-  SCHEDULE_INSIGHTS,
   SCHEDULE_MANAGE,
   SCHEDULE_TIMESHEET,
   SHIFT_NOTES_HREF,
@@ -102,6 +106,13 @@ interface Capability {
 }
 
 const MANAGE_CAPABILITIES: Record<string, Capability[]> = {
+  [ASK_HREF]: [
+    {
+      key: BUSINESS_DATA,
+      label: 'business numbers',
+      hint: 'Ask about and build dashboards from revenue, labor and operating costs, profit, attendance and members. With the Settings page too: edit the operating costs. Without it: Pyre Agent refuses those figures.',
+    },
+  ],
   '/admin/schedule': [
     {
       key: SCHEDULE_MANAGE,
@@ -112,11 +123,6 @@ const MANAGE_CAPABILITIES: Record<string, Capability[]> = {
       key: SCHEDULE_TIMESHEET,
       label: "everyone's timesheet",
       hint: "Read-only: everyone's hours, stipends, pay rates, and labor cost on the Timesheet, with CSV export. Without it: own hours only (can manage shows everyone's hours, but no pay).",
-    },
-    {
-      key: SCHEDULE_INSIGHTS,
-      label: 'insights',
-      hint: "Read-only: the Insights tab — labor cost trends, the payroll forecast, and everyone's hours against their target.",
     },
     {
       key: SCHEDULE_CHANGES,
@@ -451,6 +457,7 @@ function PagePicker({
     const revoked = new Set(revoke.filter((key) => !locked.includes(key)));
     for (const key of revoke) {
       for (const capability of MANAGE_CAPABILITIES[key] ?? []) revoked.add(capability.key);
+      if (key === EMAILS_HREF) for (const view of EMAIL_VIEW_GRANTS) revoked.add(view.href);
     }
     let next = [...pages.filter((p) => !revoked.has(p)), ...grant];
     if (grant.includes(BOARDS_HREF)) next = next.filter((p) => !isBoardGrantKey(p));
@@ -466,6 +473,9 @@ function PagePicker({
         const hrefs = tools.map((tool) => tool.href);
         const granted = hrefs.filter((href) => pages.includes(href)).length;
         const hasBoards = hrefs.includes(BOARDS_HREF);
+        const partGranted =
+          (hasBoards && pages.some(isBoardGrantKey)) ||
+          (hrefs.includes(EMAILS_HREF) && pages.some(isEmailView));
         return (
           <div key={section.key} className="space-y-1.5">
             <div className="flex items-center gap-3 border-b border-white/5 pb-1">
@@ -485,9 +495,7 @@ function PagePicker({
                 <button
                   type="button"
                   className="font-mono text-[10px] uppercase tracking-wide text-white/40 hover:text-white disabled:opacity-40"
-                  disabled={
-                    disabled || (granted === 0 && !(hasBoards && pages.some(isBoardGrantKey)))
-                  }
+                  disabled={disabled || (granted === 0 && !partGranted)}
                   onClick={() =>
                     apply([], [...hrefs, ...(hasBoards ? pages.filter(isBoardGrantKey) : [])])
                   }
@@ -531,6 +539,27 @@ function PagePicker({
                           {capability.label}
                         </label>
                       ))}
+                    {/* Likewise one checkbox per view of Emails. */}
+                    {tool.href === EMAILS_HREF && !on && (
+                      <div className="ml-5 space-y-1">
+                        <p className="font-mono text-[10px] text-white/30">or only these views:</p>
+                        {EMAIL_VIEW_GRANTS.map((view) => (
+                          <label
+                            key={view.href}
+                            className="flex items-center gap-1.5 font-mono text-xs text-[var(--pyre-gold)]"
+                            title={view.hint}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={pages.includes(view.href)}
+                              disabled={disabled}
+                              onChange={(e) => toggle(view.href, e.target.checked)}
+                            />
+                            {view.title}
+                          </label>
+                        ))}
+                      </div>
+                    )}
                     {perBoard.length > 0 && (
                       <div className="ml-5 space-y-1">
                         <p className="font-mono text-[10px] text-white/30">or only these boards:</p>
@@ -641,7 +670,10 @@ const chipClass =
 
 /** One-line access summary for a collapsed row. */
 function accessLabel(person: StaffRow): string {
-  const pages = person.pages.filter((p) => ADMIN_TOOLS.some((t) => t.href === p)).length;
+  const tools = person.pages.filter((p) => ADMIN_TOOLS.some((t) => t.href === p)).length;
+  // One or more views of Emails without the whole of it is still one page.
+  const emailViews = !person.pages.includes(EMAILS_HREF) && person.pages.some(isEmailView);
+  const pages = tools + (emailViews ? 1 : 0);
   const boards = person.pages.filter(isBoardGrantKey).length;
   const parts = [
     pages > 0 ? `${pages} page${pages === 1 ? '' : 's'}` : '',
@@ -836,7 +868,7 @@ export function UsersManager() {
       () => sendJson<{ person: StaffRow; momenceMatch: boolean }>(USERS_URL, 'POST', fields),
       {
         reconcile: (prev, { person }) =>
-          prev && { ...prev, staff: prev.staff.map((p) => (p.id === pending.id ? person : p)) },
+          prev && { ...prev, staff: settleRow(prev.staff, pending.id, person) },
         onError: setError,
       }
     );
@@ -1134,7 +1166,7 @@ export function UsersManager() {
             setDrafts({ ...drafts, [person.id]: { ...draft, ...fields } });
 
           return (
-            <li key={person.id} className={open ? 'bg-white/[0.04]' : ''}>
+            <li key={rowKey(person.id)} className={open ? 'bg-white/[0.04]' : ''}>
               <button
                 type="button"
                 className={`flex w-full flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5 text-left hover:bg-white/[0.04] ${

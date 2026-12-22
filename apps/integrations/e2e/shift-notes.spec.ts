@@ -8,7 +8,7 @@ import { todayEastern } from '@pyre/schedule-core';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { ADMIN, STAFF, STAFF_2 } from './roles';
 import { test as base, expect } from './schedule-helpers';
-import { open } from './test';
+import { expectSameRowOnceSaved, holdSave, open } from './test';
 
 /** A tag for every note this test writes; its notes are deleted when it ends. */
 const test = base.extend<{ tag: string }>({
@@ -189,9 +189,21 @@ test.describe('reading a thread', () => {
 
     // A new reply stays on screen once the live re-read of the log has come back.
     await note.getByRole('textbox', { name: /^Reply to/ }).fill(`fixed it ${tag}`);
+    const reread = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'GET' &&
+        new URL(response.url()).pathname === '/api/admin/shift-notes'
+    );
+    const { save } = await holdSave(page, '/api/admin/shift-note-replies');
     await note.getByRole('button', { name: 'Reply', exact: true }).click();
-    await expect(note.getByText(`fixed it ${tag}`)).toBeVisible();
-    await page.waitForTimeout(2_000);
+    // It can be edited from the start, and reacted to once it is saved.
+    const edits = note.getByRole('button', { name: 'Edit reply' });
+    const reactions = note.getByRole('button', { name: 'React to this reply' });
+    const saved = await reactions.count();
+    await expectSameRowOnceSaved(edits.last(), save, () =>
+      expect(reactions).toHaveCount(saved + 1)
+    );
+    await (await reread).finished();
     await expect(note.getByText(`fixed it ${tag}`)).toBeVisible();
 
     await note.getByRole('button', { name: /^History \(\d+\)$/ }).click();

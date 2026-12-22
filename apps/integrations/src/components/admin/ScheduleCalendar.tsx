@@ -25,14 +25,13 @@ import {
 } from '@pyre/schedule-core';
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
-import { buttonClass } from '@/components/admin/ui';
+import { PeriodNav } from '@/components/admin/PeriodNav';
 import { useCachedJson } from '@/lib/client/cachedJson';
 import type { ShiftAssignmentRow, ShiftRow, StaffRow, TimeOffRow } from '@/lib/db';
 import { shortNameOf } from '@/lib/staff/name';
-import { readMyShiftsPref, writeMyShiftsPref } from './myShiftsPref';
+import { PersonFilter, staffAsPeople } from './PersonFilter';
 import { dayEventLabel, eventsOn, partClosuresOn, ScheduleDayEvents } from './ScheduleDayEvents';
-import { StaffMultiSelect } from './StaffMultiSelect';
-import { filterChipClass, toolbarCaptionClass } from './scheduleUi';
+import { useScheduleFilter } from './useScheduleFilter';
 
 interface BoardShift extends ShiftRow {
   assignments: ShiftAssignmentRow[];
@@ -42,7 +41,7 @@ interface BoardData {
   staff: StaffRow[];
   shifts: BoardShift[];
   timeOff: TimeOffRow[];
-  /** Manage side — shows the people filter (employees only get their own
+  /** Manage side (employees only get their own
    * time off back from the API anyway). */
   canManage?: boolean;
   selfStaffId?: string | null;
@@ -153,15 +152,6 @@ export function ScheduleCalendar() {
       `${window.location.pathname}?${params}${window.location.hash}`
     );
   }, [monthStart]);
-  // "My shifts": only show shift blocks the viewer is assigned to.
-  const [mineOnly, setMineOnly] = useState(readMyShiftsPref);
-  // Days already behind us are noise on a forward-looking calendar, so their
-  // shift blocks hide until asked for. Deliberately not persisted — every
-  // visit starts upcoming-only.
-  const [showPast, setShowPast] = useState(false);
-  // Manage-side people filter: whose shifts and time off to show (empty =
-  // everyone).
-  const [staffFilter, setStaffFilter] = useState<ReadonlySet<string>>(new Set());
 
   // The visible grid runs from the Monday on/before the 1st through the
   // Sunday on/after the month's last day.
@@ -203,6 +193,8 @@ export function ScheduleCalendar() {
   }, [data]);
 
   const selfId = data?.selfStaffId ?? null;
+  // Whose shifts and time off to show (empty = everyone).
+  const { filter: staffFilter, pick: setStaffFilter } = useScheduleFilter(selfId);
 
   // Off-shift duty days in the grid, each with whoever has it (null = open).
   const { data: dutyData } = useCachedJson<{ duties: DutyDef[] }>('/api/admin/shift-duties');
@@ -274,9 +266,6 @@ export function ScheduleCalendar() {
   }
 
   const today = todayLocal();
-  // A month wholly behind us has nothing upcoming — hiding its shifts would
-  // blank the grid, so history months always show everything (no toggle).
-  const monthIsPast = monthStart < monthStartOf(today);
   // The commitment boundary (schedule-core): every Monday locks the admin's
   // confirmed-horizon setting worth of days (two weeks by default). Shift
   // blocks on later dates render dashed, and the banner explains it when the
@@ -288,75 +277,29 @@ export function ScheduleCalendar() {
   return (
     <div className="space-y-4">
       <div className="space-y-2">
-        {/* Two toolbar rows: month navigation changes what you're looking at
-            (square pills); the row below narrows it (round gold filter chips). */}
-        <div className="flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            className={buttonClass}
-            onClick={() => setMonthStart(addMonths(monthStart, -1))}
-          >
-            ‹ Prev
-          </button>
-          <button
-            type="button"
-            className={buttonClass}
-            onClick={() => setMonthStart(monthStartOf(todayLocal()))}
-          >
-            This month
-          </button>
-          <button
-            type="button"
-            className={buttonClass}
-            onClick={() => setMonthStart(addMonths(monthStart, 1))}
-          >
-            Next ›
-          </button>
-          <span className="font-mono text-xl font-bold text-white/80">
+        {/* The month in view, with who to show and the way to another at its
+            right. */}
+        <div className="flex items-center justify-between gap-3">
+          <p className="min-w-0 font-mono text-lg font-bold text-white/80 sm:text-xl">
             {formatMonth(monthStart)}
-          </span>
-          {refreshing && <span className="font-mono text-xs text-white/40">Loading…</span>}
-        </div>
-
-        {(selfId || !monthIsPast || data?.canManage) && (
-          <div className="flex flex-wrap items-center gap-2">
-            <span className={toolbarCaptionClass}>Filter</span>
-            {selfId && (
-              <button
-                type="button"
-                className={filterChipClass(mineOnly)}
-                aria-pressed={mineOnly}
-                title="Only show shifts you're assigned to"
-                onClick={() =>
-                  setMineOnly((v) => {
-                    writeMyShiftsPref(!v);
-                    return !v;
-                  })
-                }
-              >
-                My shifts
-              </button>
-            )}
-            {!monthIsPast && (
-              <button
-                type="button"
-                className={filterChipClass(showPast)}
-                aria-pressed={showPast}
-                title="Show shifts earlier in the month"
-                onClick={() => setShowPast((v) => !v)}
-              >
-                Past shifts
-              </button>
-            )}
-            {data?.canManage && (
-              <StaffMultiSelect
-                staff={data?.staff ?? []}
+            {refreshing && <span className="ml-3 text-xs font-normal text-white/40">Loading…</span>}
+          </p>
+          <div className="flex shrink-0 items-center gap-2">
+            {data && (
+              <PersonFilter
+                people={staffAsPeople(data.staff, selfId)}
                 selected={staffFilter}
                 onChange={setStaffFilter}
               />
             )}
+            <PeriodNav
+              unit="month"
+              onPrevious={() => setMonthStart(addMonths(monthStart, -1))}
+              onCurrent={() => setMonthStart(monthStartOf(todayLocal()))}
+              onNext={() => setMonthStart(addMonths(monthStart, 1))}
+            />
           </div>
-        )}
+        </div>
       </div>
 
       {error && <ErrorBanner mono>{error}</ErrorBanner>}
@@ -396,18 +339,12 @@ export function ScheduleCalendar() {
               {week.map((date) => {
                 const inMonth = date.slice(0, 7) === monthStart.slice(0, 7);
                 let shifts = shiftsByDate.get(date) ?? [];
-                if (!showPast && !monthIsPast && date < today) shifts = [];
-                if (mineOnly && selfId) {
-                  shifts = shifts.filter((s) => s.assignments.some((a) => a.staff_id === selfId));
-                }
                 if (staffFilter.size > 0) {
                   shifts = shifts.filter((s) =>
                     s.assignments.some((a) => staffFilter.has(a.staff_id))
                   );
                 }
                 let duties = dutiesByDate.get(date) ?? [];
-                if (!showPast && !monthIsPast && date < today) duties = [];
-                if (mineOnly && selfId) duties = duties.filter((d) => d.staffId === selfId);
                 if (staffFilter.size > 0) {
                   duties = duties.filter((d) => d.staffId && staffFilter.has(d.staffId));
                 }
@@ -457,8 +394,7 @@ export function ScheduleCalendar() {
                           .join(', ');
                         const notes = formatShiftNotes(shift);
                         const noLead =
-                          shift.status === 'active' &&
-                          missingShiftLead(shift.assignments, staffById);
+                          shift.status === 'active' && missingShiftLead(shift, staffById);
                         const tentative = isTentativeShift(shift, today, horizonDays);
                         const selfWorks = selfShiftIds.has(shift.id);
                         return (

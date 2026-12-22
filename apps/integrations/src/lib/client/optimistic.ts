@@ -82,3 +82,32 @@ export function tempId(): string {
 export function isTempId(id: string): boolean {
   return id.startsWith('pending-');
 }
+
+/** A saved row's id → the pending id it was first drawn under. */
+const firstIds = new Map<string, string>();
+
+/**
+ * Put the server's row where the pending one was. The saved row keeps its
+ * place on screen too: rowKey() gives it the key it was first drawn under.
+ * Without that React would build a new element as the save lands, and a tap
+ * in progress (pressed on the old one, released on the new) would be lost.
+ *
+ * Does nothing when the pending row is already gone (a refetch brought the
+ * saved one first), so a row on screen never changes key.
+ */
+export function settleRow<T extends { id: string }>(
+  rows: readonly T[],
+  pendingId: string,
+  saved: T
+): T[] {
+  if (!rows.some((row) => row.id === pendingId)) return [...rows];
+  if (saved.id !== pendingId) firstIds.set(saved.id, pendingId);
+  return rows
+    .filter((row) => row.id === pendingId || row.id !== saved.id)
+    .map((row) => (row.id === pendingId ? saved : row));
+}
+
+/** The React key for a row that may have been added under a tempId(). */
+export function rowKey(id: string): string {
+  return firstIds.get(id) ?? id;
+}

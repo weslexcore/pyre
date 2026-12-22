@@ -44,6 +44,7 @@ import {
   selectClass,
   TaskBar,
 } from '../goalsUi';
+import { PersonFilter } from '../PersonFilter';
 import { StaffAvatar } from '../StaffAvatar';
 import { GoalPanel } from './GoalPanel';
 
@@ -69,7 +70,7 @@ export function GoalsOverview() {
   });
   const [actionError, setActionError] = useState<string | null>(null);
   const error = actionError ?? loadError;
-  const [owner, setOwner] = useState('all');
+  const [ownerFilter, setOwnerFilter] = useState<ReadonlySet<string>>(new Set());
   const [area, setArea] = useState('all');
   // Only the open goal's panel waits on this; the rest of the page stays live.
   const [busy, setBusy] = useState(false);
@@ -170,7 +171,10 @@ export function GoalsOverview() {
     [rows]
   );
 
-  const shown = useMemo(() => filterRows(rows, { owner, area }), [rows, owner, area]);
+  const shown = useMemo(
+    () => filterRows(rows, { owners: ownerFilter, area }),
+    [rows, ownerFilter, area]
+  );
   const summary = useMemo(() => summarize(shown), [shown]);
   const groups = useMemo(() => groupByStatus(shown), [shown]);
   const open = groups.filter((group) => !isClosedStatus(group.status));
@@ -219,23 +223,16 @@ export function GoalsOverview() {
       {rows.length > 0 && (
         <div className="flex flex-wrap items-end gap-3">
           <div>
-            <label className={labelClass} htmlFor="goals-owner">
-              Driven by
-            </label>
-            <select
-              id="goals-owner"
-              className={`${selectClass} w-auto`}
-              value={owner}
-              onChange={(e) => setOwner(e.target.value)}
-            >
-              <option value="all">Everyone</option>
-              {owners.named.map((person) => (
-                <option key={person.email} value={person.email}>
-                  {person.name}
-                </option>
-              ))}
-              {owners.unowned && <option value={NO_OWNER}>Nobody yet</option>}
-            </select>
+            <span className={labelClass}>Driven by</span>
+            <PersonFilter
+              people={[
+                ...owners.named.map((person) => ({ value: person.email, ...person })),
+                ...(owners.unowned ? [{ value: NO_OWNER, name: 'Nobody yet', nobody: true }] : []),
+              ]}
+              selected={ownerFilter}
+              onChange={setOwnerFilter}
+              className="h-10"
+            />
           </div>
           {areas.length > 0 && (
             <div>

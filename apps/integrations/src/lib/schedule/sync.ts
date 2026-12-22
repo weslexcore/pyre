@@ -20,7 +20,8 @@
 // Head counts: a shift slot's own count, or a one-off open day's; anything
 // else gets the admins' default (default_staff_needed on the schedule
 // settings page). New shifts are created with it, and tracked shifts are
-// moved to it unless an admin set theirs by hand.
+// moved to it unless an admin set theirs by hand. Whether a shift needs a
+// shift lead follows its slot the same way.
 
 import {
   buildCoverageWindows,
@@ -63,6 +64,8 @@ export interface SyncShiftsSummary {
   flagsCleared: number;
   /** Tracked shifts whose head count moved to their slot's count or the default. */
   staffingUpdated: number;
+  /** Slot shifts whose shift-lead setting moved to their slot's. */
+  leadsUpdated: number;
 }
 
 /**
@@ -172,7 +175,7 @@ export async function syncShifts(
   const { data: shiftRows, error: shiftsError } = await db
     .from('shifts')
     .select(
-      'id, shift_date, label, starts_at, ends_at, source, momence_session_ids, sync_locked, status, sync_flag, is_draft, notes, sessions_start_at, sessions_end_at, staff_needed, staff_needed_manual'
+      'id, shift_date, label, starts_at, ends_at, source, momence_session_ids, sync_locked, status, sync_flag, is_draft, notes, sessions_start_at, sessions_end_at, staff_needed, staff_needed_manual, needs_shift_lead, needs_shift_lead_manual'
     )
     .eq('is_draft', false)
     .gte('shift_date', rangeStart)
@@ -223,6 +226,7 @@ export async function syncShifts(
     flagged: plan.flag.length,
     flagsCleared: plan.clearFlag.length,
     staffingUpdated: plan.staffing.length,
+    leadsUpdated: plan.leads.length,
   };
   if (dryRun) return summary;
 
@@ -234,6 +238,7 @@ export async function syncShifts(
         starts_at: minutesToTime(w.startMin),
         ends_at: minutesToTime(w.endMin === DAY_MIN ? DAY_MIN - 1 : w.endMin),
         staff_needed: w.staffNeeded,
+        needs_shift_lead: w.needsShiftLead ?? true,
         source: 'momence',
         momence_session_ids: w.sessionRefs,
         notes: notesForWindow(w),
@@ -343,6 +348,15 @@ export async function syncShifts(
     if (error) throw new Error(error.message);
   }
 
+  // Whether the slot's shifts need a lead: only the board's warning changes.
+  for (const change of plan.leads) {
+    const { error } = await db
+      .from('shifts')
+      .update({ needs_shift_lead: change.needsShiftLead })
+      .eq('id', change.shiftId);
+    if (error) throw new Error(error.message);
+  }
+
   if (plan.clearFlag.length > 0) {
     const { error } = await db.from('shifts').update({ sync_flag: null }).in('id', plan.clearFlag);
     if (error) throw new Error(error.message);
@@ -358,6 +372,7 @@ export async function syncShifts(
       ['flagged', summary.flagged],
       ['flags cleared', summary.flagsCleared],
       ['head counts changed', summary.staffingUpdated],
+      ['shift-lead settings changed', summary.leadsUpdated],
     ] as const
   ).filter(([, n]) => n > 0);
   if (parts.length > 0) {
