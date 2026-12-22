@@ -23,7 +23,7 @@ const content = {
 
 /** Copies of one issue the Resend mock got for `email` (refused attempts included). */
 async function batchedTo(email: string, campaign: string): Promise<BatchEmail[]> {
-  return (await upstreamRequests('POST', '/resend/emails/batch'))
+  return (await upstreamRequests('POST', '/resend/emails/batch', campaign))
     .flatMap((r) => r.body as BatchEmail[])
     .filter(
       (e) =>
@@ -198,7 +198,7 @@ test.describe('newsletter send', { tag: DESKTOP_ONLY_TAG }, () => {
 
     // Everyone has exactly one copy: count every batch request of this issue
     // but the one that failed (another spec's issue reaches the marker too).
-    const batches = (await upstreamRequests('POST', '/resend/emails/batch')).map((r) =>
+    const batches = (await upstreamRequests('POST', '/resend/emails/batch', campaign)).map((r) =>
       (r.body as BatchEmail[]).filter((e) =>
         e.tags?.some((t) => t.name === 'campaign' && t.value === campaign)
       )

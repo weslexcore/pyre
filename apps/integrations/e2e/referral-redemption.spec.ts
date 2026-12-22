@@ -40,9 +40,7 @@ test.describe('referral redemption', { tag: DESKTOP_ONLY_TAG }, () => {
     expect(row).toMatchObject({ status: 'redeemed' });
     const memberId = Number(row.friend_momence_member_id);
     // Momence was asked to create them with what the form collected…
-    const created = (await upstreamRequests('POST', MEMBERS)).filter((r) =>
-      JSON.stringify(r.body).includes(friend.email)
-    );
+    const created = await upstreamRequests('POST', MEMBERS, friend.email);
     expect(created.map((r) => r.body)).toEqual([
       { email: friend.email, firstName: friend.firstName, lastName: friend.lastName },
     ]);
@@ -146,9 +144,7 @@ test.describe('referral redemption', { tag: DESKTOP_ONLY_TAG }, () => {
       const [row] = await redemptionsFor(db, friend.email);
       expect(Number(row.friend_momence_member_id)).toBe(id);
       expect((await momence.member(id))?.tags).toEqual([REFERRAL_TIER.tagName]);
-      const created = (await upstreamRequests('POST', MEMBERS)).filter((r) =>
-        JSON.stringify(r.body).includes(friend.email)
-      );
+      const created = await upstreamRequests('POST', MEMBERS, friend.email);
       expect(created).toEqual([]);
     });
 
