@@ -1355,12 +1355,12 @@ export function ScheduleBoard() {
     <div className="space-y-6">
       <div className="space-y-2">
         <div className="flex flex-wrap items-center gap-3">
-          {/* Toolbar rows wrap: on a phone the pills, the range controls
-            and the manage actions each stack onto as many lines as they need
-            rather than running off the right edge of the viewport. This row
-            changes what you're looking at (square pills); the range in view
-            sits on its own line beneath it; the filter row below that
-            narrows it (round gold filter chips). */}
+          {/* Toolbar rows wrap: on a phone the pills and the manage actions
+            each stack onto as many lines as they need rather than running
+            off the right edge of the viewport. This row changes what you're
+            looking at (square pills); stepping through weeks or months, then
+            the range or count in view, sit on their own lines beneath it; the
+            filter row below that narrows it (round gold filter chips). */}
           <span className="flex flex-wrap gap-1.5">
             <button
               type="button"
@@ -1426,77 +1426,6 @@ export function ScheduleBoard() {
             )}
           </span>
 
-          {view === 'week' && (
-            <>
-              <button
-                type="button"
-                className={buttonClass}
-                onClick={() => setWeekStart(addDays(weekStart, -7))}
-              >
-                ‹ Prev
-              </button>
-              <button
-                type="button"
-                className={buttonClass}
-                onClick={() => setWeekStart(weekStartOf(todayLocal()))}
-              >
-                This week
-              </button>
-              <button
-                type="button"
-                className={buttonClass}
-                onClick={() => setWeekStart(addDays(weekStart, 7))}
-              >
-                Next ›
-              </button>
-            </>
-          )}
-
-          {view === 'month' && (
-            <>
-              <button
-                type="button"
-                className={buttonClass}
-                onClick={() => setMonthStart(addMonths(monthStart, -1))}
-              >
-                ‹ Prev
-              </button>
-              <button
-                type="button"
-                className={buttonClass}
-                onClick={() => setMonthStart(monthStartOf(todayLocal()))}
-              >
-                This month
-              </button>
-              <button
-                type="button"
-                className={buttonClass}
-                onClick={() => setMonthStart(addMonths(monthStart, 1))}
-              >
-                Next ›
-              </button>
-            </>
-          )}
-
-          {view === 'uncovered' && (
-            <span className="font-mono text-xl font-bold text-white/80">
-              {uncoveredShifts.length} uncovered through {range.end}
-            </span>
-          )}
-
-          {view === 'draft' && (
-            <span className="font-mono text-xl font-bold text-white/80">
-              {draftWeekRows.length} week{draftWeekRows.length === 1 ? '' : 's'} with unstaffed
-              shifts
-            </span>
-          )}
-
-          {view === 'requests' && (
-            <span className="font-mono text-xl font-bold text-white/80">
-              {pendingRequestCount} outstanding request{pendingRequestCount === 1 ? '' : 's'}
-            </span>
-          )}
-
           {canManage && (
             <span className="flex flex-wrap gap-2 sm:ml-auto">
               <button
@@ -1548,6 +1477,58 @@ export function ScheduleBoard() {
           {!busy && refreshing && <span className="font-mono text-xs text-white/40">Loading…</span>}
         </div>
 
+        {view === 'week' && (
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className={buttonClass}
+              onClick={() => setWeekStart(addDays(weekStart, -7))}
+            >
+              ‹ Prev
+            </button>
+            <button
+              type="button"
+              className={buttonClass}
+              onClick={() => setWeekStart(weekStartOf(todayLocal()))}
+            >
+              This week
+            </button>
+            <button
+              type="button"
+              className={buttonClass}
+              onClick={() => setWeekStart(addDays(weekStart, 7))}
+            >
+              Next ›
+            </button>
+          </div>
+        )}
+
+        {view === 'month' && (
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className={buttonClass}
+              onClick={() => setMonthStart(addMonths(monthStart, -1))}
+            >
+              ‹ Prev
+            </button>
+            <button
+              type="button"
+              className={buttonClass}
+              onClick={() => setMonthStart(monthStartOf(todayLocal()))}
+            >
+              This month
+            </button>
+            <button
+              type="button"
+              className={buttonClass}
+              onClick={() => setMonthStart(addMonths(monthStart, 1))}
+            >
+              Next ›
+            </button>
+          </div>
+        )}
+
         {/* The range in view gets its own line between the view controls and
             the filters so it reads as a heading rather than trailing the nav
             buttons — on a phone it no longer wraps mid-row. */}
@@ -1558,6 +1539,23 @@ export function ScheduleBoard() {
               : view === 'set'
                 ? `Set through ${formatChipDate(setEnd)}`
                 : monthLabel(monthStart)}
+          </p>
+        )}
+        {view === 'uncovered' && (
+          <p className="pt-3 font-mono text-2xl font-bold text-white/80">
+            {uncoveredShifts.length} uncovered through {range.end}
+          </p>
+        )}
+
+        {view === 'draft' && (
+          <p className="pt-3 font-mono text-2xl font-bold text-white/80">
+            {draftWeekRows.length} week{draftWeekRows.length === 1 ? '' : 's'} with unstaffed shifts
+          </p>
+        )}
+
+        {view === 'requests' && (
+          <p className="pt-3 font-mono text-2xl font-bold text-white/80">
+            {pendingRequestCount} outstanding request{pendingRequestCount === 1 ? '' : 's'}
           </p>
         )}
 
