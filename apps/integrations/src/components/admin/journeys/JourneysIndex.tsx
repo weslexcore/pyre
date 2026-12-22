@@ -153,7 +153,7 @@ export function JourneysIndex() {
         <FilterMenu filter={filter} counts={counts} onChange={setFilter} />
         <input
           type="search"
-          className={`${inputClass} h-[30px] min-w-0 flex-1 !py-0 sm:max-w-sm`}
+          className={`${inputClass} min-w-0 flex-1 self-stretch !py-0 sm:max-w-sm`}
           placeholder="Search journeys"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
@@ -269,7 +269,7 @@ function FilterMenu({
   const close = useCallback(() => setOpen(false), []);
   useDismiss(root, open, close);
   return (
-    <div ref={root} className="relative">
+    <div ref={root} className="relative flex">
       <IconTip label={`Filter: ${FILTER_LABELS[filter]}`} off={open}>
         <button
           type="button"
