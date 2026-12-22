@@ -79,6 +79,7 @@ ones marked *(checked)*, and CI runs it on every PR.
 | Delete a test's data while its page is still open and asking for it | Close the page first (the `marker` fixture does) |
 | Click in a list other tests add to: rows move between press and release, and the click is lost | Filter the page to your own rows first (`guests-checkins.spec.ts` shows its own session) |
 | Change a setting other tests read | Set it in `auth.setup.ts`, or leave it to a unit test |
+| Look for a message that goes away by itself ("Copied!") | Stop the clock first (`events.spec.ts`), or have the page watch for it from before the click (`pyre-agent-voice.spec.ts`) |
 | Count animation frames, or time how long something took | Listen for what the browser reports: `transitionrun`, `animation.finished` (`pyre-agent-steps-aside.spec.ts`) |
 | Depend on something that ends on a date (an offer, an announcement) | `page.clock.setFixedTime(…)` from the date itself (`announcement.spec.ts`) |
 | Write a mock list that ignores `page` | Page it: the app asks until a page comes back short, and never stops |

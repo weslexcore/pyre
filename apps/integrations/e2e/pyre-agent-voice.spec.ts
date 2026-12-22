@@ -615,8 +615,13 @@ test.describe('voice chat with Pyre Agent', () => {
     expect(session.messages[0]).not.toContain('will be read aloud');
 
     const actions = main.getByTestId('reply-actions');
+    // It says so for a second and a half: the page watches for it, from before
+    // the click, so a slow moment out here cannot miss it.
+    const copied = page.waitForFunction(() =>
+      document.querySelector('[data-testid="reply-actions"] [aria-label="Copied"]')
+    );
     await actions.getByRole('button', { name: 'Copy as markdown' }).click();
-    await expect(actions.getByRole('button', { name: 'Copied' })).toBeVisible();
+    await copied;
     expect(await page.evaluate(() => (window as unknown as { copied: string[] }).copied)).toEqual([
       answer,
     ]);
