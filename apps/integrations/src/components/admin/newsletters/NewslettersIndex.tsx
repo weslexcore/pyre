@@ -1,5 +1,5 @@
 // /admin/newsletters: every issue under its section, with how far its send
-// got, and the size of the mailing list. Sections are made here and issues
+// got. Sections are made here and issues
 // dragged between them (SectionShelf). A new issue starts as a draft for this
 // month (next month from the 20th), in no section, and opens in the editor.
 
@@ -114,30 +114,6 @@ export function NewslettersIndex() {
       )}
       {error && <ErrorBanner>{error}</ErrorBanner>}
       {createError && <ErrorBanner>{createError}</ErrorBanner>}
-
-      {data && (
-        <div className="grid gap-3 sm:grid-cols-3">
-          <div className={cardClass}>
-            <p className="font-mono text-[10px] uppercase tracking-wide text-white/40">
-              Mailing list
-            </p>
-            <p className="text-2xl font-semibold">{data.audience.newsletter.subscribers}</p>
-          </div>
-          <div className={cardClass}>
-            <p className="font-mono text-[10px] uppercase tracking-wide text-white/40">
-              An issue reaches
-            </p>
-            <p className="text-2xl font-semibold">{data.audience.newsletter.reachable}</p>
-            <p className="text-xs text-white/45">The rest have unsubscribed or bounced.</p>
-          </div>
-          <div className={cardClass}>
-            <p className="font-mono text-[10px] uppercase tracking-wide text-white/40">
-              Volunteers
-            </p>
-            <p className="text-2xl font-semibold">{data.audience.volunteer.subscribers}</p>
-          </div>
-        </div>
-      )}
 
       {data && !data.templateLive && (
         <ErrorBanner>

@@ -1,9 +1,9 @@
 // Newsletters (/admin/newsletters): GET lists every issue and the sections
-// they are filed under, with the mailing list counts; POST starts a new draft for this (or next) month.
+// they are filed under; POST starts a new draft for this (or next) month.
 
 import type { APIRoute } from 'astro';
 import { getEmailGate } from '@/lib/email/dev-mode';
-import { audienceCounts, createIssue, listIssues } from '@/lib/email/newsletter/admin';
+import { createIssue, listIssues } from '@/lib/email/newsletter/admin';
 import type { NewsletterListResponse } from '@/lib/email/newsletter/api-types';
 import { NEWSLETTER_TEMPLATE } from '@/lib/email/newsletter/batch';
 import { loadNewsletterSections } from '@/lib/email/newsletter/sections';
@@ -18,18 +18,16 @@ export const GET: APIRoute = async ({ cookies }) => {
   const ready = await beginRead(cookies, PAGE);
   if (ready instanceof Response) return ready;
   try {
-    const [issues, sections, segmentNames, audience, gate] = await Promise.all([
+    const [issues, sections, segmentNames, gate] = await Promise.all([
       listIssues(ready.db),
       loadNewsletterSections(ready.db),
       loadSegmentNames(ready.db),
-      audienceCounts(ready.db),
       getEmailGate(),
     ]);
     const body: NewsletterListResponse = {
       issues,
       sections,
       segmentNames,
-      audience,
       templateLive: gate.isLive(NEWSLETTER_TEMPLATE),
     };
     return json(body);

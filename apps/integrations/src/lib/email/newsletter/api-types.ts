@@ -95,7 +95,6 @@ export interface NewsletterListResponse {
   sections: NewsletterSectionDto[];
   /** Segment names by id, for the issues sent to one. */
   segmentNames: Record<string, string>;
-  audience: Record<NewsletterList, AudienceCount>;
   /** The send job does nothing until the 'newsletter' template is live. */
   templateLive: boolean;
 }
