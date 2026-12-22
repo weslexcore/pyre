@@ -1,9 +1,11 @@
 // Public board forms (/forms/{board}): anyone with the link can send one, and
 // it becomes a card on the board. Each test seeds its own board.
 
+import type { APIRequestContext } from '@playwright/test';
 import { allowConsole, DESKTOP_ONLY_TAG } from '@pyre/e2e-utils';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { APP_URL } from './ports';
+import { ADMIN, STAFF } from './roles';
 import { test as base, expect, open } from './test';
 
 const TITLE_QUESTION = { kind: 'builtin', key: 'title', label: null, hint: null, required: true };
@@ -89,6 +91,64 @@ test('a staff-only form sends visitors to sign in', async ({ page, seedForm }) =
   const { slug } = await seedForm({ access: 'admin' });
   await page.goto(`/forms/${slug}`);
   await expect(page).toHaveURL(new RegExp(`/\\?returnUrl=%2Fforms%2F${slug}$`));
+});
+
+test('a photo can be added to a form, and taken off, by whoever may send it', {
+  tag: DESKTOP_ONLY_TAG,
+}, async ({ db, as, request, seedForm }) => {
+  for (const access of ['public', 'admin'] as const) {
+    const { slug, boardId } = await seedForm({ access });
+    await db
+      .from('board_fields')
+      .insert({ board_id: boardId, key: 'photos', label: 'Photos', kind: 'files' })
+      .throwOnError();
+    await db
+      .from('board_forms')
+      .update({
+        questions: [
+          TITLE_QUESTION,
+          { kind: 'field', key: 'photos', label: null, hint: null, required: false },
+        ],
+      })
+      .eq('board_id', boardId)
+      .throwOnError();
+    const url = `/api/forms/${slug}/media`;
+    const send = (sender: APIRequestContext) =>
+      sender.post(url, {
+        multipart: {
+          field: 'photos',
+          file: {
+            name: 'hook.pdf',
+            mimeType: 'application/pdf',
+            buffer: Buffer.from('%PDF-1.4\n'),
+          },
+        },
+      });
+    const staged = async () =>
+      (
+        await db
+          .from('board_attachments')
+          .select('id, uploaded_by')
+          .eq('board_id', boardId)
+          .throwOnError()
+      ).data;
+
+    if (access === 'admin') {
+      expect((await send(request)).status(), 'signed out').toBe(401);
+      expect((await send(await as(STAFF))).status(), 'without the board').toBe(404);
+      expect(await staged()).toEqual([]);
+    }
+    const sender = access === 'admin' ? await as(ADMIN) : request;
+    const sent = await send(sender);
+    expect(sent.status(), await sent.text()).toBe(201);
+    const { id } = (await sent.json()).attachment;
+    expect(await staged()).toEqual([
+      { id, uploaded_by: access === 'admin' ? ADMIN.email : 'form' },
+    ]);
+    const removed = await sender.delete(`${url}?id=${id}`);
+    expect(removed.ok(), await removed.text()).toBe(true);
+    expect(await staged()).toEqual([]);
+  }
 });
 
 test.describe('the submit API', { tag: DESKTOP_ONLY_TAG }, () => {

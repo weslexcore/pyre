@@ -75,6 +75,37 @@ test('appears after its delay, folds into a tab when closed, and reopens from it
   await expect(container.getByRole('button', { name: 'Close popup' })).toBeVisible();
 });
 
+test('an offer shows until it ends, and not after', async ({ page }) => {
+  test.skip(!popup, 'No popup is live');
+  if (!popup) return; // narrows the type; test.skip has already ended the test
+
+  // The same popup, given an end date.
+  const ends = Date.now() + 60 * 60 * 1000;
+  await page.route('**/blog', async (route) => {
+    const response = await route.fetch();
+    const html = await response.text();
+    const body = html.replace(
+      / data-expires(="[^"]*")?(?=[\s>])/g,
+      ` data-expires="${new Date(ends).toISOString()}"`
+    );
+    expect(body === html, 'the popup carries an end date').toBe(false);
+    await route.fulfill({ response, body });
+  });
+  const headline = page.locator('[data-component="promo-popup"]').getByText(popup.headline);
+
+  await page.clock.install({ time: ends - 60_000 });
+  await page.clock.pauseAt(ends - 50_000);
+  await open(page, '/blog');
+  await page.clock.runFor(SETUP_MS + delayMs + 1);
+  await expect(headline).toBeVisible();
+
+  await page.clock.pauseAt(ends + 1_000);
+  await page.evaluate(() => localStorage.clear());
+  await open(page, '/blog');
+  await page.clock.runFor(SETUP_MS + delayMs + 1);
+  await expect(headline).toBeHidden();
+});
+
 test('its form signs the visitor up through the mailing-list route', async ({ page }, testInfo) => {
   test.skip(!popup?.form, 'No popup with a form is live');
   const address = uniqueEmail(testInfo, 'popup');
