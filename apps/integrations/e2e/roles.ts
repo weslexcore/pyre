@@ -3,7 +3,6 @@
 // the staff table for 30s: someone added mid-run would be refused sign-in
 // until the cache expired.
 
-import { defaultProjects } from '@pyre/e2e-utils';
 import {
   ADMIN_TOOLS,
   GUESTS_MANAGE,
@@ -198,22 +197,6 @@ export const LOST_FOUND_MANAGER: Role = {
   storageState: null,
 };
 
-export type SignInPurpose = 'link' | 'code' | 'account';
-
-/**
- * One per device project and sign-in test, for the specs that read their
- * email from Mailpit: tests run in parallel, so each needs its own inbox.
- */
-export function signInRole(projectName: string, purpose: SignInPurpose): Role {
-  return {
-    email: `e2e-signin-${purpose}-${projectName}@e2e.test`,
-    displayName: `Sasha Signin`,
-    isAdmin: false,
-    pages: ['/admin/water'],
-    storageState: null,
-  };
-}
-
 export const ROLES: Role[] = [
   ADMIN,
   WATER_STAFF,
@@ -230,9 +213,4 @@ export const ROLES: Role[] = [
   ROSTER_ONLY,
   LOST_FOUND_LEAD,
   LOST_FOUND_MANAGER,
-  ...defaultProjects().flatMap((project) =>
-    (['link', 'code', 'account'] as const).map((purpose) =>
-      signInRole(project.name ?? 'default', purpose)
-    )
-  ),
 ];

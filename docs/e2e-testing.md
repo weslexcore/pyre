@@ -94,6 +94,8 @@ ones marked *(checked)*, and CI runs it on every PR.
 | Retry a block (`toPass`) or a spec (`retries`) *(checked)* | Find the one step that is unreliable |
 | Read the database straight after a click | `expect.poll` it: screens update before the save lands |
 | Use fixed names, count all rows, or clear a table | `uniqueTag` / `uniqueEmail`, look only at your own rows, delete them in `finally` or a fixture. Your local database is kept between runs (`e2e:supabase:reset` starts it over), so what a test leaves behind breaks a later one |
+| Sign in as a shared person to change who they are, or read their sign-in email | The `person` fixture: somebody on staff who is only this test's (`e2e/test.ts`) |
+| Change something there is only one of | Give the test a record of its own. If it can't have one, `takeTurn` (`e2e/take-turns.ts`) |
 | Delete a test's data while its page is still open and asking for it | Close the page first (the `marker` fixture does) |
 | Click in a list other tests add to: rows move between press and release, and the click is lost | Filter the page to your own rows first (`guests-checkins.spec.ts` shows its own session) |
 | Change a setting other tests read | Set it in `auth.setup.ts`, or leave it to a unit test |
