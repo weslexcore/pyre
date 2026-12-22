@@ -2314,9 +2314,10 @@ function ShiftForm({
           </button>
         ))}
       </div>
+      {/* On a phone the start and end share a row, between the other two. */}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <input
-          className={inputClass}
+          className={`${inputClass} col-span-2 sm:col-span-1`}
           value={form.label}
           onChange={(e) => setForm({ ...form, label: e.target.value })}
           placeholder="Label"
@@ -2342,7 +2343,7 @@ function ShiftForm({
           type="number"
           min={0}
           max={20}
-          className={inputClass}
+          className={`${inputClass} col-span-2 sm:col-span-1`}
           value={form.staffNeeded}
           onChange={(e) => setForm({ ...form, staffNeeded: e.target.value })}
           aria-label="Staff needed"
@@ -3105,7 +3106,7 @@ function ShiftDetail({
                     <input
                       type="time"
                       step={900}
-                      className={`${inputClass} w-auto`}
+                      className={`${inputClass} !w-auto`}
                       value={hoursDraft.startsAt}
                       onChange={(e) => setHoursDraft({ ...hoursDraft, startsAt: e.target.value })}
                       aria-label="New arrive time"
@@ -3114,7 +3115,7 @@ function ShiftDetail({
                     <input
                       type="time"
                       step={900}
-                      className={`${inputClass} w-auto`}
+                      className={`${inputClass} !w-auto`}
                       value={hoursDraft.endsAt}
                       onChange={(e) => setHoursDraft({ ...hoursDraft, endsAt: e.target.value })}
                       aria-label="New leave time"
@@ -3629,7 +3630,7 @@ function ShiftDetail({
               <input
                 type="time"
                 step={1800}
-                className={`${inputClass} w-auto`}
+                className={`${inputClass} !w-auto`}
                 value={requestDraft.startsAt}
                 onChange={(e) => setRequestDraft({ ...requestDraft, startsAt: e.target.value })}
                 aria-label="Requested start"
@@ -3637,7 +3638,7 @@ function ShiftDetail({
               <input
                 type="time"
                 step={1800}
-                className={`${inputClass} w-auto`}
+                className={`${inputClass} !w-auto`}
                 value={requestDraft.endsAt}
                 onChange={(e) => setRequestDraft({ ...requestDraft, endsAt: e.target.value })}
                 aria-label="Requested end"
@@ -4245,7 +4246,7 @@ function AssignmentEditor({
         <input
           type="time"
           step={1800}
-          className={`${inputClass} w-auto`}
+          className={`${inputClass} !w-auto`}
           value={startsAt}
           onChange={(e) => setStartsAt(e.target.value)}
           aria-label="Assignment start"
@@ -4253,7 +4254,7 @@ function AssignmentEditor({
         <input
           type="time"
           step={1800}
-          className={`${inputClass} w-auto`}
+          className={`${inputClass} !w-auto`}
           value={endsAt}
           onChange={(e) => setEndsAt(e.target.value)}
           aria-label="Assignment end"
