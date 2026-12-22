@@ -1,5 +1,6 @@
 // What the /api/admin/newsletters routes answer with. Client-bundle-safe.
 
+import type { StepEventDto } from '@/lib/email/journeys/api-types';
 import type { BlockContent } from '@/lib/email/journeys/schema';
 import type { EmailSection } from '@/lib/email/sections';
 import type { SegmentRules } from './segment-rules';
@@ -102,6 +103,20 @@ export interface PersonJourneyDto {
   /** Why they left it early, in words. */
   exitReason: string | null;
   enrolledAt: string;
+  endedAt: string | null;
+  /** What happened at each step, oldest first. Empty for a run from before there was a log. */
+  steps: PersonJourneyStepDto[];
+  /** What comes next, for someone still in it. */
+  next: { step: string; at: string } | null;
+}
+
+export interface PersonJourneyStepDto {
+  kind: StepEventDto['kind'];
+  /** The step's name. */
+  step: string | null;
+  /** In words. */
+  detail: string;
+  at: string;
 }
 
 /** Something that happened to someone on the list; person-events.ts says it in words. */

@@ -5,7 +5,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { allRows } from '@/lib/all-rows';
 import type { EmailSendRow, JourneyEnrollmentRow } from '@/lib/db';
+import type { StepEventDto } from '@/lib/email/journeys/api-types';
 import { describeReason } from '@/lib/email/journeys/reasons';
+import { definitionSchema } from '@/lib/email/journeys/schema';
 import { isEditableTemplateKey, TEMPLATE_CATALOG } from '@/lib/email/templates/catalog';
 import type { PersonEmailDto, PersonEventDto, PersonProfileResponse } from './api-types';
 import { findPerson, loadSegments } from './segments';
@@ -31,8 +33,23 @@ type Send = Pick<
 
 type Enrollment = Pick<
   JourneyEnrollmentRow,
-  'id' | 'journey_id' | 'member_id' | 'status' | 'exit_reason' | 'enrolled_at'
->;
+  | 'id'
+  | 'journey_id'
+  | 'member_id'
+  | 'status'
+  | 'exit_reason'
+  | 'enrolled_at'
+  | 'ended_at'
+  | 'current_step_key'
+  | 'next_at'
+> & {
+  journey_step_events: {
+    kind: StepEventDto['kind'];
+    step_key: string | null;
+    detail: string | null;
+    created_at: string;
+  }[];
+};
 
 /** What an email is called: its subject if the log has it, and where it came from. */
 export function nameEmail(
@@ -66,10 +83,13 @@ export async function loadPersonProfile(
     person.subscriberId ? segmentsOf(db, email) : [],
     db
       .from('journey_enrollments')
-      .select('id, journey_id, member_id, status, exit_reason, enrolled_at')
+      .select(
+        'id, journey_id, member_id, status, exit_reason, enrolled_at, ended_at, current_step_key, next_at, journey_step_events(kind, step_key, detail, created_at)'
+      )
       .eq('email', email)
-      .order('enrolled_at', { ascending: false }),
-    db.from('journeys').select('id, name'),
+      .order('enrolled_at', { ascending: false })
+      .order('created_at', { referencedTable: 'journey_step_events' }),
+    db.from('journeys').select('id, name, definition'),
     db
       .from('newsletter_person_events')
       .select('id, at, kind, detail, actor')
@@ -100,13 +120,25 @@ export async function loadPersonProfile(
     person,
     tags: (subscriber.data?.momence_tags as string[] | undefined) ?? [],
     segments,
-    journeys: enrolled.map((row) => ({
-      id: row.id,
-      name: journeyNames.get(row.journey_id) ?? row.journey_id,
-      status: row.status,
-      exitReason: row.exit_reason ? describeReason(row.exit_reason) : null,
-      enrolledAt: row.enrolled_at,
-    })),
+    journeys: enrolled.map((row) => {
+      const steps = stepNames(journeys.data?.find(({ id }) => id === row.journey_id)?.definition);
+      const next = row.status === 'active' ? row.current_step_key : null;
+      return {
+        id: row.id,
+        name: journeyNames.get(row.journey_id) ?? row.journey_id,
+        status: row.status,
+        exitReason: row.exit_reason ? describeReason(row.exit_reason) : null,
+        enrolledAt: row.enrolled_at,
+        endedAt: row.ended_at,
+        steps: row.journey_step_events.map((event) => ({
+          kind: event.kind,
+          step: event.step_key && (steps.get(event.step_key) ?? event.step_key),
+          detail: describeReason(event.detail),
+          at: event.created_at,
+        })),
+        next: next && row.next_at ? { step: steps.get(next) ?? next, at: row.next_at } : null,
+      };
+    }),
     emails: sends.data.map((row) => ({
       id: row.id,
       ...nameEmail(row, journeyNames),
@@ -123,6 +155,12 @@ export async function loadPersonProfile(
     historyCut: (history.data ?? []).length > HISTORY_MAX,
     memberId: [...sends.data, ...enrolled].find((row) => row.member_id !== null)?.member_id ?? null,
   };
+}
+
+/** What a journey's steps are called now, by key. One taken out since keeps its key. */
+function stepNames(definition: unknown): Map<string, string> {
+  const { data } = definitionSchema.safeParse(definition);
+  return new Map((data?.steps ?? []).map((step) => [step.key, step.name || step.key]));
 }
 
 /** The segments someone on the list is in, by rule or by hand. */

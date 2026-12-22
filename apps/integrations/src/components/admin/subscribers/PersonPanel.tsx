@@ -24,6 +24,7 @@ import type {
   PersonJourneyDto,
   PersonProfileResponse,
 } from '@/lib/email/newsletter/api-types';
+import { journeyMoments } from '@/lib/email/newsletter/journey-steps';
 import { describeEvent } from '@/lib/email/newsletter/person-events';
 import { sourceLabel } from '@/lib/email/newsletter/segment-rules';
 import { EmailTimeline } from './EmailTimeline';
@@ -235,11 +236,16 @@ function Journeys({ journeys }: { journeys: PersonJourneyDto[] }) {
     <ul className="mt-2 divide-y divide-white/5 text-sm">
       {journeys.map((journey) => (
         <li key={journey.id} className="py-3">
-          <p className="break-words">{journey.name}</p>
-          <p className="text-xs text-white/45">
-            {JOURNEY_LABELS[journey.status]}
-            {journey.exitReason && `: ${journey.exitReason}`} · started {fmtDay(journey.enrolledAt)}
-          </p>
+          <div className="flex items-start justify-between gap-3">
+            <p className="min-w-0 break-words">{journey.name}</p>
+            <span className={`${badgeClass(journey.status === 'active' ? 'on' : 'off')} shrink-0`}>
+              {JOURNEY_LABELS[journey.status]}
+            </span>
+          </div>
+          <Timeline
+            labelClassName="min-w-0 flex-1"
+            moments={journeyMoments(journey).map((moment, i) => ({ ...moment, key: i }))}
+          />
         </li>
       ))}
     </ul>

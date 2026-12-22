@@ -377,6 +377,64 @@ test.describe('subscribers', { tag: DESKTOP_ONLY_TAG }, () => {
     expect((await reader.get(`${url}${idOf('journey')}`)).status()).toBe(200);
   });
 
+  test('a profile shows each step of a journey, and what comes next', async ({
+    page,
+    db,
+  }, testInfo) => {
+    const email = uniqueEmail(testInfo, 'traveller');
+    await subscribe(db, [{ email, first_name: 'Tess', source: 'e2e' }]);
+    const { data: journeys } = await db
+      .from('journeys')
+      .select('id, name, definition')
+      .throwOnError();
+    const journey = journeys?.find((row) => row.definition.steps.length > 1);
+    const [first, second] = journey?.definition.steps ?? [];
+    const { data: run } = await db
+      .from('journey_enrollments')
+      .insert({
+        email,
+        journey_id: journey?.id,
+        status: 'active',
+        enrolled_at: '2026-11-01T15:00:00Z',
+        current_step_key: second.key,
+        // Far off, so no run of the cron takes it.
+        next_at: '2036-11-04T15:00:00Z',
+      })
+      .select('id')
+      .single()
+      .throwOnError();
+    const event = (kind: string, day: number, detail: string | null = null) => ({
+      enrollment_id: run?.id,
+      journey_id: journey?.id,
+      step_key: first.key,
+      kind,
+      detail,
+      created_at: `2026-11-0${day}T15:00:00Z`,
+    });
+    await db
+      .from('journey_step_events')
+      .insert([
+        event('enrolled', 1),
+        event('deferred', 2, 'frequency-cap:2026-11-03'),
+        event('sent', 3),
+      ])
+      .throwOnError();
+
+    await open(page, '/admin/subscribers');
+    await page.getByLabel('Search people').fill(email);
+    await page.getByRole('button', { name: email, exact: true }).click();
+    const profile = page.getByRole('dialog', { name: 'Tess' });
+    await profile.getByRole('tab', { name: 'Journeys' }).click();
+    const panel = profile.getByRole('tabpanel', { name: 'Journeys' });
+    await expect(panel).toContainText(journey?.name);
+    await expect(panel.locator('ol').getByRole('listitem')).toContainText([
+      /Entered the journey.*Nov 1, 2026/,
+      /Waiting ".+"They already got a marketing email recently.*Nov 2, 2026/,
+      `Sent "${first.name || first.key}"`,
+      `Next: "${second.name || second.key}"`,
+    ]);
+  });
+
   test("a profile's history says what changed, when and by whom", async ({
     page,
     db,

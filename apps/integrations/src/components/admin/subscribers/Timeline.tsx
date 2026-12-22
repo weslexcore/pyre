@@ -8,7 +8,8 @@ export interface Moment {
   label: string;
   /** Null when only that it happened is known. */
   at: string | null;
-  tone: 'plain' | 'good' | 'bad';
+  /** `next` has yet to happen. */
+  tone: 'plain' | 'good' | 'bad' | 'next';
   /** More about it, a line each. */
   notes?: string[];
 }
@@ -17,6 +18,7 @@ const DOT: Record<Moment['tone'], string> = {
   plain: 'bg-white/45',
   good: 'bg-[var(--pyre-gold)]',
   bad: 'bg-[var(--pyre-red)]',
+  next: 'border border-white/45',
 };
 
 export function Timeline({
