@@ -277,30 +277,29 @@ export function ScheduleCalendar() {
   return (
     <div className="space-y-4">
       <div className="space-y-2">
-        {/* Two toolbar rows: month navigation changes what you're looking at
-            (square pills); the row below narrows it (round gold filter chips). */}
-        <div className="flex flex-wrap items-center gap-3">
-          <PeriodNav
-            unit="month"
-            onPrevious={() => setMonthStart(addMonths(monthStart, -1))}
-            onCurrent={() => setMonthStart(monthStartOf(todayLocal()))}
-            onNext={() => setMonthStart(addMonths(monthStart, 1))}
-          />
-          <span className="font-mono text-xl font-bold text-white/80">
+        {/* The month in view, with who to show and the way to another at its
+            right. */}
+        <div className="flex items-center justify-between gap-3">
+          <p className="min-w-0 font-mono text-lg font-bold text-white/80 sm:text-xl">
             {formatMonth(monthStart)}
-          </span>
-          {refreshing && <span className="font-mono text-xs text-white/40">Loading…</span>}
-        </div>
-
-        {data && (
-          <div className="flex flex-wrap items-center gap-2">
-            <PersonFilter
-              people={staffAsPeople(data.staff, selfId)}
-              selected={staffFilter}
-              onChange={setStaffFilter}
+            {refreshing && <span className="ml-3 text-xs font-normal text-white/40">Loading…</span>}
+          </p>
+          <div className="flex shrink-0 items-center gap-2">
+            {data && (
+              <PersonFilter
+                people={staffAsPeople(data.staff, selfId)}
+                selected={staffFilter}
+                onChange={setStaffFilter}
+              />
+            )}
+            <PeriodNav
+              unit="month"
+              onPrevious={() => setMonthStart(addMonths(monthStart, -1))}
+              onCurrent={() => setMonthStart(monthStartOf(todayLocal()))}
+              onNext={() => setMonthStart(addMonths(monthStart, 1))}
             />
           </div>
-        )}
+        </div>
       </div>
 
       {error && <ErrorBanner mono>{error}</ErrorBanner>}

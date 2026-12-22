@@ -22,7 +22,7 @@ export function PeriodNav({
     { label: `Next ${unit}`, Icon: ChevronRightIcon, onClick: onNext },
   ];
   return (
-    <div className="flex gap-2">
+    <div className="flex shrink-0 gap-2">
       {steps.map(({ label, Icon, onClick }) => (
         <IconTip key={label} label={label}>
           <button type="button" className={iconButtonClass} aria-label={label} onClick={onClick}>

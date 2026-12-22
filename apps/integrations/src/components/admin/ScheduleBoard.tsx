@@ -395,7 +395,7 @@ const BOARD_VIEWS: readonly BoardView[] = [
  * Deep-link params — /admin/schedule?view=month&date=2026-08-24&shift=<id>
  * — so the calendar's shift blocks land on the board with the right view and
  * range, scrolled to the shift. The board also writes its own state back
- * (view, date = the week's Monday, month = YYYY-MM, past=1) so a refresh
+ * (view, date = the week's Monday, month = YYYY-MM) so a refresh
  * returns to the same place. Read each time the board mounts, not once per
  * script load: the router keeps this module across page changes, and a link
  * followed later in the same tab (from the calendar, or Pyre Agent opening
@@ -422,7 +422,6 @@ function readLink() {
     view: BOARD_VIEWS.includes(view as BoardView) ? (view as BoardView) : null,
     date: date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null,
     month: month && /^\d{4}-\d{2}$/.test(month) ? `${month}-01` : null,
-    past: params.get('past') === '1',
     shift: params.get('shift'),
     // Filters a link asks for: whose shifts to show (names), or only the viewer's.
     people: listParam(params, 'people'),
@@ -563,12 +562,6 @@ export function ScheduleBoard() {
   // To draft view: the weeks ticked for the next run. Null until the admin
   // touches a checkbox, meaning "every week without a draft yet" (capped).
   const [draftPick, setDraftPick] = useState<ReadonlySet<string> | null>(null);
-  // Month view opens upcoming-only; this reveals the days already behind us.
-  // Not persisted — every visit starts forward-looking. A deep link to a
-  // past date flips it on so the linked shift is actually on the page.
-  const [showPast, setShowPast] = useState(
-    () => initialLink.past || (!!initialLink.date && initialLink.date < todayLocal())
-  );
 
   // Mirror the board's place into the URL (replaceState: no history entry
   // per click) so a refresh lands back here. The one-shot shift param is
@@ -577,10 +570,7 @@ export function ScheduleBoard() {
     const params = new URLSearchParams();
     params.set('view', view);
     if (view === 'week') params.set('date', weekStart);
-    if (view === 'month') {
-      params.set('month', monthStart.slice(0, 7));
-      if (showPast) params.set('past', '1');
-    }
+    if (view === 'month') params.set('month', monthStart.slice(0, 7));
     // Words a link asked to have marked (lib/client/markText) stay with it.
     for (const mark of new URLSearchParams(window.location.search).getAll(MARK_PARAM)) {
       params.append(MARK_PARAM, mark);
@@ -589,7 +579,7 @@ export function ScheduleBoard() {
     if (next !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
       window.history.replaceState(window.history.state, '', next);
     }
-  }, [view, weekStart, monthStart, showPast]);
+  }, [view, weekStart, monthStart]);
   // Admin-only panel with the employee-action toggles and the drafting
   // agent's standing instructions.
   // The standing instructions the AI drafter carries into every run, fetched
@@ -764,20 +754,9 @@ export function ScheduleBoard() {
     );
   }, [view, data]);
 
-  // A month wholly behind us has nothing upcoming, so history months always
-  // show every day (and the Past shifts toggle hides — nothing to reveal).
-  const monthIsPast = monthStart < monthStartOf(todayLocal());
-
-  // The filter row under the toolbar only renders when a filter applies.
-  const showPastFilter = view === 'month' && !monthIsPast;
-  const showStaffFilter = Boolean(data) && calendarView;
-
   const days = useMemo(() => {
     if (view === 'month') {
-      const all = Array.from({ length: daysInMonth(monthStart) }, (_, i) => addDays(monthStart, i));
-      if (showPast || monthIsPast) return all;
-      const today = todayLocal();
-      return all.filter((d) => d >= today);
+      return Array.from({ length: daysInMonth(monthStart) }, (_, i) => addDays(monthStart, i));
     }
     if (view === 'set') {
       const today = todayLocal();
@@ -793,7 +772,7 @@ export function ScheduleBoard() {
       return [...new Set(requestShifts.map((s) => s.shift_date))].sort();
     }
     return Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
-  }, [view, weekStart, monthStart, setEnd, uncoveredShifts, requestShifts, showPast, monthIsPast]);
+  }, [view, weekStart, monthStart, setEnd, uncoveredShifts, requestShifts]);
 
   const shiftsByDate = useMemo(() => {
     const map = new Map<string, BoardShift[]>();
@@ -1476,35 +1455,44 @@ export function ScheduleBoard() {
           {!busy && refreshing && <span className="font-mono text-xs text-white/40">Loading…</span>}
         </div>
 
-        {view === 'week' && (
-          <PeriodNav
-            unit="week"
-            onPrevious={() => setWeekStart(addDays(weekStart, -7))}
-            onCurrent={() => setWeekStart(weekStartOf(todayLocal()))}
-            onNext={() => setWeekStart(addDays(weekStart, 7))}
-          />
-        )}
-
-        {view === 'month' && (
-          <PeriodNav
-            unit="month"
-            onPrevious={() => setMonthStart(addMonths(monthStart, -1))}
-            onCurrent={() => setMonthStart(monthStartOf(todayLocal()))}
-            onNext={() => setMonthStart(addMonths(monthStart, 1))}
-          />
-        )}
-
-        {/* The range in view gets its own line between the view controls and
-            the filters so it reads as a heading rather than trailing the nav
-            buttons — on a phone it no longer wraps mid-row. */}
+        {/* The range in view gets its own line under the view controls so it
+            reads as a heading, with who to show and the way to the next one at
+            its right. The set schedule has only the one range. */}
         {calendarView && (
-          <p className="pt-3 font-mono text-2xl font-bold text-white/80">
-            {view === 'week'
-              ? weekLabel
-              : view === 'set'
-                ? `Set through ${formatChipDate(setEnd)}`
-                : monthLabel(monthStart)}
-          </p>
+          <div className="flex items-center justify-between gap-3 pt-3">
+            <p className="min-w-0 font-mono text-lg font-bold text-white/80 sm:text-2xl">
+              {view === 'week'
+                ? weekLabel
+                : view === 'set'
+                  ? `Set through ${formatChipDate(setEnd)}`
+                  : monthLabel(monthStart)}
+            </p>
+            <div className="flex shrink-0 items-center gap-2">
+              {data && (
+                <PersonFilter
+                  people={staffAsPeople(data.staff, data.selfStaffId)}
+                  selected={staffFilter}
+                  onChange={setStaffFilter}
+                />
+              )}
+              {view === 'week' && (
+                <PeriodNav
+                  unit="week"
+                  onPrevious={() => setWeekStart(addDays(weekStart, -7))}
+                  onCurrent={() => setWeekStart(weekStartOf(todayLocal()))}
+                  onNext={() => setWeekStart(addDays(weekStart, 7))}
+                />
+              )}
+              {view === 'month' && (
+                <PeriodNav
+                  unit="month"
+                  onPrevious={() => setMonthStart(addMonths(monthStart, -1))}
+                  onCurrent={() => setMonthStart(monthStartOf(todayLocal()))}
+                  onNext={() => setMonthStart(addMonths(monthStart, 1))}
+                />
+              )}
+            </div>
+          </div>
         )}
         {view === 'uncovered' && (
           <p className="pt-3 font-mono text-2xl font-bold text-white/80">
@@ -1522,29 +1510,6 @@ export function ScheduleBoard() {
           <p className="pt-3 font-mono text-2xl font-bold text-white/80">
             {pendingRequestCount} outstanding request{pendingRequestCount === 1 ? '' : 's'}
           </p>
-        )}
-
-        {(showPastFilter || showStaffFilter) && (
-          <div className="flex flex-wrap items-center gap-2">
-            {showPastFilter && (
-              <button
-                type="button"
-                className={filterChipClass(showPast)}
-                aria-pressed={showPast}
-                title="Show days earlier in the month"
-                onClick={() => setShowPast((v) => !v)}
-              >
-                Past shifts
-              </button>
-            )}
-            {showStaffFilter && (
-              <PersonFilter
-                people={staffAsPeople(data?.staff ?? [], data?.selfStaffId)}
-                selected={staffFilter}
-                onChange={setStaffFilter}
-              />
-            )}
-          </div>
         )}
       </div>
 
