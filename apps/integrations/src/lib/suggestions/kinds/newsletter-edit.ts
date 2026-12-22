@@ -5,7 +5,6 @@
 
 import { getIssue, saveDraft } from '@/lib/email/newsletter/admin';
 import type { NewsletterAudience, NewsletterDto } from '@/lib/email/newsletter/api-types';
-import { ensureNewsletterCampaign } from '@/lib/email/newsletter/campaign';
 import { newsletterProblems } from '@/lib/email/newsletter/content';
 import { type NewsletterEditPayload, newsletterHref } from '../email-kinds';
 import { PAYLOAD_PARSERS } from '../types';
@@ -76,7 +75,7 @@ export const newsletterEdit: KindHandler<'newsletter.edit'> = {
   },
 
   async apply(db, payload, context) {
-    const actor = await assertCanApply('newsletter.edit', context.actor);
+    await assertCanApply('newsletter.edit', context.actor);
     const issue = await getIssue(db, payload.newsletterId);
     if (!issue) throw new Error('That newsletter no longer exists');
     const result = {
@@ -103,7 +102,6 @@ export const newsletterEdit: KindHandler<'newsletter.edit'> = {
       content: payload.content,
     });
     if (!saved.ok) throw new Error(saved.error);
-    if (issue.campaign !== payload.campaign) await ensureNewsletterCampaign(saved.issue, actor);
     return result;
   },
 };

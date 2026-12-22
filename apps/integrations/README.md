@@ -356,8 +356,8 @@ every preview and send. If Momence can't be read, the saved ones are used.
 
 An issue's links carry its campaign slug, and the campaign by that slug is made for it
 ([src/lib/email/newsletter/campaign.ts](src/lib/email/newsletter/campaign.ts)): when the
-issue is started, and again when it is approved and starts sending, in case the slug
-changed. One that already exists is used as it is. A failure here never stops an issue.
+issue is sent or scheduled, never for a draft, so no campaign is left with nothing
+attached. One that already exists is used as it is. A failure here never stops an issue.
 
 ### Newsletter segments
 

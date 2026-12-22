@@ -5,6 +5,7 @@
 // stopped; progress refreshes while it goes out.
 
 import { useEffect, useId, useRef, useState } from 'react';
+import { BackLink } from '@/components/admin/BackLink';
 import { SaveIcon, TrashIcon } from '@/components/admin/ChatIcons';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
 import { StarterPicker } from '@/components/admin/email-templates/StarterPicker';
@@ -307,10 +308,8 @@ export function NewsletterEditor({ newsletterId }: { newsletterId: string }) {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <a href="/admin/newsletters" className="text-sm text-white/50 hover:text-white">
-            All newsletters
-          </a>
+        <div className="flex flex-wrap items-center gap-3">
+          <BackLink href="/admin/newsletters">All newsletters</BackLink>
           <span className={badgeClass(status.tone)}>{status.text}</span>
           {saveState && (
             <span role="status" className="text-xs text-white/45">
@@ -426,7 +425,7 @@ export function NewsletterEditor({ newsletterId }: { newsletterId: string }) {
                     .
                   </>
                 ) : (
-                  'Lowercase letters, numbers and dashes, like newsletter-2026-12. A new name gets its own campaign when this is sent or scheduled.'
+                  'Lowercase letters, numbers and dashes, like newsletter-2026-12. Its campaign is created when this is sent or scheduled.'
                 )
               }
             >

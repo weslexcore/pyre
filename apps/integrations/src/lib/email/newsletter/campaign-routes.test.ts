@@ -1,5 +1,5 @@
-// That starting a newsletter, and sending or scheduling one, makes its
-// campaign: for the slug the saved issue carries by then.
+// That sending or scheduling a newsletter makes its campaign, and that
+// starting a draft does not.
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -41,9 +41,9 @@ describe('a newsletter and its campaign', () => {
     approveSend.mockReset().mockResolvedValue({ ok: true, issue: ISSUE });
   });
 
-  it('is made with the draft, which is there even if the campaign is not', async () => {
+  it('is not made for a draft', async () => {
     expect((await call(create)).status).toBe(201);
-    expect(ensureNewsletterCampaign).toHaveBeenCalledWith(ISSUE, 'admin@example.com');
+    expect(ensureNewsletterCampaign).not.toHaveBeenCalled();
   });
 
   it('is made when it is sent, and dated for when it is scheduled', async () => {

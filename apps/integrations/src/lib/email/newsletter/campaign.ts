@@ -2,9 +2,9 @@
 // its campaign slug as utm_campaign; this makes sure a campaign by that slug
 // exists, so its visits, bookings and purchases have a row to land on.
 //
-// Called when an issue is made and again when it is approved and as it starts
-// sending, since the slug can be changed in between. Not on every save: the
-// page saves as someone types, and half a slug is not a campaign.
+// Called when an issue is sent or scheduled, and as it starts sending in case
+// that failed. Never for a draft: it may be renamed or deleted, which would
+// leave a campaign with nothing attached to it.
 
 import { createCampaign } from '@pyre/webhook-core';
 import { resolveDestination } from '@/lib/campaigns/links';
@@ -15,7 +15,7 @@ import { slugToName } from '@/lib/campaigns/slug';
 
 const MONTHLY_RE = /^newsletter-(\d{4})-(0[1-9]|1[0-2])$/;
 
-/** The monthly issue runs its calendar month; any other starts the day it is made or sent. */
+/** The monthly issue runs its calendar month; any other starts the day it is sent. */
 function nameAndDates(slug: string, at: Date) {
   const month = MONTHLY_RE.exec(slug);
   return month

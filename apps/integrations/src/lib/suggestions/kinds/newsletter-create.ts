@@ -4,7 +4,6 @@
 // checks there.
 
 import { createIssue, saveDraft } from '@/lib/email/newsletter/admin';
-import { ensureNewsletterCampaign } from '@/lib/email/newsletter/campaign';
 import { newsletterProblems } from '@/lib/email/newsletter/content';
 import { newsletterHref } from '../email-kinds';
 import { PAYLOAD_PARSERS } from '../types';
@@ -53,7 +52,6 @@ export const newsletterCreate: KindHandler<'newsletter.create'> = {
       content: payload.content,
     });
     if (!saved.ok) throw new Error(saved.error);
-    await ensureNewsletterCampaign(saved.issue, actor);
     return {
       resultType: 'newsletter',
       resultId: id,

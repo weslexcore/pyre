@@ -271,7 +271,7 @@ async function sendIssue(row: NewsletterRow, deps: SendDeps): Promise<IssueSumma
     const claimed = await claimIssue(db, row, content);
     if ('error' in claimed) return stop(claimed.error);
     if (!claimed.live) return { ...issue, error: 'cancelled' };
-    // Made on approval; this is for when the campaign store was down then.
+    // Made when it was sent or scheduled; this is for when that failed.
     if (!row.started_at) {
       await ensureNewsletterCampaign(row, row.created_by ?? 'newsletter');
     }
