@@ -36,6 +36,7 @@ export const AREA_READS = {
   newsletter: 'the Newsletters page (/admin/newsletters)',
   email_templates: 'the Email Templates page (/admin/email-templates)',
   momence: 'admin access (querying Momence directly is for admins)',
+  stripe: 'admin access (querying Stripe is for admins)',
 } as const;
 
 export type AreaRead = keyof typeof AREA_READS;

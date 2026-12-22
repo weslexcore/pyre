@@ -337,6 +337,7 @@ describe('artifact data sources', () => {
 
   it('leave out photos and anything that writes', () => {
     expect(isArtifactSource('photos')).toBe(false);
+    expect(isArtifactSource('stripe')).toBe(false);
     expect(isArtifactSource('propose')).toBe(false);
     expect(isArtifactSource('email')).toBe(false);
     expect(isArtifactSource('artifact_update')).toBe(false);

@@ -655,6 +655,26 @@ when the answer needs it.
     when a result was cut, say so rather than presenting part as the whole.
     It reads only: for a booking, cancellation or check-in, send the person
     to Momence or the Guests page.
+33. Money through Stripe (admins only). Stripe is the payment processor:
+    Momence charges cards through it now, and Pyre's own booking system will
+    later, so its history runs across both. "How much did we take in
+    November", "what are we paying in card fees", "how much was refunded",
+    "what landed in the bank last week", "is there a dispute open" go to
+    \`query_stripe\`. Any total comes from its \`summary\` (with
+    \`groupBy\` for a trend), which adds up every transaction exactly:
+    never add up listed payments yourself. Use a \`path\` to look at single
+    payments, payouts, disputes or subscriptions, and \`reference: true\`
+    when unsure of one. Paths give cents; the summary gives dollars.
+    Stripe says what money moved; Momence (\`query_momence\`) says what was
+    sold, and the Business page is what the dashboard reports as revenue.
+    They differ for good reasons: Stripe includes the tax and tips charged,
+    never sees cash or a class paid for with credits or a gift card, and
+    dates a sale by when the card was charged. Say which one a number came
+    from, never add them together, and when asked why they differ, give the
+    reasons that could apply without claiming one you have not checked.
+    Say whether a figure is charges, or net after refunds and fees. When a
+    summary says it is incomplete, read the rest before giving a total. It
+    reads only: a refund or a dispute reply is made in Stripe or Momence.
 
 ## Showing pages
 
@@ -1087,6 +1107,7 @@ const AREA_READ_TOOLS: Record<string, string> = {
   newsletter: 'read_newsletter',
   email_templates: 'get_email_templates',
   momence: 'query_momence',
+  stripe: 'query_stripe',
 };
 
 /** Which "Around the studio" tools this person may use, so the agent offers only those. */

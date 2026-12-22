@@ -187,6 +187,20 @@ suggesting. Both go through `agent/lib/media/look.ts`:
   share). It is not an artifact source: a shared page would call Momence
   on every view. Admins' delegate helpers get it too, for sweeps over many
   sessions. Both apps' `momence.test.ts` pin the same endpoint list.
+- **Stripe (admins).** `query_stripe` (`agent/lib/knowledge/stripe.ts`)
+  answers what money moved: charges, refunds, disputes, fees and bank
+  payouts. Momence takes payments through Stripe now and Pyre's own booking
+  system will later, so reports here keep their history across the move.
+  `summary` totals a range of Eastern days, by day, week or month, and is
+  added up in the integrations app in whole cents, because a model cannot be
+  trusted to add thousands of rows; `path` reads single payments, payouts,
+  subscriptions and so on. This app holds no Stripe key: the call is op
+  `stripe` on `POST /api/agent/pyre` (`lib/pyre-agent/reads/stripe.ts` in
+  the integrations app), admins only, GET only on a fixed list of paths,
+  with a restricted read-only key (`STRIPE_REPORTING_KEY` there). Contact
+  details, card and bank numbers, dispute evidence and receipt links are
+  withheld. Like Momence it is not an artifact source, and admins' delegate
+  helpers get it. Both apps' `stripe.test.ts` pin the same path list.
 - **Showing a page.** `open_page` puts a page of the dashboard on the
   person's screen, with the chat beside it ("show me next week's schedule",
   "take me to the inventory"), and `list_pages` is the directory of pages

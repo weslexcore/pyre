@@ -103,6 +103,7 @@ import {
 } from '../lib/knowledge/schedule-edits';
 import { KNOWLEDGE_SOURCES, searchKnowledge } from '../lib/knowledge/search';
 import { readSop, sopTableOfContents } from '../lib/knowledge/sops';
+import { queryStripe, stripeInputSchema, stripeToolDescription } from '../lib/knowledge/stripe';
 import {
   getMessages,
   readMessage,
@@ -999,6 +1000,13 @@ export default defineDynamic({
           inputSchema: momenceInputSchema,
           execute(input, ctx) {
             return queryMomence(scopeOf(ctx), input, ctx.abortSignal);
+          },
+        }),
+        query_stripe: defineTool({
+          description: stripeToolDescription(),
+          inputSchema: stripeInputSchema,
+          execute(input, ctx) {
+            return queryStripe(scopeOf(ctx), input, ctx.abortSignal);
           },
         }),
         get_schedule_draft: defineTool({

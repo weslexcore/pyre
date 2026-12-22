@@ -9,6 +9,7 @@
     "VERCEL_*",
     "ENABLE_EXPERIMENTAL_COREPACK",
     "MOMENCE_*",
+    "STRIPE_*",
     "MAILCHIMP_*",
     "CLOUDFLARE_*",
     "ADMIN_EMAILS",
