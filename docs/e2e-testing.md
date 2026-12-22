@@ -112,7 +112,7 @@ So:
 1. Open the trace from the uploaded report (`yarn playwright show-trace <zip>`).
 2. Reproduce it with `e2e:stress`. More workers (`-- --workers=8`) make the machine slower and races likelier.
 3. Say what the race is before changing anything. If a person could hit it, fix the app. If only the test could, fix the test.
-4. Can't find it? Delete the test and open an issue with the trace. Don't skip it, retry it or raise its timeout.
+4. Can't find it? Open an issue with the trace. If the test flakes again and the cause is still unknown, delete it. Don't skip it, retry it or raise its timeout.
 
 Delete a test, too, when it has never failed for a real reason and a cheaper
 one covers the rule, or when its failures are always answered by editing the

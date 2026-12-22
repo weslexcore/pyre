@@ -23,6 +23,9 @@ const base = createTest({
     // when the first question is not logged yet. The chat keeps the first
     // question as its name.
     /status of (409|503) .*\/api\/admin\/knowledge-history/,
+    // Email previews are drawn in a frame that runs no scripts, and a run
+    // that records a trace tries to add Playwright's own to it.
+    /Blocked script execution in 'about:srcdoc'/,
   ],
 });
 
