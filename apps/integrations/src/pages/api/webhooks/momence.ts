@@ -183,7 +183,14 @@ async function handleMemberEvent(
   const joined = await tracer.span(
     'Add to mailing list',
     () =>
-      subscribeToMailingList({ email, firstName, lastName, list: 'newsletter', source: 'momence' }),
+      subscribeToMailingList({
+        email,
+        firstName,
+        lastName,
+        phone: member.phone,
+        list: 'newsletter',
+        source: 'momence',
+      }),
     { email }
   );
   if (joined.outcome === 'unavailable') {

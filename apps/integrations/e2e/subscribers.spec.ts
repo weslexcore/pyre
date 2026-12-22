@@ -4,6 +4,7 @@
 
 import { DESKTOP_ONLY_TAG, uniqueEmail, uniqueTag } from '@pyre/e2e-utils';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { SECRETS } from './env';
 import { momence } from './momence';
 import { ADMIN, NEWSLETTER_EDITOR } from './roles';
 import { expect, open, test } from './test';
@@ -158,8 +159,17 @@ test.describe('subscribers', { tag: DESKTOP_ONLY_TAG }, () => {
     const inMomence = { firstName: 'E2E', lastName: 'Phone' };
     await momence.addMember({ ...inMomence, email: ann, phoneNumber: '+12125550188' });
     await momence.addMember({ ...inMomence, email: bo.toUpperCase(), phoneNumber: '7575550123' });
-    // Read again: another test may have had them read before these were added.
-    expect((await page.request.get(`${API}/phones?fresh=1`)).status()).toBe(200);
+    // The daily refresh puts their numbers on the list.
+    const refreshed = await page.request.get('/api/cron/tick?job=mailing-list-phones&force=1', {
+      headers: { Authorization: `Bearer ${SECRETS.cron}` },
+    });
+    expect(refreshed.status(), await refreshed.text()).toBe(200);
+    const { data: stored } = await db
+      .from('newsletter_subscribers')
+      .select('phone')
+      .eq('source', source)
+      .order('email');
+    expect(stored).toEqual([{ phone: '+12125550188' }, { phone: '+17575550123' }, { phone: null }]);
 
     await open(page, '/admin/subscribers');
     const people = page.getByRole('table', { name: 'People' });
@@ -309,7 +319,7 @@ test.describe('someone with only the Newsletters view', { tag: DESKTOP_ONLY_TAG 
     await expect(page).toHaveURL(/\/admin\/newsletters$/);
     await expect(page.getByRole('button', { name: 'New newsletter' })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Subscribers', exact: true })).toHaveCount(0);
-    for (const path of ['', '/phones', '/segment-people?segment=x']) {
+    for (const path of ['', '/segment-people?segment=x']) {
       expect((await request.get(`${API}${path}`)).status()).toBe(403);
     }
     const segment = await request.post(`${API}/segments`, { data: { name: 'Mine' } });

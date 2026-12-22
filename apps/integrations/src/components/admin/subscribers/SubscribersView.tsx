@@ -1,10 +1,9 @@
 // The Subscribers view of Emails (/admin/subscribers): everyone on the mailing
 // list, who left it and how, and segments of it to send a newsletter to. The
 // list is a table, sorted, filtered and paged by the server; people are ticked
-// here to be put in a segment by hand. Phone numbers come from Momence, a
-// moment after the rest the first time in an hour.
+// here to be put in a segment by hand.
 
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { BanIcon, EditIcon, PlusIcon, TrashIcon } from '@/components/admin/ChatIcons';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
 import { IconTip } from '@/components/admin/IconTip';
@@ -125,24 +124,6 @@ export function SubscribersView() {
     }, 300);
     return () => clearTimeout(timer);
   }, [typed, filters.columns]);
-
-  // The phone numbers, when nobody has read them from Momence lately. Asked for once.
-  const [phones, setPhones] = useState<'loading' | 'failed' | null>(null);
-  const askedForPhones = useRef(false);
-  const phonesReady = data?.phonesReady ?? true;
-  useEffect(() => {
-    if (phonesReady || askedForPhones.current) return;
-    askedForPhones.current = true;
-    setPhones('loading');
-    fetch(`${API}/phones`)
-      .then(async (response) => {
-        if (!response.ok) throw new Error('phones');
-        invalidateJson(API);
-        await reload();
-        setPhones(null);
-      })
-      .catch(() => setPhones('failed'));
-  }, [phonesReady, reload]);
 
   /** Runs a change, then shows the list and the newsletters' audiences afresh. */
   const act = async (change: () => Promise<unknown>, done: string) => {
@@ -351,8 +332,6 @@ export function SubscribersView() {
         <p role="status" className="text-xs text-white/45">
           {notice ? `${notice} ` : ''}
           {people(data.total)}
-          {phones === 'loading' && '. Reading phone numbers from Momence...'}
-          {phones === 'failed' && ". Phone numbers couldn't be read from Momence."}
         </p>
 
         <div className="relative overflow-x-auto rounded border border-white/10">

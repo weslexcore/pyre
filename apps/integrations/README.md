@@ -86,7 +86,9 @@ Key design decisions:
 
 - **Momence is never mirrored.** Journeys and sweeps read member state live from the
   Momence Host API at decision time. The only durable state we keep is *our own*:
-  enrollments, the send log, and suppressions.
+  enrollments, the send log, suppressions, and the mailing list. The list keeps
+  each customer's name and phone number from Momence: they arrive with the member
+  webhook, and the daily `mailing-list-phones` job refreshes the numbers.
 - **All email flows through one function.** `sendTemplate()`
   ([src/lib/email/send.ts](src/lib/email/send.ts)) applies the dev-mode whitelist,
   the marketing suppression check, send-key dedupe, unsubscribe headers, and
@@ -156,7 +158,7 @@ Monitoring.
 | `/admin/emails` | Marketing | Opens on the first of its three views the person holds. A grant of `/admin/emails` opens all three; each can also be granted alone |
 | `/admin/newsletters` | Emails | Newsletters: write, file into sections, schedule and send |
 | `/admin/journeys` | Emails | The automatic email series: file into sections, steps, audiences, on and off |
-| `/admin/subscribers` | Emails | Who is on the mailing list, who left and how, as a table to sort and filter, and segments of it. Phone numbers are read from Momence and cached for an hour, never stored |
+| `/admin/subscribers` | Emails | Who is on the mailing list, who left and how, as a table to sort and filter, and segments of it. Phone numbers are kept on the list, from Momence |
 | `/admin/email-templates` | Marketing | Every registered template rendered with editable props |
 | `/admin/utm-assist` | Marketing | Tracked-link builder: UTM links, QR codes, short links, shared campaigns |
 | `/admin/campaigns` | Marketing | Campaign performance (short-link clicks + PostHog attribution) |

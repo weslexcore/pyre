@@ -16,7 +16,6 @@ import {
   peopleSummary,
 } from '@/lib/email/newsletter/segments';
 import { type APIRoute, beginRead, isUuidParam, json, storeError } from '@/lib/http/route';
-import { cachedPhones } from '@/lib/momence/phones';
 
 export const prerender = false;
 
@@ -50,26 +49,21 @@ export const GET: APIRoute = async ({ cookies, url }) => {
   }
 
   try {
-    const phones = await cachedPhones();
     const [people, summary, segments] = await Promise.all([
-      listPeople(
-        ready.db,
-        {
-          status: (status as PersonStatus) || null,
-          segmentId: segmentId || null,
-          firstName: param('firstName'),
-          lastName: param('lastName'),
-          email: param('email'),
-          phone: param('phone'),
-          source: param('source') || null,
-          joinedFrom: joinedFrom || null,
-          joinedTo: joinedTo || null,
-          sort,
-          descending: param('desc') === '1',
-          page,
-        },
-        phones ?? {}
-      ),
+      listPeople(ready.db, {
+        status: (status as PersonStatus) || null,
+        segmentId: segmentId || null,
+        firstName: param('firstName'),
+        lastName: param('lastName'),
+        email: param('email'),
+        phone: param('phone'),
+        source: param('source') || null,
+        joinedFrom: joinedFrom || null,
+        joinedTo: joinedTo || null,
+        sort,
+        descending: param('desc') === '1',
+        page,
+      }),
       peopleSummary(ready.db),
       loadSegments(ready.db),
     ]);
@@ -77,7 +71,6 @@ export const GET: APIRoute = async ({ cookies, url }) => {
       ...people,
       ...summary,
       segments,
-      phonesReady: phones !== null,
       pageSize: PEOPLE_PER_PAGE,
     };
     return json(body);

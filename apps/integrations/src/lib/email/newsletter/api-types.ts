@@ -64,7 +64,7 @@ export interface PersonDto {
   subscriberId: string | null;
   firstName: string;
   lastName: string;
-  /** From Momence; null when they have none there, or it hasn't been read yet. */
+  /** From Momence (lib/mailing-list/phones). */
   phone: string | null;
   source: string | null;
   joinedAt: string | null;
@@ -87,8 +87,6 @@ export type PeopleSort =
 
 export interface PeopleResponse {
   people: PersonDto[];
-  /** False until the phone numbers have been read from Momence (GET subscribers/phones). */
-  phonesReady: boolean;
   /** How many match the filters, over every page. */
   total: number;
   pageSize: number;

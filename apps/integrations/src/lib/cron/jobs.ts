@@ -103,6 +103,11 @@ export const CRON_JOBS: CronJob[] = [
     },
   },
   {
+    // Once a day: everyone's phone number in Momence, onto the mailing list.
+    name: 'mailing-list-phones',
+    run: async (ctx) => (await import('@/lib/mailing-list/phones')).refreshPhones(ctx),
+  },
+  {
     // Flags lost-and-found items nobody claimed in 30 days as due for
     // donation. Only ever flags — a person confirms the Furbish drop-off.
     name: 'lost-found-sweep',

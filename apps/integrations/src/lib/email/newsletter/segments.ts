@@ -183,15 +183,14 @@ export function likePattern(term: string): string {
   return `%${term.toLowerCase().replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 }
 
-/** One page of the table. `phones` are Momence's, by email (lib/momence/phones). */
+/** One page of the table. */
 export async function listPeople(
   db: SupabaseClient,
-  filter: PeopleFilter,
-  phones: Record<string, string>
+  filter: PeopleFilter
 ): Promise<Pick<PeopleResponse, 'people' | 'total'>> {
   let query = db.rpc(
     'newsletter_people_table',
-    { p_segment: filter.segmentId, p_phones: phones },
+    { p_segment: filter.segmentId },
     { count: 'exact' }
   );
   if (filter.status) query = query.eq('status', filter.status);

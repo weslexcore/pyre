@@ -2,6 +2,7 @@ import { waitUntil } from '@vercel/functions';
 import { getDb } from '@/lib/db';
 import { isWebsiteSignupSource } from '@/lib/email/journeys/schema';
 import { dispatchTrigger } from '@/lib/triggers/dispatch';
+import { storedPhone } from './phones';
 
 // The mailing list: newsletter_subscribers in Supabase. Joined from the
 // landing page forms (the footer form, the promo popup, partner and
@@ -39,6 +40,8 @@ export interface SubscribeInput {
   source: string;
   firstName?: string;
   lastName?: string;
+  /** Known for Momence customers; the forms ask for none. */
+  phone?: string;
 }
 
 export async function subscribeToMailingList({
@@ -47,6 +50,7 @@ export async function subscribeToMailingList({
   source,
   firstName,
   lastName,
+  phone,
 }: SubscribeInput): Promise<SubscribeOutcome> {
   const db = getDb();
   if (!db) {
@@ -62,6 +66,7 @@ export async function subscribeToMailingList({
     p_source: source.toLowerCase(),
     p_first_name: firstName ?? null,
     p_last_name: lastName ?? null,
+    p_phone: storedPhone(phone),
   });
   if (error) {
     console.error(`[Mailing list] Could not add ${email}: ${error.message}`);
