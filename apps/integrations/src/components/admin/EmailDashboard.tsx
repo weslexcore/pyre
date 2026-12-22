@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useCachedJson } from '@/lib/client/cachedJson';
 import { fmtDateTime, timeAgo } from '@/lib/client/relativeTime';
+import { RefreshIcon } from './ChatIcons';
+import { IconTip } from './IconTip';
+import { iconButtonClass } from './ui';
 
 // Email monitoring dashboard island. All data comes from the admin-gated
 // /api/admin/email-stats endpoint; this component only renders it.
@@ -186,13 +189,16 @@ export function EmailDashboard() {
             <span className="text-[var(--pyre-red)]">refresh failed — showing stale data</span>
           )}
           <span>updated {timeAgo(data.generatedAt)}</span>
-          <button
-            type="button"
-            onClick={() => void reload()}
-            className="rounded-md border border-white/20 px-3 py-1.5 font-bold uppercase tracking-wide text-[var(--pyre-creme)] transition-colors hover:border-white/40 hover:bg-white/10"
-          >
-            Refresh
-          </button>
+          <IconTip label="Refresh">
+            <button
+              type="button"
+              className={iconButtonClass}
+              aria-label="Refresh"
+              onClick={() => void reload()}
+            >
+              <RefreshIcon />
+            </button>
+          </IconTip>
         </div>
       </div>
 
