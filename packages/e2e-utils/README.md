@@ -70,7 +70,7 @@ the developer's own `pyre` stack:
 
 - It builds a CLI workdir at `apps/supabase/.e2e/` (gitignored) from
   `apps/supabase` on every run: `config.toml` with project id `pyre-e2e`, ports
-  553xx (API on 55321, Mailpit on 55324), the app's origin for Auth redirects,
+  253xx (API on 25321, Mailpit on 25324), the app's origin for Auth redirects,
   and no Auth rate limits; plus `migrations/` and `templates/`. Nothing is
   kept in sync by hand.
 - It starts the stack if needed (Docker; studio and other unused services left
@@ -127,7 +127,7 @@ guard as `page`. Use it rather than `browser.newContext()`.
    });
    ```
    Pick ports no other suite uses. The landing page uses 4329 and 4330,
-   integrations 4339 and 4340, and the Supabase stack 553xx.
+   integrations 4339 and 4340, and the Supabase stack 253xx.
    Make the app read no `.env` file under test (Astro: `vite.envDir`, see
    `apps/integrations/astro.config.mjs`), so a variable the suite forgot can
    never fall through to a production value.

@@ -74,6 +74,7 @@ const content = (subject: string) => ({
   type: 'blocks' as const,
   subject,
   preview: '',
+  background: 'clouds',
   blocks: [{ type: 'paragraph' as const, text: 'Hi {{firstName|there}}' }],
 });
 const def = (subject: string) =>

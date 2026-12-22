@@ -9,7 +9,10 @@
 //
 // The developer's `pyre` stack (ports 543xx) is never touched: tests create
 // auth users and rows on every run, and a wipe to start clean would take the
-// developer's data with it. The e2e stack defaults to ports 553xx.
+// developer's data with it. The e2e stack defaults to ports 253xx, below the
+// range Linux takes outgoing connections' ports from (32768 up): on 553xx, a
+// connection made while the images were pulled could be holding the database's
+// port, and the whole run failed before a test started.
 //
 // It runs when a suite's playwright.config.ts loads, before any webServer,
 // because the app's webServer env needs the stack's keys. Playwright loads the
@@ -28,7 +31,7 @@ export interface LocalSupabaseOptions {
   appOrigin: string;
   /** Docker project id. Defaults to `pyre-e2e`. */
   projectId?: string;
-  /** Replaces the `543` prefix of every port. Defaults to `553` (API on 55321). */
+  /** Replaces the `543` prefix of every port. Defaults to `253` (API on 25321). */
   portPrefix?: string;
 }
 
@@ -201,7 +204,7 @@ function rebuild(bin: string[], workdir: string): void {
 }
 
 function resolveOptions(options: LocalSupabaseOptions): Required<LocalSupabaseOptions> {
-  return { projectId: 'pyre-e2e', portPrefix: '553', ...options };
+  return { projectId: 'pyre-e2e', portPrefix: '253', ...options };
 }
 
 /**
