@@ -73,6 +73,7 @@ import { ComposerField } from '@/components/admin/ComposerField';
 import { confirmAction } from '@/components/admin/ConfirmDialog';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
 import { IconTip } from '@/components/admin/IconTip';
+import { PeriodNav } from '@/components/admin/PeriodNav';
 import { buttonClass, iconButtonClass } from '@/components/admin/ui';
 import { clearBackup, readBackup, writeBackup } from '@/lib/client/autosave';
 import { invalidateJson, useCachedJson } from '@/lib/client/cachedJson';
@@ -1485,55 +1486,21 @@ export function ScheduleBoard() {
         </div>
 
         {view === 'week' && (
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              className={buttonClass}
-              onClick={() => setWeekStart(addDays(weekStart, -7))}
-            >
-              ‹ Prev
-            </button>
-            <button
-              type="button"
-              className={buttonClass}
-              onClick={() => setWeekStart(weekStartOf(todayLocal()))}
-            >
-              This week
-            </button>
-            <button
-              type="button"
-              className={buttonClass}
-              onClick={() => setWeekStart(addDays(weekStart, 7))}
-            >
-              Next ›
-            </button>
-          </div>
+          <PeriodNav
+            unit="week"
+            onPrevious={() => setWeekStart(addDays(weekStart, -7))}
+            onCurrent={() => setWeekStart(weekStartOf(todayLocal()))}
+            onNext={() => setWeekStart(addDays(weekStart, 7))}
+          />
         )}
 
         {view === 'month' && (
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              className={buttonClass}
-              onClick={() => setMonthStart(addMonths(monthStart, -1))}
-            >
-              ‹ Prev
-            </button>
-            <button
-              type="button"
-              className={buttonClass}
-              onClick={() => setMonthStart(monthStartOf(todayLocal()))}
-            >
-              This month
-            </button>
-            <button
-              type="button"
-              className={buttonClass}
-              onClick={() => setMonthStart(addMonths(monthStart, 1))}
-            >
-              Next ›
-            </button>
-          </div>
+          <PeriodNav
+            unit="month"
+            onPrevious={() => setMonthStart(addMonths(monthStart, -1))}
+            onCurrent={() => setMonthStart(monthStartOf(todayLocal()))}
+            onNext={() => setMonthStart(addMonths(monthStart, 1))}
+          />
         )}
 
         {/* The range in view gets its own line between the view controls and

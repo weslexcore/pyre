@@ -25,7 +25,7 @@ import {
 } from '@pyre/schedule-core';
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
-import { buttonClass } from '@/components/admin/ui';
+import { PeriodNav } from '@/components/admin/PeriodNav';
 import { useCachedJson } from '@/lib/client/cachedJson';
 import type { ShiftAssignmentRow, ShiftRow, StaffRow, TimeOffRow } from '@/lib/db';
 import { shortNameOf } from '@/lib/staff/name';
@@ -291,27 +291,12 @@ export function ScheduleCalendar() {
         {/* Two toolbar rows: month navigation changes what you're looking at
             (square pills); the row below narrows it (round gold filter chips). */}
         <div className="flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            className={buttonClass}
-            onClick={() => setMonthStart(addMonths(monthStart, -1))}
-          >
-            ‹ Prev
-          </button>
-          <button
-            type="button"
-            className={buttonClass}
-            onClick={() => setMonthStart(monthStartOf(todayLocal()))}
-          >
-            This month
-          </button>
-          <button
-            type="button"
-            className={buttonClass}
-            onClick={() => setMonthStart(addMonths(monthStart, 1))}
-          >
-            Next ›
-          </button>
+          <PeriodNav
+            unit="month"
+            onPrevious={() => setMonthStart(addMonths(monthStart, -1))}
+            onCurrent={() => setMonthStart(monthStartOf(todayLocal()))}
+            onNext={() => setMonthStart(addMonths(monthStart, 1))}
+          />
           <span className="font-mono text-xl font-bold text-white/80">
             {formatMonth(monthStart)}
           </span>
