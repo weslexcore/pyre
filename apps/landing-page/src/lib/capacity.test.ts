@@ -92,13 +92,13 @@ it('never turns away someone who would fit', () => {
   );
 });
 
-it('caps an hour nothing starts in at the smallest session still running', () => {
+it('keeps the last cap through an hour nothing starts in', () => {
   const caps = computeHourlyCaps([
-    at({ start: 0, hours: 3 }, 0, 20),
     at({ start: 1, hours: 2 }, 0, 10),
+    at({ start: 0, hours: 3 }, 0, 20),
   ]);
-  expect([...caps.values()].sort()).toEqual([10, 10, 20]);
-  expect(poolSpotsLeftForSlot(at({ start: 2, hours: 1 }), new Map(), caps)).toBe(10);
+  const left = (start: number) => poolSpotsLeftForSlot(at({ start, hours: 1 }), new Map(), caps);
+  expect([0, 1, 2].map(left)).toEqual([20, 10, 10]);
 });
 
 it('counts another location separately', () => {
