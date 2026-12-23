@@ -71,3 +71,13 @@ it('follows the capacity down when it shrinks during the day', () => {
 it('sells a session larger than 20 to its own capacity', () => {
   expect(spotsByStart([[18, 3, 40, 15]], 'Social')).toEqual({ 18: [25] });
 });
+
+it('does not let a small long session hold down the shorter ones', () => {
+  expect(
+    spotsByStart([
+      [10, 1, 20, 2],
+      [10, 2, 20, 1],
+      [10, 3, 2, 2],
+    ])
+  ).toEqual({ 10: [15, 15, 0] });
+});
