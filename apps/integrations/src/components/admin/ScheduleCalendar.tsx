@@ -108,12 +108,11 @@ const formatMonth = (monthStart: string): string => {
   return `${MONTH_NAMES[m - 1]} ${y}`;
 };
 
-type CoverageTone = 'empty' | 'under' | 'covered' | 'cancelled';
+type CoverageTone = 'short' | 'covered' | 'cancelled';
 
 const coverageTone = (shift: BoardShift): CoverageTone => {
   if (shift.status === 'cancelled') return 'cancelled';
-  if (shift.assignments.length === 0 && shift.staff_needed > 0) return 'empty';
-  if (shift.assignments.length < shift.staff_needed) return 'under';
+  if (shift.assignments.length < shift.staff_needed) return 'short';
   return 'covered';
 };
 
@@ -127,8 +126,7 @@ const selfFirst = <T extends { staff_id: string }>(
     : [...rows];
 
 const toneBlock: Record<CoverageTone, string> = {
-  empty: 'border-[var(--pyre-red)]/70 bg-[var(--pyre-red)]/15',
-  under: 'border-[var(--pyre-gold)]/70 bg-[var(--pyre-gold)]/15',
+  short: 'border-[var(--pyre-red)]/70 bg-[var(--pyre-red)]/15',
   covered: 'border-[var(--pyre-sage)]/60 bg-[var(--pyre-sage)]/15',
   cancelled: 'border-white/15 bg-white/5 opacity-50',
 };
@@ -397,14 +395,17 @@ export function ScheduleCalendar() {
                           shift.status === 'active' && missingShiftLead(shift, staffById);
                         const tentative = isTentativeShift(shift, today, horizonDays);
                         const selfWorks = selfShiftIds.has(shift.id);
+                        const tone = coverageTone(shift);
                         return (
                           <a
                             key={shift.id}
                             style={{ order: index * 2 + 1 }}
                             href={`/admin/schedule?view=month&date=${date}&shift=${shift.id}`}
                             title={`${shift.label} ${formatCompactTime(shift.starts_at)}–${formatCompactTime(shift.ends_at)} · ${shift.assignments.length}/${shift.staff_needed}${names ? ` · ${names}` : ''}${noLead ? ' · ⚠ no shift lead' : ''}${notes ? ` · ${notes}` : ''}${tentative ? ' · tentative — may change' : ''}`}
-                            className={`block overflow-hidden rounded border px-1.5 py-1 ${toneBlock[coverageTone(shift)]} ${tentative ? 'border-dashed' : ''} ${
-                              selfWorks ? 'ring-2 ring-[var(--pyre-gold)]' : ''
+                            className={`block overflow-hidden rounded border px-1.5 py-1 ${toneBlock[tone]} ${tentative ? 'border-dashed' : ''} ${
+                              selfWorks
+                                ? `ring-2 ${tone === 'short' ? 'ring-[var(--pyre-red)]' : 'ring-[var(--pyre-gold)]'}`
+                                : ''
                             }`}
                           >
                             <span className="block truncate text-[11px] font-semibold leading-tight">
@@ -511,11 +512,7 @@ export function ScheduleCalendar() {
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[10px] text-white/50">
         <span>
           <span className="mr-1 inline-block h-2.5 w-2.5 rounded-sm border border-[var(--pyre-red)]/70 bg-[var(--pyre-red)]/15 align-middle" />
-          empty
-        </span>
-        <span>
-          <span className="mr-1 inline-block h-2.5 w-2.5 rounded-sm border border-[var(--pyre-gold)]/70 bg-[var(--pyre-gold)]/15 align-middle" />
-          under staffed
+          not fully staffed
         </span>
         <span>
           <span className="mr-1 inline-block h-2.5 w-2.5 rounded-sm border border-[var(--pyre-sage)]/60 bg-[var(--pyre-sage)]/15 align-middle" />
@@ -524,7 +521,7 @@ export function ScheduleCalendar() {
         {selfId && (
           <span className="text-[var(--pyre-gold)]">
             <span className="mr-1 inline-block h-2.5 w-2.5 rounded-sm ring-2 ring-[var(--pyre-gold)] align-middle" />
-            you're on
+            you're on (red ring if not fully staffed)
           </span>
         )}
         <span className="text-[var(--pyre-red)]">
