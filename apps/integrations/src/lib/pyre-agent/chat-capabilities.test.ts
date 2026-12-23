@@ -18,6 +18,10 @@ const SCOPE = {
   scheduleManage: true,
   scheduleTimesheet: true,
   scheduleChanges: true,
+  shiftNotes: 'all' as const,
+  incidents: null,
+  water: false,
+  reads: ['photos', 'schedule_lint', 'journeys'],
 };
 
 describe('appliesWithoutAskingIn', () => {
@@ -53,6 +57,15 @@ describe('narrowScope', () => {
     });
   });
 
+  it('takes the reads that go with a group, and leaves the rest', () => {
+    const narrowed = narrowScope(SCOPE, ['schedule', 'emails', 'shift_notes', 'send']);
+    expect(narrowed).toMatchObject({
+      reads: ['photos'],
+      shiftNotes: null,
+      toolsOff: ['schedule', 'emails', 'shift_notes', 'send'],
+    });
+  });
+
   it('never widens: a group the person does not hold stays off and is not named', () => {
     const narrowed = narrowScope(SCOPE, ['inventory']);
     expect(narrowed.inventory).toBe(false);
@@ -67,7 +80,7 @@ describe('narrowScope', () => {
 describe('parseChatCapabilities', () => {
   it('keeps known values only, in order', () => {
     expect(
-      parseChatCapabilities({ approval: 'ask', toolsOff: ['schedule', 'email', 'web'] })
+      parseChatCapabilities({ approval: 'ask', toolsOff: ['schedule', 'nonsense', 'web'] })
     ).toEqual({ approval: 'ask', toolsOff: ['web', 'schedule'] });
   });
 
@@ -80,6 +93,13 @@ describe('parseChatCapabilities', () => {
 
 describe('toolGroupsOf', () => {
   it('offers only the groups the person holds', () => {
-    expect(toolGroupsOf(SCOPE)).toEqual(['web', 'boards', 'schedule']);
+    expect(toolGroupsOf(SCOPE)).toEqual([
+      'web',
+      'boards',
+      'schedule',
+      'shift_notes',
+      'emails',
+      'send',
+    ]);
   });
 });

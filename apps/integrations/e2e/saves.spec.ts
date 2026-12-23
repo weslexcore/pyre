@@ -299,6 +299,17 @@ const KINDS: Kind[] = [
     changed: (slug) => ({ name: `${slug}-2` }),
   },
   {
+    name: 'a section of Pyre Agent routines',
+    route: 'agent-routine-sections',
+    table: 'pyre_agent_routine_sections',
+    answer: 'section',
+    add: ({ slug }) => ({ name: slug }),
+    added: { owner_email: ADMIN.email },
+    // A person has no two sections with the same name.
+    change: (slug) => ({ name: `${slug}-2` }),
+    changed: (slug) => ({ name: `${slug}-2` }),
+  },
+  {
     name: 'a board’s saved view',
     route: 'board-views',
     table: 'board_views',

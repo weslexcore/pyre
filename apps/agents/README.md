@@ -359,14 +359,19 @@ suggesting. Both go through `agent/lib/media/look.ts`:
   agent builds can read the segments' counts, never the people. Email
   performance (`get_email_stats`) is read only.
 - **Routines.** People save requests on `/admin/ask/routines` to run on a
-  cadence (daily, chosen weekdays, or a day of the month, at an Eastern
-  hour). The integrations cron tick (`pyre-agent-routines`) opens each due
+  cadence (every so many days, weeks or months, on chosen weekdays, a date or
+  a weekday of the month, at one or more Eastern hours). The integrations cron tick (`pyre-agent-routines`) opens each due
   run as a knowledge session for the routine's owner, with
   `x-pyre-routine-run: <run id>`; the channel stamps it on the session as
   `routine`, and when the turn ends it reports to the integrations app's
   `POST /api/agent/routines` (`agent/lib/knowledge/routines.ts`), which closes
   the run and notifies the owner. Tables: `pyre_agent_routines`,
   `pyre_agent_routine_runs` (migration `20261016170216_pyre_agent_routines`).
+  A routine can go without groups of tools (`toolsOff` in the scope, the same
+  switch as a chat's, over every group in `TOOL_GROUPS`; the SOPs, checklists,
+  photos, messages and memories are always there), and can let chosen kinds of
+  change apply at once: the scope carries `routineRunId`, each propose call
+  sends it back, and the integrations app looks up what the routine allows.
 - **Memories.** Short notes the agent keeps about each person
   (`pyre_agent_memories`, migration `20261221191514_pyre_agent_memories`).
   The instructions resolver reads the asker's memories straight from the

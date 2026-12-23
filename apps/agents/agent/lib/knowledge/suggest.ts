@@ -9,7 +9,7 @@
 // Everything goes through /api/agent/pyre as the person (./boards callPyre),
 // which checks they can read the SOP or message the suggestion is about.
 
-import type { KnowledgeScope } from '../role';
+import { groupOfRead, type KnowledgeScope, switchedOffError } from '../role';
 import { callPyre } from './boards';
 
 export type SuggestionKind =
@@ -62,7 +62,9 @@ export async function suggest(
   const needs = EMAIL_SUGGESTION_READS[kind];
   if (needs && !scope.reads.includes(needs)) {
     return {
-      error: `This person does not hold the page this change lands on, so it cannot be suggested for them; an admin can grant it on /admin/users.`,
+      error:
+        switchedOffError(scope, groupOfRead(needs)) ??
+        'This person does not hold the page this change lands on, so it cannot be suggested for them; an admin can grant it on /admin/users.',
     };
   }
   const { rationale, ...payload } = input;

@@ -9,7 +9,7 @@
 // board. The inventory tools (./inventory) share the same call.
 
 import { postAgentApi } from '../api';
-import { type KnowledgeScope, TOOL_GROUP_NAMES, type ToolGroup } from '../role';
+import { groupOfRead, type KnowledgeScope, switchedOffError, type ToolGroup } from '../role';
 
 export type ProposalKind =
   | 'board.create'
@@ -154,13 +154,28 @@ export function areaOf(
   return 'boards';
 }
 
-/** The refusal for an area the person switched off for this chat, or null. */
-function switchedOff(scope: KnowledgeScope, area: ReturnType<typeof areaOf>): string | null {
-  if (area === 'any' || isEmailArea(area)) return null;
-  const group: ToolGroup =
-    area === 'boards' ? 'boards' : area === 'inventory' ? 'inventory' : 'schedule';
-  if (!scope.toolsOff.includes(group)) return null;
-  return `${TOOL_GROUP_NAMES[group]} is switched off for this chat. The person can switch it back on from the options menu (+) beside the message box.`;
+/** The group an artifact's source reads from, or null for one that is always available. */
+function groupOfSource(source: unknown): ToolGroup | null {
+  if (typeof source !== 'string') return null;
+  if (source === 'goals' || source === 'board' || source === 'cards') return 'boards';
+  if (source.startsWith('inventory')) return 'inventory';
+  if (source === 'shift_notes' || source === 'incidents') return source;
+  if (source === 'water_log') return 'water';
+  if (source === 'shifts' || source === 'staff') return 'schedule';
+  return groupOfRead(source) ?? (source.startsWith('schedule_') ? 'schedule' : null);
+}
+
+/** The group of tools a call belongs to, or null for one that is always available. */
+function groupOf(
+  op: PyreOp,
+  area: ReturnType<typeof areaOf>,
+  input: Record<string, unknown>
+): ToolGroup | null {
+  if (op === 'email' || op === 'push') return 'send';
+  if (op === 'artifact_data') return groupOfSource(input.source);
+  if (area === 'any') return null;
+  if (isEmailArea(area)) return 'emails';
+  return area === 'boards' || area === 'inventory' ? area : 'schedule';
 }
 
 /**
@@ -177,7 +192,7 @@ export async function callPyre(
   signal?: AbortSignal
 ): Promise<Record<string, unknown>> {
   const area = areaOf(op, input.kind as ProposalKind | undefined);
-  const off = switchedOff(scope, area);
+  const off = switchedOffError(scope, groupOf(op, area, input));
   if (off) return { error: off };
   if (area === 'boards' && !scope.boards) {
     return { error: 'This person has no boards, so there are no goals or tasks to show them.' };
@@ -215,7 +230,13 @@ export async function callPyre(
     op,
     input,
     // The chat's approval mode: the route decides with it whether a proposal applies at once.
-    ...(op === 'propose' ? { approval: scope.approval } : {}),
+    // In a routine's run, which run: the kinds chosen for the routine apply too.
+    ...(op === 'propose'
+      ? {
+          approval: scope.approval,
+          ...(scope.routineRunId ? { routineRunId: scope.routineRunId } : {}),
+        }
+      : {}),
   }, signal);
   if (status >= 400) {
     return { error: typeof body.error === 'string' ? body.error : `Request failed (HTTP ${status})` };
@@ -263,7 +284,7 @@ export async function propose(
 export function proposalNote(result: Record<string, unknown>): string {
   const proposal = (result.proposal ?? {}) as { status?: unknown; error?: unknown };
   if (result.autoApprove === true && proposal.status === 'applied') {
-    return 'Applied: this person has auto-approve on for this kind of change, so it is done, not waiting for them. Say what you changed in the past tense, and link resultHref when there is one.';
+    return 'Applied: this person lets this kind of change through without asking, so it is done, not waiting for them. Say what you changed in the past tense, and link resultHref when there is one.';
   }
   if (result.autoApprove === true) {
     return `Auto-approve tried to apply it and it was refused: ${String(proposal.error ?? 'no reason given')}. It waits in the chat with Apply and Dismiss; say why, and fix and propose again if you can.`;

@@ -329,6 +329,25 @@ export function PlayIcon({ className = 'h-4 w-4' }: IconProps) {
   );
 }
 
+/** Two upright bars: pause it. */
+export function PauseIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <path d="M5.5 3.5v9M10.5 3.5v9" strokeWidth={2} />
+    </svg>
+  );
+}
+
+/** A bar and a triangle: carry on after a pause (PlayIcon alone is "run it now"). */
+export function ResumeIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <path d="M3.5 3.5v9" strokeWidth={2} />
+      <path d="M6.75 3.5v9l6.5-4.5-6.5-4.5Z" />
+    </svg>
+  );
+}
+
 /** A microphone crossed out: the microphone is muted. */
 export function MicOffIcon({ className = 'h-4 w-4' }: IconProps) {
   return (

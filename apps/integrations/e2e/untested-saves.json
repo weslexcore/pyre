@@ -32,7 +32,6 @@
   "POST /api/webhooks/momence-backfill": "Run by hand, once, to bring old members in.",
   "POST /api/newsletter/continue": "The job calling itself for a send too big for one run.",
   "POST /api/cron/tick": "The same job as GET, which webhooks.spec.ts and the journey specs run.",
-  "DELETE /api/admin/agent-routines": "No test yet.",
   "DELETE /api/admin/board-form-media": "No test yet.",
   "DELETE /api/admin/board-media": "No test yet.",
   "DELETE /api/admin/push-subscriptions": "No test yet.",

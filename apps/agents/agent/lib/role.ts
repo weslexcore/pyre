@@ -149,27 +149,89 @@ export interface KnowledgeScope {
    */
   approval: ApprovalMode;
   /**
-   * The groups of tools the person switched off for this chat. The flags
-   * above are already off for them; this only says why, so the agent does
-   * not tell them they lack a page they hold.
+   * The groups of tools the person switched off, for this chat or on the
+   * routine that opened it. The flags above are already off for them; this
+   * only says why, so the agent does not tell them they lack a page they
+   * hold. 'send' has no flag: callPyre refuses it by name.
    */
   toolsOff: ToolGroup[];
+  /**
+   * The routine run this message opened, sent back on each propose call, which
+   * applies at once the kinds of change the routine's owner chose for it.
+   */
+  routineRunId?: string;
 }
 
 export const APPROVAL_MODES = ['settings', 'ask', 'auto'] as const;
 export type ApprovalMode = (typeof APPROVAL_MODES)[number];
 
-/** The groups of tools a chat can switch off, as the integrations app names them. */
-export const TOOL_GROUPS = ['web', 'boards', 'inventory', 'schedule'] as const;
+/** The groups of tools a chat or a routine can switch off, as the integrations app names them. */
+export const TOOL_GROUPS = [
+  'web',
+  'boards',
+  'inventory',
+  'schedule',
+  'shift_notes',
+  'incidents',
+  'water',
+  'lost_found',
+  'guests',
+  'emails',
+  'business',
+  'send',
+] as const;
 export type ToolGroup = (typeof TOOL_GROUPS)[number];
 
-/** Each group as the person reads it in the chat's options menu. */
+/** Each group as the person reads it in the chat's options menu and on a routine. */
 export const TOOL_GROUP_NAMES: Record<ToolGroup, string> = {
   web: 'Web search',
   boards: 'Goals & boards',
   inventory: 'Inventory',
   schedule: 'Schedule',
+  shift_notes: 'Shift notes',
+  incidents: 'Incidents',
+  water: 'Water log',
+  lost_found: 'Lost & found',
+  guests: 'Guests',
+  emails: 'Email marketing',
+  business: 'Business numbers',
+  send: 'Send emails & alerts',
 };
+
+/** The area reads that go with a group; the integrations app takes them off `reads`. */
+const TOOL_GROUP_READS: Partial<Record<ToolGroup, readonly string[]>> = {
+  schedule: ['schedule_lint', 'find_a_time'],
+  lost_found: ['lost_found'],
+  guests: ['guest_sessions', 'guest_checkins', 'guest_profile'],
+  emails: [
+    'campaigns',
+    'campaign_performance',
+    'email_stats',
+    'journeys',
+    'journey',
+    'newsletters',
+    'newsletter',
+    'email_templates',
+    'email_events',
+    'subscribers',
+    'segments',
+  ],
+  business: ['business_overview', 'momence', 'stripe'],
+};
+
+/** The group an area read belongs to, or null for one that is always available. */
+export function groupOfRead(op: string): ToolGroup | null {
+  return TOOL_GROUPS.find((group) => TOOL_GROUP_READS[group]?.includes(op)) ?? null;
+}
+
+/** The refusal for a group the person switched off, or null when it is on. */
+export function switchedOffError(
+  scope: { toolsOff?: readonly string[] },
+  group: ToolGroup | null
+): string | null {
+  if (!group || !scope.toolsOff?.includes(group)) return null;
+  return `${TOOL_GROUP_NAMES[group]} is switched off for this chat. The person can switch it back on where they switched it off: the options menu (+) beside the message box, or the routine's Edit form on /admin/ask/routines when a routine opened this chat.`;
+}
 
 /** The scope a knowledge session gets when the caller sends none: staff-level SOPs only. */
 export const DEFAULT_KNOWLEDGE_SCOPE: KnowledgeScope = {
@@ -228,6 +290,9 @@ export function parseKnowledgeScope(raw: unknown): KnowledgeScope {
     toolsOff: Array.isArray(v.toolsOff)
       ? TOOL_GROUPS.filter((group) => (v.toolsOff as unknown[]).includes(group))
       : [],
+    ...(typeof v.routineRunId === 'string' && UUID_RE.test(v.routineRunId)
+      ? { routineRunId: v.routineRunId }
+      : {}),
   };
 }
 

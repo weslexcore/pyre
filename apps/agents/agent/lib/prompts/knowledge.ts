@@ -1259,7 +1259,8 @@ export function areaReadsLine(reads?: readonly string[]): string {
 }
 
 /**
- * What the person chose for this chat in its options menu: groups of tools
+ * What the person chose for this chat in its options menu, or on the routine
+ * that opened it: groups of tools
  * switched off (the lines above already treat them as unavailable; this says
  * why, so the agent does not send them to an admin for a page they hold), and
  * how its proposals are approved. Empty when the chat keeps the defaults.
@@ -1273,12 +1274,12 @@ export function thisChatLines(scope?: {
   if (off.length > 0) {
     const names = off.map((group) => TOOL_GROUP_NAMES[group]).join(', ');
     lines.push(
-      `In this chat they switched off: ${names}. Whatever the lines above say about those, do not use their tools here; if they ask for them, say they are switched off for this chat and can be switched back on from the options menu (+) beside the message box. Do not send them to an admin for these.`
+      `In this chat they switched off: ${names}. Whatever the lines above say about those, do not use their tools here; if they ask for them, say they are switched off for this chat and can be switched back on from the options menu (+) beside the message box, or in the routine's Edit form on /admin/ask/routines when a routine opened it. Do not send them to an admin for these.`
     );
   }
   if (scope?.approval === 'ask') {
     lines.push(
-      'In this chat they asked to approve every change themselves: nothing you propose applies until they press Apply, whatever their auto-approve setting.'
+      'In this chat they asked to approve every change themselves: nothing you propose applies until they press Apply, whatever their auto-approve setting, unless its result says it was applied (a routine can let chosen kinds through).'
     );
   } else if (scope?.approval === 'auto') {
     lines.push(

@@ -3,25 +3,37 @@
 // the agent page grant (/admin/ask) keeps their own; nobody sees anyone
 // else's, and each runs as its owner (lib/pyre-agent/routines).
 //
-//   GET                          → { routines }
-//   POST   { title, prompt, frequency, weekdays?, monthDay?, hour,
-//            intelligence?, enabled? }
+//   GET                          → { routines, sections, options: { tools,
+//                                  kinds, autoApprove, alwaysAsk } } — the
+//                                  groups of tools and kinds of change their
+//                                  pages allow, and what their settings say
+//   POST   { title, prompt, frequency, weekdays?, monthDay?, monthWeek?,
+//            every?, startDate?, hour, moreHours?, intelligence?, enabled?,
+//            toolsOff?, approval?, autoApprove? } (lib/pyre-agent/cadence)
 //                                → { routine } 201
 //   POST   { action: 'run', id } → { runId, sessionId, token } — runs it now,
 //                                  and the page opens the conversation
 //   PATCH  { id, ...the same fields } → { routine }
 //   DELETE ?id=<uuid>            → { ok: true }
+//
+// Sections are agent-routine-sections and agent-routine-order.
 
 import type { APIRoute } from 'astro';
 import { assertSameOrigin, requirePage } from '@/lib/auth/admin';
 import { getDb } from '@/lib/db';
 import { normalizeEmail } from '@/lib/email/address';
+import { type EmailSection, loadSections, ROUTINE_SHELF } from '@/lib/email/sections';
 import { isUuid } from '@/lib/http/json';
 import { dbError, json } from '@/lib/http/route';
-import { DEFAULT_INTELLIGENCE, parseIntelligence } from '@/lib/knowledge/intelligence';
-import { nextRunAt, parseRoutineInput } from '@/lib/pyre-agent/cadence';
+import { parseIntelligence } from '@/lib/knowledge/intelligence';
+import { knowledgeScopeFor } from '@/lib/knowledge/scope';
+import { nextRunAt, parseRoutineInput, type RoutineInput } from '@/lib/pyre-agent/cadence';
+import { toolGroupsOf } from '@/lib/pyre-agent/chat-capabilities';
+import { proposableKinds } from '@/lib/pyre-agent/kinds';
+import { loadPreferences } from '@/lib/pyre-agent/preferences';
 import {
   cadenceOf,
+  capabilitiesOf,
   type RoutineRow,
   type RoutineRunRow,
   routineView,
@@ -45,7 +57,40 @@ async function gateAndDb(cookies: Parameters<APIRoute>[0]['cookies'], request?: 
   if (!db) return json({ error: 'Storage unavailable' }, 503);
   const email = normalizeEmail(gate.user.email);
   if (!email) return json({ error: 'Session has no email' }, 400);
-  return { db, email };
+  return { gate, db, email };
+}
+
+/**
+ * The input as columns. The ones a later migration added are named only when
+ * they differ from what is stored (or, for a new routine, from the column's
+ * own default), so a database without them yet still saves everything else.
+ */
+function columnsOf(input: RoutineInput, before: Partial<RoutineRow> = {}) {
+  const { title, prompt, cadence, intelligence, toolsOff, approval, autoApprove } = input;
+  const had = capabilitiesOf(before);
+  const later = {
+    intelligence: [intelligence, parseIntelligence(before.intelligence)],
+    repeat_every: [cadence.every ?? 1, before.repeat_every ?? 1],
+    start_date: [cadence.startDate ?? null, before.start_date ?? null],
+    month_week: [cadence.monthWeek ?? null, before.month_week ?? null],
+    extra_hours: [cadence.moreHours ?? [], before.extra_hours ?? []],
+    tools_off: [toolsOff, had.toolsOff],
+    approval: [approval, had.approval],
+    auto_approve: [autoApprove, had.autoApprove],
+  };
+  return {
+    title,
+    prompt,
+    frequency: cadence.frequency,
+    weekdays: cadence.weekdays,
+    month_day: cadence.monthDay,
+    hour: cadence.hour,
+    ...Object.fromEntries(
+      Object.entries(later)
+        .filter(([, [next, prev]]) => JSON.stringify(next) !== JSON.stringify(prev))
+        .map(([column, [next]]) => [column, next])
+    ),
+  };
 }
 
 async function readBody(request: Request): Promise<Record<string, unknown> | Response> {
@@ -74,14 +119,23 @@ async function loadOwn(
 export const GET: APIRoute = async ({ cookies }) => {
   const ready = await gateAndDb(cookies);
   if (ready instanceof Response) return ready;
-  const { db, email } = ready;
+  const { gate, db, email } = ready;
 
-  const { data, error } = await db
-    .from('pyre_agent_routines')
-    .select('*')
-    .eq('owner_email', email)
-    .order('created_at', { ascending: true })
-    .limit(MAX_ROUTINES);
+  const [{ data, error }, sections, scope, prefs] = await Promise.all([
+    db
+      .from('pyre_agent_routines')
+      .select('*')
+      .eq('owner_email', email)
+      .order('created_at', { ascending: true })
+      .limit(MAX_ROUTINES),
+    // Without the table yet, the routines still list, in one group.
+    loadSections(db, ROUTINE_SHELF, email).catch((e): EmailSection[] => {
+      console.error('[agent-routines]', e instanceof Error ? e.message : e);
+      return [];
+    }),
+    knowledgeScopeFor(gate),
+    loadPreferences(db, email),
+  ]);
   if (error) return dbError(error);
   const routines = (data ?? []) as RoutineRow[];
 
@@ -101,7 +155,11 @@ export const GET: APIRoute = async ({ cookies }) => {
     }
   }
 
-  return json({ routines: routines.map((r) => routineView(r, lastRuns.get(r.id) ?? null)) });
+  return json({
+    routines: routines.map((r) => routineView(r, lastRuns.get(r.id) ?? null)),
+    sections,
+    options: { tools: toolGroupsOf(scope), kinds: proposableKinds(gate.access), ...prefs },
+  });
 };
 
 export const POST: APIRoute = async ({ cookies, request }) => {
@@ -129,20 +187,12 @@ export const POST: APIRoute = async ({ cookies, request }) => {
     return json({ error: `You can keep ${MAX_ROUTINES} routines; delete one first` }, 409);
   }
 
-  const { title, prompt, cadence, intelligence, enabled } = parsed.value;
+  const { cadence, enabled } = parsed.value;
   const { data, error } = await db
     .from('pyre_agent_routines')
     .insert({
       owner_email: email,
-      title,
-      prompt,
-      frequency: cadence.frequency,
-      weekdays: cadence.weekdays,
-      month_day: cadence.monthDay,
-      hour: cadence.hour,
-      // Named only when it is not the column's own default, so a database that
-      // does not have the column yet still saves everything else.
-      ...(intelligence === DEFAULT_INTELLIGENCE ? {} : { intelligence }),
+      ...columnsOf(parsed.value),
       enabled,
       next_run_at: enabled ? nextRunAt(cadence, new Date()) : null,
     })
@@ -170,13 +220,18 @@ export const PATCH: APIRoute = async ({ cookies, request }) => {
     weekdays: before.weekdays,
     monthDay: before.month_day,
     hour: before.hour,
+    every: before.repeat_every,
+    startDate: before.start_date,
+    monthWeek: before.month_week,
+    moreHours: before.extra_hours,
     intelligence: before.intelligence,
+    ...capabilitiesOf(before),
     enabled: before.enabled,
     ...body,
   };
   const parsed = parseRoutineInput(merged);
   if (!parsed.ok) return json({ error: parsed.error }, 400);
-  const { title, prompt, cadence, intelligence, enabled } = parsed.value;
+  const { cadence, enabled } = parsed.value;
 
   // The next slot moves with the cadence; resuming starts from now, so a
   // routine paused for a month does not fire the moment it is switched on.
@@ -190,17 +245,7 @@ export const PATCH: APIRoute = async ({ cookies, request }) => {
 
   const { data, error } = await db
     .from('pyre_agent_routines')
-    .update({
-      title,
-      prompt,
-      frequency: cadence.frequency,
-      weekdays: cadence.weekdays,
-      month_day: cadence.monthDay,
-      hour: cadence.hour,
-      ...(intelligence === parseIntelligence(before.intelligence) ? {} : { intelligence }),
-      enabled,
-      next_run_at: next,
-    })
+    .update({ ...columnsOf(parsed.value, before), enabled, next_run_at: next })
     .eq('id', before.id)
     .select('*')
     .single();

@@ -85,6 +85,14 @@ describe('schedule edits', () => {
     expect(postAgentApi.mock.calls[0]?.[1]).toMatchObject({ op: 'propose', approval: 'ask' });
   });
 
+  it('name the routine run they were made in, for the route to look up what it lets through', async () => {
+    const routineRunId = '2f1c8f0e-6d0b-4a53-9f0e-0d6a5f0c1b2a';
+    await proposeAvailability({ ...EMPLOYEE, approval: 'ask', routineRunId }, 'session-1', {
+      changes: [],
+    });
+    expect(postAgentApi.mock.calls[0]?.[1]).toMatchObject({ approval: 'ask', routineRunId });
+  });
+
   it('refuse, before the network, a schedule the person switched off for this chat', async () => {
     const off = { ...EMPLOYEE, schedule: false, toolsOff: ['schedule' as const] };
     const result = await proposeAvailability(off, 'session-1', { changes: [] });
