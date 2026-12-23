@@ -127,30 +127,33 @@ export function computeHourlyOccupancy(sessions: OccupancySession[]): Map<string
 }
 
 /**
- * Per-(location, clock-hour) cap: the Momence capacity of the sessions that
- * start in that hour (the largest, when they differ). Capacity follows who is
- * working, so when it changes during the day the new sessions set the new cap: a
- * 12-2pm session created at 10 does not hold the 1pm sessions created at 20 down
- * to 10, and one created at 20 does not lift a 1pm hour created at 10. An hour
- * nothing starts in takes the smallest capacity of the sessions still running.
+ * Per-(location, clock-hour) cap: the Momence capacity of the sessions covering
+ * that hour that started last (the largest, when they differ). Capacity follows
+ * who is working, so when it changes during the day the new sessions set the new
+ * cap: a 12-2pm session created at 10 does not hold the 1pm sessions created at
+ * 20 down to 10, and one created at 20 does not lift a 1pm hour created at 10.
+ * An hour nothing starts in keeps the cap of the start before it.
  */
 export function computeHourlyCaps(sessions: OccupancySession[]): Map<string, number> {
-  const starting = new Map<string, number>();
-  const running = new Map<string, number>();
+  const latest = new Map<string, { start: number; cap: number }>();
   for (const session of sessions) {
     if (!session.isoDate || !session.durationMinutes) continue;
     if (typeof session.totalSpots !== 'number') continue;
     const startMs = new Date(session.isoDate).getTime();
     if (!Number.isFinite(startMs)) continue;
-    const [first, ...later] = hourStartsCovered(startMs, session.durationMinutes);
-    const startKey = occupancyKey(session.location, first);
-    starting.set(startKey, Math.max(starting.get(startKey) ?? 0, session.totalSpots));
-    for (const hour of later) {
+    const hours = hourStartsCovered(startMs, session.durationMinutes);
+    const [start] = hours;
+    for (const hour of hours) {
       const key = occupancyKey(session.location, hour);
-      running.set(key, Math.min(running.get(key) ?? session.totalSpots, session.totalSpots));
+      const known = latest.get(key);
+      if (!known || start > known.start) {
+        latest.set(key, { start, cap: session.totalSpots });
+      } else if (start === known.start) {
+        known.cap = Math.max(known.cap, session.totalSpots);
+      }
     }
   }
-  return new Map([...running, ...starting]);
+  return new Map([...latest].map(([key, { cap }]) => [key, cap]));
 }
 
 /** Number of sessions covering each (location, clock-hour). */
