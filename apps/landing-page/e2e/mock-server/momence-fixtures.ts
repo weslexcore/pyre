@@ -35,8 +35,8 @@ export const FIXTURE_EVENTS = {
 /**
  * A special event shaped like Blues // Tea // Sauna: a 1hr and a 2hr session
  * at the same start plus a 1hr the hour after, every session created at the
- * event's hourly capacity. The capacity is deliberately not 30 (or the 20-person
- * Open Hours cap) so the specs prove it comes from the sessions themselves.
+ * event's hourly capacity. The capacity is deliberately not 30 (or the 20 of
+ * Open Hours) so the specs prove it comes from the sessions themselves.
  *
  * Booked: 10 on the first 1hr, 12 on the 2hr, 5 on the second 1hr. So the
  * first hour holds 22 people and the second 17, and with a shared cap of 40:
@@ -56,7 +56,7 @@ export const SHARED_CAPACITY_EVENT = {
 
 /**
  * Open Hours, as Pyre sells it: a 1hr entry slot plus longer sessions at the
- * same start, all on the shared floor (each at or under the 20-person cap).
+ * same start, all sharing the floor's capacity.
  * The schedule shows only the 1hr row; its details offer every duration,
  * shortest first, each going to its own Momence checkout. The 3hr is listed
  * before the 2hr here so the specs prove the sort, and it is sold out by its
