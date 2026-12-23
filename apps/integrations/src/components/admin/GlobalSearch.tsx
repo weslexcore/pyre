@@ -35,8 +35,9 @@ import { readError } from '@/lib/client/api';
 import { usePresence } from '@/lib/client/usePresence';
 import type { BoardRow } from '@/lib/db';
 import type { SearchPage } from './adminTools';
+import { confirmAction } from './ConfirmDialog';
 import { Marked } from './Marked';
-import { SearchTaskCreate } from './SearchTaskCreate';
+import { SearchTaskCreate, type TaskDraftState } from './SearchTaskCreate';
 import { ToolIcon } from './ToolIcon';
 import { type SheetSwipeOptions, useSheetSwipe } from './useSheetSwipe';
 
@@ -288,6 +289,41 @@ export function GlobalSearch({ pages }: { pages: SearchPage[] }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const createRef = useRef<HTMLFormElement>(null);
+  const draftRef = useRef<TaskDraftState>('clean');
+  const asking = useRef(false);
+
+  const close = () => {
+    setOpen(false);
+    setCreating(false);
+  };
+
+  // Whether the palette may close: a task half written is asked about, and
+  // one being saved is waited for. While the question is up, every other way
+  // of closing (its own Escape included) is left to it.
+  const mayClose = async (): Promise<boolean> => {
+    if (asking.current || draftRef.current === 'saving') return false;
+    if (draftRef.current === 'clean') return true;
+    asking.current = true;
+    try {
+      return await confirmAction({
+        title: 'Discard this task?',
+        body: 'It has not been created yet.',
+        confirmLabel: 'Discard',
+        danger: true,
+      });
+    } finally {
+      asking.current = false;
+    }
+  };
+  const requestClose = async () => {
+    if (await mayClose()) close();
+  };
+  // The document listeners are bound once; they call the latest of these.
+  const requestCloseRef = useRef(requestClose);
+  requestCloseRef.current = requestClose;
+  const openRef = useRef(open);
+  openRef.current = open;
 
   const { mounted, closing } = usePresence(open);
 
@@ -301,8 +337,8 @@ export function GlobalSearch({ pages }: { pages: SearchPage[] }) {
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === 'k') {
         event.preventDefault();
-        setCreating(false);
-        setOpen((v) => !v);
+        if (openRef.current) void requestCloseRef.current();
+        else setOpen(true);
       }
     };
     document.addEventListener('keydown', onKeyDown);
@@ -325,10 +361,7 @@ export function GlobalSearch({ pages }: { pages: SearchPage[] }) {
     inputRef.current?.focus();
     inputRef.current?.select();
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setOpen(false);
-        setCreating(false);
-      }
+      if (event.key === 'Escape') void requestCloseRef.current();
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
@@ -413,11 +446,6 @@ export function GlobalSearch({ pages }: { pages: SearchPage[] }) {
       ?.scrollIntoView({ block: 'nearest' });
   }, [cursor]);
 
-  const close = () => {
-    setOpen(false);
-    setCreating(false);
-  };
-
   const onInputKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'ArrowDown') {
       event.preventDefault();
@@ -471,7 +499,7 @@ export function GlobalSearch({ pages }: { pages: SearchPage[] }) {
             type="button"
             tabIndex={-1}
             aria-label="Close search"
-            onClick={close}
+            onClick={() => void requestClose()}
             className={`absolute inset-0 h-full w-full cursor-default bg-black/70 transition-opacity duration-150 ease-out starting:opacity-0 motion-reduce:transition-none ${closing ? 'opacity-0' : ''}`}
           />
           <div
@@ -483,13 +511,13 @@ export function GlobalSearch({ pages }: { pages: SearchPage[] }) {
           >
             {/* On a phone, pulling the panel down closes it, the way the task
                 card sheet does: from the header any time, from the results
-                once they are scrolled to the top. Not while a task is being
-                written, where a stray pull would throw the draft away. */}
+                or the create form once they are scrolled to the top. A task
+                half written is asked about first, and comes back if kept. */}
             <SheetSwipe
               panelRef={panelRef}
-              scrollerRef={listRef}
-              enabled={open && !closing && !creating}
-              requestClose={async () => true}
+              scrollerRef={creating ? createRef : listRef}
+              enabled={open && !closing}
+              requestClose={mayClose}
               onClosed={close}
             />
             <div
@@ -501,6 +529,9 @@ export function GlobalSearch({ pages }: { pages: SearchPage[] }) {
                 boards={boards.filter(isTaskCreationBoard)}
                 owners={owners}
                 initialTitle={term}
+                scrollerRef={createRef}
+                draftRef={draftRef}
+                onClose={() => void requestClose()}
                 onBack={() => {
                   setCreating(false);
                   requestAnimationFrame(() => inputRef.current?.focus());
