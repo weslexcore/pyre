@@ -117,7 +117,7 @@ test.describe('artifacts', () => {
 
     // The other person finds it in their library and opens it beside the list.
     await open(viewer, '/admin/ask/artifacts');
-    const row = viewer.getByRole('listitem').filter({ hasText: title });
+    const row = viewer.getByRole('article', { name: title });
     await expect(row).toContainText(`Shared by ${SCHEDULER.displayName}`);
     await row.getByRole('button', { name: 'Open' }).click();
     const peek = viewer.getByRole('dialog', { name: title });
@@ -253,9 +253,8 @@ test.describe('artifacts', () => {
     // The side panel, over the library.
     await open(page, '/admin/ask/artifacts');
     await page
-      .getByRole('listitem')
-      .filter({ hasText: title })
-      .getByRole('button', { name: 'Open' })
+      .getByRole('article', { name: title })
+      .getByRole('button', { name: 'Open', exact: true })
       .click();
     const peek = page.getByRole('dialog', { name: title });
     await expect(pageOf(peek).getByText('changed once')).toBeVisible();
@@ -416,8 +415,8 @@ test.describe('artifacts', () => {
 
     await open(page, '/admin/ask/artifacts');
     const section = (name: string) => page.getByRole('region', { name });
-    const row = (scope: ReturnType<typeof section>, name: string) =>
-      scope.getByRole('listitem').filter({ hasText: `${name} ${marker}` });
+    const row = (scope: Page | ReturnType<typeof section>, name: string) =>
+      scope.getByRole('article', { name: `${name} ${marker}` });
     const unsaved = section('Not kept yet');
     for (const name of ['Keep me', 'Archive me', 'Delete me']) {
       await expect(row(unsaved, name).getByTestId('artifact-expiry')).toHaveText(
@@ -427,9 +426,9 @@ test.describe('artifacts', () => {
 
     // Keep: it moves to the kept ones and no longer expires.
     await row(unsaved, 'Keep me').getByRole('button', { name: 'Keep' }).click();
-    await expect(row(section('Yours'), 'Keep me')).toBeVisible();
-    await expect(row(section('Yours'), 'Keep me').getByTestId('artifact-expiry')).toHaveCount(0);
     await expect(row(unsaved, 'Keep me')).toHaveCount(0);
+    await expect(row(page, 'Keep me')).toBeVisible();
+    await expect(row(page, 'Keep me').getByTestId('artifact-expiry')).toHaveCount(0);
 
     // Archive: put away, without an expiry, and it comes back.
     await row(unsaved, 'Archive me').getByRole('button', { name: 'Archive' }).click();
@@ -440,12 +439,87 @@ test.describe('artifacts', () => {
     await expect(row(unsaved, 'Archive me')).toBeVisible();
 
     // Delete: gone.
-    page.once('dialog', (dialog) => void dialog.accept());
     await row(unsaved, 'Delete me').getByRole('button', { name: 'Delete' }).click();
+    await page.getByRole('button', { name: 'Delete artifact' }).click();
     await expect(row(unsaved, 'Delete me')).toHaveCount(0);
     await page.reload();
     await expect(page.getByText(`Delete me ${marker}`)).toHaveCount(0);
-    await expect(row(section('Yours'), 'Keep me')).toBeVisible();
+    await expect(row(page, 'Keep me')).toBeVisible();
+  });
+
+  test('the library is searched, filtered and filed in sections, each person their own', async ({
+    page,
+    pageAs,
+    request,
+    db,
+    marker,
+  }) => {
+    const make = async (name: string, kind: string) => {
+      const made = await pyreOp(request, SCHEDULER.email, 'artifact_create', {
+        title: `${name} ${marker}`,
+        kind,
+        html: '<p>x</p>',
+        save: true,
+      });
+      expect(made.status, JSON.stringify(made.body)).toBe(200);
+      return (made.body.artifact as { id: string }).id;
+    };
+    const shared = await make('Hours', 'dashboard');
+    const hidden = await make('Plan', 'document');
+    const on = await page.request.post(API, {
+      data: { id: shared, action: 'share_staff', on: true },
+    });
+    expect(on.ok(), await on.text()).toBe(true);
+    const name = `Numbers ${marker}`;
+    const viewer = await pageAs(EMAIL_EDITOR);
+    try {
+      await open(page, '/admin/ask/artifacts');
+      const row = (title: string) => page.getByRole('article', { name: `${title} ${marker}` });
+      await page.getByLabel('Search artifacts').fill(`hours ${marker}`);
+      await expect(row('Plan')).toHaveCount(0);
+      await expect(row('Hours')).toBeVisible();
+      await page.getByLabel('Search artifacts').fill(marker);
+      await page.getByRole('button', { name: /^Filter/ }).click();
+      await page.getByRole('menuitemradio', { name: /^Documents/ }).click();
+      await expect(row('Hours')).toHaveCount(0);
+      await expect(row('Plan')).toBeVisible();
+
+      // Someone it is shared with files it, in a section of theirs.
+      const made = await viewer.request.post('/api/admin/agent-artifact-sections', {
+        data: { name },
+      });
+      expect(made.ok(), await made.text()).toBe(true);
+      const { section } = (await made.json()) as { section: { id: string } };
+      const filed = await viewer.request.put('/api/admin/agent-artifact-order', {
+        data: { sectionId: section.id, artifactIds: [shared, hidden] },
+      });
+      expect(filed.ok(), await filed.text()).toBe(true);
+      // The one they may not open was not filed.
+      const { data: places } = await db
+        .from('pyre_agent_artifact_places')
+        .select('id, owner_email')
+        .in('id', [shared, hidden])
+        .throwOnError();
+      expect(places).toEqual([{ id: shared, owner_email: EMAIL_EDITOR.email }]);
+      await open(viewer, '/admin/ask/artifacts');
+      const theirs = viewer.locator('section').filter({
+        has: viewer.getByRole('heading', { name, exact: true }),
+      });
+      await expect(theirs.getByRole('article', { name: `Hours ${marker}` })).toBeVisible();
+
+      // Its owner's page has no such section, and cannot file into it.
+      await open(page, '/admin/ask/artifacts');
+      await expect(row('Hours')).toBeVisible();
+      await expect(page.getByRole('heading', { name, exact: true })).toHaveCount(0);
+      const into = await page.request.put('/api/admin/agent-artifact-order', {
+        data: { sectionId: section.id, artifactIds: [shared] },
+      });
+      expect(into.status()).toBe(404);
+    } finally {
+      await viewer.context().close();
+      await db.from('pyre_agent_artifact_sections').delete().eq('name', name);
+      await db.from('pyre_agent_artifacts').delete().in('id', [shared, hidden]);
+    }
   });
 
   test('every floor source answers for someone who holds its page', async ({ request }) => {

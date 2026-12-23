@@ -5,9 +5,11 @@
 // (lib/pyre-agent/artifacts artifactRole), and an artifact they may not open
 // reads as not there.
 //
-//   GET                → { mine, unsaved, archived, shared }: the ones they kept,
-//                        the ones not kept yet (with when each expires), the
-//                        ones they archived, and the ones shared with them
+//   GET                → { mine, unsaved, archived, shared, sections, places }:
+//                        the ones they kept, the ones not kept yet (with when
+//                        each expires), the ones they archived, the ones shared
+//                        with them, and their own sections with what sits in
+//                        each (agent-artifact-sections, agent-artifact-order)
 //   GET ?id=…          → { artifact } with its page
 //   POST { action: 'read', id, source, input? }
 //                      → { data } | 4xx { error }: one read for the artifact's
@@ -55,6 +57,7 @@ import {
   isArtifactSource,
   runArtifactRead,
 } from '@/lib/pyre-agent/artifact-data';
+import { loadArtifactShelf } from '@/lib/pyre-agent/artifact-places';
 import { ARTIFACT_MAX_SHARED_WITH, toggleArtifactTask } from '@/lib/pyre-agent/artifact-types';
 import {
   ARTIFACT_SHARES,
@@ -155,13 +158,17 @@ export const GET: APIRoute = async ({ cookies, url }) => {
     return json({ artifact: artifactView(found.row, found.role, names, sharedWith) });
   }
 
-  const { mine, unsaved, archived, shared } = await listArtifacts(db, email);
+  const [{ mine, unsaved, archived, shared }, shelf] = await Promise.all([
+    listArtifacts(db, email),
+    loadArtifactShelf(db, email),
+  ]);
   const names = await getPeopleNames([...new Set(shared.map((row) => row.owner_email))]);
   return json({
     mine: mine.map((row) => artifactSummary(row, 'owner', names)),
     unsaved: unsaved.map((row) => artifactSummary(row, 'owner', names)),
     archived: archived.map((row) => artifactSummary(row, 'owner', names)),
     shared: shared.map((row) => artifactSummary(row, 'viewer', names)),
+    ...shelf,
   });
 };
 

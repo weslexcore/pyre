@@ -8,6 +8,7 @@
 // form with it.
 
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
+import { BackLink } from '@/components/admin/BackLink';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
 import { readError, sendJson } from '@/lib/client/api';
 import { useCachedJson } from '@/lib/client/cachedJson';
@@ -281,6 +282,7 @@ export function AgentRoutines() {
   return (
     <div className="flex flex-col gap-4">
       <SearchToolbar
+        back={<BackLink href="/admin/ask">Pyre Agent</BackLink>}
         label="Search routines"
         value={query}
         onChange={setQuery}

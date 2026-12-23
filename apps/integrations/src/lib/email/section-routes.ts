@@ -5,7 +5,8 @@
 // sectionRoutes(shelf):
 //   POST   { name }      → { section } 201   (placed last)
 //   PATCH  { id, name }  → { section }       (rename; what is in it follows the id)
-//   DELETE ?id=<uuid>    → { ok: true }      (refused while anything sits in it)
+//   DELETE ?id=<uuid>    → { ok: true }      (refused while anything sits in it,
+//                                             unless the shelf unfilesOnDelete)
 //
 // orderRoute(shelf), one PUT taking either or both shapes:
 //   { sectionIds: string[] }                  — the headings, top to bottom
@@ -14,7 +15,7 @@
 // Whatever a list leaves out keeps its place (keepUnnamed). Only where a thing
 // sits changes, never the thing, so its updated_at stands (the tables' triggers).
 //
-// On an owned shelf (a person's routines) every read and write is kept to the
+// On an owned shelf (a person's routines, or artifacts) every read and write is kept to the
 // caller's own rows (ownRows): another person's section or thing is not found.
 
 import {
@@ -108,18 +109,20 @@ export function sectionRoutes(shelf: EmailShelf): Record<'POST' | 'PATCH' | 'DEL
       const section = (await loadSections(db, shelf, email)).find((s) => s.id === id);
       if (!section) return json({ error: 'Section not found' }, 404);
 
-      const { count, error: countError } = await db
-        .from(shelf.itemTable)
-        .select('id', { count: 'exact', head: true })
-        .eq('section_id', id);
-      if (countError) return dbError(countError);
-      if (count) {
-        const what = `${count} ${count === 1 ? shelf.noun : shelf.plural}`;
-        const note = shelf.notEmptyNote ? ` ${shelf.notEmptyNote}` : '';
-        return json(
-          { error: `"${section.name}" still has ${what} in it. Move them out first.${note}` },
-          409
-        );
+      if (!shelf.unfilesOnDelete) {
+        const { count, error: countError } = await db
+          .from(shelf.itemTable)
+          .select('id', { count: 'exact', head: true })
+          .eq('section_id', id);
+        if (countError) return dbError(countError);
+        if (count) {
+          const what = `${count} ${count === 1 ? shelf.noun : shelf.plural}`;
+          const note = shelf.notEmptyNote ? ` ${shelf.notEmptyNote}` : '';
+          return json(
+            { error: `"${section.name}" still has ${what} in it. Move them out first.${note}` },
+            409
+          );
+        }
       }
       const { error } = await ownRows(
         db.from(shelf.sectionTable).delete().eq('id', id),
@@ -146,7 +149,7 @@ export function orderRoute(
   shelf: EmailShelf,
   isItemId: (id: unknown) => id is string = isUuidParam,
   /** Runs before an order is written, for a page whose items may not have rows yet. */
-  prepare?: (db: Db) => Promise<void>
+  prepare?: (db: Db, email: string, itemIds: string[]) => Promise<void>
 ): APIRoute {
   return async ({ cookies, request }) => {
     const ready = await beginMutation(cookies, request, shelf.page);
@@ -189,7 +192,7 @@ export function orderRoute(
       }
     }
     if (hasItems) {
-      await prepare?.(db);
+      await prepare?.(db, email, itemIds);
       const inGroup = ownRows(db.from(shelf.itemTable).select('id'), shelf, email);
       const { data, error: readError } = await (sectionId === null
         ? inGroup.is('section_id', null)

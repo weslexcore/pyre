@@ -3,8 +3,9 @@
 // starts), then each section by position. What differs between the pages
 // is an EmailShelf; the routes (./section-routes), the drag and drop
 // (components/admin/SectionShelf) and Pyre Agent (lib/pyre-agent/email-sections)
-// all work from it. A person's own Pyre Agent routines (/admin/ask/routines)
-// are filed the same way, on a shelf only they see (`owned`). Client-safe.
+// all work from it. A person's own Pyre Agent routines and artifacts
+// (/admin/ask/routines, /admin/ask/artifacts) are filed the same way, on
+// shelves only they see (`owned`). Client-safe.
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 
@@ -40,6 +41,12 @@ export interface EmailShelf {
    * read or written but the caller's rows.
    */
   owned?: boolean;
+  /**
+   * The items are only places, so deleting a section just unfiles what is in
+   * it. For a page that hides some of them (an archived artifact), where
+   * "move them out first" could not be done.
+   */
+  unfilesOnDelete?: boolean;
 }
 
 /** On an owned shelf, a query on either table kept to one person's rows. */
@@ -102,6 +109,22 @@ export const ROUTINE_SHELF: EmailShelf = {
   order: '/api/admin/agent-routine-order',
   itemIds: 'routineIds',
   owned: true,
+};
+
+export const ARTIFACT_SHELF: EmailShelf = {
+  page: '/admin/ask',
+  title: 'Artifacts',
+  noun: 'artifact',
+  plural: 'artifacts',
+  sectionTable: 'pyre_agent_artifact_sections',
+  // Named by the artifact's id; the rows are made as things are filed.
+  itemTable: 'pyre_agent_artifact_places',
+  tie: { column: 'created_at', ascending: false },
+  sections: '/api/admin/agent-artifact-sections',
+  order: '/api/admin/agent-artifact-order',
+  itemIds: 'artifactIds',
+  owned: true,
+  unfilesOnDelete: true,
 };
 
 /** Every section of a page, in position order; on an owned shelf, `owner`'s. */

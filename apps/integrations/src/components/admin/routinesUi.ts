@@ -1,6 +1,7 @@
 // What the routines page (./AgentRoutines) and its form (./RoutineForm) share:
 // which routines a filter and a search show, and how a date reads.
 
+import { hasWords } from '@/lib/client/searchWords';
 import type { RoutineView } from '@/lib/pyre-agent/cadence';
 
 /** "Mon, Oct 20, 8:00 AM" on the studio's clock. */
@@ -50,9 +51,5 @@ export function matchesFilter(routine: Filterable, filter: RoutineFilter): boole
 
 /** Every word is in its name or its request. */
 export function matchesSearch(routine: Filterable, query: string): boolean {
-  const text = `${routine.title} ${routine.prompt}`.toLowerCase();
-  return query
-    .toLowerCase()
-    .split(/\s+/)
-    .every((word) => text.includes(word));
+  return hasWords(`${routine.title} ${routine.prompt}`, query);
 }
