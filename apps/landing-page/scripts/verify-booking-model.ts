@@ -5,16 +5,15 @@
 // by the 3hr session's bookings), the Open Hours 1hr/2hr pair, an Open Hours
 // slot selling 1/2/3/4 hours (every full-length session surfaces as an option,
 // sorted by duration), the sold-out 2-hour fallback on a partner-less Open
-// Hours slot, a legacy high-capacity social that bypasses the pool, and a
+// Hours slot, a high-capacity social that sells its own capacity, and a
 // special event whose 1hr/2hr sessions share their own 30-per-hour pool.
 
 import { buildPooledBookingModel } from '../src/lib/booking-model';
-import { MAX_OCCUPANCY } from '../src/lib/capacity';
 import type { EventItem } from '../src/lib/types';
 
 const LOCATION = '1000 Westover Hills Blvd';
-// Spot counts below are offsets from the live cap, so the checks follow it.
-const MAX = MAX_OCCUPANCY;
+// The capacity the full-size sessions below are created with in Momence.
+const MAX = 20;
 
 function makeEvent(partial: Partial<EventItem> & { id: string }): EventItem {
   return {
@@ -133,9 +132,9 @@ const events: EventItem[] = [
     spotsRemaining: MAX - 10,
     priceUsd: 25,
   }),
-  // Legacy high-capacity social — bypasses the pool, renders standalone.
+  // High-capacity social on its own — sells its own capacity, renders standalone.
   makeEvent({
-    id: 'social-bypass',
+    id: 'social-large',
     tags: ['Social'],
     isoDate: '2026-08-08T22:00:00.000Z',
     durationMinutes: 180,
@@ -234,11 +233,11 @@ check('7pm entry spots (12 booked that hour)', opts('social-1hr-7pm')?.[0].spots
 check('8pm entry is single-option', opts('social-1hr-8pm')?.length, 1);
 check('8pm entry spots (10 booked that hour)', opts('social-1hr-8pm')?.[0].spotsLeft, MAX - 10);
 
-console.log('Open Hours 1hr/2hr pair (unchanged behavior)');
+console.log('Open Hours 1hr/2hr pair shares its capacity');
 check('2hr partner is hidden', model.hiddenIds.has('oh-2hr-10am'), true);
 check('10am slot offers two durations', opts('oh-1hr-10am')?.map((o) => o.minutes), [60, 120]);
-check('10am 1hr capped by own Momence spots', opts('oh-1hr-10am')?.[0].spotsLeft, MAX - 15);
-check('10am 2hr capped by own Momence spots', opts('oh-1hr-10am')?.[1].spotsLeft, 8);
+// Both created at 10, with 5 + 2 booked: 3 left between them.
+check('10am options share the 10 spots', opts('oh-1hr-10am')?.map((o) => o.spotsLeft), [3, 3]);
 
 console.log('Open Hours 1/2/3/4 hour slot surfaces every duration');
 const twoPm = opts('oh-1hr-2pm');
@@ -259,11 +258,9 @@ check(
   twoPm?.map((o) => o.href.split('/').pop()),
   ['oh-1hr-2pm', 'oh-2hr-2pm', 'oh-3hr-2pm', 'oh-4hr-2pm']
 );
-// 2hr has 1 booked (2–4pm), 4hr has 4 booked (2–6pm): 2pm/3pm hours carry 5.
-check('1hr capped by own Momence spots (pool would allow MAX - 5)', twoPm?.[0].spotsLeft, MAX - 10);
-check('2hr capped by own Momence spots', twoPm?.[1].spotsLeft, 9);
-check('3hr capped by own Momence spots', twoPm?.[2].spotsLeft, 10);
-check('4hr capped by own Momence spots', twoPm?.[3].spotsLeft, 6);
+// All created at 10. 2hr has 1 booked (2–4pm), 4hr has 4 booked (2–6pm): the
+// 2pm/3pm hours carry 5, so every duration has 5 left.
+check('every duration shares the 10 spots', twoPm?.map((o) => o.spotsLeft), [5, 5, 5, 5]);
 check('no sold-out fallback when partners exist', twoPm?.some((o) => o.href === '#'), false);
 
 console.log('Partner-less Open Hours slot keeps the sold-out 2hr fallback');
@@ -272,9 +269,9 @@ check('noon slot has two options', opts('oh-1hr-noon')?.length, 2);
 check('fallback is sold out', noonFallback?.soldOut, true);
 check('fallback minutes/credits', [noonFallback?.minutes, noonFallback?.credits], [120, 2]);
 
-console.log('Bypass + non-pooled events');
-check('high-capacity social not hidden', model.hiddenIds.has('social-bypass'), false);
-check('high-capacity social sells own capacity', opts('social-bypass')?.[0].spotsLeft, MAX * 2 - 15);
+console.log('High-capacity + non-pooled events');
+check('high-capacity social not hidden', model.hiddenIds.has('social-large'), false);
+check('high-capacity social sells own capacity', opts('social-large')?.[0].spotsLeft, MAX * 2 - 15);
 check('guided session gets no options', opts('guided-7pm'), undefined);
 
 console.log('Special events share their own hourly pool, apart from the floor pool');
