@@ -35,6 +35,7 @@ import { readError } from '@/lib/client/api';
 import { usePresence } from '@/lib/client/usePresence';
 import type { BoardRow } from '@/lib/db';
 import type { SearchPage } from './adminTools';
+import { CloseButton } from './CloseButton';
 import { confirmAction } from './ConfirmDialog';
 import { Marked } from './Marked';
 import { SearchTaskCreate, type TaskDraftState } from './SearchTaskCreate';
@@ -565,14 +566,7 @@ export function GlobalSearch({ pages }: { pages: SearchPage[] }) {
                       searching
                     </span>
                   )}
-                  <button
-                    type="button"
-                    onClick={close}
-                    className="shrink-0 rounded border border-white/20 px-2 py-1 font-mono text-[10px] uppercase tracking-wide text-white/60 transition-colors hover:border-white/40 hover:text-white"
-                  >
-                    <span className="sm:hidden">Close</span>
-                    <span className="hidden sm:inline">esc</span>
-                  </button>
+                  <CloseButton onClick={close} />
                 </div>
 
                 <div

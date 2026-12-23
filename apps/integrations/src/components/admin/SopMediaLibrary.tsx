@@ -25,6 +25,7 @@ import {
   sopMediaSrc,
   titleFromFileName,
 } from '@/lib/sops/media';
+import { CloseButton } from './CloseButton';
 
 type Filter = 'all' | SopMediaKind;
 
@@ -246,15 +247,7 @@ export function SopMediaLibrary({
         >
           Media library
         </h2>
-        <button
-          ref={closeRef}
-          type="button"
-          className={`${buttonClass} ml-auto`}
-          onClick={onClose}
-          disabled={uploading}
-        >
-          Close
-        </button>
+        <CloseButton ref={closeRef} className="ml-auto" onClick={onClose} disabled={uploading} />
       </div>
 
       <div className="space-y-3 border-b border-white/10 px-4 py-3">

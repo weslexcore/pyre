@@ -10,7 +10,7 @@
 // updates Last counted.
 
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { buttonClass, inputClass, labelClass, selectClass } from '@/components/admin/ui';
+import { inputClass, labelClass, selectClass } from '@/components/admin/ui';
 import { etStamp } from '@/lib/client/format';
 import {
   COUNT_SCHEDULES,
@@ -29,6 +29,7 @@ import {
   STOCK_MODES,
   type StockMode,
 } from '@/lib/inventory/types';
+import { CloseButton } from './CloseButton';
 import { ErrorBanner } from './ErrorBanner';
 import { CategoryPicker } from './InventoryCategoryPicker';
 import { InventoryHistory } from './InventoryHistory';
@@ -277,9 +278,7 @@ export function InventoryDetails({
             {isLow(item) && ' · needs re-order'}
           </p>
         </div>
-        <button ref={closeRef} type="button" className={buttonClass} onClick={close}>
-          Close
-        </button>
+        <CloseButton ref={closeRef} onClick={close} />
       </div>
 
       <div role="tablist" aria-label="Item" className="mb-4 flex gap-4 border-b border-white/10">

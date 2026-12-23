@@ -46,6 +46,7 @@ import {
   writeStoredAssist,
 } from '@/lib/sops/assist-store';
 import { WorkingSpinner } from './ChatIcons';
+import { CloseButton } from './CloseButton';
 import { SopDiff } from './SopDiff';
 
 /** Where the create form leaves its rough notes for the new document's editor. */
@@ -417,9 +418,13 @@ export function SopAssist({
                 Use this version
               </button>
             )}
-            <button type="button" className={buttonClass} onClick={() => setResult(null)}>
-              {unchanged ? 'Close' : 'Discard'}
-            </button>
+            {unchanged ? (
+              <CloseButton onClick={() => setResult(null)} />
+            ) : (
+              <button type="button" className={buttonClass} onClick={() => setResult(null)}>
+                Discard
+              </button>
+            )}
           </div>
         </div>
       )}

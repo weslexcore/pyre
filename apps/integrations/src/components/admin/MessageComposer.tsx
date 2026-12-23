@@ -23,6 +23,7 @@ import { roleIsNotified } from '@/lib/messages/access';
 import { fillPlaceholders } from '@/lib/messages/templates';
 import { BODY_MAX, TITLE_MAX } from '@/lib/messages/validate';
 import type { SopRole } from '@/lib/sops/levels';
+import { CloseButton } from './CloseButton';
 import { MentionTextarea } from './MentionTextarea';
 import { buttonClass, textareaClass } from './messagesUi';
 import { type GrantablePerson, SopAccessPicker, type SopGrant } from './SopAccessPicker';
@@ -172,6 +173,7 @@ export function MessageComposer({
   submitDisabled?: boolean;
   /** The label for the onSaveDraft button ("Save draft", or "Done" when it autosaves). */
   draftLabel?: string;
+  /** 'Close' is drawn as the X; anything else as its words. */
   cancelLabel?: string;
   /** Shown under the buttons — the autosave readout. */
   status?: ReactNode;
@@ -375,11 +377,14 @@ export function MessageComposer({
             {draftLabel}
           </button>
         )}
-        {onCancel && (
-          <button type="button" className={buttonClass} disabled={busy} onClick={onCancel}>
-            {cancelLabel}
-          </button>
-        )}
+        {onCancel &&
+          (cancelLabel === 'Close' ? (
+            <CloseButton disabled={busy} onClick={onCancel} />
+          ) : (
+            <button type="button" className={buttonClass} disabled={busy} onClick={onCancel}>
+              {cancelLabel}
+            </button>
+          ))}
         {offerEmail && (
           <label className="ml-auto flex cursor-pointer items-center gap-2 font-mono text-[10px] uppercase tracking-wide text-white/40">
             <input

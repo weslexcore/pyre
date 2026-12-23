@@ -9,6 +9,7 @@ import type { BoardCardRow, BoardRow } from '@/lib/db';
 import type { PeopleNames } from '@/lib/sops/names';
 import { AssigneePicker, DuePicker, FloatingPickers } from './boards/CardMeta';
 import { namesAsOwners } from './boards/owners';
+import { CloseButton } from './CloseButton';
 import { inputClass, primaryButtonClass, selectClass } from './goalsUi';
 
 /** What closing the form now would lose: nothing, a draft, or a save under way. */
@@ -103,14 +104,7 @@ export function SearchTaskCreate({
     <>
       <div className="flex shrink-0 items-center justify-between gap-3 border-b border-white/10 px-4 py-3">
         <h2 className="text-lg font-semibold text-[var(--pyre-creme)]">Create task</h2>
-        <button
-          type="button"
-          onClick={onClose}
-          disabled={saving}
-          className="shrink-0 rounded border border-white/20 px-2 py-1 font-mono text-[10px] uppercase tracking-wide text-white/60 transition-colors hover:border-white/40 hover:text-white disabled:opacity-40"
-        >
-          Close
-        </button>
+        <CloseButton onClick={onClose} disabled={saving} />
       </div>
       <form
         ref={scrollerRef}

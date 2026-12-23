@@ -25,6 +25,7 @@ import type { ClassificationView } from '@/lib/classify/view';
 import type { ShiftNoteRow, ShiftNoteStatus } from '@/lib/db';
 import { SHIFT_NOTE_STATUSES, statusLabel } from '@/lib/shift-notes/access';
 import { type PeopleNames, personName } from '@/lib/sops/names';
+import { CloseButton } from './CloseButton';
 import { emailsAsPeople, PersonFilter } from './PersonFilter';
 import { buttonClass } from './ShiftNoteComposer';
 import { SparkleIcon } from './Signals';
@@ -185,17 +186,13 @@ export function BulkClassify({
           <SparkleIcon />
           Bulk classify
         </h2>
-        <button
-          type="button"
-          className={buttonClass}
+        <CloseButton
           aria-expanded
           onClick={() => {
             setOpen(false);
             setResult(null);
           }}
-        >
-          Close
-        </button>
+        />
       </div>
       <p className="text-xs text-white/50">
         Read notes already in the log again, e.g. after the classifier changes. A note an admin has

@@ -7,6 +7,7 @@ import { useRef } from 'react';
 import { Modal } from '@/components/admin/Modal';
 import type { Parameter } from '@/lib/water/charts';
 import { GLOSSARY } from '@/lib/water/glossary';
+import { CloseButton } from './CloseButton';
 
 const SECTIONS = [
   ['What it measures', 'what'],
@@ -53,14 +54,7 @@ function MeasurementDialog({ parameter, onClose }: { parameter: Parameter; onClo
             )}
           </div>
         </div>
-        <button
-          ref={closeRef}
-          type="button"
-          onClick={onClose}
-          className="rounded border border-white/20 px-3 py-1.5 font-mono-bold text-xs uppercase tracking-wide text-white/60 transition-colors hover:border-white/40 hover:text-white"
-        >
-          Close
-        </button>
+        <CloseButton ref={closeRef} onClick={onClose} />
       </div>
 
       <div className="space-y-3">
