@@ -326,14 +326,7 @@ export function NewsletterEditor({ newsletterId }: { newsletterId: string }) {
             </span>
           )}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <ChatAboutEmail
-            about={{ newsletterId }}
-            label={`Newsletter: ${draft.content.subject || draft.campaign}`}
-            canChange={editable}
-            // The agent reads the saved copy; a refused save says why beside the status.
-            before={async () => !dirty || (await save())}
-          />
+        <div className="ml-auto flex flex-wrap items-center gap-2">
           {editable && (
             <>
               <IconTip label="Delete draft">
@@ -359,6 +352,13 @@ export function NewsletterEditor({ newsletterId }: { newsletterId: string }) {
               </IconTip>
             </>
           )}
+          <ChatAboutEmail
+            about={{ newsletterId }}
+            label={`Newsletter: ${draft.content.subject || draft.campaign}`}
+            canChange={editable}
+            // The agent reads the saved copy; a refused save says why beside the status.
+            before={async () => !dirty || (await save())}
+          />
         </div>
       </div>
 
