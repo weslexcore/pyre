@@ -6,7 +6,7 @@ vi.mock('@pyre/schedule-core', async (importOriginal) => ({
 }));
 vi.mock('@/lib/db', () => ({ getDb: () => null }));
 
-const { firstDueDate, reminderInput, repeatInput } = await import('./actions');
+const { firstDueDate, reminderInput, repeatInput, replacedReminder } = await import('./actions');
 
 describe('repeatInput', () => {
   it('takes a rule, null to stop repeating, or nothing', () => {
@@ -43,10 +43,10 @@ describe('firstDueDate', () => {
 
 describe('reminderInput', () => {
   // 10:00 AM Eastern on Mon Dec 21 2026.
-  const NOW = new Date('2026-12-21T15:00:00.000Z');
+  const AT = { now: new Date('2026-12-21T15:00:00.000Z'), boardSlug: 'founders' };
 
   it('keeps "in an hour" relative in the stored body, so it counts from Apply', async () => {
-    const result = await reminderInput({ in: { amount: 1, unit: 'hour' } }, NOW);
+    const result = await reminderInput({ in: { amount: 1, unit: 'hour' } }, AT);
     expect(result).toEqual({
       ok: true,
       value: {
@@ -59,7 +59,7 @@ describe('reminderInput', () => {
   it('reads "tomorrow at 9" on the Eastern clock and takes email', async () => {
     const result = await reminderInput(
       { at: '2026-12-22T09:00', channels: ['notification', 'email'] },
-      NOW
+      AT
     );
     expect(result.ok && result.value?.line).toBe(
       'Reminder Tue, Dec 22, 9:00 AM, by notification and email, to you'
@@ -67,15 +67,34 @@ describe('reminderInput', () => {
   });
 
   it('treats "me" as the default and refuses a time long gone', async () => {
-    const me = await reminderInput({ in: { amount: 1, unit: 'week' }, to: ['me'] }, NOW);
+    const me = await reminderInput({ in: { amount: 1, unit: 'week' }, to: ['me'] }, AT);
     expect(me.ok && me.value?.body).toEqual({ in: { amount: 1, unit: 'week' } });
-    expect((await reminderInput({ at: '2026-12-01T09:00' }, NOW)).ok).toBe(false);
+    expect((await reminderInput({ at: '2026-12-01T09:00' }, AT)).ok).toBe(false);
   });
 
   it('clears on null', async () => {
-    expect(await reminderInput(null, NOW)).toEqual({
+    expect(await reminderInput(null, AT)).toEqual({
       ok: true,
       value: { body: null, line: 'Clear the reminder' },
     });
+  });
+});
+
+describe('replacedReminder', () => {
+  const waiting = {
+    remind_at: '2026-12-25T14:00:00.000Z',
+    reminded_at: null,
+    remind_emails: ['jo@pyre.example', 'sam@pyre.example'],
+  };
+
+  it('says when the one waiting was for, and whom', () => {
+    expect(replacedReminder(waiting, { 'jo@pyre.example': 'Jo Bell' })).toBe(
+      'was Fri, Dec 25, 9:00 AM, to Jo Bell, sam'
+    );
+  });
+
+  it('is nothing when none is waiting', () => {
+    expect(replacedReminder({ ...waiting, reminded_at: waiting.remind_at }, {})).toBeNull();
+    expect(replacedReminder({ ...waiting, remind_at: null }, {})).toBeNull();
   });
 });

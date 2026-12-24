@@ -4,7 +4,8 @@
 // retry, a duplicate message, or the hourly sweep never sends it twice.
 //
 //   POST { cardId, at } → 200 { state, … }
-//                         503 when storage or the claim failed (retried)
+//                         503 when it could not be delivered, or the message
+//                         came too early (retried)
 //
 // Auth: Bearer CRON_SECRET, forwarded by QStash (same as the cron tick).
 
@@ -37,7 +38,9 @@ export const POST: APIRoute = async ({ request }) => {
 
   try {
     const outcome = await deliverReminder(db, cardId, { expectedAt: at });
-    return json(outcome);
+    // Acknowledged, an early message would leave the reminder to the sweep.
+    const early = outcome.state === 'skipped' && outcome.reason === 'not-due';
+    return json(outcome, early ? 503 : 200);
   } catch (error) {
     console.error(`[reminders] card ${cardId} failed:`, error);
     return json({ error: 'Reminder delivery failed' }, 503);

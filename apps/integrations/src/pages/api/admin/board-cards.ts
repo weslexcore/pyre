@@ -37,7 +37,8 @@
 //          (no assignees takes the board's defaults; repeat is
 //          { every, unit } or null)
 //          reminder is { at | in, channels?, emails? } or null
-//          (lib/boards/reminder); emails defaults to whoever saves it
+//          (lib/boards/reminder); emails defaults to whoever saves it, and
+//          anyone named must be able to open the board
 //   PATCH  { id, ...any of the above } → { card }
 //   DELETE ?id=<uuid>  → { ok: true }
 
@@ -56,7 +57,7 @@ import { eventsForCardPatch } from '@/lib/boards/diff';
 import { logBoardEvents } from '@/lib/boards/events';
 import { boardViewerExtras } from '@/lib/boards/people';
 import { reminderColumns } from '@/lib/boards/reminder';
-import { scheduleReminder } from '@/lib/boards/reminders';
+import { reminderAccessProblem, scheduleReminder } from '@/lib/boards/reminders';
 import { restartRepeat } from '@/lib/boards/repeat-card';
 import { loadBoardSops, sopsForViewer } from '@/lib/boards/sops';
 import {
@@ -163,6 +164,17 @@ export const PATCH: APIRoute = async ({ cookies, request }) => {
 
   const guard = await refuseUnlessOnAViewableBoard(db, before.board_id, gate.access);
   if (guard) return guard;
+
+  // Whoever is newly named to be reminded has to be able to open the card.
+  // Someone it already reminds, or the person saving, is not checked again.
+  const newlyReminded = (reminder?.remind_emails ?? []).filter(
+    (who) => who !== email.toLowerCase() && !before.remind_emails.includes(who)
+  );
+  if (newlyReminded.length > 0) {
+    const board = await loadBoard(db, before.board_id);
+    const problem = board && (await reminderAccessProblem(newlyReminded, board.slug));
+    if (problem) return json({ error: problem.error }, problem.status);
+  }
 
   // A move only counts if the destination is on this card's own board —
   // otherwise a card could be dragged onto a board its owner cannot see.

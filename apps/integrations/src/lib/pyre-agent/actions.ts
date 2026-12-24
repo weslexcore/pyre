@@ -32,13 +32,21 @@ import {
 import {
   describeChannels,
   formatReminderAt,
+  hasPendingReminder,
   parseReminder,
   type ReminderSpec,
 } from '@/lib/boards/reminder';
+import { reminderAccessProblem } from '@/lib/boards/reminders';
 import { canReachGoal, loadBoardBySlug, loadCard, loadColumns } from '@/lib/boards/store';
 import { BOARD_LIMITS } from '@/lib/boards/types';
 import { parseBoardCreate, parseCardCreate, parseCardPatch } from '@/lib/boards/validate';
-import type { BoardColumnRow, BoardRow, GoalKpiRow, PyreAgentActionRow } from '@/lib/db';
+import type {
+  BoardCardRow,
+  BoardColumnRow,
+  BoardRow,
+  GoalKpiRow,
+  PyreAgentActionRow,
+} from '@/lib/db';
 import { isUuid } from '@/lib/http/json';
 import { FIELD_LABELS, formatFieldValue } from '@/lib/inventory/changes';
 import {
@@ -55,6 +63,8 @@ import {
   inventoryItemHref,
 } from '@/lib/inventory/types';
 import { OPENING_HOURS_API } from '@/lib/schedule/core-hours';
+import { type PeopleNames, personName } from '@/lib/sops/names';
+import { getPeopleNames } from '@/lib/sops/people';
 import { cardHref } from '@/lib/suggestions/types';
 import { checkSectionChange, replaySectionChange, SECTION_STEPS } from './board-sections';
 import {
@@ -215,7 +225,7 @@ function dateInput(
  */
 export async function reminderInput(
   value: unknown,
-  now: Date = new Date()
+  { now = new Date(), boardSlug }: { now?: Date; boardSlug: string }
 ): Promise<
   | { ok: true; value: { body: Record<string, unknown> | null; line: string } | undefined }
   | { ok: false; error: string }
@@ -243,6 +253,8 @@ export async function reminderInput(
     }
     const people = await resolvePeople(others);
     if (!people.ok) return people;
+    const problem = await reminderAccessProblem(people.emails, boardSlug);
+    if (problem) return fail(problem.error);
     if (people.emails.length > 0) body.emails = people.emails;
     labels = people.labels;
   }
@@ -255,6 +267,20 @@ export async function reminderInput(
     : formatReminderAt(spec.remind_at);
   const line = `Reminder ${when}, by ${describeChannels(spec.remind_channels)}${labels.length > 0 ? `, to ${labels.join(', ')}` : ', to you'}`;
   return { ok: true, value: { body, line } };
+}
+
+/**
+ * What a change to a card's reminder does to one still waiting. A card holds
+ * one, so a new one takes its place, and whoever is applying it should see
+ * whose that was. Null when there is none.
+ */
+export function replacedReminder(
+  card: Pick<BoardCardRow, 'remind_at' | 'reminded_at' | 'remind_emails'>,
+  people: PeopleNames
+): string | null {
+  if (!hasPendingReminder(card)) return null;
+  const who = card.remind_emails.map((email) => personName(email, people)).join(', ');
+  return `was ${formatReminderAt(card.remind_at)}, to ${who || 'nobody'}`;
 }
 
 /**
@@ -333,7 +359,7 @@ async function proposeCardCreate(
   const dueDate = firstDueDate(due.value, repeat.value);
   const people = input.assignees === undefined ? null : await resolvePeople(input.assignees);
   if (people && !people.ok) return people;
-  const reminder = await reminderInput(input.reminder);
+  const reminder = await reminderInput(input.reminder, { boardSlug: board.slug });
   if (!reminder.ok) return reminder;
 
   const body: Record<string, unknown> = {
@@ -452,11 +478,16 @@ async function proposeCardUpdate(
     );
   }
   if (input.reminder !== undefined) {
-    const reminder = await reminderInput(input.reminder);
+    const reminder = await reminderInput(input.reminder, { boardSlug: board.slug });
     if (!reminder.ok) return reminder;
     if (reminder.value && !(reminder.value.body === null && card.remind_at === null)) {
       body.reminder = reminder.value.body;
-      details.push(reminder.value.line);
+      const was = replacedReminder(card, await getPeopleNames(card.remind_emails));
+      details.push(
+        was
+          ? `${reminder.value.line} (${reminder.value.body === null ? '' : 'replaces the one waiting: '}${was})`
+          : reminder.value.line
+      );
     }
   }
   if (input.waitingOn !== undefined) {

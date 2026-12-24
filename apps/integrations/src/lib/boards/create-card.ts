@@ -17,7 +17,7 @@ import { defaultColumn, nextSortOrder } from './cards';
 import { withoutChecklists } from './checklist';
 import { logBoardEvent } from './events';
 import { reminderColumns } from './reminder';
-import { scheduleReminder } from './reminders';
+import { reminderAccessProblem, scheduleReminder } from './reminders';
 import { loadColumns } from './store';
 import { isFinishedKind } from './types';
 import type { CardCreate } from './validate';
@@ -39,7 +39,7 @@ export interface CreateCardInput {
 
 export type CreateCardResult =
   | { ok: true; card: BoardCardRow; board: Pick<BoardRow, 'id' | 'slug' | 'name'> }
-  | { ok: false; status: 400 | 404 | 500; error: string };
+  | { ok: false; status: 400 | 404 | 500 | 503; error: string };
 
 export async function loadBoardFields(
   db: SupabaseClient,
@@ -65,6 +65,13 @@ export async function createCard(
   if (boardError) return { ok: false, status: 500, error: boardError.message };
   const board = (boardRow as Pick<BoardRow, 'id' | 'slug' | 'name' | 'goal_id'>) ?? null;
   if (!board) return { ok: false, status: 404, error: 'Board not found' };
+
+  const reminded = input.card.reminder?.remind_emails ?? [];
+  const problem = await reminderAccessProblem(
+    reminded.filter((who) => who !== input.actor.toLowerCase()),
+    board.slug
+  );
+  if (problem) return { ok: false, ...problem };
 
   const columns = await loadColumns(db, board.id);
   // A quick-add from a goal page names no column; it goes in the first open

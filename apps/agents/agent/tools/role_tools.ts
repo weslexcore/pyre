@@ -1670,7 +1670,9 @@ export default defineDynamic({
             reminder: reminderInput
               .nullable()
               .optional()
-              .describe('Set or replace the card\'s reminder, or null to clear it.'),
+              .describe(
+                'Set the card\'s reminder, or null to clear it. A card holds one: this replaces a reminder still to come, whoever it is for.'
+              ),
             assignees: z
               .array(z.string().max(120))
               .max(10)

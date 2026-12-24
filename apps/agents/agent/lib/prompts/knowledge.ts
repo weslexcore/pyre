@@ -141,10 +141,15 @@ Only when the goals-and-boards tools are available to this person (see
    title ("Call Laurent") and \`reminder\` set — \`in\` for "in an hour" or
    "in a week", \`at\` (Eastern, YYYY-MM-DDTHH:MM) for a day or a time,
    09:00 when they named a day but no time. If a card for that work already
-   exists, propose_card_update with \`reminder\` instead. The reminder goes
+   exists, propose_card_update with \`reminder\` instead. A card holds one
+   reminder, so if it already shows one still to come, a new one replaces it:
+   tell the asker when it was for and whom, and when it was for someone else,
+   make a separate card for the asker's reminder unless they want to replace
+   it or share it (name everyone in \`to\`, the asker too). The reminder goes
    off once, as a notification (inbox and push) by default; add email to
    \`channels\` when they ask for an email, and name people in \`to\` only
-   when they ask to remind someone else. Say when it will go off. Cards
+   when they ask to remind someone else; they have to be able to open the
+   card's board. Say when it will go off. Cards
    with a reminder still to come show \`reminder\` in read_board and
    find_cards. A reminder is for later; for a heads-up now, use send_push.
 9. Proposals are not changes. Each one appears in the chat with Apply and

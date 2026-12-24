@@ -77,7 +77,10 @@ export interface ViewerExtras {
  * reshape the board at all.
  */
 export async function boardViewerExtras(
-  cards: Pick<BoardCardRow, 'assignee_emails' | 'created_by' | 'completed_by' | 'properties'>[],
+  cards: Pick<
+    BoardCardRow,
+    'assignee_emails' | 'created_by' | 'completed_by' | 'properties' | 'remind_emails'
+  >[],
   access: PageAccess,
   slug: string,
   linkSummaries: LinkSummary[] = [],
@@ -92,7 +95,13 @@ export async function boardViewerExtras(
 ): Promise<ViewerExtras> {
   const canManage = canManageBoards(access);
   const people = await getPeopleNames([
-    ...cards.flatMap((card) => [...card.assignee_emails, card.created_by, card.completed_by ?? '']),
+    ...cards.flatMap((card) => [
+      ...card.assignee_emails,
+      card.created_by,
+      card.completed_by ?? '',
+      // Who its reminder is for, so the drawer can say.
+      ...card.remind_emails,
+    ]),
     // The board's own defaults, so its settings name them.
     ...(viewer.defaultAssignees ?? []),
     // Whoever ticked an item on a checklist, so the row says a name.

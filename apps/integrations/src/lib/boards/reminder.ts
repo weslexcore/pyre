@@ -216,6 +216,21 @@ export function hasPendingReminder(
   return card.remind_at !== null && card.reminded_at === null;
 }
 
+/**
+ * Who a reminder is for when `viewer` picks a new time. A card holds one
+ * reminder, so a new time replaces the one waiting: the people it was for
+ * stay on it, and whoever picked the time is added. With none waiting it is
+ * for whoever picks.
+ */
+export function recipientsForNewTime(
+  card: Pick<BoardCardRow, 'remind_at' | 'reminded_at' | 'remind_emails'>,
+  viewer: string
+): string[] {
+  const who = viewer.trim().toLowerCase();
+  const waiting = hasPendingReminder(card) ? card.remind_emails : [];
+  return who && !waiting.includes(who) ? [...waiting, who] : waiting;
+}
+
 const WHEN_FORMAT = new Intl.DateTimeFormat('en-US', {
   timeZone: STUDIO_TZ,
   weekday: 'short',

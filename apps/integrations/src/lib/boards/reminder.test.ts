@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   parseReminder,
   REMINDER_PAST_GRACE_MS,
+  recipientsForNewTime,
   reminderColumns,
   reminderInstant,
   reminderPresets,
@@ -170,5 +171,26 @@ describe('labels and presets', () => {
       { label: 'Tomorrow, 9 AM', at: '2026-12-22T09:00' },
       { label: 'In a week, 9 AM', at: '2026-12-28T09:00' },
     ]);
+  });
+});
+
+describe('recipientsForNewTime', () => {
+  const waiting = {
+    remind_at: '2026-12-25T14:00:00.000Z',
+    reminded_at: null,
+    remind_emails: ['jo@pyre.example'],
+  };
+
+  it('adds whoever picks the time to the people it was already for', () => {
+    expect(recipientsForNewTime(waiting, 'Wes@pyre.example')).toEqual([
+      'jo@pyre.example',
+      'wes@pyre.example',
+    ]);
+    expect(recipientsForNewTime(waiting, 'jo@pyre.example')).toEqual(['jo@pyre.example']);
+  });
+
+  it('is only for whoever picks it when none is waiting', () => {
+    const gone = { ...waiting, reminded_at: '2026-12-25T14:00:01.000Z' };
+    expect(recipientsForNewTime(gone, 'wes@pyre.example')).toEqual(['wes@pyre.example']);
   });
 });

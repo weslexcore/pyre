@@ -29,6 +29,11 @@
 //
 // A card that is finished by the time its reminder comes due is settled
 // without sending: the work it was about is done.
+//
+// An outage must not lose a reminder. The card, board and roster are read
+// before the claim, so a failed read throws with the reminder still waiting;
+// and when nothing could be delivered the claim is given back. Either way the
+// QStash retry or the next sweep tries again.
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { waitUntil } from '@vercel/functions';
@@ -58,6 +63,13 @@ const SWEEP_LIMIT = 200;
 /** A reminder is about now; it leaves the inbox after two weeks. */
 const INBOX_DAYS = 14;
 const SOURCE_TYPE = 'board_card';
+/**
+ * How far ahead of this server's clock a message may arrive and still be on
+ * time: QStash's clock and ours are not the same one.
+ */
+export const EARLY_MESSAGE_MS = 60_000;
+/** How long a reminder that cannot be delivered is retried before giving up. */
+export const GIVE_UP_AFTER_MS = 24 * 3_600_000;
 
 export function reminderRunUrl(): string {
   return `${appOrigin()}/api/boards/reminders/run`;
@@ -122,13 +134,14 @@ export async function scheduleReminder(
 
 export type DeliverOutcome =
   | { state: 'sent'; notified: number; emailed: number }
-  | { state: 'settled'; reason: 'finished' | 'no-board' | 'nobody' }
-  | { state: 'skipped'; reason: 'not-due' | 'not-found' | 'claimed' };
+  | { state: 'settled'; reason: 'finished' | 'no-board' | 'nobody' | 'undeliverable' }
+  | { state: 'skipped'; reason: 'not-due' | 'not-found' | 'claimed' | 'moved' };
 
 /**
  * Claim the card's reminder and send it, when it is due. `expectedAt`, from a
  * QStash message, must still be the card's remind_at: a message for a time
- * the reminder was moved away from does nothing.
+ * the reminder was moved away from does nothing. Throws when it could not be
+ * delivered and is still waiting, for the caller to try again.
  */
 export async function deliverReminder(
   db: SupabaseClient,
@@ -138,57 +151,50 @@ export async function deliverReminder(
   const now = opts.now ?? new Date();
   const nowIso = now.toISOString();
 
-  if (opts.dryRun) {
-    const { data } = await db
-      .from('board_cards')
-      .select('id, remind_at, reminded_at')
-      .eq('id', cardId)
-      .maybeSingle();
-    const row = data as Pick<BoardCardRow, 'id' | 'remind_at' | 'reminded_at'> | null;
-    if (!row) return { state: 'skipped', reason: 'not-found' };
-    if (!hasPendingReminder(row)) return { state: 'skipped', reason: 'claimed' };
-    if (Date.parse(row.remind_at) > now.getTime()) return { state: 'skipped', reason: 'not-due' };
-    return { state: 'sent', notified: 0, emailed: 0 };
+  const { data: found, error: readError } = await db
+    .from('board_cards')
+    .select('*')
+    .eq('id', cardId)
+    .maybeSingle();
+  if (readError) throw new Error(`Reminder card read failed: ${readError.message}`);
+  const waiting = found as BoardCardRow | null;
+  if (!waiting) return { state: 'skipped', reason: 'not-found' };
+  if (!hasPendingReminder(waiting)) return { state: 'skipped', reason: 'claimed' };
+  const dueMs = Date.parse(waiting.remind_at);
+  if (opts.expectedAt && Date.parse(opts.expectedAt) !== dueMs) {
+    return { state: 'skipped', reason: 'moved' };
   }
+  const early = opts.expectedAt ? EARLY_MESSAGE_MS : 0;
+  if (dueMs > now.getTime() + early) return { state: 'skipped', reason: 'not-due' };
+  if (opts.dryRun) return { state: 'sent', notified: 0, emailed: 0 };
 
-  // The claim: only a reminder still waiting, whose time has come (and, for
-  // a message, whose time is still the one it was published for).
-  let claim = db
+  // Everything delivery needs is read before the claim (see the header).
+  const { data: boardRow, error: boardError } = await db
+    .from('boards')
+    .select('*')
+    .eq('id', waiting.board_id)
+    .maybeSingle();
+  if (boardError) throw new Error(`Reminder board read failed: ${boardError.message}`);
+  const board = boardRow as BoardRow | null;
+  const roster = opts.roster ?? (await listStaff());
+  if (!roster) throw new Error('Reminder roster read failed');
+
+  // The claim: only a reminder still waiting, for the time that was read.
+  const { data, error } = await db
     .from('board_cards')
     .update({ reminded_at: nowIso })
     .eq('id', cardId)
     .is('reminded_at', null)
-    .not('remind_at', 'is', null)
-    .lte('remind_at', nowIso);
-  if (opts.expectedAt) claim = claim.eq('remind_at', opts.expectedAt);
-  const { data, error } = await claim.select('*').maybeSingle();
+    .eq('remind_at', waiting.remind_at)
+    .select('*')
+    .maybeSingle();
   if (error) throw new Error(`Reminder claim failed: ${error.message}`);
   const card = data as BoardCardRow | null;
-  if (!card) {
-    const { data: exists } = await db
-      .from('board_cards')
-      .select('id, remind_at, reminded_at')
-      .eq('id', cardId)
-      .maybeSingle();
-    const row = exists as Pick<BoardCardRow, 'remind_at' | 'reminded_at'> | null;
-    if (!row) return { state: 'skipped', reason: 'not-found' };
-    if (hasPendingReminder(row) && Date.parse(row.remind_at) > now.getTime()) {
-      return { state: 'skipped', reason: 'not-due' };
-    }
-    return { state: 'skipped', reason: 'claimed' };
-  }
+  if (!card) return { state: 'skipped', reason: 'claimed' };
 
   if (card.completed_at !== null) return { state: 'settled', reason: 'finished' };
-
-  const { data: boardRow } = await db
-    .from('boards')
-    .select('*')
-    .eq('id', card.board_id)
-    .maybeSingle();
-  const board = boardRow as BoardRow | null;
   if (!board) return { state: 'settled', reason: 'no-board' };
 
-  const roster = opts.roster ?? (await listStaff()) ?? [];
   const recipients = reminderRecipients(roster, card, board.slug);
   if (recipients.length === 0) {
     console.warn(`[reminders] card ${card.id}: nobody left to remind`);
@@ -201,6 +207,7 @@ export async function deliverReminder(
   const due = card.due_date ? `Due ${formatYmd(card.due_date)}` : '';
 
   let notified = 0;
+  let failed = false;
   if (card.remind_channels.includes('notification')) {
     notified = await createNotifications(db, recipients, {
       kind: 'task_reminder',
@@ -213,6 +220,11 @@ export async function deliverReminder(
       actorEmail: null,
       expiresAt: daysFromNow(INBOX_DAYS, now.getTime()),
       supersede: true,
+      strict: true,
+    }).catch((error) => {
+      console.error(`[reminders] card ${card.id}: inbox write failed:`, error);
+      failed = true;
+      return 0;
     });
   }
 
@@ -239,9 +251,57 @@ export async function deliverReminder(
       'reminders'
     );
     emailed = results.filter((result) => result.status === 'sent').length;
+    if (results.some((r) => r.status === 'failed' || r.reason === 'send-log-unavailable')) {
+      failed = true;
+    }
+  }
+
+  // Try again later, unless that would repeat a notification someone already
+  // got. Emails that went out are not repeated (their send_key is spent).
+  if (failed && notified === 0) {
+    if (now.getTime() - dueMs > GIVE_UP_AFTER_MS) {
+      console.error(`[reminders] card ${card.id}: giving up, could not be delivered for a day`);
+      return { state: 'settled', reason: 'undeliverable' };
+    }
+    await releaseClaim(db, card, nowIso);
+    throw new Error('Reminder could not be delivered');
   }
 
   return { state: 'sent', notified, emailed };
+}
+
+/** Put a claimed reminder back to waiting, unless it was changed meanwhile. */
+async function releaseClaim(db: SupabaseClient, card: BoardCardRow, claimedAt: string) {
+  const { error } = await db
+    .from('board_cards')
+    .update({ reminded_at: null })
+    .eq('id', card.id)
+    .eq('reminded_at', claimedAt)
+    .eq('remind_at', card.remind_at);
+  if (error) console.error(`[reminders] card ${card.id}: could not release:`, error.message);
+}
+
+/**
+ * Why `emails` cannot all be reminded about a card on this board, or null
+ * when they can. Delivery leaves out anyone who cannot open the board, so a
+ * save that names them is refused rather than promising a reminder that
+ * never arrives.
+ */
+export async function reminderAccessProblem(
+  emails: string[],
+  boardSlug: string
+): Promise<{ status: 400 | 503; error: string } | null> {
+  if (emails.length === 0) return null;
+  const roster = await listStaff();
+  if (!roster) return { status: 503, error: 'Could not check who can open this board; try again' };
+  const reachable = reminderRecipients(roster, { remind_emails: emails }, boardSlug);
+  const missing = emails.filter((email) => !reachable.includes(email.trim().toLowerCase()));
+  if (missing.length === 0) return null;
+  const names = missing.map((email) => nameFor(roster, email)).join(', ');
+  return {
+    status: 400,
+    error: `${names} can't open this board, so a reminder on it would not reach them`,
+  };
 }
 
 /**
@@ -280,7 +340,8 @@ export async function deliverDueReminders(ctx: CronJobContext): Promise<Record<s
   const ids = ((data ?? []) as { id: string }[]).map((row) => row.id);
   if (ids.length === 0) return { due: 0 };
 
-  const roster = (await listStaff()) ?? [];
+  const roster = await listStaff();
+  if (!roster) throw new Error('Reminder sweep failed: the roster could not be read');
   const tally: Record<string, number> = {};
   let failed = 0;
   for (const id of ids) {

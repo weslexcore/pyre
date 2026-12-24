@@ -286,24 +286,10 @@ export function CardDrawer({
             }}
           />
           <ReminderPicker
-            value={{
-              at: card.remind_at,
-              channels: card.remind_channels,
-              remindedAt: card.reminded_at,
-            }}
-            onChange={(next) => {
-              // Whoever it was for keeps it; a new one is for whoever sets it.
-              const emails =
-                card.remind_emails.length > 0 && card.reminded_at === null
-                  ? card.remind_emails
-                  : viewerEmail
-                    ? [viewerEmail]
-                    : [];
-              autosave.schedule(
-                { reminder: next ? { ...next, ...(emails.length ? { emails } : {}) } : null },
-                0
-              );
-            }}
+            card={card}
+            people={people}
+            viewerEmail={viewerEmail}
+            onChange={(next) => autosave.schedule({ reminder: next }, 0)}
           />
         </div>
 
