@@ -2,6 +2,7 @@ import { render } from '@react-email/components';
 import { createElement } from 'react';
 import { plainEmailPage } from '@/emails/plain';
 import { EMAIL_TEMPLATES } from '@/emails/registry';
+import { renderText } from '@/emails/render-text';
 import { allRows } from '@/lib/all-rows';
 import { isHtml } from '@/lib/email/custom-html';
 import { eventBlocksIn, isUnpicked } from '@/lib/email/events/fill';
@@ -110,10 +111,7 @@ export async function renderStep(
       ? [plainEmailPage(words), words]
       : custom
         ? [custom.html, custom.text]
-        : await Promise.all([
-            render(element),
-            plainText ? render(element, { plainText: true }) : undefined,
-          ]);
+        : await Promise.all([render(element), plainText ? renderText(element) : undefined]);
   return {
     subject: EMAIL_TEMPLATES.journey.subject(props),
     html,

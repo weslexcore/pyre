@@ -1,7 +1,7 @@
 // Bringing something from a page into a chat with Pyre Agent: "Chat about
-// this" on a suggestion card (or Chat on an artifact) opens the chat window
-// on a new conversation with that suggestion (or artifact) attached, so the person can say what should change without
-// leaving the page the card is on.
+// this" on a suggestion card (or Chat on an artifact, a newsletter or a
+// journey) opens the chat window on a new conversation with that attached, so
+// the person can say what should change without leaving the page they are on.
 //
 // The page and the chat are separate islands, so they meet here. The card
 // leaves a seed and announces it; the dock (PyreAgentDock) opens its window,
@@ -24,7 +24,8 @@
 //
 // The other direction is the same idea: when the agent has finished a turn in
 // a conversation about a suggestion it may have revised it, and the lists
-// that draw that suggestion re-read it.
+// that draw that suggestion re-read it. So do the newsletter and journey
+// editors, since approving a suggestion in the chat may have changed what they show.
 //
 // State sits on window, not in the module: islands are bundled apart, and a
 // copy of this module each would never see the other's seed. Client-only.
@@ -36,6 +37,10 @@ export interface ChatSeed {
   suggestionIds: string[];
   /** An artifact the conversation is about ("Chat" on an artifact): the agent reads it first. */
   artifactId?: string;
+  /** A newsletter issue the conversation is about ("Chat" on it). */
+  newsletterId?: string;
+  /** An email journey the conversation is about ("Chat" on it). */
+  journeyId?: string;
   /** One line naming it, shown over the composer ("New task: Replace the filter"). */
   label: string;
 }
@@ -153,7 +158,7 @@ export function onChatOpen(listener: () => void): () => void {
   return () => window.removeEventListener(OPEN_EVENT, listener);
 }
 
-/** The agent may have revised suggestions: whoever draws them should read them again. */
+/** Suggestions may have been revised or applied: whoever draws them, or what they change, should read again. */
 export function announceSuggestionsChanged(): void {
   window.dispatchEvent(new Event(CHANGED_EVENT));
 }

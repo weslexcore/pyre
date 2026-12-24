@@ -7,7 +7,10 @@ import { AskHistory, filterConversations } from './AskHistory';
 
 const now = new Date().toISOString();
 
-function render(conversations: Parameters<typeof AskHistory>[0]['conversations']) {
+function render(
+  conversations: Parameters<typeof AskHistory>[0]['conversations'],
+  onPin?: Parameters<typeof AskHistory>[0]['onPin']
+) {
   return renderToStaticMarkup(
     <AskHistory
       conversations={conversations}
@@ -19,6 +22,7 @@ function render(conversations: Parameters<typeof AskHistory>[0]['conversations']
       onSelect={() => {}}
       onNew={() => {}}
       isAdmin={false}
+      onPin={onPin}
     />
   );
 }
@@ -87,6 +91,38 @@ describe('AskHistory', () => {
     expect(html).toContain('Still here');
     expect(html).toContain('Archived (1)');
     expect(html).not.toContain('Put away');
+  });
+
+  it('lists a pinned conversation once, under Pinned, above newer ones', () => {
+    const html = render(
+      [
+        { sessionId: 's5', title: 'Asked today', startedAt: now, lastAt: now, turnCount: 1 },
+        {
+          sessionId: 's6',
+          title: 'Kept handy',
+          startedAt: '2026-01-05T10:00:00Z',
+          lastAt: '2026-01-05T10:00:00Z',
+          turnCount: 1,
+          pinned: true,
+        },
+      ],
+      () => {}
+    );
+    const at = (text: string) => html.indexOf(text);
+    expect(at('Pinned')).toBeGreaterThan(-1);
+    expect(at('Pinned')).toBeLessThan(at('Kept handy'));
+    expect(at('Kept handy')).toBeLessThan(at('Asked today'));
+    expect(html).not.toContain('Earlier');
+    expect(html).toContain('aria-label="Unpin Kept handy"');
+    expect(html).toContain('aria-label="Pin Asked today"');
+  });
+
+  it('has no Pinned heading with nothing pinned', () => {
+    const html = render(
+      [{ sessionId: 's7', title: 'Asked today', startedAt: now, lastAt: now, turnCount: 1 }],
+      () => {}
+    );
+    expect(html).not.toContain('Pinned');
   });
 
   it('leaves a conversation the person started unmarked', () => {

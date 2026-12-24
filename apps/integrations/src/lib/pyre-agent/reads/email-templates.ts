@@ -14,12 +14,12 @@
 // are a developer's job (a board card); journey emails and the newsletter are
 // written on their own pages. Server-only.
 
-import { render } from '@react-email/components';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { type ComponentType, createElement } from 'react';
 import { canViewPage, type PageAccess } from '@/components/admin/adminTools';
 import { EMAIL_PREVIEW_PROPS } from '@/emails/preview-props';
 import { EMAIL_TEMPLATES } from '@/emails/registry';
+import { renderText } from '@/emails/render-text';
 import type { EmailTemplateKey } from '@/emails/types';
 import { getEmailGate } from '@/lib/email/dev-mode';
 import {
@@ -118,13 +118,13 @@ export const defaultTemplateRenderer: TemplateRenderer = async (key, record) => 
   const props = EMAIL_PREVIEW_PROPS[key] as unknown as Record<string, unknown>;
   if (record && isEditableTemplateKey(key)) {
     const built = buildTemplateEmail(key, props as never, record.doc);
-    return { subject: built.subject, text: await render(built.element, { plainText: true }) };
+    return { subject: built.subject, text: await renderText(built.element) };
   }
   const entry = EMAIL_TEMPLATES[key] as unknown as {
     subject: (p: unknown) => string;
     Component: ComponentType<Record<string, unknown>>;
   };
-  const text = await render(createElement(entry.Component, props), { plainText: true });
+  const text = await renderText(createElement(entry.Component, props));
   return { subject: entry.subject(props), text };
 };
 

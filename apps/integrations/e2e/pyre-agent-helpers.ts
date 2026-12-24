@@ -273,6 +273,11 @@ async function clearConversations(db: SupabaseClient, marker: string): Promise<v
     (await db.from('pyre_agent_queued_messages').delete().in('conversation_id', sessionIds)).error,
     'clear queued chat messages'
   );
+  check(
+    (await db.from('pyre_agent_conversation_pins').delete().in('conversation_id', sessionIds))
+      .error,
+    'clear pins'
+  );
   for (const id of sessionIds) {
     check(
       (await db.from('staff_notifications').delete().like('href', `%${id}%`)).error,
