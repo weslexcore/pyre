@@ -236,14 +236,6 @@ export function JourneyEditor({ journeyId }: { journeyId: string }) {
         actions={
           <div className="flex flex-col items-end gap-2">
             <div className="flex items-center gap-3">
-              <ChatAboutEmail
-                about={{ journeyId: journey.id }}
-                label={`Journey: ${journey.name}`}
-                canChange={!journey.archived}
-                blocked={
-                  dirty ? 'Save or discard your changes first, so Pyre Agent sees them' : undefined
-                }
-              />
               <span className="flex items-center gap-2 text-sm">
                 <Toggle
                   checked={journey.enabled}
@@ -272,6 +264,14 @@ export function JourneyEditor({ journeyId }: { journeyId: string }) {
                   text="Only addresses on the email whitelist can enter or receive anything, so you can try the whole journey before customers see it. Turn it off to go live."
                 />
               </span>
+              <ChatAboutEmail
+                about={{ journeyId: journey.id }}
+                label={`Journey: ${journey.name}`}
+                canChange={!journey.archived}
+                blocked={
+                  dirty ? 'Save or discard your changes first, so Pyre Agent sees them' : undefined
+                }
+              />
             </div>
             {journey.testMode && (
               <p className="max-w-xs text-right text-[11px] text-white/40">
