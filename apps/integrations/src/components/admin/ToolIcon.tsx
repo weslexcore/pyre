@@ -72,6 +72,9 @@ const TOOL_ICON_PATHS: Record<string, string> = {
     'M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1ZM3.5 7l8.5 6 8.5-6',
   // A megaphone.
   '/admin/campaigns': 'M3 10v4h4l11 5V5L7 10H3ZM7 14l1.5 6H11l-1-4.6M21 10.5v3',
+  // A framed picture with a sun over hills.
+  '/admin/social':
+    'M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1ZM3 16l5-5 4 4 3-3 6 6M15.5 9.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z',
   // A price tag.
   '/admin/partners':
     'M3.5 4.5v7L12 20a1.5 1.5 0 0 0 2 0l6-6a1.5 1.5 0 0 0 0-2l-8.5-8.5h-7a1 1 0 0 0-1 1ZM8 8v.01',

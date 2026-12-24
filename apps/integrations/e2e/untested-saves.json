@@ -29,6 +29,7 @@
   "POST /api/admin/voice-transcribe": "Needs the AI model, which the suite has no key for.",
   "POST /api/classify/run": "Needs the AI model, which the suite has no key for.",
   "POST /api/suggest/run": "Needs the AI model, which the suite has no key for.",
+  "POST /api/admin/social/assist": "Needs the AI model, which the suite has no key for.",
   "POST /api/webhooks/momence-backfill": "Run by hand, once, to bring old members in.",
   "POST /api/newsletter/continue": "The job calling itself for a send too big for one run.",
   "POST /api/cron/tick": "The same job as GET, which webhooks.spec.ts and the journey specs run.",
