@@ -1031,12 +1031,14 @@ export default defineDynamic({
         }),
         get_segments: defineTool({
           description:
-            'The mailing list\'s segments (/admin/segments): each with its rules (raw and in words), how many people are in it, how many a newsletter would reach, and how many were added by hand; plus how many people the whole list holds by status, and the tags and sources rules can use. With rules, only how many people would match them, making nothing: for "how many people clicked in the last 30 days?" or before propose_new_segment.',
+            'The mailing list\'s segments (/admin/segments): each with its rules (raw and in words), how many people are in it, how many a newsletter would reach, and how many were added by hand; plus how many people the whole list holds by status, and the tags, event tags and sources rules can use. With rules, only how many people would match them, making nothing: for "how many people clicked in the last 30 days?" or before propose_new_segment.',
           inputSchema: z.object({
             rules: z.object({
               sources: z.array(z.string()).optional().describe('Joined through any of these (canChooseFrom.sources in get_segments).'),
               tags: z.array(z.string()).optional().describe("Has any of these tags, Momence's or the team's own."),
               withoutTags: z.array(z.string()).optional().describe('Has none of these tags.'),
+              attendedTags: z.array(z.string()).optional().describe('Was checked in to an event with any of these event tags (canChooseFrom.eventTags in get_segments), which are apart from the tags on people.'),
+              notAttendedTags: z.array(z.string()).optional().describe('Was never checked in to an event with any of these event tags.'),
               joinedWithinDays: z.number().int().min(1).max(3650).optional(),
               joinedBeforeDays: z.number().int().min(1).max(3650).optional().describe('Joined more than this many days ago.'),
               clickedWithinDays: z.number().int().min(1).max(3650).optional().describe('Clicked a link in any of our emails.'),
@@ -1988,6 +1990,8 @@ export default defineDynamic({
               sources: z.array(z.string()).optional().describe('Joined through any of these (canChooseFrom.sources in get_segments).'),
               tags: z.array(z.string()).optional().describe("Has any of these tags, Momence's or the team's own."),
               withoutTags: z.array(z.string()).optional().describe('Has none of these tags.'),
+              attendedTags: z.array(z.string()).optional().describe('Was checked in to an event with any of these event tags (canChooseFrom.eventTags in get_segments), which are apart from the tags on people.'),
+              notAttendedTags: z.array(z.string()).optional().describe('Was never checked in to an event with any of these event tags.'),
               joinedWithinDays: z.number().int().min(1).max(3650).optional(),
               joinedBeforeDays: z.number().int().min(1).max(3650).optional().describe('Joined more than this many days ago.'),
               clickedWithinDays: z.number().int().min(1).max(3650).optional().describe('Clicked a link in any of our emails.'),
@@ -2017,13 +2021,15 @@ export default defineDynamic({
         }),
         propose_new_segment: defineTool({
           description:
-            'Propose a new segment of the mailing list (/admin/segments), which a newsletter can go to: everyone who matches ALL of its rules, kept up to date by itself, plus anyone added by hand. Give rules, people, or both. Read get_segments first for the tags and sources there are, and count the rules there. Only for people with the Subscribers page. Applied only when the person presses Apply (or at once with their auto-approve).',
+            'Propose a new segment of the mailing list (/admin/segments), which a newsletter can go to: everyone who matches ALL of its rules, kept up to date by itself, plus anyone added by hand. Give rules, people, or both. Read get_segments first for the tags, event tags and sources there are, and count the rules there. Only for people with the Subscribers page. Applied only when the person presses Apply (or at once with their auto-approve).',
           inputSchema: z.object({
             name: z.string().min(1).max(60),
             rules: z.object({
               sources: z.array(z.string()).optional().describe('Joined through any of these (canChooseFrom.sources in get_segments).'),
               tags: z.array(z.string()).optional().describe("Has any of these tags, Momence's or the team's own."),
               withoutTags: z.array(z.string()).optional().describe('Has none of these tags.'),
+              attendedTags: z.array(z.string()).optional().describe('Was checked in to an event with any of these event tags (canChooseFrom.eventTags in get_segments), which are apart from the tags on people.'),
+              notAttendedTags: z.array(z.string()).optional().describe('Was never checked in to an event with any of these event tags.'),
               joinedWithinDays: z.number().int().min(1).max(3650).optional(),
               joinedBeforeDays: z.number().int().min(1).max(3650).optional().describe('Joined more than this many days ago.'),
               clickedWithinDays: z.number().int().min(1).max(3650).optional().describe('Clicked a link in any of our emails.'),
@@ -2046,6 +2052,8 @@ export default defineDynamic({
               sources: z.array(z.string()).optional().describe('Joined through any of these (canChooseFrom.sources in get_segments).'),
               tags: z.array(z.string()).optional().describe("Has any of these tags, Momence's or the team's own."),
               withoutTags: z.array(z.string()).optional().describe('Has none of these tags.'),
+              attendedTags: z.array(z.string()).optional().describe('Was checked in to an event with any of these event tags (canChooseFrom.eventTags in get_segments), which are apart from the tags on people.'),
+              notAttendedTags: z.array(z.string()).optional().describe('Was never checked in to an event with any of these event tags.'),
               joinedWithinDays: z.number().int().min(1).max(3650).optional(),
               joinedBeforeDays: z.number().int().min(1).max(3650).optional().describe('Joined more than this many days ago.'),
               clickedWithinDays: z.number().int().min(1).max(3650).optional().describe('Clicked a link in any of our emails.'),

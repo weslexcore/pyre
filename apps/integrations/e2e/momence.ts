@@ -41,12 +41,13 @@ export interface SessionInput {
   startsAt: string;
   endsAt: string;
   capacity?: number;
+  tags?: { id: number; name: string }[];
 }
 
 export const momence = {
   addMember: (member: MemberInput) => post<{ id: number }>('/__momence/members', member),
   addSession: (session: SessionInput) => post<{ id: number }>('/__momence/sessions', session),
-  addBooking: (booking: { sessionId: number; memberId: number }) =>
+  addBooking: (booking: { sessionId: number; memberId: number; checkedIn?: boolean }) =>
     post<{ id: number }>('/__momence/bookings', booking),
   /** An active bought membership on a member: a monthly subscription unless `type` says otherwise. */
   addMembership: (membership: {

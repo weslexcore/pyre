@@ -54,6 +54,7 @@ export interface WorldSession {
   bookingCount?: number;
   isDraft?: boolean;
   isCancelled?: boolean;
+  tags?: { id: number; name: string }[];
 }
 
 export interface WorldBooking {

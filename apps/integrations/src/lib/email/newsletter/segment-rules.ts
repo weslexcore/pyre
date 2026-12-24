@@ -42,6 +42,10 @@ export const segmentRulesSchema = z.strictObject({
   tags: tags.optional(),
   /** Has none of these. */
   withoutTags: tags.optional(),
+  /** Was checked in to an event with any of these tags: the event's, not the person's. */
+  attendedTags: tags.optional(),
+  /** Was never checked in to an event with any of these. */
+  notAttendedTags: tags.optional(),
   joinedWithinDays: days.optional(),
   joinedBeforeDays: days.optional(),
   /** Clicked a link in any of our emails. */
@@ -75,6 +79,12 @@ export function describeSegmentRules(rules: SegmentRules): string[] {
   if (rules.sources) lines.push(`Joined through ${rules.sources.map(sourceLabel).join(' or ')}`);
   if (rules.tags) lines.push(`Tagged ${rules.tags.join(' or ')}`);
   if (rules.withoutTags) lines.push(`Not tagged ${rules.withoutTags.join(' or ')}`);
+  if (rules.attendedTags) {
+    lines.push(`Came to an event tagged ${rules.attendedTags.join(' or ')}`);
+  }
+  if (rules.notAttendedTags) {
+    lines.push(`Has not come to an event tagged ${rules.notAttendedTags.join(' or ')}`);
+  }
   if (rules.joinedWithinDays) lines.push(`Joined in the last ${dayCount(rules.joinedWithinDays)}`);
   if (rules.joinedBeforeDays) {
     lines.push(

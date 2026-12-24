@@ -289,6 +289,13 @@ export async function ownTags(db: SupabaseClient): Promise<string[]> {
   return (data ?? []) as string[];
 }
 
+/** Every tag on a Momence event that has been. */
+export async function eventTags(db: SupabaseClient): Promise<string[]> {
+  const { data, error } = await db.rpc('event_tags');
+  if (error) throw new Error(`Could not read the event tags: ${error.message}`);
+  return (data ?? []) as string[];
+}
+
 /** A segment by its id or its name, in any case. */
 export function findSegment(segments: SegmentDto[], wanted: string): SegmentDto | undefined {
   const name = wanted.trim().toLowerCase();

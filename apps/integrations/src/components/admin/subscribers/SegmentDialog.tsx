@@ -235,6 +235,18 @@ export function SegmentDialog({
             chosen={rules.withoutTags ?? []}
             onChange={(next) => set({ withoutTags: next })}
           />
+          <Choices
+            title="Came to an event tagged"
+            options={options.data?.eventTags ?? []}
+            chosen={rules.attendedTags ?? []}
+            onChange={(next) => set({ attendedTags: next })}
+          />
+          <Choices
+            title="Has not come to an event tagged"
+            options={options.data?.eventTags ?? []}
+            chosen={rules.notAttendedTags ?? []}
+            onChange={(next) => set({ notAttendedTags: next })}
+          />
           {options.data?.momenceFailed && (
             <p className="text-xs text-white/45">
               Momence's tags could not be read. Open this again to retry.

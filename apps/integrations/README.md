@@ -90,7 +90,12 @@ Key design decisions:
   each customer's name, phone number and tags from Momence (segments go by the tags):
   they arrive with the member webhook, and the daily `mailing-list-momence` job
   refreshes the numbers and the tags. A name or number an admin edited on the
-  Subscribers page is kept over Momence's (`edited_fields`).
+  Subscribers page is kept over Momence's (`edited_fields`). Segments also go by the
+  tags of the events people came to: Momence's bookings are read a session at a time, so
+  the hourly `event-attendance` job keeps each past event's tags (`momence_events`) and
+  the addresses of those checked in (`event_attendance`). Its first run lists every
+  session there has been, and so does `?job=event-attendance&force=1`, for tags changed
+  on an event more than a week old.
 - **All email flows through one function.** `sendTemplate()`
   ([src/lib/email/send.ts](src/lib/email/send.ts)) applies the dev-mode whitelist,
   the marketing suppression check, send-key dedupe, unsubscribe headers, and
@@ -162,7 +167,7 @@ Monitoring.
 | `/admin/journeys` | Emails | The automatic email series: file into sections, steps, audiences, on and off |
 | `/admin/email-templates` | Emails | Templates: a card for every email the app sends (preview, words, live or gated, test sends) and every template people made to start a newsletter or journey email from, each with a description staff can change, filed into sections; and the whitelist |
 | `/admin/subscribers` | Emails | Who is on the mailing list, when they were last emailed, who left and how, as a table to sort and search, and people added by hand. A row opens the person's profile, with every email they were sent and what became of it; the emails themselves (from Resend for 30 days, newsletters for good), their way through each journey, step by step, and a history of their details, tags and opt-outs; admins can edit names and phone numbers there. Phone numbers and tags are kept on the list, from Momence; staff add tags of their own beside those, which stay on the list and never go to Momence |
-| `/admin/segments` | Emails | Parts of the mailing list to send a newsletter to, by rules (sign-up source, Momence tags, dates, clicks) and people added by hand |
+| `/admin/segments` | Emails | Parts of the mailing list to send a newsletter to, by rules (sign-up source, Momence tags, the tags of events they came to, dates, clicks) and people added by hand |
 | `/admin/email` | Emails | Performance: sends, errors, deliverability, journeys |
 | `/admin/utm-assist` | Marketing | Tracked-link builder: UTM links, QR codes, short links, shared campaigns |
 | `/admin/campaigns` | Marketing | Campaign performance (short-link clicks + PostHog attribution) |

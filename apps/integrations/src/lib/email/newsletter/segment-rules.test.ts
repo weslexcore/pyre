@@ -14,6 +14,7 @@ describe('segment rules', () => {
     expect(parseSegmentRules({ sources: [] }).ok).toBe(false);
     expect(parseSegmentRules({ tags: [] }).ok).toBe(false);
     expect(parseSegmentRules({ withoutTags: [' '] }).ok).toBe(false);
+    expect(parseSegmentRules({ attendedTags: [] }).ok).toBe(false);
   });
 
   it.each([0, -1, 1.5, 100_000, '30'])('refuses %s days', (value) => {
@@ -31,6 +32,12 @@ describe('segment rules', () => {
     expect(describeSegmentRules({ tags: ['vip', 'bft member'], withoutTags: ['staff'] })).toEqual([
       'Tagged vip or bft member',
       'Not tagged staff',
+    ]);
+    expect(
+      describeSegmentRules({ attendedTags: ['yoga', 'sound bath'], notAttendedTags: ['guided'] })
+    ).toEqual([
+      'Came to an event tagged yoga or sound bath',
+      'Has not come to an event tagged guided',
     ]);
     expect(describeSegmentRules({})).toEqual([]);
     expect(
