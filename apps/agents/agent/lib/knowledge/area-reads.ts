@@ -2,8 +2,9 @@
 // (who's coming, check-ins, profiles), lost & found, photos and the files people attached, the suggestions queue,
 // schedule lint, find a time, campaigns and their performance, email stats,
 // journeys, newsletters, the email templates, the events an email can feature,
-// the mailing list and its segments,
-// and the business numbers. Each is one op on the
+// the mailing list and its segments, the business numbers, and the Social
+// page's designs and brand guide (the design writes are in ./social).
+// Each is one op on the
 // integrations app's /api/agent/pyre, called as
 // the person in the conversation; that side owns the grant check, the
 // filters, and what each person may see (lib/pyre-agent/reads there). Every
@@ -43,6 +44,9 @@ export const AREA_READS = {
   business_overview: 'the business numbers (ticked under Pyre Agent)',
   momence: 'admin access (querying Momence directly is for admins)',
   stripe: 'admin access (querying Stripe is for admins)',
+  social_designs: 'the Social & Print page (/admin/social)',
+  social_design: 'the Social & Print page (/admin/social)',
+  social_guide: 'the Social & Print page (/admin/social)',
 } as const;
 
 export type AreaRead = keyof typeof AREA_READS;

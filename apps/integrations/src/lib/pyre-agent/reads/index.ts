@@ -21,6 +21,7 @@ import { newsletterRead, newslettersRead } from './newsletters';
 import { myNotificationsRead } from './notifications';
 import { photosRead } from './photos';
 import { scheduleLintRead } from './schedule-lint';
+import { socialDesignRead, socialDesignsRead, socialGuideRead } from './social';
 import { stripeRead } from './stripe';
 import { segmentsRead, subscribersRead } from './subscribers';
 import { SUGGESTIONS_READ } from './suggestions';
@@ -52,6 +53,9 @@ export const AGENT_READS: Record<string, AgentRead> = {
   business_overview: businessOverviewRead,
   momence: momenceRead,
   stripe: stripeRead,
+  social_designs: socialDesignsRead,
+  social_design: socialDesignRead,
+  social_guide: socialGuideRead,
 };
 
 const READ_OPS = new Set(Object.keys(AGENT_READS));
