@@ -3,6 +3,7 @@ import { createElement } from 'react';
 import { MAILING_ADDRESS } from '@/emails/components/EmailFooter';
 import { customHtmlEmail } from '@/emails/custom-html';
 import { plainEmail, plainEmailPage } from '@/emails/plain';
+import { renderText } from '@/emails/render-text';
 import { NewsletterEmail } from '@/emails/templates/NewsletterEmail';
 import { isHtml } from '@/lib/email/custom-html';
 import { fillEvents } from '@/lib/email/events/fill';
@@ -98,7 +99,7 @@ export async function renderNewsletter(
       unsubscribeUrl: UNSUBSCRIBE_PLACEHOLDER,
     }));
   } else {
-    [html, text] = await Promise.all([render(element), render(element, { plainText: true })]);
+    [html, text] = await Promise.all([render(element), renderText(element)]);
   }
 
   // newsletterProblems finds names that can't be in an address by reading the Markdown;
