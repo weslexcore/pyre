@@ -7,7 +7,7 @@ import { createGateway, generateSpeech, NoTranscriptGeneratedError, transcribe }
 import { jevOptions } from '@/lib/jev';
 import { DEFAULT_SPEECH_VOICE, type SpeechVoice } from '@/lib/voice/voices';
 
-export const TRANSCRIBE_MODEL = 'openai/gpt-4o-mini-transcribe';
+export const TRANSCRIBE_MODEL = 'openai/gpt-transcribe';
 /**
  * The language people talk to the assistant in. Left to guess, the model
  * takes a short or quiet recording (a turn's first second, a cough, the room)
@@ -41,7 +41,7 @@ export async function transcribeTurn(audio: Uint8Array): Promise<string | null> 
     const { text } = await transcribe({
       model: gateway.transcription(TRANSCRIBE_MODEL),
       audio,
-      providerOptions: { openai: { language: TRANSCRIBE_LANGUAGE } },
+      providerOptions: { openai: { languages: [TRANSCRIBE_LANGUAGE] } },
       abortSignal: AbortSignal.timeout(TIMEOUT_MS),
     });
     return text.trim();
