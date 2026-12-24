@@ -606,7 +606,7 @@ export function BookmarkIcon({ className = 'h-4 w-4' }: IconProps) {
   );
 }
 
-/** A pushpin: keep it on the home page. */
+/** A pushpin: keep it on the home page, or at the top of a list. */
 export function PinIcon({
   className = 'h-4 w-4',
   filled = false,
