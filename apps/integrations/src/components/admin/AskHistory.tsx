@@ -1,10 +1,11 @@
 // The conversation list beside the Ask chat: the staff member's own earlier
 // conversations with the knowledge assistant (their rows in the audit log,
 // via /api/admin/knowledge-history), newest activity first, with a way to
-// start a new one. A conversation a saved routine opened is listed under
-// the routine's name with a routine icon; a task's conversation carries a
-// task icon; a shared one carries a people icon. Rendered twice by SopAsk — as the desktop sidebar and
-// inside the mobile drawer — so it carries no layout of its own.
+// start a new one. The ones they pinned come first, under Pinned. A
+// conversation a saved routine opened is listed under the routine's name
+// with a routine icon; a task's conversation carries a task icon; a shared
+// one carries a people icon. Rendered twice by SopAsk — as the desktop
+// sidebar and inside the mobile drawer — so it carries no layout of its own.
 
 import {
   type MouseEvent,
@@ -18,7 +19,15 @@ import { createPortal } from 'react-dom';
 import { timeAgo } from '@/lib/client/relativeTime';
 import { useDismiss } from '@/lib/client/useDismiss';
 import type { ConversationSummary } from '@/lib/knowledge/history';
-import { ArtifactIcon, CloseIcon, FilterIcon, GearIcon, LogIcon, RoutineIcon } from './ChatIcons';
+import {
+  ArtifactIcon,
+  CloseIcon,
+  FilterIcon,
+  GearIcon,
+  LogIcon,
+  PinIcon,
+  RoutineIcon,
+} from './ChatIcons';
 import { ConversationMarks } from './ConversationMarks';
 
 interface Props {
@@ -44,6 +53,8 @@ interface Props {
   onArchive?: (sessionId: string, archived: boolean) => void;
   /** Delete a conversation from this person's history. */
   onDelete?: (sessionId: string) => void;
+  /** Pin a conversation to the top of the list, or unpin it. Without it, none can be. */
+  onPin?: (sessionId: string, pinned: boolean) => void;
 }
 
 const newChatClass =
@@ -80,6 +91,8 @@ interface RowProps {
   onSelect: () => void;
   onArchive: () => void;
   onDelete: () => void;
+  /** Pin it, or unpin it; absent where it cannot be (an archived one). */
+  onPin?: () => void;
   onMenu: (x: number, y: number) => void;
 }
 
@@ -90,6 +103,10 @@ interface RowProps {
  * swipe most of the way across archives it on release. The swipe leaves
  * vertical movement to the list's scroller (touch-action: pan-y). An
  * archived row offers Unarchive instead.
+ *
+ * The pin at its right end keeps it at the top of the list: always there on
+ * a pinned row, on hover or keyboard focus on any other. A finger pins from
+ * the menu.
  *
  * On a desktop the same swipe is a drag with the mouse, or a two-finger
  * sideways swipe on a trackpad. A trackpad swipe arrives as wheel events
@@ -108,6 +125,7 @@ function ConversationRow({
   onSelect,
   onArchive,
   onDelete,
+  onPin,
   onMenu,
 }: RowProps) {
   const [dragging, setDragging] = useState(false);
@@ -278,6 +296,7 @@ function ConversationRow({
 
   const offset = dragging ? dx : open ? -STRIP_PX : 0;
   const settle = dragging ? '' : 'transition-[transform,width] duration-200 ease-out';
+  const name = conversation.routine ? conversation.routine.title : conversation.title;
   const archiveLabel = conversation.archived ? 'Unarchive' : 'Archive';
 
   return (
@@ -320,7 +339,7 @@ function ConversationRow({
       )}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the gestures are extra ways in; the menu key and the buttons behind the row do the same from the keyboard */}
       <div
-        className={`touch-pan-y select-none [-webkit-touch-callout:none] ${settle}`}
+        className={`group relative touch-pan-y select-none [-webkit-touch-callout:none] ${settle}`}
         style={offset ? { transform: `translateX(${offset}px)` } : undefined}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -331,7 +350,9 @@ function ConversationRow({
       >
         <button
           type="button"
-          className={`flex w-full flex-col gap-0.5 rounded px-2 py-1.5 text-left transition-colors ${
+          className={`flex w-full flex-col gap-0.5 rounded py-1.5 pl-2 text-left transition-colors ${
+            onPin ? 'pr-9' : 'pr-2'
+          } ${
             active
               ? 'bg-white/10 text-[var(--pyre-creme)]'
               : blocked
@@ -358,14 +379,29 @@ function ConversationRow({
               sharedWith={conversation.sharedWith}
               className="mt-0.5"
             />
-            <span className="line-clamp-2 min-w-0 text-sm leading-snug">
-              {conversation.routine ? conversation.routine.title : conversation.title}
-            </span>
+            <span className="line-clamp-2 min-w-0 text-sm leading-snug">{name}</span>
           </span>
           <span className="font-mono text-[10px] uppercase tracking-wide text-white/35">
             {timeAgo(conversation.lastAt)}
           </span>
         </button>
+        {onPin && (
+          <button
+            type="button"
+            aria-label={`${conversation.pinned ? 'Unpin' : 'Pin'} ${name}`}
+            title={conversation.pinned ? 'Unpin' : 'Pin to top'}
+            className={`absolute right-1 top-1 flex h-7 w-7 items-center justify-center rounded transition-[color,opacity] ${
+              conversation.pinned
+                ? 'text-[var(--pyre-gold)] hover:text-[var(--pyre-creme)]'
+                : // Not there for a finger to hit by accident: it takes no
+                  // press until the row is hovered or the pin has focus.
+                  'pointer-events-none text-white/50 opacity-0 hover:text-[var(--pyre-gold)] focus-visible:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100'
+            }`}
+            onClick={onPin}
+          >
+            <PinIcon className="h-3.5 w-3.5" filled={conversation.pinned} />
+          </button>
+        )}
       </div>
     </li>
   );
@@ -383,6 +419,8 @@ function RowMenu({
   x,
   y,
   archived,
+  pinned,
+  onPin,
   onArchive,
   onDelete,
   onClose,
@@ -390,6 +428,8 @@ function RowMenu({
   x: number;
   y: number;
   archived: boolean;
+  pinned: boolean;
+  onPin?: () => void;
   onArchive: () => void;
   onDelete: () => void;
   onClose: () => void;
@@ -410,9 +450,22 @@ function RowMenu({
       className="fixed z-[70] w-40 overflow-hidden rounded border border-white/15 bg-[var(--pyre-black)] py-1 shadow-xl shadow-black/60"
       style={{
         left: Math.max(8, Math.min(x, window.innerWidth - 168)),
-        top: Math.max(8, Math.min(y, window.innerHeight - 96)),
+        top: Math.max(8, Math.min(y, window.innerHeight - 128)),
       }}
     >
+      {onPin && (
+        <button
+          type="button"
+          role="menuitem"
+          className={`${menuItemClass} text-[var(--pyre-creme)]`}
+          onClick={() => {
+            onClose();
+            onPin();
+          }}
+        >
+          {pinned ? 'Unpin' : 'Pin'}
+        </button>
+      )}
       <button
         type="button"
         role="menuitem"
@@ -492,6 +545,7 @@ export function AskHistory({
   onClose,
   onArchive,
   onDelete,
+  onPin,
 }: Props) {
   const manage = !!onArchive && !!onDelete;
   /** The one row whose Archive and Delete buttons are swiped open. */
@@ -500,6 +554,12 @@ export function AskHistory({
   const [showArchived, setShowArchived] = useState(false);
   const closeMenu = useCallback(() => setMenu(null), []);
   const menuFor = menu ? conversations.find((c) => c.sessionId === menu.sessionId) : undefined;
+
+  /** Pin or unpin this one; nothing for an archived one, which is listed as put away. */
+  const pinOf = (conversation: ConversationSummary) =>
+    onPin && !conversation.archived
+      ? () => onPin(conversation.sessionId, !conversation.pinned)
+      : undefined;
 
   const row = (conversation: ConversationSummary) => {
     const id = conversation.sessionId;
@@ -520,6 +580,7 @@ export function AskHistory({
         onSelect={() => onSelect(id)}
         onArchive={() => onArchive?.(id, !conversation.archived)}
         onDelete={() => onDelete?.(id)}
+        onPin={pinOf(conversation)}
         onMenu={(x, y) => {
           setOpenRow(null);
           setMenu({ sessionId: id, x, y });
@@ -541,9 +602,10 @@ export function AskHistory({
   const narrowed = kind !== 'all' || query.trim() !== '';
 
   const archived = shown.filter((c) => c.archived);
+  const pinned = shown.filter((c) => c.pinned && !c.archived);
   const groups: { label: string; items: ConversationSummary[] }[] = [];
   for (const conversation of shown) {
-    if (conversation.archived) continue;
+    if (conversation.archived || conversation.pinned) continue;
     const label = bucket(conversation.lastAt);
     const last = groups[groups.length - 1];
     if (last && last.label === label) last.items.push(conversation);
@@ -648,6 +710,15 @@ export function AskHistory({
         {narrowed && shown.length === 0 && conversations.length > 0 && (
           <p className="px-2 py-1 text-xs text-white/40">Nothing matches.</p>
         )}
+        {pinned.length > 0 && (
+          <section className="mb-3">
+            <h2 className="flex items-center gap-1 px-2 pb-1 pt-2 font-mono text-[10px] uppercase tracking-wide text-white/40">
+              <PinIcon className="h-3 w-3" filled />
+              Pinned
+            </h2>
+            <ul className="space-y-0.5">{pinned.map(row)}</ul>
+          </section>
+        )}
         {groups.map((group) => (
           <section key={group.label} className="mb-3">
             <h2 className="px-2 pb-1 pt-2 font-mono text-[10px] uppercase tracking-wide text-white/40">
@@ -678,6 +749,8 @@ export function AskHistory({
           x={menu.x}
           y={menu.y}
           archived={!!menuFor.archived}
+          pinned={!!menuFor.pinned}
+          onPin={pinOf(menuFor)}
           onArchive={() => onArchive?.(menuFor.sessionId, !menuFor.archived)}
           onDelete={() => onDelete?.(menuFor.sessionId)}
           onClose={closeMenu}

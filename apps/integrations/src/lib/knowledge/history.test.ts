@@ -7,6 +7,7 @@ import {
   conversationTitle,
   GENERATED_TITLE_MAX_LENGTH,
   groupConversations,
+  limitConversations,
   quotesFromJson,
   steersFromJson,
   TITLE_MAX_LENGTH,
@@ -105,6 +106,28 @@ describe('applyConversationStates', () => {
 
   it('lists a conversation written into after it was archived as usual', () => {
     expect(result.find((c) => c.sessionId === 'revived')?.archived).toBeUndefined();
+  });
+});
+
+describe('limitConversations', () => {
+  const at = '2026-12-10T10:00:00Z';
+  const list = ['a', 'b', 'c', 'd'].map((sessionId) => ({
+    sessionId,
+    title: sessionId,
+    startedAt: at,
+    lastAt: at,
+    turnCount: 1,
+  }));
+  const ids = (pinned: string[], limit: number) =>
+    limitConversations(list, new Set(pinned), limit).map((c) => c.sessionId);
+
+  it('keeps the first ones', () => {
+    expect(ids([], 2)).toEqual(['a', 'b']);
+  });
+
+  it('keeps a pinned one past the limit, in its place, without costing another its own', () => {
+    expect(ids(['d'], 2)).toEqual(['a', 'b', 'd']);
+    expect(ids(['a'], 2)).toEqual(['a', 'b', 'c']);
   });
 });
 

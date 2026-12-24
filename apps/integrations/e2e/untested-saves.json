@@ -23,7 +23,6 @@
   "POST /api/auth/passkey/options": "Needs a passkey device. Its rules are unit-tested; sign-in by link and password have e2e tests.",
   "POST /api/auth/passkey/verify": "Needs a passkey device. Its rules are unit-tested; sign-in by link and password have e2e tests.",
   "POST /api/admin/classifications": "Needs the AI model, which the suite has no key for.",
-  "POST /api/admin/knowledge-history": "Needs the AI model, which the suite has no key for.",
   "POST /api/admin/schedule-lint": "Needs the AI model, which the suite has no key for.",
   "POST /api/admin/sop-assist": "Needs the AI model, which the suite has no key for.",
   "POST /api/admin/voice-speak": "Needs the AI model, which the suite has no key for.",

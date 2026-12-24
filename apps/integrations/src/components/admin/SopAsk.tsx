@@ -2347,7 +2347,10 @@ export function SopAsk({
               action === 'delete'
                 ? prev.conversations.filter((c) => c.sessionId !== sessionId)
                 : prev.conversations.map((c) =>
-                    c.sessionId === sessionId ? { ...c, archived: action === 'archive' } : c
+                    c.sessionId === sessionId
+                      ? // Archiving unpins it, as the route does.
+                        { ...c, archived: action === 'archive', pinned: false }
+                      : c
                   ),
           }
         : prev
@@ -2358,6 +2361,31 @@ export function SopAsk({
     } catch (error) {
       setNotice(
         `Could not ${action} the conversation: ${error instanceof Error ? error.message : 'unknown error'}`
+      );
+    } finally {
+      void history.reload();
+    }
+  };
+
+  /**
+   * Pin a conversation to the top of this person's own list, or unpin it.
+   * Theirs to do on a shared one too, and while an answer is being written.
+   */
+  const pinConversation = async (sessionId: string, pinned: boolean) => {
+    history.setData((prev) =>
+      prev
+        ? {
+            conversations: prev.conversations.map((c) =>
+              c.sessionId === sessionId ? { ...c, pinned } : c
+            ),
+          }
+        : prev
+    );
+    try {
+      await sendJson(HISTORY_URL, 'POST', { sessionId, action: pinned ? 'pin' : 'unpin' });
+    } catch (error) {
+      setNotice(
+        `Could not ${pinned ? 'pin' : 'unpin'} the conversation: ${error instanceof Error ? error.message : 'unknown error'}`
       );
     } finally {
       void history.reload();
@@ -2452,6 +2480,7 @@ export function SopAsk({
       onClose={onClose}
       onArchive={(id, archived) => void changeConversation(id, archived ? 'archive' : 'unarchive')}
       onDelete={(id) => void changeConversation(id, 'delete')}
+      onPin={(id, pinned) => void pinConversation(id, pinned)}
     />
   );
 
