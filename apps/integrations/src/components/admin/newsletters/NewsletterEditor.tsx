@@ -6,6 +6,7 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { BackLink } from '@/components/admin/BackLink';
+import { ChatAboutEmail } from '@/components/admin/ChatAboutEmail';
 import { SaveIcon, TrashIcon } from '@/components/admin/ChatIcons';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
 import { StarterPicker } from '@/components/admin/email-templates/StarterPicker';
@@ -35,6 +36,7 @@ import type {
   NewsletterList,
   NewsletterPreviewResponse,
 } from '@/lib/email/newsletter/api-types';
+import { onSuggestionsChanged } from '@/lib/pyre-agent/open-chat';
 import { fmtWhen, LIST_LABELS, scheduledFor, statusLabel } from './newsletterUi';
 
 const errorText = (e: unknown) =>
@@ -217,6 +219,9 @@ export function NewsletterEditor({ newsletterId }: { newsletterId: string }) {
     return () => window.removeEventListener('pagehide', flush);
   }, [url]);
 
+  // A change approved in the chat is a new version of what is open here.
+  useEffect(() => onSuggestionsChanged(() => void reload()), [reload]);
+
   // Progress refreshes while it is going out.
   useEffect(() => {
     if (issue?.status !== 'sending') return;
@@ -224,7 +229,7 @@ export function NewsletterEditor({ newsletterId }: { newsletterId: string }) {
     return () => clearInterval(timer);
   }, [issue?.status, reload]);
 
-  if (error) return <ErrorBanner>{error}</ErrorBanner>;
+  if (error && !data) return <ErrorBanner>{error}</ErrorBanner>;
   if (!data || !issue || !draft) return <p className="text-sm text-white/50">Loading...</p>;
 
   const audience = audienceOf(draft, data);
@@ -322,6 +327,13 @@ export function NewsletterEditor({ newsletterId }: { newsletterId: string }) {
           )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <ChatAboutEmail
+            about={{ newsletterId }}
+            label={`Newsletter: ${draft.content.subject || draft.campaign}`}
+            canChange={editable}
+            // The agent reads the saved copy; a refused save says why beside the status.
+            before={async () => !dirty || (await save())}
+          />
           {editable && (
             <>
               <IconTip label="Delete draft">

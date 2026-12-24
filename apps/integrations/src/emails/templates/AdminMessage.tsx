@@ -2,6 +2,7 @@ import { Button, Link, Text } from '@react-email/components';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { button, COLORS, EmailLayout, heading, text } from '../components/EmailLayout';
+import { markdownTable } from '../components/markdownTable';
 import type { AdminMessageEmailProps } from '../types';
 
 // To everyone a new admin message reaches (/admin/messages), alongside the
@@ -51,15 +52,6 @@ const codeBlock = {
   padding: '12px',
   whiteSpace: 'pre-wrap' as const,
 };
-const cell = {
-  border: `1px solid ${COLORS.blackSoft}`,
-  color: COLORS.creme,
-  fontSize: '14px',
-  lineHeight: '20px',
-  padding: '6px 8px',
-  textAlign: 'left' as const,
-  verticalAlign: 'top',
-};
 const rule = { border: 'none', borderTop: `1px solid ${COLORS.blackSoft}`, margin: '24px 0' };
 
 /** Markdown drawn with inline styles for email; shared with PyreAgentEmail. */
@@ -106,13 +98,7 @@ export const markdownComponents: Components = {
       {children}
     </Link>
   ),
-  table: ({ children }) => (
-    <table style={{ borderCollapse: 'collapse', margin: '0 0 16px', width: '100%' }}>
-      {children}
-    </table>
-  ),
-  th: ({ children }) => <th style={{ ...cell, fontWeight: 600 }}>{children}</th>,
-  td: ({ children }) => <td style={cell}>{children}</td>,
+  ...markdownTable(),
   hr: () => <hr style={rule} />,
   strong: ({ children }) => <strong>{children}</strong>,
   em: ({ children }) => <em>{children}</em>,

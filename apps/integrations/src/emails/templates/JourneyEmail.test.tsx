@@ -1,5 +1,6 @@
 import { render } from '@react-email/components';
 import { describe, expect, it } from 'vitest';
+import { renderText } from '../render-text';
 import type { JourneyEmailProps } from '../types';
 import { JourneyEmail } from './JourneyEmail';
 
@@ -133,6 +134,33 @@ describe('JourneyEmail', () => {
     ]);
     expect(out).not.toContain('javascript:');
     expect(out).not.toContain('data:image');
+  });
+
+  const TABLE =
+    'Prices:\n\n| Session | Day | Price |\n| --- | --- | ---: |\n| **Community** | Tue | $35 |\n| [Moon](https://pyresauna.com/events) | Thu | $45 |\n\nSee you.';
+
+  it('draws a Markdown table with rules between rows and no boxes', async () => {
+    const out = await html([{ type: 'paragraph', text: TABLE }]);
+    const cells = [...out.matchAll(/<t[hd] [^>]*style="([^"]*)"[^>]*>/g)]
+      .map((m) => m[1])
+      .filter((style) => style.includes('border-bottom'));
+    expect(cells).toHaveLength(9);
+    for (const style of cells) expect(style).not.toMatch(/border(-left|-right|-top)?:/);
+    // The price column is lined up as the Markdown asks; the others read from the left.
+    expect(cells.map((s) => /text-align:(\w+)/.exec(s)?.[1])).toEqual(
+      Array(3).fill(['left', 'left', 'right']).flat()
+    );
+    expect(out).toContain('<strong>Community</strong>');
+    expect(out).toMatch(/href="https:\/\/pyresauna\.com\/events\?utm_source=lifecycle/);
+    expect(out).not.toContain('| ---');
+  });
+
+  it('reads a table row by row in the plain text part', async () => {
+    const out = await renderText(
+      <JourneyEmail {...base} blocks={[{ type: 'paragraph', text: TABLE }]} />
+    );
+    expect(out).toContain('Prices:\n\nSession | Day | Price\nCommunity | Tue | $35\nMoon ');
+    expect(out).toContain(' | Thu | $45\n\nSee you.');
   });
 
   it('keeps the unsubscribe link in the footer', async () => {
