@@ -35,6 +35,7 @@ interface PeekBundle {
   cards: BoardCardRow[];
   people?: PeopleNames;
   owners?: Assignable[];
+  remindable?: Assignable[];
   linkSummaries?: LinkSummary[];
   viewerEmail?: string;
 }
@@ -180,6 +181,7 @@ function PeekDrawer({
       fields={bundle.fields}
       people={people}
       owners={owners}
+      remindable={bundle.remindable}
       links={links}
       onLinkPicked={(summary) =>
         setBundle((prev) =>

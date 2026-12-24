@@ -40,8 +40,11 @@ import { formatYmd } from '@/lib/boards/validate';
 import { useDismiss } from '@/lib/client/useDismiss';
 import type { BoardCardRow, BoardColumnRow, ReminderChannel } from '@/lib/db';
 import { type PeopleNames, personName } from '@/lib/sops/names';
-import { CalendarIcon, ReminderIcon } from '../ChatIcons';
+import { CalendarIcon, MailIcon, ReminderIcon, TrashIcon } from '../ChatIcons';
 import { AvatarStack, ColumnDot, inputBaseClass, inputClass, RepeatIcon } from '../goalsUi';
+import { IconTip } from '../IconTip';
+import { PersonFilter } from '../PersonFilter';
+import { iconButtonClass } from '../ui';
 
 /** The chip every picker opens from: quiet until hovered. */
 const chipClass =
@@ -70,6 +73,7 @@ function Picker({
   children,
   disabled = false,
   panelClassName = 'w-64',
+  menus = false,
 }: {
   /** What the chip is, for a screen reader: "Status: In progress". */
   label: string;
@@ -77,6 +81,8 @@ function Picker({
   children: (close: () => void) => ReactNode;
   disabled?: boolean;
   panelClassName?: string;
+  /** It holds a dropdown of its own, which has to be able to hang out of it. */
+  menus?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -168,7 +174,11 @@ function Picker({
           ref={positionPanel}
           role="dialog"
           aria-label={label}
-          className={`${floating ? 'fixed z-[60]' : 'absolute left-0 top-full z-30 mt-1 max-h-[60vh]'} max-w-[calc(100vw-1rem)] overflow-y-auto overscroll-contain rounded-lg border border-white/15 bg-[var(--pyre-black)] p-2 shadow-xl ${panelClassName}`}
+          className={`${floating ? 'fixed z-[60]' : 'absolute left-0 top-full z-30 mt-1'} ${
+            menus && !floating
+              ? ''
+              : `overflow-y-auto overscroll-contain ${floating ? '' : 'max-h-[60vh]'}`
+          } max-w-[calc(100vw-1rem)] rounded-lg border border-white/15 bg-[var(--pyre-black)] p-2 shadow-xl ${panelClassName}`}
         >
           {children(() => {
             setOpen(false);
@@ -629,27 +639,34 @@ export interface ReminderChange {
   emails?: string[];
 }
 
-const CHANNEL_LABELS: Record<ReminderChannel, string> = {
-  notification: 'Notification (inbox and push)',
-  email: 'Email',
+const CHANNELS: Record<
+  ReminderChannel,
+  { label: string; Icon: (props: { className?: string }) => ReactNode }
+> = {
+  notification: { label: 'Notification (inbox and push)', Icon: ReminderIcon },
+  email: { label: 'Email', Icon: MailIcon },
 };
-
-const legendClass = 'mb-1 block font-mono text-[10px] uppercase tracking-wide text-white/45';
 
 /**
  * When to be reminded about the card: quick picks, a date and time on the
  * bathhouse's clock, how it arrives, and who it is for. It goes off once
  * (lib/boards/reminders). A card holds one reminder, so a new time replaces
- * the one waiting; the picker says whose that is.
+ * the one waiting; the picker shows whose that is.
  */
 export function ReminderPicker({
   card,
   people,
+  remindable,
   viewerEmail,
   onChange,
 }: {
-  card: Pick<BoardCardRow, 'remind_at' | 'remind_channels' | 'remind_emails' | 'reminded_at'>;
+  card: Pick<
+    BoardCardRow,
+    'remind_at' | 'remind_channels' | 'remind_emails' | 'remind_set_by' | 'reminded_at'
+  >;
   people: PeopleNames;
+  /** Who can open the board, and so be reminded about a card on it. */
+  remindable: { email: string; name: string }[];
   viewerEmail: string;
   onChange: (next: ReminderChange | null) => void;
 }) {
@@ -665,6 +682,10 @@ export function ReminderPicker({
   const [channels, setChannels] = useState<ReminderChannel[]>(card.remind_channels);
   useEffect(() => setChannels(REMINDER_CHANNELS.filter((c) => saved.includes(c))), [saved]);
 
+  // So do the people. Once a reminder is waiting, they are the card's.
+  const [picked, setPicked] = useState<string[] | null>(null);
+  const emails = pending ? card.remind_emails : (picked ?? (me ? [me] : []));
+
   // The time as it is typed. Half a time is still a time ("1" on the way to
   // "12"), so it is saved with Set, not on every change.
   const [draft, setDraft] = useState<string | null>(null);
@@ -673,6 +694,7 @@ export function ReminderPicker({
   useEffect(() => {
     setDraft(null);
     setError(null);
+    setPicked(null);
   }, [card.remind_at]);
 
   const label = pending
@@ -685,22 +707,30 @@ export function ReminderPicker({
    * Save, unless the route would refuse it: a refused change stays in the
    * drawer's queue and holds up every later edit.
    */
-  const save = (at: string, how: ReminderChannel[], emails: string[]): boolean => {
-    const next = { at, channels: how, ...(emails.length > 0 ? { emails } : {}) };
+  const save = (at: string, how: ReminderChannel[], who: string[]): boolean => {
+    const next = { at, channels: how, ...(who.length > 0 ? { emails: who } : {}) };
     const parsed = parseReminder(next);
     setError(parsed.ok ? null : parsed.error);
     if (parsed.ok) onChange(next);
     return parsed.ok;
   };
-  const pickTime = (at: string) => save(at, channels, recipientsForNewTime(card, viewerEmail));
+  const pickTime = (at: string) =>
+    save(at, channels, pending ? recipientsForNewTime(card, viewerEmail) : emails);
 
-  const others = pending ? card.remind_emails.filter((email) => email !== me) : [];
-  const listed = pending ? [...others, ...(me ? [me] : [])] : [];
+  // The viewer first, then everyone else who could be reminded, and anyone
+  // who already is even if they can no longer open the board.
+  const names = new Map(remindable.map((who) => [who.email, who.name]));
+  const choices = [...new Set([...(me ? [me] : []), ...names.keys(), ...emails])].map((email) => ({
+    value: email,
+    email,
+    name: names.get(email) ?? personName(email, people),
+  }));
 
   return (
     <Picker
       label={label}
       panelClassName="w-72"
+      menus
       trigger={
         <span
           className={`inline-flex items-center gap-1.5 ${pending ? 'text-[var(--pyre-gold)]' : 'text-white/45'}`}
@@ -712,15 +742,6 @@ export function ReminderPicker({
     >
       {(close) => (
         <div className="space-y-3 p-1">
-          {pending && others.length > 0 && (
-            <p className="text-xs text-white/60">
-              {`Set for ${others.map(nameOf).join(', ')}${
-                card.remind_emails.includes(me)
-                  ? ' and you. A new time changes it for everyone on it.'
-                  : '. A new time changes it for them too, and adds you.'
-              }`}
-            </p>
-          )}
           <div className="flex flex-wrap gap-1.5">
             {reminderPresets().map((preset) => (
               <button
@@ -736,7 +757,10 @@ export function ReminderPicker({
             ))}
           </div>
           <div>
-            <label className={legendClass} htmlFor={timeId}>
+            <label
+              className="mb-1 block font-mono text-[10px] uppercase tracking-wide text-white/45"
+              htmlFor={timeId}
+            >
               Remind at (Eastern)
             </label>
             <div className="flex items-center gap-2">
@@ -769,16 +793,19 @@ export function ReminderPicker({
                 </button>
               ) : (
                 pending && (
-                  <button
-                    type="button"
-                    className="rounded border border-white/10 px-2 py-1.5 font-mono text-[10px] uppercase tracking-wide text-white/50 hover:text-white"
-                    onClick={() => {
-                      onChange(null);
-                      close();
-                    }}
-                  >
-                    Clear
-                  </button>
+                  <IconTip label="Clear the reminder">
+                    <button
+                      type="button"
+                      aria-label="Clear the reminder"
+                      className={`${iconButtonClass} h-9 w-9`}
+                      onClick={() => {
+                        onChange(null);
+                        close();
+                      }}
+                    >
+                      <TrashIcon />
+                    </button>
+                  </IconTip>
                 )
               )}
             </div>
@@ -788,59 +815,49 @@ export function ReminderPicker({
               </p>
             )}
           </div>
-          <fieldset>
-            <legend className={legendClass}>Send as</legend>
-            {REMINDER_CHANNELS.map((channel) => (
-              <label key={channel} className="flex items-center gap-2 py-0.5 text-xs text-white/70">
-                <input
-                  type="checkbox"
-                  checked={channels.includes(channel)}
-                  // At least one way to arrive.
-                  disabled={channels.length === 1 && channels.includes(channel)}
-                  onChange={(e) => {
-                    const next = REMINDER_CHANNELS.filter((c) =>
-                      c === channel ? e.target.checked : channels.includes(c)
-                    );
-                    if (!pending || save(card.remind_at, next, card.remind_emails)) {
-                      setChannels(next);
-                    }
-                  }}
-                />
-                {CHANNEL_LABELS[channel]}
-              </label>
-            ))}
-          </fieldset>
-          {pending && listed.length > 1 && (
-            <fieldset>
-              <legend className={legendClass}>For</legend>
-              {listed.map((email) => {
-                const on = card.remind_emails.includes(email);
-                return (
-                  <label
-                    key={email}
-                    className="flex items-center gap-2 py-0.5 text-xs text-white/70"
+          <div className="flex items-center gap-2">
+            {REMINDER_CHANNELS.map((channel) => {
+              const { label: name, Icon } = CHANNELS[channel];
+              const on = channels.includes(channel);
+              return (
+                <IconTip key={channel} label={name}>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={on}
+                    aria-label={name}
+                    // At least one way to arrive: the last one on stays on.
+                    aria-disabled={on && channels.length === 1}
+                    className={`${iconButtonClass} h-9 w-9 ${
+                      on
+                        ? '!border-[var(--pyre-gold)] !bg-[var(--pyre-gold)]/15 !text-[var(--pyre-gold)]'
+                        : ''
+                    }`}
+                    onClick={() => {
+                      const next = REMINDER_CHANNELS.filter((c) =>
+                        c === channel ? !on : channels.includes(c)
+                      );
+                      if (next.length === 0) return;
+                      if (!pending || save(card.remind_at, next, emails)) setChannels(next);
+                    }}
                   >
-                    <input
-                      type="checkbox"
-                      checked={on}
-                      // Nobody left to remind is Clear's job.
-                      disabled={on && card.remind_emails.length === 1}
-                      onChange={() =>
-                        save(
-                          card.remind_at,
-                          channels,
-                          on
-                            ? card.remind_emails.filter((who) => who !== email)
-                            : [...card.remind_emails, email]
-                        )
-                      }
-                    />
-                    {nameOf(email)}
-                  </label>
-                );
-              })}
-            </fieldset>
-          )}
+                    <Icon />
+                  </button>
+                </IconTip>
+              );
+            })}
+            <PersonFilter
+              picking="Who to remind"
+              people={choices}
+              selected={new Set(emails)}
+              className="h-9"
+              onChange={(next) => {
+                const who = [...next];
+                if (pending) save(card.remind_at, channels, who);
+                else setPicked(who);
+              }}
+            />
+          </div>
           {card.remind_at && !pending && (
             <p className="text-xs text-white/40">
               The last reminder went off {formatReminderAt(card.remind_at)}.

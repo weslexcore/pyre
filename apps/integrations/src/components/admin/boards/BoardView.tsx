@@ -106,6 +106,8 @@ interface BundleResponse {
   unattachedGoals?: GoalRow[];
   people?: PeopleNames;
   owners?: Assignable[];
+  /** Who a card's reminder can be for. */
+  remindable?: Assignable[];
   canManage?: boolean;
   canWorkGoal?: boolean;
   today?: string;
@@ -872,6 +874,7 @@ export function BoardView({ slug }: { slug: string }) {
           fields={fields}
           people={people}
           owners={ownerOptions}
+          remindable={bundle?.remindable}
           links={links}
           onLinkPicked={rememberLink}
           viewerEmail={bundle?.viewerEmail}

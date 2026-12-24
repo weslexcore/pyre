@@ -179,6 +179,7 @@ describe('recipientsForNewTime', () => {
     remind_at: '2026-12-25T14:00:00.000Z',
     reminded_at: null,
     remind_emails: ['jo@pyre.example'],
+    remind_set_by: 'jo@pyre.example',
   };
 
   it('adds whoever picks the time to the people it was already for', () => {
@@ -187,6 +188,11 @@ describe('recipientsForNewTime', () => {
       'wes@pyre.example',
     ]);
     expect(recipientsForNewTime(waiting, 'jo@pyre.example')).toEqual(['jo@pyre.example']);
+  });
+
+  it('leaves out someone who set it for others only', () => {
+    const forJo = { ...waiting, remind_set_by: 'wes@pyre.example' };
+    expect(recipientsForNewTime(forJo, 'wes@pyre.example')).toEqual(['jo@pyre.example']);
   });
 
   it('is only for whoever picks it when none is waiting', () => {

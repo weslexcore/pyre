@@ -60,6 +60,11 @@ function byName(rows: StaffRow[]): Assignable[] {
 export interface ViewerExtras {
   people: PeopleNames;
   owners: Assignable[];
+  /**
+   * Who a card's reminder can be for: people who can open the board, of
+   * those this viewer may see (everyone for `owners`, else who is named here).
+   */
+  remindable: Assignable[];
   /** Reshape the board, edit its goal, define its KPIs, call it met. */
   canManage: boolean;
   /** Measure the goal's KPIs and comment on its trail. */
@@ -109,9 +114,11 @@ export async function boardViewerExtras(
     viewer.email,
   ]);
   const owners = canManage ? await listAssignable() : [];
+  const watchers = await listBoardWatchers(slug);
   return {
     people,
     owners,
+    remindable: canManage ? watchers : watchers.filter((who) => who.email in people),
     canManage,
     canWorkGoal: canWorkGoal(access, slug),
     today: todayEastern(),
