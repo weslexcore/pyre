@@ -9,9 +9,10 @@
 // guest, a vendor, or an address it was fed in a document.
 //
 // Each email goes through sendTemplate (the dev-mode gate, the send log), as
-// the 'pyre-agent-email' template, with Reply-To set to the person it is
-// from. An email asked for in plain text (`plain`) skips the branded layout:
-// the body goes out as the only part, text alone, with nothing added around
+// the 'pyre-agent-email' template, from the agent's own address when it has
+// one (lib/pyre-agent/mailbox), with Reply-To set to the person it is from.
+// An email asked for in plain text (`plain`) skips the branded layout: the
+// body goes out as the only part, text alone, with nothing added around
 // it — same template key, so the same gate, log and limits apply. The send_key is derived from the session and the email's content, so
 // a replayed tool step (eve redelivers after a timeout) cannot send the same
 // email twice, and a session may send at most MAX_EMAILS_PER_SESSION distinct
@@ -25,6 +26,7 @@ import { normalizeEmail } from '@/lib/email/address';
 import { sendToEach } from '@/lib/email/send-each';
 import { absolutizeLinks } from '@/lib/notifications/messages';
 import { nameFor, type RosterRow } from '@/lib/notifications/recipients';
+import { agentMailbox } from './mailbox';
 import { PYRE_AGENT_HREF } from './types';
 
 export const TEMPLATE = 'pyre-agent-email';
@@ -258,12 +260,16 @@ export async function sendAgentEmail(
     ...(routineTitle ? { routineTitle } : {}),
     agentUrl: `${origin}${PYRE_AGENT_HREF}`,
   };
+  // From the agent's own address when it has one (AGENT_EMAIL_ADDRESS);
+  // replies still go to the person it wrote for.
+  const mailbox = agentMailbox();
   const results = await sendToEach(
     recipients,
     (to) => ({
       template: TEMPLATE,
       props,
       kind: 'transactional' as const,
+      ...(mailbox ? { from: mailbox.from } : {}),
       replyTo: normalizeEmail(senderEmail),
       sendKey: `${sendKeyPrefix(sessionId)}${digest}:${to}`,
       campaign: 'pyre-agent',

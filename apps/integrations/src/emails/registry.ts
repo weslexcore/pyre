@@ -29,6 +29,7 @@ import {
 } from './templates/PartnerVerificationRequest';
 import { PartnerVerified, partnerVerifiedEditable } from './templates/PartnerVerified';
 import { PyreAgentEmail } from './templates/PyreAgentEmail';
+import { PyreAgentReply } from './templates/PyreAgentReply';
 import { ReferralRedeemed, referralRedeemedEditable } from './templates/ReferralRedeemed';
 import {
   ReferralRewardEarned,
@@ -148,6 +149,11 @@ export const EMAIL_TEMPLATES: Registry = {
     subject: (p) => p.subject,
     Component: PyreAgentEmail,
     plainText: (p) => (p.plain ? p.bodyMd : null),
+  },
+  // Pyre Agent's answer to an email sent to its own address; "Re: <their subject>".
+  'pyre-agent-reply': {
+    subject: (p) => p.subject,
+    Component: PyreAgentReply,
   },
   'sub-request-notice': {
     subject: (p) =>

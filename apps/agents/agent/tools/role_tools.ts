@@ -121,6 +121,7 @@ import { readPublicPdf } from '../lib/knowledge/web-pdf';
 import { askedUrls, sessionKnownUrls } from '../lib/knowledge/web-state';
 import {
   cardMentionOf,
+  emailRunOf,
   intelligenceOf,
   type KnowledgeScope,
   resolveRole,
@@ -407,7 +408,7 @@ export default defineDynamic({
           }),
           execute(input, ctx) {
             const auth = ctx.session?.auth;
-            const watched = !routineRunOf(auth) && !cardMentionOf(auth);
+            const watched = !routineRunOf(auth) && !cardMentionOf(auth) && !emailRunOf(auth);
             return openPage(scopeOf(ctx), input, watched, ctx.abortSignal);
           },
         }),

@@ -184,6 +184,18 @@ export interface AdminMessageEmailProps {
 // people on the staff roster, on behalf of the person whose conversation or
 // routine wrote it.
 
+/** Pyre Agent's answer to an email a staff member sent its address. */
+export interface PyreAgentReplyProps {
+  /** "Re: <their subject>". */
+  subject: string;
+  /** The agent's answer, markdown, with relative links already made absolute. */
+  bodyMd: string;
+  /** What the answer proposed that is waiting to be applied, when anything is. */
+  pendingNote?: string;
+  /** The conversation on the dashboard's Pyre Agent page. */
+  conversationUrl: string;
+}
+
 export interface PyreAgentEmailProps {
   /** Who it is from, as the roster names them (the conversation's or routine's owner). */
   senderName: string;
@@ -522,6 +534,7 @@ export interface EmailPropsByTemplate {
   'referral-reward-earned': ReferralRewardEarnedProps;
   'admin-message': AdminMessageEmailProps;
   'pyre-agent-email': PyreAgentEmailProps;
+  'pyre-agent-reply': PyreAgentReplyProps;
   'sub-request-notice': SubRequestNoticeProps;
   'sub-open-notice': SubOpenNoticeProps;
   'sub-claimed-notice': SubClaimedNoticeProps;

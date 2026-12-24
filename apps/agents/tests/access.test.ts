@@ -10,6 +10,7 @@ import { knowledgeModelOf } from '../agent/lib/models';
 import {
   cardMentionOf,
   DEFAULT_KNOWLEDGE_SCOPE,
+  emailRunOf,
   intelligenceOf,
   parseKnowledgeScope,
   resolveRole,
@@ -295,6 +296,37 @@ describe('cardMentionOf', () => {
     ).toBeNull();
     expect(
       cardMentionOf({ initiator: principal({ agent: 'knowledge', cardMention: 'x' }), current: principal({}) })
+    ).toBeNull();
+  });
+});
+
+describe('emailRunOf', () => {
+  const first = '0b9f6c1e-5a2d-4e77-8c31-7d4a2e9b1f06';
+  const second = '7d4a2e9b-5a2d-4e77-8c31-0b9f6c1e1f06';
+
+  it('is the email run of the message being answered, in a thread that takes several', () => {
+    const initiator = principal({ agent: 'knowledge', emailRun: first });
+    // A later email in the same thread: its own run.
+    expect(emailRunOf({ initiator, current: principal({ agent: 'knowledge', emailRun: second }) })).toBe(second);
+    // A question typed into the conversation from the Pyre Agent page: none.
+    expect(emailRunOf({ initiator, current: principal({ agent: 'knowledge' }) })).toBeNull();
+  });
+
+  it('reads the run off a knowledge session an email opened', () => {
+    expect(emailRunOf({ initiator: principal({ agent: 'knowledge', emailRun: first }), current: principal({}) })).toBe(first);
+  });
+
+  it('is null for any other conversation, another role, or a malformed id', () => {
+    expect(emailRunOf({ initiator: principal({ agent: 'knowledge' }), current: principal({}) })).toBeNull();
+    expect(emailRunOf({ initiator: principal({ agent: 'suggester', emailRun: first }), current: principal({}) })).toBeNull();
+    expect(emailRunOf({ initiator: principal({ agent: 'knowledge', emailRun: 'x' }), current: principal({}) })).toBeNull();
+  });
+
+  it('is not a card mention, and a card mention is not an email run', () => {
+    const auth = { initiator: principal({ agent: 'knowledge', emailRun: first }), current: principal({}) };
+    expect(cardMentionOf(auth)).toBeNull();
+    expect(
+      emailRunOf({ initiator: principal({ agent: 'knowledge', cardMention: first }), current: principal({}) })
     ).toBeNull();
   });
 });

@@ -23,6 +23,8 @@ export const SUGGEST_SOURCE_HEADER = 'x-pyre-suggest-source';
 export const ROUTINE_RUN_HEADER = 'x-pyre-routine-run';
 /** Knowledge sessions a task comment naming the agent opened: the mention to report back on. */
 export const CARD_MENTION_HEADER = 'x-pyre-card-mention';
+/** Knowledge sessions an email to the agent's address opened: the email run to report back on. */
+export const EMAIL_RUN_HEADER = 'x-pyre-email-run';
 
 /** Knowledge messages: which model answers this one (the chat's Intelligence choice). */
 export const INTELLIGENCE_HEADER = 'x-pyre-intelligence';
@@ -319,6 +321,22 @@ export function cardMentionOf(auth: SessionAuth | undefined): string | null {
   const current = auth?.current ?? null;
   const message = attribute(current, 'agent') === 'knowledge' ? current : principal;
   return parseSuggestRun(attribute(message, 'cardMention'));
+}
+
+/**
+ * The email this turn answers (a staff member emailed the agent's address),
+ * or null for any other turn. An email thread continues one session, each
+ * email carrying its own run id, and a message sent into it from the Pyre
+ * Agent page carries none: so, like the task-comment mention, this is read
+ * from the message being answered, in a session whose role (from the
+ * initiator) is knowledge.
+ */
+export function emailRunOf(auth: SessionAuth | undefined): string | null {
+  const principal = auth?.initiator ?? auth?.current ?? null;
+  if (attribute(principal, 'agent') !== 'knowledge') return null;
+  const current = auth?.current ?? null;
+  const message = attribute(current, 'agent') === 'knowledge' ? current : principal;
+  return parseSuggestRun(attribute(message, 'emailRun'));
 }
 
 /**
