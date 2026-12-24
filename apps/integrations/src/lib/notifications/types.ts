@@ -23,6 +23,7 @@ export const NOTIFICATION_KINDS: readonly NotificationKind[] = [
   'lost_found_claim',
   'agent_routine',
   'agent_alert',
+  'task_reminder',
 ];
 
 export function isNotificationKind(value: unknown): value is NotificationKind {
@@ -44,6 +45,7 @@ export const KIND_LABELS: Record<NotificationKind, string> = {
   agent_routine: 'Pyre Agent',
   lost_found_claim: 'Lost & found',
   agent_alert: 'Alert',
+  task_reminder: 'Reminder',
 };
 
 /**
@@ -114,6 +116,14 @@ export const KIND_DETAILS: Record<
     label: 'Pyre Agent alerts',
     description:
       'A heads-up Pyre Agent sends you when you ask it to, from a chat, a routine or a task.',
+  },
+  task_reminder: {
+    label: 'Task reminders',
+    description:
+      'A reminder set on a task came due — one you set yourself, or someone (or Pyre Agent) set for you.',
+    // Asked for, at a time somebody chose: muting it would silently break the
+    // promise. It can still be kept off push below.
+    required: true,
   },
 };
 

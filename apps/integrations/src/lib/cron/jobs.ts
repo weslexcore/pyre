@@ -153,6 +153,13 @@ export const CRON_JOBS: CronJob[] = [
     run: async (ctx) => (await import('@/lib/pyre-agent/routines')).runDueRoutines(ctx),
   },
   {
+    // Card reminders that are due and have not gone off: the backstop for
+    // the QStash message each one is scheduled with (lib/boards/reminders),
+    // which normally sends it on the minute. Claimed per card, so never twice.
+    name: 'board-reminders',
+    run: async (ctx) => (await import('@/lib/boards/reminders')).deliverDueReminders(ctx),
+  },
+  {
     // Task comments that named Pyre Agent and never got its report back:
     // settled from the audit log, so the task gets a reply either way.
     name: 'pyre-agent-card-mentions',

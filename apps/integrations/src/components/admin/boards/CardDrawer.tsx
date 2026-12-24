@@ -30,7 +30,7 @@ import { LinkTextarea } from '../LinkTextarea';
 import { SopMarkdown } from '../SopMarkdown';
 import { useSheetSwipe } from '../useSheetSwipe';
 import { CardLinkField } from './CardLinkField';
-import { AssigneePicker, DuePicker, InlineTitle, StatusPicker } from './CardMeta';
+import { AssigneePicker, DuePicker, InlineTitle, ReminderPicker, StatusPicker } from './CardMeta';
 import { ChecklistField } from './ChecklistField';
 import { FilesField } from './FilesField';
 import { useCardAutosave } from './useCardAutosave';
@@ -42,6 +42,8 @@ export interface CardDrawerProps {
   people: PeopleNames;
   /** Everyone who can own a card, by email. */
   owners: { email: string; name: string }[];
+  /** Everyone its reminder can be for: who can open the board. */
+  remindable?: { email: string; name: string }[];
   /** Linked cards by id, for the link fields' chips. */
   links?: Map<string, LinkSummary>;
   /** A card was picked in a link field; the board keeps its summary for the row. */
@@ -65,6 +67,7 @@ export function CardDrawer({
   fields,
   people,
   owners,
+  remindable = [],
   links,
   board,
   onLinkPicked,
@@ -284,6 +287,13 @@ export function CardDrawer({
               setRepeat(next);
               autosave.schedule({ repeat: next }, delay);
             }}
+          />
+          <ReminderPicker
+            card={card}
+            people={people}
+            remindable={remindable}
+            viewerEmail={viewerEmail}
+            onChange={(next) => autosave.schedule({ reminder: next }, 0)}
           />
         </div>
 

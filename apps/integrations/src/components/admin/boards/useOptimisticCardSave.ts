@@ -1,5 +1,6 @@
 import { type Dispatch, type SetStateAction, useRef } from 'react';
 import { columnPatch } from '@/lib/boards/cards';
+import { reminderInstant } from '@/lib/boards/reminder';
 import { sendJson } from '@/lib/client/api';
 import type { BoardCardRow, BoardColumnRow } from '@/lib/db';
 
@@ -25,6 +26,20 @@ export function optimisticCardPatch(
     const rule = patch.repeat as { every: number; unit: BoardCardRow['repeat_unit'] } | null;
     next.repeat_every = rule?.every ?? null;
     next.repeat_unit = rule?.unit ?? null;
+  }
+  if ('reminder' in patch) {
+    const reminder = patch.reminder as {
+      at: string;
+      channels: BoardCardRow['remind_channels'];
+      emails?: string[];
+    } | null;
+    const at = reminder ? reminderInstant(reminder.at) : null;
+    next.remind_at = at;
+    next.reminded_at = null;
+    if (reminder) {
+      next.remind_channels = reminder.channels;
+      if (reminder.emails) next.remind_emails = reminder.emails;
+    }
   }
   // Merged, not replaced, because the route merges (normalizeProperties takes
   // the card's current answers as `previous`). A caller that names one key —

@@ -6,7 +6,8 @@
 // back to the board's first open column, due on the next date, so it can be
 // done again. Its notes, answers, files, and links stay with it; a checklist
 // starts again from its field's default, since ticking it off was this
-// round's work. The round that was finished is kept in the card's trail.
+// round's work, and a reminder still to go off is dropped: it was about the
+// work just finished. The round that was finished is kept in the card's trail.
 //
 // The reset is conditional on the card still sitting finished in the column
 // it was finished in, so two saves racing to finish it reset it once.
@@ -18,6 +19,7 @@ import { defaultColumn, nextSortOrder } from './cards';
 import { loadBoardFields } from './create-card';
 import { logBoardEvent } from './events';
 import { nextRepeatDate, repeatRuleOf } from './recurrence';
+import { hasPendingReminder, reminderColumns } from './reminder';
 import { loadColumns } from './store';
 import { kindIsChecklist } from './types';
 
@@ -68,6 +70,7 @@ export async function restartRepeat(
         ? column.assignee_emails
         : card.assignee_emails,
       properties,
+      ...(hasPendingReminder(card) ? reminderColumns(null, actor) : {}),
       sort_order: nextSortOrder(
         (siblings ?? []) as Pick<BoardCardRow, 'column_id' | 'sort_order'>[],
         column.id

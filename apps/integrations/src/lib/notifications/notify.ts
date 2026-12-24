@@ -38,6 +38,11 @@ export interface NotificationInput {
    * inserting, so editing one shift three times leaves one notice, not three.
    */
   supersede?: boolean;
+  /**
+   * Throw when the rows could not be written, instead of reporting none, for
+   * a caller that tries again (lib/boards/reminders).
+   */
+  strict?: boolean;
 }
 
 function normalizeRecipients(recipients: Iterable<string>, actor: string | null): string[] {
@@ -166,11 +171,13 @@ async function writeNotifications(
     }));
     const { error } = await db.from('staff_notifications').insert(rows);
     if (error) {
+      if (input.strict) throw new Error(`Notification insert failed: ${error.message}`);
       console.warn('[notifications] insert failed:', error.message);
       return [];
     }
     return rows;
   } catch (error) {
+    if (input.strict) throw error;
     console.warn('[notifications] write failed:', error);
     return [];
   }

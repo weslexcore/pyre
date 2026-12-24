@@ -13,6 +13,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { PageAccess } from '@/components/admin/adminTools';
 import { canManageBoards, canViewBoard, visibleBoards } from '@/lib/boards/access';
 import { describeRepeat } from '@/lib/boards/recurrence';
+import { describeChannels, formatReminderAt, hasPendingReminder } from '@/lib/boards/reminder';
 import { cardMatches, searchTerms } from '@/lib/boards/search';
 import { sectionsInOrder } from '@/lib/boards/sections';
 import { loadAllColumns, loadBoardBundle, loadBoards, loadSections } from '@/lib/boards/store';
@@ -172,6 +173,14 @@ function cardView(
         ? describeRepeat({ every: card.repeat_every, unit: card.repeat_unit })
         : null,
     overdue: open && card.due_date !== null && card.due_date < today,
+    // A reminder still to go off: when (Eastern), how, and to whom by name.
+    reminder: hasPendingReminder(card)
+      ? {
+          at: formatReminderAt(card.remind_at),
+          by: describeChannels(card.remind_channels),
+          to: card.remind_emails.map((email) => personName(email, people)),
+        }
+      : null,
     waitingOn: card.waiting_on,
     notes:
       card.notes_md.length > notesLength

@@ -659,6 +659,16 @@ export function CalendarIcon({ className = 'h-4 w-4' }: IconProps) {
   );
 }
 
+/** A bell: a reminder that goes off at a set time. */
+export function ReminderIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <path d="M4 11.5V7a4 4 0 0 1 8 0v4.5l1 1.5H3z" />
+      <path d="M6.5 14.5a1.5 1.5 0 0 0 3 0" />
+    </svg>
+  );
+}
+
 /** A label over an empty field: a form to fill in. */
 export function FormIcon({ className = 'h-4 w-4' }: IconProps) {
   return (

@@ -824,7 +824,8 @@ export type NotificationKind =
   | 'inventory_low'
   | 'agent_routine'
   | 'lost_found_claim'
-  | 'agent_alert';
+  | 'agent_alert'
+  | 'task_reminder';
 
 // One row in one person's inbox (see the staff notifications migration).
 // Written by the API routes that record the event; read/dismissed/expires
@@ -1480,6 +1481,20 @@ export interface BoardAttachmentRow {
 }
 
 /** One task or lead. */
+/** How a card's reminder reaches people. */
+export type ReminderChannel = 'notification' | 'email';
+
+/** A quick pick somebody added to the reminder picker (lib/boards/reminder-presets). */
+export interface BoardReminderPresetRow {
+  id: string;
+  user_email: string;
+  amount: number;
+  unit: 'minute' | 'hour' | 'day' | 'week';
+  /** 'HH:MM', Eastern; null for minutes and hours. */
+  at_time: string | null;
+  created_at: string;
+}
+
 export interface BoardCardRow {
   id: string;
   board_id: string;
@@ -1496,6 +1511,16 @@ export interface BoardCardRow {
   repeat_unit: 'day' | 'week' | 'month' | 'year' | null;
   /** Why it is stuck, while it stays in progress. */
   waiting_on: string | null;
+  /** When the card's reminder goes off (lib/boards/reminders); null for none. */
+  remind_at: string | null;
+  /** How the reminder reaches people: the inbox and push, and/or email. */
+  remind_channels: ReminderChannel[];
+  /** Who hears the reminder, lowercased. */
+  remind_emails: string[];
+  /** Who set the reminder. */
+  remind_set_by: string | null;
+  /** When it went off (or was settled for a finished card); null while waiting. */
+  reminded_at: string | null;
   area: string | null;
   sort_order: number;
   properties: Record<string, BoardFieldValue>;

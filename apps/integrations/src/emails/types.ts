@@ -201,6 +201,25 @@ export interface PyreAgentEmailProps {
   agentUrl: string;
 }
 
+// Task reminder — transactional, internal: a reminder set on a card came due
+// and email was one of its channels (lib/boards/reminders).
+
+export interface TaskReminderProps {
+  /** The card's title: what to do. */
+  title: string;
+  boardName: string;
+  /** When the reminder was set for, on the bathhouse's clock: "Tue, Dec 22, 9:00 AM". */
+  whenLabel: string;
+  /** Who set it, when that was somebody other than the recipient. */
+  setByName?: string;
+  /** The card's due date, formatted, when it has one. */
+  dueLabel?: string;
+  /** The start of the card's notes, plain text. */
+  notesExcerpt?: string;
+  /** The card on the dashboard. */
+  cardUrl: string;
+}
+
 // Staff scheduling sub requests (all transactional — no unsubscribeUrl).
 
 export interface SubRequestNoticeProps {
@@ -522,6 +541,7 @@ export interface EmailPropsByTemplate {
   'referral-reward-earned': ReferralRewardEarnedProps;
   'admin-message': AdminMessageEmailProps;
   'pyre-agent-email': PyreAgentEmailProps;
+  'task-reminder': TaskReminderProps;
   'sub-request-notice': SubRequestNoticeProps;
   'sub-open-notice': SubOpenNoticeProps;
   'sub-claimed-notice': SubClaimedNoticeProps;
