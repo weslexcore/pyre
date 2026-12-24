@@ -31,7 +31,6 @@ import {
   parseReminder,
   REMINDER_CHANNELS,
   recipientsForNewTime,
-  reminderPresets,
   shortReminderLabel,
   wallClockOf,
 } from '@/lib/boards/reminder';
@@ -45,6 +44,7 @@ import { AvatarStack, ColumnDot, inputBaseClass, inputClass, RepeatIcon } from '
 import { IconTip } from '../IconTip';
 import { PersonFilter } from '../PersonFilter';
 import { iconButtonClass } from '../ui';
+import { ReminderPresets, useReminderPresets } from './ReminderPresets';
 
 /** The chip every picker opens from: quiet until hovered. */
 const chipClass =
@@ -673,6 +673,7 @@ export function ReminderPicker({
   const timeId = useId();
   const errorId = useId();
   const pending = hasPendingReminder(card);
+  const presets = useReminderPresets();
   const me = viewerEmail.trim().toLowerCase();
   const nameOf = (email: string) => (email === me ? 'You' : personName(email, people));
 
@@ -742,20 +743,12 @@ export function ReminderPicker({
     >
       {(close) => (
         <div className="space-y-3 p-1">
-          <div className="flex flex-wrap gap-1.5">
-            {reminderPresets().map((preset) => (
-              <button
-                key={preset.label}
-                type="button"
-                className="rounded border border-white/10 px-2 py-1 font-mono text-[11px] text-white/70 hover:border-white/25 hover:text-white"
-                onClick={() => {
-                  if (pickTime(preset.at)) close();
-                }}
-              >
-                {preset.label}
-              </button>
-            ))}
-          </div>
+          <ReminderPresets
+            presets={presets}
+            onPick={(at) => {
+              if (pickTime(at)) close();
+            }}
+          />
           <div>
             <label
               className="mb-1 block font-mono text-[10px] uppercase tracking-wide text-white/45"

@@ -5,7 +5,6 @@ import {
   recipientsForNewTime,
   reminderColumns,
   reminderInstant,
-  reminderPresets,
   shortReminderLabel,
   wallClockOf,
 } from './reminder';
@@ -163,14 +162,6 @@ describe('labels and presets', () => {
     expect(shortReminderLabel('2026-12-21T20:15:00.000Z', NOW)).toBe('Today 3:15 PM');
     expect(shortReminderLabel('2026-12-22T14:00:00.000Z', NOW)).toBe('Tomorrow 9:00 AM');
     expect(shortReminderLabel('2026-12-29T14:00:00.000Z', NOW)).toBe('Tue, Dec 29, 9:00 AM');
-  });
-
-  it('offers an hour, tomorrow morning and a week on', () => {
-    expect(reminderPresets(NOW)).toEqual([
-      { label: 'In 1 hour', at: '2026-12-21T11:00' },
-      { label: 'Tomorrow, 9 AM', at: '2026-12-22T09:00' },
-      { label: 'In a week, 9 AM', at: '2026-12-28T09:00' },
-    ]);
   });
 });
 

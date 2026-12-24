@@ -1484,6 +1484,17 @@ export interface BoardAttachmentRow {
 /** How a card's reminder reaches people. */
 export type ReminderChannel = 'notification' | 'email';
 
+/** A quick pick somebody added to the reminder picker (lib/boards/reminder-presets). */
+export interface BoardReminderPresetRow {
+  id: string;
+  user_email: string;
+  amount: number;
+  unit: 'minute' | 'hour' | 'day' | 'week';
+  /** 'HH:MM', Eastern; null for minutes and hours. */
+  at_time: string | null;
+  created_at: string;
+}
+
 export interface BoardCardRow {
   id: string;
   board_id: string;

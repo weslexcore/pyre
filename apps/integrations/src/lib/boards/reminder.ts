@@ -33,7 +33,7 @@ export const DEFAULT_REMINDER_CHANNELS: ReminderChannel[] = ['notification'];
 export const REMINDER_UNITS = ['minute', 'hour', 'day', 'week'] as const;
 export type ReminderUnit = (typeof REMINDER_UNITS)[number];
 
-const UNIT_MS: Record<ReminderUnit, number> = {
+export const UNIT_MS: Record<ReminderUnit, number> = {
   minute: 60_000,
   hour: 3_600_000,
   day: 86_400_000,
@@ -277,17 +277,4 @@ export function wallClockOf(iso: string): string {
   const h = String(Math.floor(minutes / 60)).padStart(2, '0');
   const m = String(minutes % 60).padStart(2, '0');
   return `${date}T${h}:${m}`;
-}
-
-/** Quick picks the drawer offers, each a wall-clock time worked out from now. */
-export function reminderPresets(now: Date = new Date()): { label: string; at: string }[] {
-  const inHour = wallClockOf(new Date(now.getTime() + 3_600_000).toISOString());
-  const { date: today } = utcToEastern(now.toISOString());
-  const dayAfter = (days: number) =>
-    utcToEastern(new Date(Date.parse(`${today}T12:00:00Z`) + days * 86_400_000).toISOString()).date;
-  return [
-    { label: 'In 1 hour', at: inHour },
-    { label: 'Tomorrow, 9 AM', at: `${dayAfter(1)}T${DEFAULT_REMINDER_TIME}` },
-    { label: 'In a week, 9 AM', at: `${dayAfter(7)}T${DEFAULT_REMINDER_TIME}` },
-  ];
 }
