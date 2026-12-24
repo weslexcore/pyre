@@ -9,6 +9,7 @@ if (!bannerConfig.enabled || Astro.url.pathname.startsWith('/admin')) return;
   data-component="announcement-banner"
   data-banner-id={bannerConfig.id}
   data-banner-expires={bannerConfig.expiresAt ?? undefined}
+  data-phase={bannerConfig.foundingCountdown ? 'founding' : undefined}
   role="region"
   aria-label="Announcement"
   class="grid transition-[grid-template-rows] duration-300 ease-out motion-reduce:transition-none"

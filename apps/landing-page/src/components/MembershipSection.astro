@@ -1,11 +1,25 @@
 ---
-import membership, { founding } from '../lib/membership';
+import membership, { founding, regularMembership, unlimitedMembership } from '../lib/membership';
+import { type MembershipPhase, phased, textAt } from '../lib/membershipPhase';
 import { introMembershipPerk } from '../lib/sessions';
 import Button from './Button.astro';
 import FoundingCountdown from './FoundingCountdown.astro';
+import Phased from './Phased.astro';
 import SectionDivider from './SectionDivider.astro';
 
 const maxMobileFeatures = 10;
+
+// Founding tiers until the switchover, regular tiers after (membershipPhase.ts).
+// Both are rendered; CSS shows the one for the current phase.
+const tiers = [
+  ...membership.tiers.map((tier) => ({ tier, phase: 'founding' as MembershipPhase })),
+  ...regularMembership.tiers.map((tier) => ({ tier, phase: 'regular' as MembershipPhase })),
+];
+const landing = { founding: founding.landing, regular: unlimitedMembership.landing };
+const note =
+  membership.note && regularMembership.note
+    ? phased(membership.note, regularMembership.note)
+    : membership.note;
 ---
 
 <section id="membership" aria-labelledby="membership-heading" class="py-8 md:py-24 lg:py-0 px-4 lg:px-0">
@@ -20,16 +34,17 @@ const maxMobileFeatures = 10;
       {membership.subtitle && (
         <p class="text-base md:text-lg lg:text-sm opacity-80">{membership.subtitle}</p>
       )}
-      {membership.note && (
-        <p class="text-xs md:text-sm opacity-60 mt-2 italic">{membership.note}</p>
+      {note && (
+        <p class="text-xs md:text-sm opacity-60 mt-2 italic"><Phased text={note} /></p>
       )}
       
     </div>
     <SectionDivider variant="wave" revealAnimation="draw" visibleAnimation="pulse" class="mx-auto w-72 my-4" scrollAware={true}/>
 
     <div class="grid grid-cols-1 gap-3 md:gap-6 lg:gap-3 max-w-3xl mx-auto lg:max-w-none">
-      {membership.tiers.map((tier) => (
+      {tiers.map(({ tier, phase }) => (
         <div
+          data-phase={phase}
           class={`pricing-card relative flex flex-col p-4 md:p-6 lg:p-3 border rounded-lg transition-all duration-300 ${
             tier.popular
               ? 'border-[var(--pyre-muted-gold)] bg-[var(--pyre-muted-gold)]/5 md:scale-105 lg:scale-100 shadow-lg lg:shadow-none'
@@ -62,7 +77,7 @@ const maxMobileFeatures = 10;
           </div>
 
           {/* No price here: the founding tier links to /unlimited, which shows it at checkout. */}
-          {tier.id === 'unlimited' && (
+          {tier.id === 'unlimited' && phase === 'founding' && (
             <div class="flex items-center gap-2 flex-wrap mb-3 md:mb-6 lg:mb-3">
               <span class="text-xs font-mono-bold uppercase tracking-wide px-2 py-0.5 rounded-full bg-[var(--pyre-muted-gold)]/20 text-[var(--pyre-muted-gold)]">
                 Rate locked in for life
@@ -96,17 +111,17 @@ const maxMobileFeatures = 10;
           </ul> */}
 
           <Button
-            href={tier.id === 'unlimited' ? founding.landing.href : tier.cta.href}
+            href={tier.id === 'unlimited' ? landing[phase].href : tier.cta.href}
             data-track-placement="home_membership"
             variant={tier.popular ? 'primary' : 'outline'}
             size="sm"
-            ariaLabel={tier.id === 'unlimited' ? 'Explore the Founding Unlimited membership and everything it includes' : tier.cta.ariaLabel}
+            ariaLabel={tier.id === 'unlimited' ? `Explore the ${tier.name} membership and everything it includes` : tier.cta.ariaLabel}
             class="w-full text-xs md:text-base lg:text-xs"
           >
-            {tier.id === 'unlimited' ? founding.landing.label : tier.cta.label}
+            {tier.id === 'unlimited' ? landing[phase].label : tier.cta.label}
           </Button>
           {tier.id === 'unlimited' && (
-            <p class="mt-3 text-center text-xs md:text-sm lg:text-xs text-[var(--pyre-muted-gold)]">{introMembershipPerk}</p>
+            <p class="mt-3 text-center text-xs md:text-sm lg:text-xs text-[var(--pyre-muted-gold)]">{textAt(introMembershipPerk, phase)}</p>
           )}
         </div>
       ))}

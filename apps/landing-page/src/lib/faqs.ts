@@ -1,3 +1,4 @@
+import { mapText, phased } from './membershipPhase';
 import sessions, { introMembershipPerk, introOffer, SINGLE_CREDIT_PRICE } from './sessions';
 import type { FAQContent } from './types';
 
@@ -13,11 +14,18 @@ const faqs: FAQContent = {
     },
     {
       question: 'What happens after my intro?',
-      answer: `${introMembershipPerk} Prefer to come less often? Credit packs start at $${smallestPack?.price ?? SINGLE_CREDIT_PRICE} for ${smallestPack?.name.toLowerCase() ?? '1 credit'}, and every credit can be shared with friends and family.`,
+      answer: mapText(
+        introMembershipPerk,
+        (perk) =>
+          `${perk} Prefer to come less often? Credit packs start at $${smallestPack?.price ?? SINGLE_CREDIT_PRICE} for ${smallestPack?.name.toLowerCase() ?? '1 credit'}, and every credit can be shared with friends and family.`
+      ),
     },
     {
-      question: 'Can I pause or cancel my membership?',
-      answer: `You can pause your membership for up to 3 months in any 12-month period, and your founding rate stays the same. If you cancel, the founding rate ends, and rejoining later would be at the standard rate.`,
+      question: phased('Can I pause or cancel my membership?', 'Can I pause my membership?'),
+      answer: phased(
+        'You can pause your membership for up to 3 months in any 12-month period, and your founding rate stays the same. If you cancel, the founding rate ends, and rejoining later would be at the standard rate.',
+        'Yes. You can pause your membership for up to 3 months in any 12-month period.'
+      ),
     },
     {
       question: 'What should I bring to my session?',
@@ -65,8 +73,10 @@ const faqs: FAQContent = {
     },
     {
       question: 'Can I bring guests?',
-      answer:
+      answer: phased(
         'Yes! You can book for your friends and family when signing up for a session. Founding Unlimited members get 4 guest passes a month, intro guests get 1, and you can book a group session for private events.',
+        'Yes! You can book for your friends and family when signing up for a session. Unlimited members get 4 guest passes a month, intro guests get 1, and you can book a group session for private events.'
+      ),
     },
   ],
 };

@@ -14,7 +14,8 @@ import PostHog from '../components/posthog.astro';
 import StickyOfferBar from '../components/StickyOfferBar.astro';
 import faqs from '../lib/faqs';
 import location from '../lib/location';
-import membership from '../lib/membership';
+import { membershipAt } from '../lib/membership';
+import { membershipPhase, membershipPhaseScript, textAt } from '../lib/membershipPhase';
 import {
   ORGANIZATION,
   SITE_LOCALE,
@@ -102,9 +103,11 @@ const canonicalURL = new URL(Astro.url.pathname, Astro.site).toString();
 const llmsTxtUrl = Astro.site ? new URL('/llms.txt', Astro.site).toString() : '/llms.txt';
 ---
 
-<html lang="en" style={`--asset-base: ${base};`}> 
+<html lang="en" style={`--asset-base: ${base};`} data-membership={membershipPhase()}> 
 	<head>
 		<meta charset="utf-8" />
+		{/* Before anything paints: flips founding copy to regular on the visitor's clock. */}
+		<script is:inline set:html={membershipPhaseScript} />
 		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
 		<meta name="theme-color" content="#23221c" />
     <link rel="icon" type="image/png" sizes="32x32" href={`${base}favicon.png`} />
@@ -272,7 +275,7 @@ const llmsTxtUrl = Astro.site ? new URL('/llms.txt', Astro.site).toString() : '/
 									]
 								: []),
 						]),
-						...membership.tiers.map((tier) => ({
+						...membershipAt().tiers.map((tier) => ({
 							'@type': 'Offer',
 							itemOffered: {
 								'@type': 'Service',
@@ -294,10 +297,10 @@ const llmsTxtUrl = Astro.site ? new URL('/llms.txt', Astro.site).toString() : '/
 				'@type': 'FAQPage',
 				mainEntity: faqs.items.map((faq) => ({
 					'@type': 'Question',
-					name: faq.question,
+					name: textAt(faq.question),
 					acceptedAnswer: {
 						'@type': 'Answer',
-						text: faq.answer,
+						text: textAt(faq.answer),
 					},
 				})),
 			})} />

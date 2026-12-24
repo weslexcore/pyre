@@ -1,0 +1,16 @@
+---
+// Renders wording that changes at the founding → regular switchover. Both
+// versions are in the HTML; CSS keyed on <html data-membership> shows one.
+// See lib/membershipPhase.ts.
+import type { Text } from '../lib/membershipPhase';
+
+interface Props {
+  text: Text;
+}
+
+const { text } = Astro.props;
+---
+
+{typeof text === 'string' ? text : (
+  <><span data-phase="founding">{text.founding}</span><span data-phase="regular">{text.regular}</span></>
+)}
