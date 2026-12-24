@@ -298,6 +298,14 @@ async function runTool(session: Session, call: ScriptCall): Promise<unknown> {
     }
     case 'read_artifact_data':
       return pyre('artifact_data', call.input);
+    case 'suggest_journey_edit':
+    case 'suggest_newsletter_edit': {
+      const kind = call.tool === 'suggest_journey_edit' ? 'journey.edit' : 'newsletter.edit';
+      const { rationale, ...payload } = call.input;
+      const result = await pyre('suggest', { kind, payload, rationale });
+      if ('error' in result) return result;
+      return { ...result, note: 'Suggested, not applied.' };
+    }
     case 'revise_suggestion': {
       const result = await pyre('revise_suggestion', call.input);
       if ('error' in result) return result;

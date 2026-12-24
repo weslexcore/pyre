@@ -359,6 +359,14 @@ export function proposalIdsOf(trail: TrailStep[]): string[] {
   return ids;
 }
 
+/** What the next message is about, in a word, for its Remove button. */
+function aboutNoun(about: ChatSeed): string {
+  if (about.artifactId) return 'artifact';
+  if (about.newsletterId) return 'newsletter';
+  if (about.journeyId) return 'journey';
+  return 'suggestion';
+}
+
 /** The suggestion ids a turn's trail filed, in order. Exported for tests. */
 export function suggestionIdsOf(trail: TrailStep[]): string[] {
   const ids: string[] = [];
@@ -928,8 +936,11 @@ export function SopAsk({
 
   // A suggestion card saved, decided, or refreshed after a conflict.
   const updateSuggestion = useCallback((next: SuggestionView, result?: SuggestionResultLink) => {
-    // One brought in from the queue is also on the page under the chat.
-    if (aboutIdsRef.current.includes(next.id)) announceSuggestionsChanged();
+    // One brought in from the queue is also on the page under the chat, and
+    // one just applied may have changed what that page shows.
+    if (aboutIdsRef.current.includes(next.id) || next.status === 'approved') {
+      announceSuggestionsChanged();
+    }
     setSuggestions((prev) => ({
       ...prev,
       items: prev.items.map((s) => (s.id === next.id ? next : s)),
@@ -1395,7 +1406,9 @@ export function SopAsk({
               ? {
                   about: {
                     suggestionIds: sentAbout.suggestionIds,
-                    ...(sentAbout.artifactId ? { artifactId: sentAbout.artifactId } : {}),
+                    artifactId: sentAbout.artifactId,
+                    newsletterId: sentAbout.newsletterId,
+                    journeyId: sentAbout.journeyId,
                   },
                 }
               : {}),
@@ -3115,12 +3128,8 @@ export function SopAsk({
                 <button
                   type="button"
                   className="shrink-0 text-white/40 hover:text-white"
-                  aria-label={
-                    about.artifactId
-                      ? 'Remove the artifact from this message'
-                      : 'Remove the suggestion from this message'
-                  }
-                  title={about.artifactId ? 'Remove the artifact' : 'Remove the suggestion'}
+                  aria-label={`Remove the ${aboutNoun(about)} from this message`}
+                  title={`Remove the ${aboutNoun(about)}`}
                   onClick={() => setAbout(null)}
                 >
                   <CloseIcon className="h-3.5 w-3.5" />

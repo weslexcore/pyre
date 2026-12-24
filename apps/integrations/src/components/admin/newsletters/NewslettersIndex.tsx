@@ -3,7 +3,8 @@
 // between them (SectionShelf). A new issue starts as a draft for this
 // month (next month from the 20th), in no section, and opens in the editor.
 
-import { type ReactNode, useMemo, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
+import { ChatAboutEmail } from '@/components/admin/ChatAboutEmail';
 import { FolderPlusIcon, PlusIcon } from '@/components/admin/ChatIcons';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
 import { FilterMenu } from '@/components/admin/FilterMenu';
@@ -17,6 +18,7 @@ import { invalidateJson, useCachedJson } from '@/lib/client/cachedJson';
 import type { NewsletterDto, NewsletterListResponse } from '@/lib/email/newsletter/api-types';
 import { issuesInOrder } from '@/lib/email/newsletter/sections';
 import { NEWSLETTER_SHELF } from '@/lib/email/sections';
+import { onSuggestionsChanged } from '@/lib/pyre-agent/open-chat';
 import {
   fmtWhen,
   ISSUE_FILTERS,
@@ -73,6 +75,9 @@ export function NewslettersIndex() {
         : data.sections,
     };
   }, [data, filter, query, narrowed]);
+
+  // A change approved in the chat may have given one a new subject.
+  useEffect(() => onSuggestionsChanged(() => void reload()), [reload]);
 
   const addSection = async (name: string) => {
     setSavingSection(true);
@@ -240,6 +245,12 @@ function IssueRow({
           <span className={badgeClass(status.tone)}>{status.text}</span>
         </div>
       </a>
+      <ChatAboutEmail
+        about={{ newsletterId: issue.id }}
+        label={`Newsletter: ${issue.content.subject || issue.campaign}`}
+        name={issue.content.subject || issue.campaign}
+        canChange={issue.status === 'draft'}
+      />
     </div>
   );
 }

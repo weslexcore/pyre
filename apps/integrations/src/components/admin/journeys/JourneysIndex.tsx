@@ -4,7 +4,8 @@
 // New journeys start here (blank or copied), in no section, and open in the
 // editor, switched off and in test mode.
 
-import { type ReactNode, useMemo, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
+import { ChatAboutEmail } from '@/components/admin/ChatAboutEmail';
 import { CopyIcon, FolderPlusIcon, PlusIcon } from '@/components/admin/ChatIcons';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
 import { FilterMenu } from '@/components/admin/FilterMenu';
@@ -28,6 +29,7 @@ import {
 } from '@/lib/email/journeys/schema';
 import { journeysInOrder } from '@/lib/email/journeys/sections';
 import { JOURNEY_SHELF } from '@/lib/email/sections';
+import { onSuggestionsChanged } from '@/lib/pyre-agent/open-chat';
 import {
   badgeClass,
   blankDefinition,
@@ -101,6 +103,9 @@ export function JourneysIndex() {
     invalidateJson(`/api/admin/journeys/${journey.id}`);
     setBusy(null);
   };
+
+  // A change approved in the chat may have renamed one.
+  useEffect(() => onSuggestionsChanged(() => void reload()), [reload]);
 
   const all = data?.journeys ?? [];
   const counts: Record<StatusFilter, number> = {
@@ -343,6 +348,12 @@ function JourneyRow({
             onChange={onToggle}
           />
         )}
+        <ChatAboutEmail
+          about={{ journeyId: journey.id }}
+          label={`Journey: ${journey.name}`}
+          name={journey.name}
+          canChange={!journey.archived}
+        />
         <IconTip label="Copy">
           <button
             type="button"
