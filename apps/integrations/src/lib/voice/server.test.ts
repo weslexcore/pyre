@@ -29,7 +29,7 @@ describe('transcribeTurn', () => {
     transcribe.mockResolvedValue({ text: 'Hello.' });
     await transcribeTurn(new Uint8Array(1));
     expect(transcribe.mock.calls[0]?.[0]).toMatchObject({
-      providerOptions: { openai: { language: 'en' } },
+      providerOptions: { openai: { languages: ['en'] } },
     });
   });
 
