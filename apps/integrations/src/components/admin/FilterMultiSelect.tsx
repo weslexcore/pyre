@@ -11,6 +11,8 @@ const EDGE_MARGIN = 8;
 export interface FilterOption<T extends string> {
   value: T;
   label: string;
+  /** Drawn before the label in the list, such as a person's photo. */
+  icon?: ReactNode;
 }
 
 export function FilterMultiSelect<T extends string>({
@@ -23,6 +25,7 @@ export function FilterMultiSelect<T extends string>({
   renderLabel,
   title,
   clearLabel = 'Clear',
+  emptyLabel = 'Nothing to pick yet.',
   panelClassName = 'min-w-[180px]',
 }: {
   placeholder: string;
@@ -37,6 +40,8 @@ export function FilterMultiSelect<T extends string>({
   renderLabel?: (picked: readonly FilterOption<T>[]) => ReactNode;
   title?: string;
   clearLabel?: string;
+  /** Said in the list when there is nothing to pick. */
+  emptyLabel?: string;
   panelClassName?: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -49,8 +54,10 @@ export function FilterMultiSelect<T extends string>({
   // the viewport and scroll the whole page sideways — nudge it back inside.
   // A ref callback (rather than a layout effect, which React warns about in the
   // server render Astro does for this island) runs on commit, before paint, so
-  // the panel is never seen in the wrong place.
-  const positionPanel = useCallback((panel: HTMLDivElement | null) => {
+  // the panel is never seen in the wrong place. Deliberately not memoised, so
+  // it runs again on every render: a pick changes the button's width, which can
+  // move it to another line with the panel open.
+  const positionPanel = (panel: HTMLDivElement | null) => {
     if (!panel || !rootRef.current) return;
     panel.style.transform = '';
     const viewport = document.documentElement.clientWidth;
@@ -58,7 +65,7 @@ export function FilterMultiSelect<T extends string>({
     const rightmost = Math.max(EDGE_MARGIN, viewport - EDGE_MARGIN - panel.offsetWidth);
     const offset = Math.min(Math.max(left, EDGE_MARGIN), rightmost) - left;
     if (offset !== 0) panel.style.transform = `translateX(${offset}px)`;
-  }, []);
+  };
 
   const picked = options.filter((o) => selected.has(o.value));
   const label =
@@ -76,7 +83,7 @@ export function FilterMultiSelect<T extends string>({
   };
 
   return (
-    <div ref={rootRef} className="relative">
+    <div ref={rootRef} className="relative min-w-0">
       <button
         type="button"
         className={
@@ -105,6 +112,9 @@ export function FilterMultiSelect<T extends string>({
           ref={positionPanel}
           className={`absolute left-0 top-full z-20 mt-1 max-h-[60vh] ${panelClassName} max-w-[calc(100vw-1rem)] space-y-1 overflow-y-auto overscroll-contain rounded border border-white/15 bg-[var(--pyre-black)] p-2 shadow-lg`}
         >
+          {options.length === 0 && (
+            <p className="px-1.5 py-1 font-mono text-xs text-white/50">{emptyLabel}</p>
+          )}
           {options.map((o) => (
             <label
               key={o.value}
@@ -116,6 +126,7 @@ export function FilterMultiSelect<T extends string>({
                 checked={selected.has(o.value)}
                 onChange={() => toggle(o.value)}
               />
+              {o.icon}
               {o.label}
             </label>
           ))}

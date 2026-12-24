@@ -1,5 +1,6 @@
 // What a Pyre Agent action is, as the server stores it and the chat shows it:
-// a change to the boards, the inventory (its items and orders), or a schedule draft the agent proposed in a
+// a change to the boards, the inventory (its items and orders), a schedule
+// draft, or what the agent remembers about the person, proposed in a
 // conversation, applied only when the person in the conversation presses
 // Apply. Pure and client-bundle-safe; the checks against live data are in
 // ./actions.
@@ -24,6 +25,20 @@ export const ACTION_KINDS = [
   'schedule_crew.change',
   'schedule_request.decide',
   'schedule_availability.change',
+  'memory.create',
+  'memory.update',
+  'memory.delete',
+  'newsletter_section.change',
+  'journey_section.change',
+  'email_template_section.change',
+  'email_template.create',
+  'email_template.change',
+  'subscriber.add',
+  'subscriber.change',
+  'subscriber.unsubscribe',
+  'segment.create',
+  'segment.change',
+  'segment.remove',
 ] as const;
 export type ActionKind = (typeof ACTION_KINDS)[number];
 
@@ -61,6 +76,36 @@ export const SCHEDULE_SELF_ACTION_KINDS: readonly ActionKind[] = [
   'schedule_availability.change',
 ];
 
+/**
+ * What Pyre Agent remembers about the person (lib/pyre-agent/memories): their
+ * own, so the Pyre Agent page is all it takes to propose one.
+ */
+export const MEMORY_ACTION_KINDS: readonly ActionKind[] = [
+  'memory.create',
+  'memory.update',
+  'memory.delete',
+];
+
+/** Arranging /admin/newsletters and /admin/journeys (./email-sections), each for whoever holds the page. */
+export const NEWSLETTER_ACTION_KINDS: readonly ActionKind[] = ['newsletter_section.change'];
+export const JOURNEY_ACTION_KINDS: readonly ActionKind[] = ['journey_section.change'];
+/** The same for /admin/email-templates, and the templates made there (./email-templates). */
+export const TEMPLATE_ACTION_KINDS: readonly ActionKind[] = [
+  'email_template_section.change',
+  'email_template.create',
+  'email_template.change',
+];
+
+/** The mailing list and its segments (./subscribers), for whoever holds /admin/subscribers. */
+export const SUBSCRIBER_ACTION_KINDS: readonly ActionKind[] = [
+  'subscriber.add',
+  'subscriber.change',
+  'subscriber.unsubscribe',
+  'segment.create',
+  'segment.change',
+  'segment.remove',
+];
+
 export type ActionStatus = 'pending' | 'applying' | 'applied' | 'dismissed';
 
 export function isActionKind(value: unknown): value is ActionKind {
@@ -90,6 +135,9 @@ export const DEFAULT_ALWAYS_ASK: readonly ActionKind[] = [
   'schedule_shift.create',
   'schedule_crew.change',
   'schedule_request.decide',
+  'subscriber.add',
+  'subscriber.unsubscribe',
+  'segment.remove',
 ];
 
 export const DEFAULT_AGENT_PREFERENCES: AgentPreferences = {
@@ -121,6 +169,24 @@ export const ACTION_KIND_DESCRIPTIONS: Record<ActionKind, string> = {
   'schedule_crew.change': 'Change who is on a live shift; they are told',
   'schedule_request.decide': 'Approve, deny, claim or withdraw schedule requests',
   'schedule_availability.change': 'Enter time off and shift preferences',
+  'memory.create': 'Remember something new about you',
+  'memory.update': 'Rewrite something it remembers about you',
+  'memory.delete': 'Forget something it remembers about you',
+  'newsletter_section.change':
+    'Add, rename, remove or reorder newsletter sections, and move issues between them',
+  'journey_section.change':
+    'Add, rename, remove or reorder journey sections, and move journeys between them',
+  'email_template_section.change':
+    'Add, rename, remove or reorder template sections, and move templates between them',
+  'email_template.create': 'Make a template to start newsletters and journey emails from',
+  'email_template.change':
+    "Rename, rewrite or describe a template your team made, or describe one of the app's emails",
+  'subscriber.add': 'Add people to the mailing list; they get the welcome email',
+  'subscriber.change': "Tag people on the mailing list, or edit someone's name or phone number",
+  'subscriber.unsubscribe': "Unsubscribe people from our email, which can't be undone",
+  'segment.create': 'Make a segment of the mailing list',
+  'segment.change': 'Rename a segment, or change who is in it',
+  'segment.remove': 'Delete a segment',
 };
 
 export const ACTION_KIND_LABELS: Record<ActionKind, string> = {
@@ -141,6 +207,20 @@ export const ACTION_KIND_LABELS: Record<ActionKind, string> = {
   'schedule_crew.change': 'Shift crew',
   'schedule_request.decide': 'Schedule requests',
   'schedule_availability.change': 'Time off and preferences',
+  'memory.create': 'New memory',
+  'memory.update': 'Memory change',
+  'memory.delete': 'Forget a memory',
+  'newsletter_section.change': 'Newsletter sections',
+  'journey_section.change': 'Journey sections',
+  'email_template_section.change': 'Template sections',
+  'email_template.create': 'New email template',
+  'email_template.change': 'Email template change',
+  'subscriber.add': 'New subscribers',
+  'subscriber.change': 'Subscriber change',
+  'subscriber.unsubscribe': 'Unsubscribe',
+  'segment.create': 'New segment',
+  'segment.change': 'Segment change',
+  'segment.remove': 'Delete segment',
 };
 
 /**
@@ -160,6 +240,8 @@ export interface ApplyStep {
   resolveColumn?: { board: string; key: string };
   /** A board filed into a section by name: its board-order call is worked out at apply time (./board-sections). */
   resolveSectionMove?: { board: string; section: string | null };
+  /** Newsletter, journey or template sections, or what is in one, put first in this order: worked out at apply time (./email-sections). */
+  resolveShelfOrder?: { sections: string[] } | { section: string | null; items: string[] };
   after?: number;
 }
 

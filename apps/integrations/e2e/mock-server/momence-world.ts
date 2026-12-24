@@ -70,10 +70,14 @@ const V2 = '/momence/api/v2';
 /** The token /auth/token hands out; host calls without it get a 401. */
 export const ACCESS_TOKEN = 'e2e-access';
 
-/** Momence's paginated list shape, honouring ?page and ?pageSize. */
-const page = <T>(items: T[], query?: URLSearchParams) => {
-  const pageNo = Number(query?.get('page') ?? 0) || 0;
-  const pageSize = Number(query?.get('pageSize') ?? 100) || 100;
+/**
+ * Momence's paginated list shape, honouring ?page and ?pageSize. The app asks
+ * for the next page until one comes back short, so a list that ignored them
+ * would hand it the same full page for ever.
+ */
+const page = <T>(items: T[], query: URLSearchParams) => {
+  const pageNo = Number(query.get('page') ?? 0) || 0;
+  const pageSize = Number(query.get('pageSize') ?? 100) || 100;
   return {
     json: {
       payload: items.slice(pageNo * pageSize, (pageNo + 1) * pageSize),
@@ -139,7 +143,16 @@ export function momenceWorld(): MockRoute[] {
     {
       method: 'POST',
       path: '/__momence/members',
-      handler: ({ body }) => ({ json: { id: newMember(body as Omit<WorldMember, 'id'>) } }),
+      handler: ({ body }): MockResponse => {
+        const { tags: names = [], ...input } = body as Omit<WorldMember, 'id'> & {
+          tags?: string[];
+        };
+        const tagIds = [...tags].filter(([, name]) => names.includes(name)).map(([id]) => id);
+        if (tagIds.length < names.length) return badRequest('unknown tag: add it first');
+        const id = newMember(input as Omit<WorldMember, 'id'>);
+        if (tagIds.length > 0) memberTags.set(id, new Set(tagIds));
+        return { json: { id } };
+      },
     },
     {
       path: /^\/__momence\/members\/(\d+)$/,
@@ -374,18 +387,20 @@ export function momenceWorld(): MockRoute[] {
               const at = Date.parse(s.startsAt);
               return at >= after && at < before;
             })
-            .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt))
+            .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt)),
+          query
         );
       },
     },
     {
       path: new RegExp(`^${V2}/host/sessions/(\\d+)/bookings$`),
-      handler: ({ path }) => {
+      handler: ({ path, query }) => {
         const sessionId = idFromPath(path, /sessions\/(\d+)\/bookings$/);
         return page(
           [...bookings.values()]
             .filter((b) => b.sessionId === sessionId)
-            .map((b) => ({ ...b, checkedIn: checkIns.has(b.id) || b.checkedIn }))
+            .map((b) => ({ ...b, checkedIn: checkIns.has(b.id) || b.checkedIn })),
+          query
         );
       },
     },

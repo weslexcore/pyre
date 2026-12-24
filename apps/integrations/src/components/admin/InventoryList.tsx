@@ -1171,7 +1171,7 @@ interface MenuAction {
 /**
  * A row's actions menu. Positioned `fixed` from the button so the table's
  * scroll container can't clip it; closes on a pick, a click elsewhere,
- * Escape, or a scroll.
+ * Escape, or a scroll that takes the button away from under it.
  */
 function RowMenu({ itemName, actions }: { itemName: string; actions: MenuAction[] }) {
   const id = useId();
@@ -1180,10 +1180,22 @@ function RowMenu({ itemName, actions }: { itemName: string; actions: MenuAction[
   const [at, setAt] = useState<{ top: number; right: number } | null>(null);
   const open = at !== null;
 
+  const place = () => {
+    const rect = buttonRef.current?.getBoundingClientRect();
+    return rect ? { top: rect.bottom + 4, right: window.innerWidth - rect.right } : null;
+  };
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `at` is set once per opening, and `place` reads the page
   useEffect(() => {
     if (!open) return;
     menuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
     const close = () => setAt(null);
+    // The end of a scroll from before the tap is reported after it: the
+    // button has not moved since, and the menu stays.
+    const onScroll = () => {
+      const now = place();
+      if (!now || Math.abs(now.top - at.top) > 1 || Math.abs(now.right - at.right) > 1) close();
+    };
     const onPointer = (e: globalThis.PointerEvent) => {
       const target = e.target as Node;
       if (!menuRef.current?.contains(target) && !buttonRef.current?.contains(target)) close();
@@ -1196,20 +1208,19 @@ function RowMenu({ itemName, actions }: { itemName: string; actions: MenuAction[
     };
     document.addEventListener('pointerdown', onPointer);
     document.addEventListener('keydown', onKey);
-    window.addEventListener('scroll', close, true);
+    window.addEventListener('scroll', onScroll, true);
     window.addEventListener('resize', close);
     return () => {
       document.removeEventListener('pointerdown', onPointer);
       document.removeEventListener('keydown', onKey);
-      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('scroll', onScroll, true);
       window.removeEventListener('resize', close);
     };
   }, [open]);
 
   const toggle = () => {
     if (open) return setAt(null);
-    const rect = buttonRef.current?.getBoundingClientRect();
-    if (rect) setAt({ top: rect.bottom + 4, right: window.innerWidth - rect.right });
+    setAt(place());
   };
 
   // Arrow keys move between items, as in any menu.

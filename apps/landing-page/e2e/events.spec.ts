@@ -401,11 +401,17 @@ test.describe('event page', () => {
         },
       });
     });
+    // It says so for two seconds: with the clock stopped, a slow moment here
+    // cannot miss it.
+    await page.clock.install();
     await page.goto(`/events/${E.guided.id}-e2e-guided-sauna`);
+    await page.clock.pauseAt(Date.now() + 60_000);
     const button = page.getByRole('button', { name: 'Share this event' });
     await button.click();
 
     await expect(button).toContainText('Copied!');
+    await page.clock.runFor(2_000);
+    await expect(button).toHaveText('Share');
     const copied = await page.evaluate(() => (window as unknown as { __copied?: string }).__copied);
     expect(copied).toContain(`/events/${E.guided.id}-e2e-guided-sauna?utm_source=share`);
   });

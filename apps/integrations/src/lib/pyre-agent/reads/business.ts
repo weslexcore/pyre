@@ -1,12 +1,10 @@
-// Pyre Agent's read of the Business page (/admin/business): revenue, labor
-// and operating costs, profit, attendance, occupancy and members over a date
-// range, by day, week or month. It is the page's own read
-// (pages/api/admin/business-overview), so the numbers match what the page
-// shows, behind the same grant. Momence is never called on this path.
-// Server-only.
+// Pyre Agent's read of the business numbers: revenue, labor and operating
+// costs, profit, attendance, occupancy and members over a date range, by day,
+// week or month (lib/business/overview), for whoever holds the grant. Momence
+// is never called on this path. Server-only.
 
-import { BUSINESS_TOOL, canViewPage } from '@/components/admin/adminTools';
-import { businessOverview } from '@/pages/api/admin/business-overview';
+import { hasBusinessData } from '@/components/admin/adminTools';
+import { businessOverview } from '@/lib/business/overview';
 import type { AgentRead } from './types';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -16,9 +14,9 @@ function date(value: unknown): string | null {
 }
 
 export const businessOverviewRead: AgentRead = {
-  canRead: (access) => canViewPage(access, BUSINESS_TOOL.href),
+  canRead: hasBusinessData,
   noAccess:
-    'This person does not hold the Business page (/admin/business), so revenue, costs and attendance are not theirs to see; an admin can grant it on /admin/users.',
+    'This person has not been given the business numbers, so revenue, costs and attendance are not theirs to see; an admin can tick them under Pyre Agent on /admin/users.',
   async read(db, _reader, input) {
     const params = new URLSearchParams();
     if (input.group === 'day' || input.group === 'week' || input.group === 'month') {

@@ -52,7 +52,7 @@ import { newViewDefaults } from '@/lib/boards/views';
 import { sendJson } from '@/lib/client/api';
 import { invalidateJson, useCachedJson } from '@/lib/client/cachedJson';
 import { useLoadingBar } from '@/lib/client/loadingBar';
-import { optimistic, tempId } from '@/lib/client/optimistic';
+import { isTempId, optimistic, rowKey, settleRow, tempId } from '@/lib/client/optimistic';
 import { useBroadcastTopic } from '@/lib/client/realtime';
 import type {
   BoardCardRow,
@@ -68,7 +68,8 @@ import { BackLink } from '../BackLink';
 import { Confetti } from '../Confetti';
 import { confirmAction } from '../ConfirmDialog';
 import { ActivityFeed } from '../goals/ActivityFeed';
-import { cardClass, QuietChip, selectBaseClass } from '../goalsUi';
+import { cardClass, QuietChip } from '../goalsUi';
+import { matchesOwners, PersonFilter, UNASSIGNED } from '../PersonFilter';
 import { pillClass } from '../scheduleUi';
 import { BoardCalendar, boardHasCalendar } from './BoardCalendar';
 import { BoardGoal } from './BoardGoal';
@@ -176,7 +177,7 @@ export function BoardView({ slug }: { slug: string }) {
   // The id of the view being edited, or null with the editor shut.
   const [editing, setEditing] = useState<string | null>(null);
   const settingsRef = useRef<BoardSettingsHandle>(null);
-  const [ownerFilter, setOwnerFilter] = useState('all');
+  const [ownerFilter, setOwnerFilter] = useState<ReadonlySet<string>>(new Set());
   const [query, setQuery] = useState('');
   // Bumped when the goal is called met. A counter rather than a boolean so
   // reopening a goal and completing it again pops again — the Confetti
@@ -220,14 +221,7 @@ export function BoardView({ slug }: { slug: string }) {
     const terms = searchTerms(query);
     const people = bundle.people ?? {};
     return bundle.cards.filter((card) => {
-      if (ownerFilter === 'none' && card.assignee_emails.length > 0) return false;
-      if (
-        ownerFilter !== 'all' &&
-        ownerFilter !== 'none' &&
-        !card.assignee_emails.includes(ownerFilter)
-      ) {
-        return false;
-      }
+      if (!matchesOwners(ownerFilter, card.assignee_emails)) return false;
       return cardMatches(card, terms, bundle.fields, people, links);
     });
   }, [bundle, ownerFilter, query, links]);
@@ -237,7 +231,10 @@ export function BoardView({ slug }: { slug: string }) {
     [bundle, cards]
   );
 
-  const openCard = bundle?.cards.find((card) => card.id === openCardId) ?? null;
+  // A card just added has nothing to save to until the server has named it:
+  // opened before then, it shows once addCard has its real id.
+  const openCard =
+    bundle?.cards.find((card) => card.id === openCardId && !isTempId(card.id)) ?? null;
 
   // The goal's and the settings' writes (BoardGoal, BoardSettings) come
   // back with derived rows — KPI rollups, a goal's trail — that this page
@@ -312,15 +309,11 @@ export function BoardView({ slug }: { slug: string }) {
         }),
       {
         reconcile: (current, { card }) =>
-          current
-            ? {
-                ...current,
-                cards: current.cards.map((row) => (row.id === pendingId ? card : row)),
-              }
-            : current,
+          current ? { ...current, cards: settleRow(current.cards, pendingId, card) } : current,
         onError: setActionError,
       }
     );
+    setOpenCardId((id) => (id === pendingId ? (result?.card.id ?? null) : id));
     if (result) invalidateCardReaders();
   };
 
@@ -520,8 +513,8 @@ export function BoardView({ slug }: { slug: string }) {
 
   // A renamed or added column shows at once — the payload's rows are matched
   // to the board's by key, and a column the board has not got yet is drawn
-  // under a pending id — and the server's answer (real ids, the board row
-  // it touched) is read behind it.
+  // under a pending id until the answer names it — and the rest the server
+  // changed (the board row it touched) is read behind it.
   const saveColumns = async (next: ReturnType<typeof renameColumn>) => {
     setActionError(null);
     const nowIso = new Date().toISOString();
@@ -552,8 +545,25 @@ export function BoardView({ slug }: { slug: string }) {
           }),
         };
       },
-      () => sendJson('/api/admin/boards', 'PATCH', { slug, columns: next }),
-      { onError: setActionError }
+      () =>
+        sendJson<{ columns: BoardColumnRow[] }>('/api/admin/boards', 'PATCH', {
+          slug,
+          columns: next,
+        }),
+      {
+        reconcile: (current, saved) => {
+          if (!current) return current;
+          const pending = current.columns.filter((column) => isTempId(column.id));
+          return {
+            ...current,
+            columns: pending.reduce((columns, column) => {
+              const row = saved.columns.find((entry) => entry.key === column.key);
+              return row ? settleRow(columns, column.id, row) : columns;
+            }, current.columns),
+          };
+        },
+        onError: setActionError,
+      }
     );
     if (result !== null) {
       void reload();
@@ -646,25 +656,14 @@ export function BoardView({ slug }: { slug: string }) {
         {/* One row, never wrapped: the shared select class is full-width by
             default, so the controls here are sized from the base class and
             the group as a whole drops under the link on a phone instead. */}
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 max-w-full items-center gap-2">
           <SearchField id="board-search" value={query} onChange={setQuery} />
-          <label className="sr-only" htmlFor="board-owner-filter">
-            Filter by owner
-          </label>
-          <select
-            id="board-owner-filter"
-            className={`${selectBaseClass} h-10 w-auto max-w-40 shrink-0`}
-            value={ownerFilter}
-            onChange={(e) => setOwnerFilter(e.target.value)}
-          >
-            <option value="all">Everyone</option>
-            <option value="none">Unassigned</option>
-            {ownerOptions.map((owner) => (
-              <option key={owner.email} value={owner.email}>
-                {owner.name}
-              </option>
-            ))}
-          </select>
+          <PersonFilter
+            people={[UNASSIGNED, ...ownerOptions.map((o) => ({ value: o.email, ...o }))]}
+            selected={ownerFilter}
+            onChange={setOwnerFilter}
+            className="h-10"
+          />
           {canManage && (
             <IconTip label={settingsOpen ? 'Close board settings' : 'Board settings'}>
               <button
@@ -790,7 +789,11 @@ export function BoardView({ slug }: { slug: string }) {
         >
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
             {grouped.map(({ column, cards: columnCards }) => (
-              <DroppableColumn key={column.id} column={column} className={`${cardClass} min-w-0`}>
+              <DroppableColumn
+                key={rowKey(column.id)}
+                column={column}
+                className={`${cardClass} min-w-0`}
+              >
                 <ColumnHeader
                   column={column}
                   count={columnCards.length}
@@ -806,7 +809,7 @@ export function BoardView({ slug }: { slug: string }) {
                   )}
                   <SortableColumn cardIds={columnCards.map((card) => card.id)}>
                     {columnCards.map((card) => (
-                      <DraggableCard key={card.id} card={card}>
+                      <DraggableCard key={rowKey(card.id)} card={card}>
                         {({ listeners, attributes }) => (
                           <CardRow
                             card={card}

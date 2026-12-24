@@ -17,6 +17,7 @@ import {
 import type { AdminGate } from '@/lib/auth/admin';
 import { canViewBoardsTool } from '@/lib/boards/access';
 import { INVENTORY_HREF } from '@/lib/inventory/types';
+import type { ApprovalMode, ToolGroup } from '@/lib/pyre-agent/chat-capabilities';
 import { AGENT_READS } from '@/lib/pyre-agent/reads';
 import { getSetting } from '@/lib/settings/store';
 import type { SopRole } from '@/lib/sops/levels';
@@ -72,6 +73,13 @@ export interface KnowledgeScope {
    * they can open, and checked again by /api/agent/pyre on every call.
    */
   reads: string[];
+  /**
+   * How this chat's proposals are approved (lib/pyre-agent/chat-capabilities),
+   * sent back by the agent on each propose call. Absent: the person's settings.
+   */
+  approval?: ApprovalMode;
+  /** The groups of tools switched off for this chat (narrowScope), so the agent can say so. */
+  toolsOff?: ToolGroup[];
 }
 
 /** Request headers that turn a pyre-agents session into a knowledge session. */
@@ -423,6 +431,38 @@ export function buildArtifactAboutBlock(artifact: {
       ? 'It is theirs: when they ask for a change, make it with update_artifact on this same artifact; do not create a new one. '
       : 'Someone else owns it, so you cannot change it: when they want changes, offer to build them their own version with create_artifact. ') +
     `\n<about-artifact>\n- ${artifact.title.replace(/[<>]/g, '')}, id ${artifact.id}\n</about-artifact>`
+  );
+}
+
+/**
+ * The block that tells the assistant which newsletter or journey a
+ * conversation was opened from (Chat on it). It names the thing; the assistant
+ * reads it itself, and any change is a suggestion the person approves.
+ */
+export function buildEmailAboutBlock(about: {
+  kind: 'newsletter' | 'journey';
+  id: string;
+  name: string;
+  /** A newsletter that is still a draft, a journey that isn't archived. */
+  canChange: boolean;
+}): string {
+  const { read, edit } =
+    about.kind === 'newsletter'
+      ? { read: 'read_newsletter', edit: 'suggest_newsletter_edit' }
+      : { read: 'read_journey', edit: 'suggest_journey_edit' };
+  const fixed =
+    about.kind === 'newsletter'
+      ? 'It is no longer a draft, so it cannot be changed: when they want changes, offer a new issue based on it with suggest_new_newsletter. '
+      : 'It is archived, so it cannot be changed: when they want changes, say it has to be unarchived first, under Settings on its page. ';
+  const change = !about.canChange
+    ? fixed
+    : `When they ask for a change, make it with ${edit} on this same ${about.kind}; do not create a new one. ` +
+      'They approve it on its card in this chat, and approving never sends anything. ' +
+      'If they want more changes while that suggestion is still waiting, revise it with revise_suggestion. ';
+  return (
+    `The staff member opened this conversation from ${about.kind === 'newsletter' ? 'a newsletter' : 'an email journey'}, to talk about it or have it changed. ` +
+    `Before answering, read it with ${read}. ${change}` +
+    `\n<about-${about.kind}>\n- ${about.name.replace(/[<>]/g, '')}, id ${about.id}\n</about-${about.kind}>`
   );
 }
 

@@ -140,7 +140,36 @@ export interface KnowledgeScope {
    * on every call. See agent/lib/knowledge/area-reads.ts.
    */
   reads: string[];
+  /**
+   * How this chat's proposals are approved, the chat's own choice (the
+   * integrations app's lib/pyre-agent/chat-capabilities): 'settings' follows
+   * the person's preferences, 'ask' never applies without Apply, 'auto'
+   * applies at once except what they always ask for. Sent back on each
+   * propose call, which decides; the agent only passes it on.
+   */
+  approval: ApprovalMode;
+  /**
+   * The groups of tools the person switched off for this chat. The flags
+   * above are already off for them; this only says why, so the agent does
+   * not tell them they lack a page they hold.
+   */
+  toolsOff: ToolGroup[];
 }
+
+export const APPROVAL_MODES = ['settings', 'ask', 'auto'] as const;
+export type ApprovalMode = (typeof APPROVAL_MODES)[number];
+
+/** The groups of tools a chat can switch off, as the integrations app names them. */
+export const TOOL_GROUPS = ['web', 'boards', 'inventory', 'schedule'] as const;
+export type ToolGroup = (typeof TOOL_GROUPS)[number];
+
+/** Each group as the person reads it in the chat's options menu. */
+export const TOOL_GROUP_NAMES: Record<ToolGroup, string> = {
+  web: 'Web search',
+  boards: 'Goals & boards',
+  inventory: 'Inventory',
+  schedule: 'Schedule',
+};
 
 /** The scope a knowledge session gets when the caller sends none: staff-level SOPs only. */
 export const DEFAULT_KNOWLEDGE_SCOPE: KnowledgeScope = {
@@ -157,6 +186,8 @@ export const DEFAULT_KNOWLEDGE_SCOPE: KnowledgeScope = {
   inventory: false,
   web: false,
   reads: [],
+  approval: 'settings',
+  toolsOff: [],
 };
 
 function logScope(value: unknown): LogScope {
@@ -193,6 +224,10 @@ export function parseKnowledgeScope(raw: unknown): KnowledgeScope {
     inventory: v.inventory === true,
     web: v.web === true,
     reads: parseReads(v.reads),
+    approval: APPROVAL_MODES.find((mode) => mode === v.approval) ?? 'settings',
+    toolsOff: Array.isArray(v.toolsOff)
+      ? TOOL_GROUPS.filter((group) => (v.toolsOff as unknown[]).includes(group))
+      : [],
   };
 }
 

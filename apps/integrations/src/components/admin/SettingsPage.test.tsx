@@ -73,6 +73,14 @@ describe('SettingsPage', () => {
     expect(html).toMatch(/aria-pressed="false"[^>]*>Question</);
   });
 
+  it('shows the operating costs only to people who hold the business numbers', () => {
+    expect(html).not.toContain('Operating costs');
+    const withCosts = renderToStaticMarkup(
+      <SettingsPage initial={settings} people={{}} showCosts />
+    );
+    expect(withCosts).toContain('Operating costs');
+  });
+
   it('points to the settings that live on other pages', () => {
     expect(html).toContain('href="/admin/schedule"');
     expect(html).toContain('href="/admin/email-templates"');

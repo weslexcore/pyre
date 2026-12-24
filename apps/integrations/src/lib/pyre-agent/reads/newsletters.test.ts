@@ -31,6 +31,7 @@ function issue(extra: Partial<Issue>): Issue {
     id: '11111111-1111-4111-8111-111111111111',
     campaign: 'newsletter-2026-12',
     list: 'newsletter',
+    segmentId: null,
     content: {
       type: 'blocks',
       subject: 'December at Pyre',
@@ -46,6 +47,8 @@ function issue(extra: Partial<Issue>): Issue {
     lastError: null,
     startedAt: null,
     finishedAt: null,
+    sectionId: null,
+    sortOrder: 0,
     createdBy: 'wes@pyresauna.com',
     createdAt: '2026-12-01T00:00:00Z',
     updatedAt: '2026-12-02T00:00:00Z',
@@ -69,12 +72,23 @@ const SENT = issue({
 function deps(extra: Partial<Deps> = {}): Deps {
   return {
     list: async () => [DRAFT, SENT],
+    sections: async () => [{ id: 's1', name: 'Monthly', sort_order: 0 }],
     get: async (_db, id) => [DRAFT, SENT].find((i) => i.id === id) ?? null,
     audience: async () => ({
       newsletter: { subscribers: 500, reachable: 470 },
       volunteer: { subscribers: 40, reachable: 39 },
     }),
     render: async (i) => ({ subject: i.content.subject, text: 'Hi there, news from the sauna.' }),
+    segments: async () => [
+      {
+        id: 'g1',
+        name: 'Locals',
+        rules: { list: 'volunteer' },
+        addedByHand: 0,
+        subscribers: 60,
+        reachable: 55,
+      },
+    ],
     reception: async () => ({ delivered: 390, clicked: 40, bounced: 3 }),
     ...extra,
   };
@@ -100,6 +114,21 @@ describe('issue state', () => {
 });
 
 describe('the issue list', () => {
+  it('shows the page top to bottom, whatever the filter', async () => {
+    const filed = { ...SENT, sectionId: 's1', sortOrder: 10 };
+    const out = (await readNewsletterList(
+      DB,
+      READER,
+      { status: 'sent' },
+      deps({ list: async () => [DRAFT, filed] })
+    )) as Record<string, unknown>;
+    expect(out.issues).toMatchObject([{ id: SENT.id, section: 'Monthly' }]);
+    expect(out.arrangement).toEqual([
+      { section: null, newsletters: [{ id: DRAFT.id, subject: 'December at Pyre' }] },
+      { section: 'Monthly', newsletters: [{ id: SENT.id, subject: 'November at Pyre' }] },
+    ]);
+  });
+
   it('lists issues with counts once sent, and who each list reaches', async () => {
     const out = (await readNewsletterList(DB, READER, {}, deps())) as {
       issues: Array<Record<string, unknown>>;
@@ -115,6 +144,21 @@ describe('the issue list', () => {
       count: number;
     };
     expect(sentOnly.count).toBe(1);
+  });
+});
+
+describe('an issue for a segment', () => {
+  const toLocals = issue({ list: 'segment', segmentId: 'g1' });
+
+  it('says which segment, and who that reaches', async () => {
+    const extra = deps({ list: async () => [toLocals], get: async () => toLocals });
+    const list = (await readNewsletterList(DB, READER, {}, extra)) as Record<string, unknown>;
+    expect(list.issues).toMatchObject([{ list: 'segment', segment: 'Locals' }]);
+    expect(list.segments).toEqual([{ name: 'Locals', subscribers: 60, reachable: 55 }]);
+    expect(await readNewsletter(DB, READER, { id: toLocals.id }, extra)).toMatchObject({
+      segment: 'Locals',
+      audience: { subscribers: 60, reachable: 55 },
+    });
   });
 });
 

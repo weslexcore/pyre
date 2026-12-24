@@ -22,6 +22,7 @@ import { BOARD_LIMITS, isFinishedKind } from '@/lib/boards/types';
 import type { BoardCardRow, BoardColumnRow, BoardFieldRow, BoardFieldValue } from '@/lib/db';
 import { type PeopleNames, personName } from '@/lib/sops/names';
 import { ConfirmDialog } from '../ConfirmDialog';
+import { slideDrawerAway } from '../drawerMotion';
 import { ActivityFeed } from '../goals/ActivityFeed';
 import { labelClass, textareaClass } from '../goalsUi';
 import { FieldRow } from '../guestUi';
@@ -118,25 +119,7 @@ export function CardDrawer({
     try {
       if (!(await autosave.flush())) return false;
       setClosing(true);
-      // Reverse the actual entry animation, including its current position if
-      // closed mid-entry. Reduced motion has no animation, so closes immediately.
-      const animation = panelRef.current
-        ?.getAnimations()
-        .find(
-          (animation) =>
-            animation instanceof CSSAnimation &&
-            animation.animationName.startsWith('card-drawer-open-')
-        );
-      if (animation) {
-        animation.reverse();
-        const duration = animation.effect?.getComputedTiming().duration;
-        if (typeof duration === 'number' && duration > 0) {
-          // A full exit takes 300ms; reversing mid-entry covers less distance.
-          animation.updatePlaybackRate(-duration / 300);
-        }
-        // A breakpoint or reduced-motion change can cancel the animation.
-        await animation.finished.catch(() => undefined);
-      }
+      await slideDrawerAway(panelRef.current);
       onClose();
       return true;
     } finally {

@@ -58,22 +58,28 @@ import {
 } from '@pyre/schedule-core';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BanIcon,
   CheckIcon,
+  CloseIcon,
   EditIcon,
   PersonXIcon,
   PlusIcon,
+  RestoreIcon,
   SlidersIcon,
+  TrashIcon,
   WorkingSpinner,
 } from '@/components/admin/ChatIcons';
+import { ComposerField } from '@/components/admin/ComposerField';
 import { confirmAction } from '@/components/admin/ConfirmDialog';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
 import { IconTip } from '@/components/admin/IconTip';
+import { PeriodNav } from '@/components/admin/PeriodNav';
 import { buttonClass, iconButtonClass } from '@/components/admin/ui';
 import { clearBackup, readBackup, writeBackup } from '@/lib/client/autosave';
 import { invalidateJson, useCachedJson } from '@/lib/client/cachedJson';
 import { listParam, matchPeople } from '@/lib/client/linkFilters';
 import { MARK_PARAM } from '@/lib/client/markText';
-import { tempId } from '@/lib/client/optimistic';
+import { rowKey, settleRow, tempId } from '@/lib/client/optimistic';
 import type {
   HoursChangeRequestRow,
   ScheduleDraftMessageRow,
@@ -91,13 +97,13 @@ import { formatSignups, type ShiftSignups } from '@/lib/schedule/signups-format'
 import type { SwapCandidate } from '@/lib/schedule/swap';
 import { shortNameOf } from '@/lib/staff/name';
 import { EmergencyChip, EmergencyToggle } from './EmergencyChip';
-import { readMyShiftsPref, writeMyShiftsPref } from './myShiftsPref';
 import { OffShiftDuties } from './OffShiftDuties';
+import { PersonFilter, staffAsPeople } from './PersonFilter';
 import { ClosureRow, eventsOn, partClosuresOn, ScheduleDayEvents } from './ScheduleDayEvents';
 import { WeekHoursSheet, WeekHoursSidebar, weekHoursRows } from './ScheduleWeekHours';
 import { StaffAvatar } from './StaffAvatar';
-import { StaffMultiSelect } from './StaffMultiSelect';
-import { filterChipClass, pillClass, toolbarCaptionClass } from './scheduleUi';
+import { filterChipClass, pillClass } from './scheduleUi';
+import { useScheduleFilter } from './useScheduleFilter';
 
 interface BoardShift extends ShiftRow {
   assignments: ShiftAssignmentRow[];
@@ -310,6 +316,14 @@ const coverageTone = (shift: BoardShift): CoverageTone => {
   return 'covered';
 };
 
+/** A day's ✓ / ✗ on its draft: buttonClass's size, without its colours. */
+const dayDraftButtonClass =
+  'px-3 py-1.5 rounded border text-xs font-mono transition-colors disabled:opacity-40';
+
+/** The draft card's approve / discard: iconButtonClass's size, without its colours. */
+const draftIconButtonClass =
+  'inline-flex items-center justify-center p-1.5 rounded border transition-colors disabled:opacity-40';
+
 const toneBorder: Record<CoverageTone, string> = {
   empty: 'border-[var(--pyre-red)]/60',
   under: 'border-[var(--pyre-gold)]/60',
@@ -355,6 +369,7 @@ interface ShiftFormState {
   startsAt: string;
   endsAt: string;
   staffNeeded: string;
+  needsShiftLead: boolean;
   notes: string;
 }
 
@@ -363,6 +378,7 @@ const emptyShiftForm: ShiftFormState = {
   startsAt: '14:30',
   endsAt: '20:30',
   staffNeeded: '2',
+  needsShiftLead: true,
   notes: '',
 };
 
@@ -379,7 +395,7 @@ const BOARD_VIEWS: readonly BoardView[] = [
  * Deep-link params — /admin/schedule?view=month&date=2026-08-24&shift=<id>
  * — so the calendar's shift blocks land on the board with the right view and
  * range, scrolled to the shift. The board also writes its own state back
- * (view, date = the week's Monday, month = YYYY-MM, past=1) so a refresh
+ * (view, date = the week's Monday, month = YYYY-MM) so a refresh
  * returns to the same place. Read each time the board mounts, not once per
  * script load: the router keeps this module across page changes, and a link
  * followed later in the same tab (from the calendar, or Pyre Agent opening
@@ -406,19 +422,21 @@ function readLink() {
     view: BOARD_VIEWS.includes(view as BoardView) ? (view as BoardView) : null,
     date: date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null,
     month: month && /^\d{4}-\d{2}$/.test(month) ? `${month}-01` : null,
-    past: params.get('past') === '1',
     shift: params.get('shift'),
-    // Filters a link asks for: whose shifts to show (names, manage side), or only the viewer's.
+    // Filters a link asks for: whose shifts to show (names), or only the viewer's.
     people: listParam(params, 'people'),
     mine: params.get('mine') === '1',
   };
 }
 
+/** `body` is what the route answered, once it agreed. */
+type ApiResult = { error?: string; body?: unknown };
+
 async function api(
   method: string,
   path: string,
   body?: Record<string, unknown>
-): Promise<{ error?: string }> {
+): Promise<ApiResult> {
   const res = await fetch(path, {
     method,
     headers: body ? { 'Content-Type': 'application/json' } : undefined,
@@ -429,7 +447,7 @@ async function api(
     // tabs read through lib/client/cachedJson. Drop their entries so those
     // tabs can't repaint a pre-edit snapshot from cache.
     invalidateJson('/api/admin/schedule-board');
-    return {};
+    return { body: await res.json().catch(() => undefined) };
   }
   try {
     return { error: ((await res.json()) as { error?: string }).error ?? `HTTP ${res.status}` };
@@ -480,8 +498,9 @@ const toTime = (t: string): string => (t.length === 5 ? `${t}:00` : t);
 
 type BoardApply = (current: BoardData) => BoardData;
 type BoardRun = (
-  action: () => Promise<{ error?: string }>,
-  apply?: BoardApply
+  action: () => Promise<ApiResult>,
+  apply?: BoardApply,
+  settle?: (current: BoardData, body: unknown) => BoardData
 ) => Promise<string | null>;
 
 /** Where a draft or refine run in flight is kept, so a reload resumes the wait. */
@@ -543,14 +562,6 @@ export function ScheduleBoard() {
   // To draft view: the weeks ticked for the next run. Null until the admin
   // touches a checkbox, meaning "every week without a draft yet" (capped).
   const [draftPick, setDraftPick] = useState<ReadonlySet<string> | null>(null);
-  // "My shifts": filter the week/month lists to shifts the viewer is on.
-  const [mineOnly, setMineOnly] = useState(readMyShiftsPref);
-  // Month view opens upcoming-only; this reveals the days already behind us.
-  // Not persisted — every visit starts forward-looking. A deep link to a
-  // past date flips it on so the linked shift is actually on the page.
-  const [showPast, setShowPast] = useState(
-    () => initialLink.past || (!!initialLink.date && initialLink.date < todayLocal())
-  );
 
   // Mirror the board's place into the URL (replaceState: no history entry
   // per click) so a refresh lands back here. The one-shot shift param is
@@ -559,10 +570,7 @@ export function ScheduleBoard() {
     const params = new URLSearchParams();
     params.set('view', view);
     if (view === 'week') params.set('date', weekStart);
-    if (view === 'month') {
-      params.set('month', monthStart.slice(0, 7));
-      if (showPast) params.set('past', '1');
-    }
+    if (view === 'month') params.set('month', monthStart.slice(0, 7));
     // Words a link asked to have marked (lib/client/markText) stay with it.
     for (const mark of new URLSearchParams(window.location.search).getAll(MARK_PARAM)) {
       params.append(MARK_PARAM, mark);
@@ -571,9 +579,7 @@ export function ScheduleBoard() {
     if (next !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
       window.history.replaceState(window.history.state, '', next);
     }
-  }, [view, weekStart, monthStart, showPast]);
-  // Manage-side people filter: whose shifts to show (empty = everyone).
-  const [staffFilter, setStaffFilter] = useState<ReadonlySet<string>>(new Set());
+  }, [view, weekStart, monthStart]);
   // Admin-only panel with the employee-action toggles and the drafting
   // agent's standing instructions.
   // The standing instructions the AI drafter carries into every run, fetched
@@ -637,11 +643,16 @@ export function ScheduleBoard() {
     reload,
     setData,
   } = useCachedJson<BoardData>(boardUrl);
+  // Whose shifts to show (empty = everyone).
+  const {
+    filter: staffFilter,
+    pick: setStaffFilter,
+    showLinked,
+  } = useScheduleFilter(data?.selfStaffId ?? null, initialLink.mine);
   // A link that names people (?people=Sam,Casey) sets that filter once the
-  // roster is here, for whoever has it; ?mine=1 turns My shifts on for this
-  // visit without changing the saved preference.
+  // roster is here; ?mine=1 sets it to the viewer. Both only for this visit.
   const linkedPeople = useRef(initialLink.people);
-  const linkRoster = data?.canManage ? data.staff : null;
+  const linkRoster = data?.staff ?? null;
   useEffect(() => {
     if (!linkRoster || linkedPeople.current.length === 0) return;
     const ids = matchPeople(
@@ -651,11 +662,8 @@ export function ScheduleBoard() {
       (s) => s.display_name
     );
     linkedPeople.current = [];
-    if (ids.length > 0) setStaffFilter(new Set(ids));
-  }, [linkRoster]);
-  useEffect(() => {
-    if (initialLink.mine) setMineOnly(true);
-  }, [initialLink.mine]);
+    if (ids.length > 0) showLinked(new Set(ids));
+  }, [linkRoster, showLinked]);
   const error = actionError ?? loadError;
   // The sync and draft flows below refetch by name; they mean a forced read.
   const load = reload;
@@ -714,13 +722,6 @@ export function ScheduleBoard() {
   // hide there. The To draft view is a week list, not a calendar either.
   const calendarView = view === 'week' || view === 'month' || view === 'set';
 
-  const toggleMineOnly = () => {
-    setMineOnly((v) => {
-      writeMyShiftsPref(!v);
-      return !v;
-    });
-  };
-
   // The commitment boundary (schedule-core): every Monday locks the admin's
   // confirmed-horizon setting worth of days (two weeks by default). Dates
   // from here on get the "≈ tentative" treatment, and a banner explains it
@@ -753,21 +754,9 @@ export function ScheduleBoard() {
     );
   }, [view, data]);
 
-  // A month wholly behind us has nothing upcoming, so history months always
-  // show every day (and the Past shifts toggle hides — nothing to reveal).
-  const monthIsPast = monthStart < monthStartOf(todayLocal());
-
-  // The filter row under the toolbar only renders when a filter applies.
-  const showMineFilter = Boolean(selfId) && calendarView;
-  const showPastFilter = view === 'month' && !monthIsPast;
-  const showStaffFilter = canManage && calendarView;
-
   const days = useMemo(() => {
     if (view === 'month') {
-      const all = Array.from({ length: daysInMonth(monthStart) }, (_, i) => addDays(monthStart, i));
-      if (showPast || monthIsPast) return all;
-      const today = todayLocal();
-      return all.filter((d) => d >= today);
+      return Array.from({ length: daysInMonth(monthStart) }, (_, i) => addDays(monthStart, i));
     }
     if (view === 'set') {
       const today = todayLocal();
@@ -783,7 +772,7 @@ export function ScheduleBoard() {
       return [...new Set(requestShifts.map((s) => s.shift_date))].sort();
     }
     return Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
-  }, [view, weekStart, monthStart, setEnd, uncoveredShifts, requestShifts, showPast, monthIsPast]);
+  }, [view, weekStart, monthStart, setEnd, uncoveredShifts, requestShifts]);
 
   const shiftsByDate = useMemo(() => {
     const map = new Map<string, BoardShift[]>();
@@ -979,28 +968,31 @@ export function ScheduleBoard() {
     );
     for (const el of sections) observer.observe(el);
     return () => observer.disconnect();
-  }, [view, canManage, days, mineOnly, staffFilter, data]);
+  }, [view, canManage, days, staffFilter, data]);
 
-  const toggleStaffFilter = useCallback((staffId: string) => {
-    setStaffFilter((prev) => {
-      const next = new Set(prev);
+  const toggleStaffFilter = useCallback(
+    (staffId: string) => {
+      const next = new Set(staffFilter);
       if (next.has(staffId)) next.delete(staffId);
       else next.add(staffId);
-      return next;
-    });
-  }, []);
+      setStaffFilter(next);
+    },
+    [staffFilter, setStaffFilter]
+  );
 
   // Every board mutation goes through here. With `apply`, the change shows
   // on the board before the request leaves (an assignment gone the moment
   // "remove" is tapped), the board stays live meanwhile, and the reload that
   // follows only brings what the server derives (coverage, hours, sync
-  // flags); a refusal puts the snapshot back and shows why. Without it —
+  // flags); a refusal puts the snapshot back and shows why. `settle` swaps a
+  // row drawn under a temporary id for the one in the answer. Without `apply` —
   // creates whose rows the server shapes, batch actions — the board waits
   // on the reload as before, with the controls held.
   const run = useCallback(
     async (
-      action: () => Promise<{ error?: string }>,
-      apply?: (current: BoardData) => BoardData
+      action: () => Promise<ApiResult>,
+      apply?: BoardApply,
+      settle?: (current: BoardData, body: unknown) => BoardData
     ) => {
       setError(null);
       if (apply) {
@@ -1009,12 +1001,13 @@ export function ScheduleBoard() {
           snapshot = current;
           return current ? apply(current) : current;
         });
-        const { error: actionError } = await action();
+        const { error: actionError, body } = await action();
         if (actionError) {
           setData(() => snapshot);
           setError(actionError);
           return actionError;
         }
+        if (settle) setData((current) => (current ? settle(current, body) : current));
         void reload();
         return null;
       }
@@ -1039,6 +1032,7 @@ export function ScheduleBoard() {
       startsAt: hhmm(shift.starts_at),
       endsAt: hhmm(shift.ends_at),
       staffNeeded: String(shift.staff_needed),
+      needsShiftLead: shift.needs_shift_lead ?? true,
       notes: shift.notes ?? '',
     });
     setFormTarget(`edit:${shift.id}`);
@@ -1316,6 +1310,7 @@ export function ScheduleBoard() {
       startsAt: form.startsAt,
       endsAt: form.endsAt,
       staffNeeded: Number.isNaN(staffNeeded) ? 2 : staffNeeded,
+      needsShiftLead: form.needsShiftLead,
       notes: form.notes.trim() || null,
     };
     const [mode, target] = formTarget.split(':');
@@ -1338,12 +1333,12 @@ export function ScheduleBoard() {
     <div className="space-y-6">
       <div className="space-y-2">
         <div className="flex flex-wrap items-center gap-3">
-          {/* Toolbar rows wrap: on a phone the pills, the range controls
-            and the manage actions each stack onto as many lines as they need
-            rather than running off the right edge of the viewport. This row
-            changes what you're looking at (square pills); the range in view
-            sits on its own line beneath it; the filter row below that
-            narrows it (round gold filter chips). */}
+          {/* Toolbar rows wrap: on a phone the pills and the manage actions
+            each stack onto as many lines as they need rather than running
+            off the right edge of the viewport. This row changes what you're
+            looking at (square pills); stepping through weeks or months, then
+            the range or count in view, sit on their own lines beneath it; the
+            filter row below that narrows it (round gold filter chips). */}
           <span className="flex flex-wrap gap-1.5">
             <button
               type="button"
@@ -1409,77 +1404,6 @@ export function ScheduleBoard() {
             )}
           </span>
 
-          {view === 'week' && (
-            <>
-              <button
-                type="button"
-                className={buttonClass}
-                onClick={() => setWeekStart(addDays(weekStart, -7))}
-              >
-                ‹ Prev
-              </button>
-              <button
-                type="button"
-                className={buttonClass}
-                onClick={() => setWeekStart(weekStartOf(todayLocal()))}
-              >
-                This week
-              </button>
-              <button
-                type="button"
-                className={buttonClass}
-                onClick={() => setWeekStart(addDays(weekStart, 7))}
-              >
-                Next ›
-              </button>
-            </>
-          )}
-
-          {view === 'month' && (
-            <>
-              <button
-                type="button"
-                className={buttonClass}
-                onClick={() => setMonthStart(addMonths(monthStart, -1))}
-              >
-                ‹ Prev
-              </button>
-              <button
-                type="button"
-                className={buttonClass}
-                onClick={() => setMonthStart(monthStartOf(todayLocal()))}
-              >
-                This month
-              </button>
-              <button
-                type="button"
-                className={buttonClass}
-                onClick={() => setMonthStart(addMonths(monthStart, 1))}
-              >
-                Next ›
-              </button>
-            </>
-          )}
-
-          {view === 'uncovered' && (
-            <span className="font-mono text-xl font-bold text-white/80">
-              {uncoveredShifts.length} uncovered through {range.end}
-            </span>
-          )}
-
-          {view === 'draft' && (
-            <span className="font-mono text-xl font-bold text-white/80">
-              {draftWeekRows.length} week{draftWeekRows.length === 1 ? '' : 's'} with unstaffed
-              shifts
-            </span>
-          )}
-
-          {view === 'requests' && (
-            <span className="font-mono text-xl font-bold text-white/80">
-              {pendingRequestCount} outstanding request{pendingRequestCount === 1 ? '' : 's'}
-            </span>
-          )}
-
           {canManage && (
             <span className="flex flex-wrap gap-2 sm:ml-auto">
               <button
@@ -1514,16 +1438,15 @@ export function ScheduleBoard() {
                         ? 'Drafts the unstaffed shifts in every week of the set schedule'
                         : view === 'draft'
                           ? `Drafts the weeks ticked below (up to ${MAX_DRAFT_WEEKS} per run)`
-                          : undefined
+                          : 'Drafts the unstaffed shifts in this week'
+                  }
+                  aria-label={
+                    drafting
+                      ? undefined
+                      : `Draft ${draftTargetWeeks.length} ${draftTargetWeeks.length === 1 ? 'week' : 'weeks'}`
                   }
                 >
-                  {drafting
-                    ? 'Drafting…'
-                    : view === 'month' || view === 'set'
-                      ? `✦ Draft uncovered (${draftTargetWeeks.length} wk)`
-                      : view === 'draft'
-                        ? `✦ Draft selected (${draftTargetWeeks.length} wk)`
-                        : '✦ Draft schedule'}
+                  {drafting ? 'Drafting…' : `✦ ${draftTargetWeeks.length} wk`}
                 </button>
               )}
             </span>
@@ -1532,52 +1455,61 @@ export function ScheduleBoard() {
           {!busy && refreshing && <span className="font-mono text-xs text-white/40">Loading…</span>}
         </div>
 
-        {/* The range in view gets its own line between the view controls and
-            the filters so it reads as a heading rather than trailing the nav
-            buttons — on a phone it no longer wraps mid-row. */}
+        {/* The range in view gets its own line under the view controls so it
+            reads as a heading, with who to show and the way to the next one at
+            its right. The set schedule has only the one range. */}
         {calendarView && (
+          <div className="flex items-center justify-between gap-3 pt-3">
+            <p className="min-w-0 font-mono text-lg font-bold text-white/80 sm:text-2xl">
+              {view === 'week'
+                ? weekLabel
+                : view === 'set'
+                  ? `Set through ${formatChipDate(setEnd)}`
+                  : monthLabel(monthStart)}
+            </p>
+            <div className="flex shrink-0 items-center gap-2">
+              {data && (
+                <PersonFilter
+                  people={staffAsPeople(data.staff, data.selfStaffId)}
+                  selected={staffFilter}
+                  onChange={setStaffFilter}
+                />
+              )}
+              {view === 'week' && (
+                <PeriodNav
+                  unit="week"
+                  onPrevious={() => setWeekStart(addDays(weekStart, -7))}
+                  onCurrent={() => setWeekStart(weekStartOf(todayLocal()))}
+                  onNext={() => setWeekStart(addDays(weekStart, 7))}
+                />
+              )}
+              {view === 'month' && (
+                <PeriodNav
+                  unit="month"
+                  onPrevious={() => setMonthStart(addMonths(monthStart, -1))}
+                  onCurrent={() => setMonthStart(monthStartOf(todayLocal()))}
+                  onNext={() => setMonthStart(addMonths(monthStart, 1))}
+                />
+              )}
+            </div>
+          </div>
+        )}
+        {view === 'uncovered' && (
           <p className="pt-3 font-mono text-2xl font-bold text-white/80">
-            {view === 'week'
-              ? weekLabel
-              : view === 'set'
-                ? `Set through ${formatChipDate(setEnd)}`
-                : monthLabel(monthStart)}
+            {uncoveredShifts.length} uncovered through {range.end}
           </p>
         )}
 
-        {(showMineFilter || showPastFilter || showStaffFilter) && (
-          <div className="flex flex-wrap items-center gap-2">
-            <span className={toolbarCaptionClass}>Filter</span>
-            {showMineFilter && (
-              <button
-                type="button"
-                className={filterChipClass(mineOnly)}
-                aria-pressed={mineOnly}
-                title="Only show shifts you're assigned to"
-                onClick={toggleMineOnly}
-              >
-                My shifts
-              </button>
-            )}
-            {showPastFilter && (
-              <button
-                type="button"
-                className={filterChipClass(showPast)}
-                aria-pressed={showPast}
-                title="Show days earlier in the month"
-                onClick={() => setShowPast((v) => !v)}
-              >
-                Past shifts
-              </button>
-            )}
-            {showStaffFilter && (
-              <StaffMultiSelect
-                staff={data?.staff ?? []}
-                selected={staffFilter}
-                onChange={setStaffFilter}
-              />
-            )}
-          </div>
+        {view === 'draft' && (
+          <p className="pt-3 font-mono text-2xl font-bold text-white/80">
+            {draftWeekRows.length} week{draftWeekRows.length === 1 ? '' : 's'} with unstaffed shifts
+          </p>
+        )}
+
+        {view === 'requests' && (
+          <p className="pt-3 font-mono text-2xl font-bold text-white/80">
+            {pendingRequestCount} outstanding request{pendingRequestCount === 1 ? '' : 's'}
+          </p>
         )}
       </div>
 
@@ -1616,7 +1548,7 @@ export function ScheduleBoard() {
 
           {view !== 'set' && view !== 'draft' && range.end >= firstTentative && (
             <p className="rounded border border-white/10 bg-white/5 px-3 py-2 font-mono text-xs text-white/60">
-              Set in stone through{' '}
+              Set through{' '}
               <span className="font-bold text-[var(--pyre-creme)]">
                 {formatChipDate(addDays(firstTentative, -1))}
               </span>{' '}
@@ -1624,12 +1556,7 @@ export function ScheduleBoard() {
               <span className="font-bold text-[var(--pyre-red)]">
                 {formatChipDate(firstTentative)}
               </span>{' '}
-              onward is <span className="font-bold text-[var(--pyre-red)]">≈ tentative</span> — a
-              working plan to keep requesting shifts and logging time off into, but times and
-              assignments can still change until the week locks (every Monday locks the next{' '}
-              {horizonDays} days).
-              {canManage &&
-                ' To promise a shift sooner, open it and choose Confirm, or confirm a whole day from its heading.'}
+              onward is tentative
             </p>
           )}
 
@@ -1753,9 +1680,6 @@ export function ScheduleBoard() {
               if (view === 'requests') {
                 shifts = allShifts.filter((s) => requestShifts.includes(s));
               }
-              if (mineOnly && calendarView && selfId) {
-                shifts = shifts.filter((s) => s.assignments.some((a) => a.staff_id === selfId));
-              }
               if (staffFilter.size > 0 && calendarView) {
                 shifts = shifts.filter((s) =>
                   s.assignments.some((a) => staffFilter.has(a.staff_id))
@@ -1766,13 +1690,9 @@ export function ScheduleBoard() {
               // With a filter on, skip day sections nobody selected is part of —
               // a filtered month would otherwise be a wall of "No shifts". An
               // off-shift duty of theirs that day counts as being part of it.
-              const filteredDuty = dayDuties.some(
-                (d) =>
-                  (mineOnly && d.staff_id === selfId) ||
-                  (staffFilter.size > 0 && staffFilter.has(d.staff_id))
-              );
+              const filteredDuty = dayDuties.some((d) => staffFilter.has(d.staff_id));
               if (
-                (mineOnly || staffFilter.size > 0) &&
+                staffFilter.size > 0 &&
                 calendarView &&
                 shifts.length === 0 &&
                 !filteredDuty &&
@@ -1793,6 +1713,16 @@ export function ScheduleBoard() {
                 beyondHorizon && shifts.length > 0 && tentativeShiftIds.length === 0;
               const dayMixed =
                 beyondHorizon && tentativeShiftIds.length > 0 && shifts.some((s) => s.confirmed_at);
+              // The open draft with anything left to review on this day (a week
+              // has at most one). The whole day counts, whatever the filters hide.
+              const dayHasDraft =
+                allShifts.some((s) => s.is_draft || s.assignments.some((a) => a.is_draft)) ||
+                dayDuties.some((d) => d.is_draft);
+              const dayProposal = dayHasDraft
+                ? data?.proposals?.find(
+                    (p) => p.status === 'draft' && p.week_start === weekStartOf(date)
+                  )
+                : undefined;
               return (
                 <section
                   key={date}
@@ -1843,6 +1773,53 @@ export function ScheduleBoard() {
                         >
                           Confirm day
                         </button>
+                      )}
+                      {canManage && calendarView && dayProposal && (
+                        <span className="inline-flex gap-1">
+                          <IconTip label="Approve this day's draft">
+                            <button
+                              type="button"
+                              className={`${dayDraftButtonClass} border-[var(--pyre-sage)]/60 text-[var(--pyre-sage)] hover:bg-[var(--pyre-sage)]/20`}
+                              aria-label={`Approve the draft for ${formatChipDate(date)}`}
+                              disabled={busy}
+                              onClick={() =>
+                                void proposalAction({
+                                  action: 'approve-day',
+                                  proposalId: dayProposal.id,
+                                  date,
+                                })
+                              }
+                            >
+                              ✓
+                            </button>
+                          </IconTip>
+                          <IconTip label="Reject this day's draft">
+                            <button
+                              type="button"
+                              className={`${dayDraftButtonClass} border-[var(--pyre-red)]/60 text-[var(--pyre-red)] hover:bg-[var(--pyre-red)]/20`}
+                              aria-label={`Reject the draft for ${formatChipDate(date)}`}
+                              disabled={busy}
+                              onClick={async () => {
+                                if (
+                                  await confirmAction({
+                                    title: `Reject the draft for ${formatChipDate(date)}?`,
+                                    body: 'Everything drafted for this day is removed. What is already on the schedule stays.',
+                                    confirmLabel: 'Reject day',
+                                    danger: true,
+                                  })
+                                ) {
+                                  void proposalAction({
+                                    action: 'discard-day',
+                                    proposalId: dayProposal.id,
+                                    date,
+                                  });
+                                }
+                              }}
+                            >
+                              ✗
+                            </button>
+                          </IconTip>
+                        </span>
                       )}
                       {/* Undo a hand confirmation. Only past the horizon: inside it the
                           date alone sets the day in stone, so clearing would change nothing. */}
@@ -1903,7 +1880,7 @@ export function ScheduleBoard() {
                       const subs = subsByShift.get(shift.id) ?? [];
                       const hoursChanges = hoursChangesByShift.get(shift.id) ?? [];
                       const noLead =
-                        shift.status === 'active' && missingShiftLead(shift.assignments, staffById);
+                        shift.status === 'active' && missingShiftLead(shift, staffById);
                       const restBreaks = shift.assignments
                         .filter((a) => restNotes.has(a.id))
                         .map(
@@ -2030,7 +2007,7 @@ export function ScheduleBoard() {
                               )}
                               <span className="text-sm text-white/70">
                                 {selfFirst(shift.assignments, selfId).map((a, i) => (
-                                  <Fragment key={a.id}>
+                                  <Fragment key={rowKey(a.id)}>
                                     {i > 0 && ', '}
                                     <span
                                       className={a.staff_id === selfId ? selfNameClass : undefined}
@@ -2245,9 +2222,10 @@ function ShiftForm({
           </button>
         ))}
       </div>
+      {/* On a phone the start and end share a row, between the other two. */}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <input
-          className={inputClass}
+          className={`${inputClass} col-span-2 sm:col-span-1`}
           value={form.label}
           onChange={(e) => setForm({ ...form, label: e.target.value })}
           placeholder="Label"
@@ -2273,12 +2251,21 @@ function ShiftForm({
           type="number"
           min={0}
           max={20}
-          className={inputClass}
+          className={`${inputClass} col-span-2 sm:col-span-1`}
           value={form.staffNeeded}
           onChange={(e) => setForm({ ...form, staffNeeded: e.target.value })}
           aria-label="Staff needed"
         />
       </div>
+      <label className="flex w-fit cursor-pointer items-center gap-2 font-mono text-xs text-white/70">
+        <input
+          type="checkbox"
+          className="h-4 w-4 accent-[var(--pyre-gold)]"
+          checked={form.needsShiftLead}
+          onChange={(e) => setForm({ ...form, needsShiftLead: e.target.checked })}
+        />
+        Needs a shift lead
+      </label>
       {shift?.source === 'momence' && run && (
         <p className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-white/40">
           {shift.staff_needed_manual ? (
@@ -2310,40 +2297,10 @@ function ShiftForm({
         placeholder="Notes"
         aria-label="Notes"
       />
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          className={buttonClass}
-          onClick={onSubmit}
-          disabled={busy}
-          title={
-            shift?.is_draft
-              ? 'Saving accepts this AI draft shift onto the live schedule with your changes'
-              : undefined
-          }
-        >
-          {shift ? (shift.is_draft ? 'Save & accept' : 'Save') : 'Add shift'}
-        </button>
-        <button type="button" className={buttonClass} onClick={onCancel} disabled={busy}>
-          Close
-        </button>
+      {/* Bottom right, the way out and Save last, as on the shift's own card. */}
+      <div className="flex flex-wrap items-center justify-end gap-2">
         {shift && run && (
           <>
-            <button
-              type="button"
-              className={buttonClass}
-              disabled={busy}
-              onClick={() => {
-                onCancel();
-                const status = shift.status === 'cancelled' ? 'active' : 'cancelled';
-                void run(
-                  () => api('PATCH', '/api/admin/shifts', { id: shift.id, status }),
-                  withShift(shift.id, (s) => ({ ...s, status }))
-                );
-              }}
-            >
-              {shift.status === 'cancelled' ? 'Reinstate' : 'Cancel shift'}
-            </button>
             {(shift.confirmed_at || (firstTentative && shift.shift_date >= firstTentative)) && (
               <button
                 type="button"
@@ -2369,30 +2326,81 @@ function ShiftForm({
                 {shift.confirmed_at ? 'Mark tentative' : 'Confirm'}
               </button>
             )}
-            <button
-              type="button"
-              className={`${buttonClass} text-[var(--pyre-red)]`}
-              disabled={busy}
-              onClick={async () => {
-                if (
-                  !(await confirmAction({
-                    title: 'Delete this shift and its assignments?',
-                    confirmLabel: 'Delete',
-                    danger: true,
-                  }))
-                )
-                  return;
-                onCancel();
-                void run(
-                  () => api('DELETE', `/api/admin/shifts?id=${shift.id}`),
-                  withoutShift(shift.id)
-                );
-              }}
-            >
-              Delete
-            </button>
+            <IconTip label="Delete shift">
+              <button
+                type="button"
+                className={`${iconButtonClass} !text-[var(--pyre-red)]`}
+                aria-label="Delete shift"
+                disabled={busy}
+                onClick={async () => {
+                  if (
+                    !(await confirmAction({
+                      title: 'Delete this shift and its assignments?',
+                      confirmLabel: 'Delete',
+                      danger: true,
+                    }))
+                  )
+                    return;
+                  onCancel();
+                  void run(
+                    () => api('DELETE', `/api/admin/shifts?id=${shift.id}`),
+                    withoutShift(shift.id)
+                  );
+                }}
+              >
+                <TrashIcon />
+              </button>
+            </IconTip>
+            <IconTip label={shift.status === 'cancelled' ? 'Reinstate shift' : 'Cancel shift'}>
+              <button
+                type="button"
+                className={iconButtonClass}
+                aria-label={shift.status === 'cancelled' ? 'Reinstate shift' : 'Cancel shift'}
+                disabled={busy}
+                onClick={() => {
+                  onCancel();
+                  const status = shift.status === 'cancelled' ? 'active' : 'cancelled';
+                  void run(
+                    () => api('PATCH', '/api/admin/shifts', { id: shift.id, status }),
+                    withShift(shift.id, (s) => ({ ...s, status }))
+                  );
+                }}
+              >
+                {shift.status === 'cancelled' ? <RestoreIcon /> : <BanIcon />}
+              </button>
+            </IconTip>
           </>
         )}
+        <IconTip label="Close without saving">
+          <button
+            type="button"
+            className={iconButtonClass}
+            aria-label="Close without saving"
+            onClick={onCancel}
+            disabled={busy}
+          >
+            <CloseIcon />
+          </button>
+        </IconTip>
+        <IconTip
+          label={
+            shift?.is_draft
+              ? 'Save & accept: puts this AI draft shift on the live schedule with your changes'
+              : shift
+                ? 'Save'
+                : 'Add shift'
+          }
+        >
+          <button
+            type="button"
+            className={`${iconButtonClass} !text-[var(--pyre-sage)]`}
+            aria-label={shift ? (shift.is_draft ? 'Save & accept' : 'Save') : 'Add shift'}
+            onClick={onSubmit}
+            disabled={busy}
+          >
+            <CheckIcon />
+          </button>
+        </IconTip>
       </div>
     </div>
   );
@@ -2457,7 +2465,25 @@ function ShiftDetail({
   const defaultStartMin = timeToMinutes(defaultWindow.startsAt);
   const defaultEndMin = timeToMinutes(defaultWindow.endsAt);
   const assignedIds = new Set(shift.assignments.map((a) => a.staff_id));
-  const candidates = data.staff.filter((s) => s.active && !assignedIds.has(s.id));
+  const candidates = data.staff
+    .filter((s) => s.active && !assignedIds.has(s.id))
+    .map((s) => ({
+      s,
+      availability: availabilityFor(
+        data.timeOff,
+        s.id,
+        shift.shift_date,
+        defaultStartMin,
+        defaultEndMin
+      ),
+    }));
+  // People who can't work these hours at all stay out of the picker until
+  // asked for; someone free for part of the shift is always offered.
+  const [showUnavailable, setShowUnavailable] = useState(false);
+  const unavailableCount = candidates.filter((c) => c.availability.status === 'busy').length;
+  const shownCandidates = showUnavailable
+    ? candidates
+    : candidates.filter((c) => c.availability.status !== 'busy');
   // Where each candidate already works this day — another shift earlier or
   // later — so the picker shows who'd be doubling up. Drafts count, marked.
   const sameDayHours = new Map<
@@ -2684,7 +2710,7 @@ function ShiftDetail({
             const editing = canManage && editMode;
             return (
               <li
-                key={a.id}
+                key={rowKey(a.id)}
                 className={`rounded px-2 py-1.5 ${isSelf ? 'bg-[var(--pyre-gold)]/10' : 'bg-white/5'}`}
               >
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -2997,7 +3023,7 @@ function ShiftDetail({
                     <input
                       type="time"
                       step={900}
-                      className={`${inputClass} w-auto`}
+                      className={`${inputClass} !w-auto`}
                       value={hoursDraft.startsAt}
                       onChange={(e) => setHoursDraft({ ...hoursDraft, startsAt: e.target.value })}
                       aria-label="New arrive time"
@@ -3006,7 +3032,7 @@ function ShiftDetail({
                     <input
                       type="time"
                       step={900}
-                      className={`${inputClass} w-auto`}
+                      className={`${inputClass} !w-auto`}
                       value={hoursDraft.endsAt}
                       onChange={(e) => setHoursDraft({ ...hoursDraft, endsAt: e.target.value })}
                       aria-label="New leave time"
@@ -3521,7 +3547,7 @@ function ShiftDetail({
               <input
                 type="time"
                 step={1800}
-                className={`${inputClass} w-auto`}
+                className={`${inputClass} !w-auto`}
                 value={requestDraft.startsAt}
                 onChange={(e) => setRequestDraft({ ...requestDraft, startsAt: e.target.value })}
                 aria-label="Requested start"
@@ -3529,7 +3555,7 @@ function ShiftDetail({
               <input
                 type="time"
                 step={1800}
-                className={`${inputClass} w-auto`}
+                className={`${inputClass} !w-auto`}
                 value={requestDraft.endsAt}
                 onChange={(e) => setRequestDraft({ ...requestDraft, endsAt: e.target.value })}
                 aria-label="Requested end"
@@ -3562,22 +3588,31 @@ function ShiftDetail({
 
       {canManage && editMode && candidates.length > 0 && shift.status === 'active' && (
         <div>
-          <p className="mb-1.5 font-mono text-xs uppercase tracking-wide text-white/40">
-            Add person{' '}
-            <span className="normal-case tracking-normal text-white/30">
-              · on {formatCompactTime(defaultWindow.startsAt)}–
-              {formatCompactTime(defaultWindow.endsAt)}
-            </span>
-          </p>
+          <div className="mb-1.5 flex flex-wrap items-center gap-2">
+            <p className="font-mono text-xs uppercase tracking-wide text-white/40">
+              Add person{' '}
+              <span className="normal-case tracking-normal text-white/30">
+                · on {formatCompactTime(defaultWindow.startsAt)}–
+                {formatCompactTime(defaultWindow.endsAt)}
+              </span>
+            </p>
+            {unavailableCount > 0 && (
+              <button
+                type="button"
+                className={filterChipClass(showUnavailable)}
+                aria-pressed={showUnavailable}
+                title="Also show people with time off over this whole shift"
+                onClick={() => setShowUnavailable(!showUnavailable)}
+              >
+                Unavailable ({unavailableCount})
+              </button>
+            )}
+          </div>
+          {shownCandidates.length === 0 && (
+            <p className="font-mono text-xs text-white/40">Nobody else is available.</p>
+          )}
           <div className="flex flex-wrap gap-2">
-            {candidates.map((s) => {
-              const availability = availabilityFor(
-                data.timeOff,
-                s.id,
-                shift.shift_date,
-                defaultStartMin,
-                defaultEndMin
-              );
+            {shownCandidates.map(({ s, availability }) => {
               const badge = availabilityBadge(availability);
               const restNote = restCheck(
                 s.id,
@@ -3613,7 +3648,8 @@ function ShiftDetail({
                       ...(workingNote ? [`Already working today: ${workingNote}`] : []),
                     ].join('; ') || undefined
                   }
-                  onClick={() =>
+                  onClick={() => {
+                    const pendingId = tempId();
                     void run(
                       () =>
                         api('POST', '/api/admin/shift-assignments', {
@@ -3628,7 +3664,7 @@ function ShiftDetail({
                         assignments: [
                           ...sh.assignments,
                           {
-                            id: tempId(),
+                            id: pendingId,
                             shift_id: sh.id,
                             staff_id: s.id,
                             starts_at: sh.starts_at,
@@ -3641,9 +3677,18 @@ function ShiftDetail({
                             updated_at: new Date().toISOString(),
                           },
                         ],
-                      }))
-                    )
-                  }
+                      })),
+                      (board, body) => {
+                        const saved = (body as { assignment?: ShiftAssignmentRow } | undefined)
+                          ?.assignment;
+                        if (!saved) return board;
+                        return withShift(shift.id, (sh) => ({
+                          ...sh,
+                          assignments: settleRow(sh.assignments, pendingId, saved),
+                        }))(board);
+                      }
+                    );
+                  }}
                 >
                   <StaffAvatar
                     email={s.email}
@@ -4118,7 +4163,7 @@ function AssignmentEditor({
         <input
           type="time"
           step={1800}
-          className={`${inputClass} w-auto`}
+          className={`${inputClass} !w-auto`}
           value={startsAt}
           onChange={(e) => setStartsAt(e.target.value)}
           aria-label="Assignment start"
@@ -4126,7 +4171,7 @@ function AssignmentEditor({
         <input
           type="time"
           step={1800}
-          className={`${inputClass} w-auto`}
+          className={`${inputClass} !w-auto`}
           value={endsAt}
           onChange={(e) => setEndsAt(e.target.value)}
           aria-label="Assignment end"
@@ -4160,17 +4205,12 @@ function AssignmentEditor({
               }
             >
               {duty.label}
-              {duty.detail && (
-                <span className="ml-1.5 normal-case tracking-normal opacity-60">{duty.detail}</span>
-              )}
             </button>
           ))}
         </div>
       ))}
       <label className="block">
-        <span className="font-mono text-[10px] uppercase tracking-wide text-white/40">
-          Note for them on this shift
-        </span>
+        <span className="font-mono text-[10px] uppercase tracking-wide text-white/40">Note</span>
         <input
           className={`${inputClass} mt-1 w-full`}
           maxLength={500}
@@ -4247,8 +4287,8 @@ function DraftWeekList({
   return (
     <section className="space-y-2 rounded-lg border border-white/10 bg-white/[0.03] p-3">
       <p className="font-mono text-xs text-white/50">
-        Tick the weeks to draft, then choose Draft selected. One run covers up to {MAX_DRAFT_WEEKS}{' '}
-        weeks.
+        Tick the weeks to draft, then press the ✦ button above. One run covers up to{' '}
+        {MAX_DRAFT_WEEKS} weeks.
       </p>
       <ul className="divide-y divide-white/10">
         {rows.map((row) => {
@@ -4328,7 +4368,6 @@ function ProposalBanner({
   onAction: (body: Record<string, unknown>) => Promise<unknown>;
   onRefine: (prompt: string) => Promise<boolean>;
 }) {
-  const [showRationale, setShowRationale] = useState(true);
   const [refineNote, setRefineNote] = useState('');
   const summary = proposal.summary as {
     uncoveredShifts?: number;
@@ -4378,40 +4417,39 @@ function ProposalBanner({
           </span>
         )}
         <span className="ml-auto flex gap-2">
-          <button
-            type="button"
-            className={buttonClass}
-            onClick={() => setShowRationale(!showRationale)}
-          >
-            {showRationale ? 'Hide notes' : 'Notes'}
-          </button>
-          <button
-            type="button"
-            className={`${buttonClass} border-[var(--pyre-sage)]/60 text-[var(--pyre-sage)]`}
-            disabled={busy}
-            onClick={() => void onAction({ action: 'approve', proposalId: proposal.id })}
-          >
-            Approve week
-          </button>
-          <button
-            type="button"
-            className={`${buttonClass} text-[var(--pyre-red)]`}
-            disabled={busy}
-            onClick={async () => {
-              if (
-                await confirmAction({
-                  title: 'Discard the whole draft?',
-                  body: 'Individual ✓/✗ is also available on each item.',
-                  confirmLabel: 'Discard',
-                  danger: true,
-                })
-              ) {
-                void onAction({ action: 'discard', proposalId: proposal.id });
-              }
-            }}
-          >
-            Discard
-          </button>
+          <IconTip label="Approve week">
+            <button
+              type="button"
+              className={`${draftIconButtonClass} border-[var(--pyre-sage)]/60 text-[var(--pyre-sage)] hover:bg-[var(--pyre-sage)]/20`}
+              aria-label="Approve week"
+              disabled={busy}
+              onClick={() => void onAction({ action: 'approve', proposalId: proposal.id })}
+            >
+              <CheckIcon />
+            </button>
+          </IconTip>
+          <IconTip label="Discard draft">
+            <button
+              type="button"
+              className={`${draftIconButtonClass} border-[var(--pyre-red)]/60 text-[var(--pyre-red)] hover:bg-[var(--pyre-red)]/20`}
+              aria-label="Discard draft"
+              disabled={busy}
+              onClick={async () => {
+                if (
+                  await confirmAction({
+                    title: 'Discard the whole draft?',
+                    body: '✓/✗ is also available on each day and each item.',
+                    confirmLabel: 'Discard',
+                    danger: true,
+                  })
+                ) {
+                  void onAction({ action: 'discard', proposalId: proposal.id });
+                }
+              }}
+            >
+              <CloseIcon />
+            </button>
+          </IconTip>
         </span>
       </div>
       {(summary.warnings ?? []).length > 0 && (
@@ -4423,37 +4461,36 @@ function ProposalBanner({
           ))}
         </ul>
       )}
-      {showRationale &&
-        (messages.length > 0 ? (
-          // The conversation so far: the admin's notes and the agent's
-          // rationales (the latest agent entry is this proposal's rationale).
-          <div className="mt-2 max-h-64 space-y-2 overflow-y-auto">
-            {messages.map((m) =>
-              m.role === 'admin' ? (
-                <p
-                  key={m.id}
-                  className="whitespace-pre-wrap rounded bg-white/10 p-2 font-mono text-xs leading-relaxed text-white/80"
-                >
-                  <span className="font-bold text-[var(--pyre-gold)]">You: </span>
-                  {m.content}
-                </p>
-              ) : (
-                <pre
-                  key={m.id}
-                  className="whitespace-pre-wrap rounded bg-black/20 p-2 font-mono text-xs leading-relaxed text-white/80"
-                >
-                  {m.content}
-                </pre>
-              )
-            )}
-          </div>
-        ) : (
-          proposal.rationale && (
-            <pre className="mt-2 max-h-64 overflow-y-auto whitespace-pre-wrap rounded bg-black/20 p-2 font-mono text-xs leading-relaxed text-white/80">
-              {proposal.rationale}
-            </pre>
-          )
-        ))}
+      {messages.length > 0 ? (
+        // The conversation so far: the admin's notes and the agent's
+        // rationales (the latest agent entry is this proposal's rationale).
+        <div className="mt-2 max-h-64 space-y-2 overflow-y-auto">
+          {messages.map((m) =>
+            m.role === 'admin' ? (
+              <p
+                key={m.id}
+                className="whitespace-pre-wrap rounded bg-white/10 p-2 font-mono text-xs leading-relaxed text-white/80"
+              >
+                <span className="font-bold text-[var(--pyre-gold)]">You: </span>
+                {m.content}
+              </p>
+            ) : (
+              <pre
+                key={m.id}
+                className="whitespace-pre-wrap rounded bg-black/20 p-2 font-mono text-xs leading-relaxed text-white/80"
+              >
+                {m.content}
+              </pre>
+            )
+          )}
+        </div>
+      ) : (
+        proposal.rationale && (
+          <pre className="mt-2 max-h-64 overflow-y-auto whitespace-pre-wrap rounded bg-black/20 p-2 font-mono text-xs leading-relaxed text-white/80">
+            {proposal.rationale}
+          </pre>
+        )
+      )}
       {refining ? (
         <p className="mt-2 flex items-center gap-2 rounded border border-white/10 bg-white/5 px-3 py-2 font-mono text-xs text-white/60">
           <WorkingSpinner className="h-5 w-5 shrink-0 text-sky-400" />
@@ -4461,43 +4498,29 @@ function ProposalBanner({
         </p>
       ) : (
         <div className="mt-2 space-y-1">
-          <textarea
-            rows={2}
+          <ComposerField
+            size="line"
+            aria-label="Revise this draft"
+            placeholder="Revise this draft..."
             maxLength={MAX_DRAFT_PROMPT_LENGTH}
-            className={inputClass}
-            placeholder='Refine this draft… e.g. "swap Liz and Omar on Thursday"'
             value={refineNote}
-            onChange={(e) => setRefineNote(e.target.value)}
+            onChange={setRefineNote}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void submitRefine();
             }}
+            send={{
+              label: 'Revise draft',
+              disabled: busy || !refineNote.trim(),
+              onClick: () => void submitRefine(),
+            }}
           />
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              className={`${buttonClass} border-[var(--pyre-red)]/50 text-[var(--pyre-creme)]`}
-              disabled={busy || !refineNote.trim()}
-              onClick={() => void submitRefine()}
-            >
-              ✦ Revise draft
-            </button>
-            <span className="font-mono text-[10px] text-white/40">
-              Sends your note back to the agent; its revised draft replaces this one. Availability
-              and staffing limits still win. ⌘⏎ to send.
-            </span>
-            {refineNote.length > MAX_DRAFT_PROMPT_LENGTH - 100 && (
-              <span className="font-mono text-[10px] text-white/40">
-                {MAX_DRAFT_PROMPT_LENGTH - refineNote.length} left
-              </span>
-            )}
-          </div>
+          {refineNote.length > MAX_DRAFT_PROMPT_LENGTH - 100 && (
+            <p className="font-mono text-[10px] text-white/40">
+              {MAX_DRAFT_PROMPT_LENGTH - refineNote.length} left
+            </p>
+          )}
         </div>
       )}
-      <p className="mt-2 font-mono text-[10px] text-white/40">
-        Dashed cards and "AI draft" chips are proposals — ✓/✗ individually, approve the whole week,
-        or just edit an entry: saving an edit accepts it onto the live schedule with your changes.
-        Nothing else is live until accepted.
-      </p>
     </section>
   );
 }

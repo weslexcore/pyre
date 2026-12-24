@@ -16,6 +16,11 @@ import {
   type AgentPreferences,
   BOARD_ACTION_KINDS,
   INVENTORY_ACTION_KINDS,
+  JOURNEY_ACTION_KINDS,
+  MEMORY_ACTION_KINDS,
+  NEWSLETTER_ACTION_KINDS,
+  SUBSCRIBER_ACTION_KINDS,
+  TEMPLATE_ACTION_KINDS,
 } from '@/lib/pyre-agent/types';
 
 const API = '/api/admin/agent-preferences';
@@ -25,8 +30,20 @@ const GROUPS: { label: string; has: (kind: ActionKind) => boolean }[] = [
   { label: 'Inventory', has: (kind) => INVENTORY_ACTION_KINDS.includes(kind) },
   {
     label: 'Schedule',
-    has: (kind) => !BOARD_ACTION_KINDS.includes(kind) && !INVENTORY_ACTION_KINDS.includes(kind),
+    has: (kind) =>
+      !BOARD_ACTION_KINDS.includes(kind) &&
+      !INVENTORY_ACTION_KINDS.includes(kind) &&
+      !NEWSLETTER_ACTION_KINDS.includes(kind) &&
+      !JOURNEY_ACTION_KINDS.includes(kind) &&
+      !TEMPLATE_ACTION_KINDS.includes(kind) &&
+      !SUBSCRIBER_ACTION_KINDS.includes(kind) &&
+      !MEMORY_ACTION_KINDS.includes(kind),
   },
+  { label: 'Newsletters', has: (kind) => NEWSLETTER_ACTION_KINDS.includes(kind) },
+  { label: 'Journeys', has: (kind) => JOURNEY_ACTION_KINDS.includes(kind) },
+  { label: 'Email templates', has: (kind) => TEMPLATE_ACTION_KINDS.includes(kind) },
+  { label: 'Subscribers', has: (kind) => SUBSCRIBER_ACTION_KINDS.includes(kind) },
+  { label: 'Memory', has: (kind) => MEMORY_ACTION_KINDS.includes(kind) },
 ];
 
 export function AgentApprovals() {
@@ -91,7 +108,8 @@ export function AgentApprovals() {
         Pyre Agent proposes changes and waits for you to press Apply. With auto-approve on, it
         applies them as soon as it proposes them, as you, with the same rules and notifications as
         pressing Apply. That includes scheduled requests and cards assigned to it. Changes made from
-        an artifact follow the same choice: the ones that always ask are confirmed first.
+        an artifact follow the same choice: the ones that always ask are confirmed first. One chat
+        can set its own from the + menu beside the message box: ask first, or auto-approve.
       </p>
       {error && (
         <div className="mt-3">

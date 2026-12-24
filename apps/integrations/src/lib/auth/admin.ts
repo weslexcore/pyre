@@ -21,7 +21,7 @@ export interface AdminGate {
 /**
  * The gate every require* below is built from: passes when `isAllowed`
  * accepts the caller's access. Exported for routes gated on a capability
- * check from adminTools (hasScheduleInsights and friends).
+ * check from adminTools (hasScheduleChanges and friends).
  */
 export async function requireAccess(
   cookies: AstroCookies,

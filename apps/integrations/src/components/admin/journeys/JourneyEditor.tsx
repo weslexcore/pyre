@@ -4,6 +4,7 @@
 // the revision, so a stale tab can't overwrite someone else's edit.
 
 import { useEffect, useMemo, useState } from 'react';
+import { ChatAboutEmail } from '@/components/admin/ChatAboutEmail';
 import { confirmAction } from '@/components/admin/ConfirmDialog';
 import { DetailHeader } from '@/components/admin/DetailHeader';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
@@ -15,6 +16,7 @@ import { invalidateJson, useCachedJson } from '@/lib/client/cachedJson';
 import { fmtDateTime } from '@/lib/client/format';
 import type { JourneyDetailResponse, JourneyRevisionDto } from '@/lib/email/journeys/api-types';
 import { definitionSchema, type JourneyDefinition } from '@/lib/email/journeys/schema';
+import { onSuggestionsChanged } from '@/lib/pyre-agent/open-chat';
 import {
   badgeClass,
   buttonClass,
@@ -49,7 +51,8 @@ export function JourneyEditor({ journeyId }: { journeyId: string }) {
   const { data, error, reload } = useCachedJson<JourneyDetailResponse>(url, { maxAgeMs: 5_000 });
   const [tab, setTab] = useState<Tab>('steps');
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [baseRevision, setBaseRevision] = useState<number | null>(null);
+  /** The server copy the draft was taken from. */
+  const [base, setBase] = useState<(Draft & { revision: number }) | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<{ message: string; issues?: string[] } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -65,18 +68,24 @@ export function JourneyEditor({ journeyId }: { journeyId: string }) {
     if (!journey?.definition) return;
     if (
       draft === null ||
-      (baseRevision !== journey.revision && !isDirty(draft, journey.name, journey.definition))
+      base === null ||
+      (base.revision !== journey.revision && !isDirty(draft, base))
     ) {
-      setDraft({ name: journey.name, definition: journey.definition });
-      setBaseRevision(journey.revision);
+      takeServerCopy();
     }
   }, [journey?.revision, journey?.definition]);
 
-  const dirty = !!(
-    draft &&
-    journey?.definition &&
-    isDirty(draft, journey.name, journey.definition)
-  );
+  function takeServerCopy() {
+    if (!journey?.definition) return;
+    const { name, definition, revision } = journey;
+    setDraft({ name, definition });
+    setBase({ name, definition, revision });
+  }
+
+  // A change approved in the chat is a new revision of what is open here.
+  useEffect(() => onSuggestionsChanged(() => void reload()), [reload]);
+
+  const dirty = !!(draft && base && isDirty(draft, base));
   const issues = useMemo(() => {
     if (!draft) return [];
     const parsed = definitionSchema.safeParse(draft.definition);
@@ -99,7 +108,7 @@ export function JourneyEditor({ journeyId }: { journeyId: string }) {
     [journey?.definition]
   );
 
-  if (error) return <ErrorBanner>{error}</ErrorBanner>;
+  if (error && !data) return <ErrorBanner>{error}</ErrorBanner>;
   if (!data || !journey) return <p className="text-sm text-white/40">Loading journey...</p>;
   if (!journey.definition) {
     return (
@@ -123,7 +132,7 @@ export function JourneyEditor({ journeyId }: { journeyId: string }) {
         body: JSON.stringify({
           name: draft.name,
           definition: draft.definition,
-          baseRevision,
+          baseRevision: base?.revision ?? null,
           note,
         }),
       });
@@ -255,6 +264,14 @@ export function JourneyEditor({ journeyId }: { journeyId: string }) {
                   text="Only addresses on the email whitelist can enter or receive anything, so you can try the whole journey before customers see it. Turn it off to go live."
                 />
               </span>
+              <ChatAboutEmail
+                about={{ journeyId: journey.id }}
+                label={`Journey: ${journey.name}`}
+                canChange={!journey.archived}
+                blocked={
+                  dirty ? 'Save or discard your changes first, so Pyre Agent sees them' : undefined
+                }
+              />
             </div>
             {journey.testMode && (
               <p className="max-w-xs text-right text-[11px] text-white/40">
@@ -270,7 +287,7 @@ export function JourneyEditor({ journeyId }: { journeyId: string }) {
         <ErrorBanner>
           The shared <span className="font-mono">journey</span> template is gated, so written emails
           only reach whitelisted addresses. Switch it live in{' '}
-          <a href="/admin/email-templates" className="underline">
+          <a href="/admin/email-templates#journey" className="underline">
             Email Templates
           </a>
           .
@@ -301,16 +318,7 @@ export function JourneyEditor({ journeyId }: { journeyId: string }) {
             />
           )}
           {dirty && (
-            <button
-              type="button"
-              className={buttonClass}
-              onClick={() =>
-                setDraft({
-                  name: journey.name,
-                  definition: journey.definition as JourneyDefinition,
-                })
-              }
-            >
+            <button type="button" className={buttonClass} onClick={takeServerCopy}>
               Discard
             </button>
           )}
@@ -418,8 +426,10 @@ export function JourneyEditor({ journeyId }: { journeyId: string }) {
   );
 }
 
-function isDirty(draft: Draft, name: string, definition: JourneyDefinition): boolean {
-  return draft.name !== name || JSON.stringify(draft.definition) !== JSON.stringify(definition);
+function isDirty(draft: Draft, base: Draft): boolean {
+  return (
+    draft.name !== base.name || JSON.stringify(draft.definition) !== JSON.stringify(base.definition)
+  );
 }
 
 function HistoryPanel({

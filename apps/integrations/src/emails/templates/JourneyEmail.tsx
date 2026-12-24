@@ -7,6 +7,7 @@ import { BUTTON_COLORS, type EmailBlockInput, type TextAlign } from '@/lib/email
 import { restoreFills } from '@/lib/email/templates/markdown';
 import type { SlotBlock } from '@/lib/email/templates/schema';
 import { button, COLORS, EmailLayout, heading, text } from '../components/EmailLayout';
+import { markdownTable } from '../components/markdownTable';
 import { type EmailUtmSource, journeyLink, journeyLinkContent } from '../components/utm';
 import type { JourneyEmailProps } from '../types';
 
@@ -16,7 +17,7 @@ import type { JourneyEmailProps } from '../types';
 // here — this file only decides how each block type looks.
 //
 // Text is Markdown (react-markdown + GFM, as in AdminMessage): headings, lists,
-// quotes, code, rules, bold/italic/strikethrough, links and images. Each
+// quotes, code, tables, rules, bold/italic/strikethrough, links and images. Each
 // element is drawn with inline styles, since email clients drop stylesheets.
 // Raw HTML is never rendered, links and images must be absolute https/mailto,
 // and every link is tagged for the journey and step it came from.
@@ -104,6 +105,7 @@ function markdownComponents(links: LinkOptions, align?: TextAlign): Components {
     input: ({ checked }) => <span>{checked ? '☑ ' : '☐ '}</span>,
     blockquote: ({ children }) => <div style={aligned(quote, align)}>{children}</div>,
     code: ({ children }) => <code style={inlineCode}>{children}</code>,
+    ...markdownTable(align),
     hr: () => <Hr style={{ borderColor: COLORS.sky, margin: '28px 0 20px' }} />,
     a: ({ children, href, node }) => {
       if (!href || !isSafeHref(href)) return <>{children}</>;
@@ -247,6 +249,9 @@ function Block({
         img
       );
     }
+    case 'event':
+      // Already turned into the blocks above by fillEvents (lib/email/events).
+      return null;
     case 'signoff':
       return (
         <Text style={text}>
@@ -296,6 +301,7 @@ export function JourneyEmail({
   background,
   logo,
   blocks,
+  fills,
   campaign,
   stepKey,
   unsubscribeUrl,
@@ -307,7 +313,7 @@ export function JourneyEmail({
       logo={logo}
       unsubscribeUrl={unsubscribeUrl}
     >
-      <EmailBlocks blocks={blocks} campaign={campaign} stepKey={stepKey} />
+      <EmailBlocks blocks={blocks} fills={fills} campaign={campaign} stepKey={stepKey} />
     </EmailLayout>
   );
 }
@@ -326,7 +332,7 @@ JourneyEmail.PreviewProps = {
     },
     { type: 'button', label: 'Book your next session', url: 'https://pyresauna.com/events' },
     { type: 'divider' },
-    { type: 'signoff', text: 'Wes + Julien' },
+    { type: 'paragraph', text: 'Wes + Julien' },
   ],
   unsubscribeUrl: 'https://pyre-integrations.vercel.app/api/unsubscribe?token=preview',
 } satisfies JourneyEmailProps;

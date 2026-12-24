@@ -42,7 +42,7 @@ export interface AdminTool {
 //   team       — the schedule, the work, and the agent that helps with both
 //   marketing  — email, campaigns, and everything guests see from us
 //   community  — partners and referrals
-//   admin      — money, people, and app-wide settings (the biggest grants)
+//   admin      — people and app-wide settings (the biggest grants)
 //   monitoring — checks and logs that run behind the scenes
 //
 // A new page goes in the section of the people who will open it most, and
@@ -103,17 +103,17 @@ function isStaffPagePath(pathname: string): boolean {
 // /admin/users — but they hand out the most, so they sit in their own
 // section and are worth a second look before ticking.
 
-// Revenue and labor cost together are the most sensitive numbers in the
-// building.
-export const BUSINESS_TOOL: AdminTool = {
-  href: '/admin/business',
-  title: 'Business Overview',
-  navLabel: 'Business',
-  description:
-    'Revenue, labor cost vs revenue, memberships, and attendance — Momence reports joined with the schedule.',
-  section: 'admin',
-  keywords: ['revenue', 'finance', 'money', 'costs', 'memberships', 'attendance'],
-};
+// The business numbers: revenue, labor and operating costs, profit, attendance
+// and members, the most sensitive figures in the building. Not a page: Pyre
+// Agent reads them for whoever holds this (lib/pyre-agent/reads/business), and
+// Settings shows them the operating costs. Ticked under Pyre Agent on
+// /admin/users. The key is the address of the page that used to show the
+// numbers, so everyone who held that page still holds this.
+export const BUSINESS_DATA = '/admin/business';
+
+export function hasBusinessData(access: PageAccess): boolean {
+  return access.pages.includes(BUSINESS_DATA);
+}
 
 // Whoever holds People can grant anything, themselves included — admin and
 // every other page.
@@ -148,7 +148,99 @@ export const SETTINGS_TOOL: AdminTool = {
   description:
     'Turn features on and off and adjust how they behave, without changing environment variables or redeploying.',
   section: 'admin',
-  keywords: ['features', 'toggles', 'flags', 'configuration', 'preferences'],
+  keywords: [
+    'features',
+    'toggles',
+    'flags',
+    'configuration',
+    'preferences',
+    'operating costs',
+    'rent',
+  ],
+};
+
+// Email to customers: one tool in the menu, with a view for each part of it.
+// They keep the addresses and grants they had as separate pages, because a
+// person can be given one view and not the others: a grant for the tool opens
+// them all, a grant for a view opens that one (canViewPage). Segments are part
+// of the subscriber list and have no grant of their own. /admin/emails itself
+// goes to the first view the person may open.
+export const EMAILS_HREF = '/admin/emails';
+export const NEWSLETTERS_HREF = '/admin/newsletters';
+export const JOURNEYS_HREF = '/admin/journeys';
+export const EMAIL_TEMPLATES_HREF = '/admin/email-templates';
+export const SUBSCRIBERS_HREF = '/admin/subscribers';
+export const SEGMENTS_HREF = '/admin/segments';
+export const EMAIL_PERFORMANCE_HREF = '/admin/email';
+
+export const EMAIL_VIEWS = [
+  {
+    href: NEWSLETTERS_HREF,
+    title: 'Newsletters',
+    hint: 'Write newsletters, preview them and send a test. Sending one to the list takes an admin.',
+    keywords: ['mailing list', 'mailchimp', 'monthly', 'broadcast', 'issue'],
+  },
+  {
+    href: JOURNEYS_HREF,
+    title: 'Journeys',
+    hint: 'Automated email sequences: build each step, turn them on and off, see who is in them.',
+    keywords: ['drip', 'sequence', 'automation', 'follow-up', 'win-back', 'intro'],
+  },
+  {
+    href: EMAIL_TEMPLATES_HREF,
+    title: 'Templates',
+    hint: 'The words of our automatic emails, which ones send to everyone, the test whitelist, and test sends.',
+    keywords: ['email templates', 'transactional', 'confirmation', 'live', 'gated', 'whitelist'],
+  },
+  {
+    href: SUBSCRIBERS_HREF,
+    title: 'Subscribers',
+    hint: 'Everyone on the mailing list by name and email, who unsubscribed, and segments. Admins with Newsletters have this already.',
+    keywords: ['mailing list', 'unsubscribed', 'opt out', 'bounced', 'contacts'],
+  },
+  {
+    href: SEGMENTS_HREF,
+    title: 'Segments',
+    hint: 'Parts of the mailing list to send a newsletter to.',
+    keywords: ['audience', 'momence tags', 'mailing list', 'groups'],
+  },
+  {
+    href: EMAIL_PERFORMANCE_HREF,
+    title: 'Performance',
+    hint: 'What was sent, delivered, opened and clicked, and what failed.',
+    keywords: ['email performance', 'deliverability', 'sends', 'errors', 'clicks', 'opens'],
+  },
+] as const;
+
+/** The views someone can be given on their own. Segments come with Subscribers. */
+export const EMAIL_VIEW_GRANTS = EMAIL_VIEWS.filter((view) => view.href !== SEGMENTS_HREF);
+
+export const isEmailView = (href: string): boolean =>
+  EMAIL_VIEWS.some((view) => view.href === href);
+
+/** The tool a pathname belongs to in the menu: a view of Emails is Emails. */
+export function menuPath(pathname: string): string {
+  return EMAIL_VIEWS.some(({ href }) => pathname === href || pathname.startsWith(`${href}/`))
+    ? EMAILS_HREF
+    : pathname;
+}
+
+const EMAILS_TOOL: AdminTool = {
+  href: EMAILS_HREF,
+  title: 'Emails',
+  navLabel: 'Emails',
+  description:
+    'Newsletters, automated journeys, email templates, the mailing list and segments of it, and how our emails perform.',
+  section: 'marketing',
+  keywords: [
+    'email',
+    'newsletters',
+    'journeys',
+    'templates',
+    'subscribers',
+    'mailing list',
+    'mailchimp',
+  ],
 };
 
 // Every page on the dashboard, each one granted per person on /admin/users.
@@ -309,31 +401,7 @@ export const ADMIN_TOOLS: AdminTool[] = [
       'lint',
     ],
   },
-  {
-    href: '/admin/journeys',
-    title: 'Journeys',
-    navLabel: 'Journeys',
-    description:
-      'Automated email sequences: build each step, turn journeys on and off, and see who is enrolled and what they received.',
-    section: 'marketing',
-    keywords: ['email', 'drip', 'sequence', 'automation', 'follow-up', 'win-back', 'intro'],
-  },
-  {
-    href: '/admin/newsletters',
-    title: 'Newsletters',
-    navLabel: 'Newsletters',
-    description:
-      'Write the monthly newsletter, preview it, send yourself a test, and send it to the mailing list.',
-    section: 'marketing',
-    keywords: ['email', 'mailing list', 'mailchimp', 'monthly', 'subscribers', 'broadcast'],
-  },
-  {
-    href: '/admin/email-templates',
-    title: 'Email Templates',
-    navLabel: 'Templates',
-    description: 'Every registered template, rendered with editable props.',
-    section: 'marketing',
-  },
+  EMAILS_TOOL,
   {
     href: '/admin/campaigns',
     title: 'Campaigns',
@@ -373,13 +441,6 @@ export const ADMIN_TOOLS: AdminTool[] = [
     section: 'community',
   },
   {
-    href: '/admin/email',
-    title: 'Email Performance',
-    navLabel: 'Email',
-    description: 'Sends, errors, deliverability, and journeys.',
-    section: 'monitoring',
-  },
-  {
     href: '/admin/webhooks',
     title: 'Webhook Executions',
     navLabel: 'Webhooks',
@@ -387,7 +448,6 @@ export const ADMIN_TOOLS: AdminTool[] = [
     section: 'monitoring',
   },
   SUGGESTIONS_TOOL,
-  BUSINESS_TOOL,
   USERS_TOOL,
   SETTINGS_TOOL,
 ];
@@ -420,26 +480,19 @@ export function hasScheduleManage(access: PageAccess): boolean {
 // Read-only views on the schedule's back office, each its own grant so they
 // can be handed out without the manage side — an accountant gets the
 // timesheet, not the power to move shifts. Each implies view access to the
-// schedule page; admins holding the schedule page have all three.
+// schedule page; admins holding the schedule page have both.
 //
 //   schedule:timesheet — everyone's hours, stipends, pay rates, and labor
 //                        cost on the Timesheet (a plain grant shows only
 //                        your own hours; schedule:manage shows everyone's
 //                        hours but no pay).
-//   schedule:insights  — the Insights tab: labor cost trends, payroll
-//                        forecast, and hours against each person's target.
 //   schedule:changes   — the Change Log tab: every schedule edit and who
 //                        made it.
 export const SCHEDULE_TIMESHEET = 'schedule:timesheet';
-export const SCHEDULE_INSIGHTS = 'schedule:insights';
 export const SCHEDULE_CHANGES = 'schedule:changes';
 
 export function hasScheduleTimesheet(access: PageAccess): boolean {
   return holdsManage(access, '/admin/schedule', SCHEDULE_TIMESHEET);
-}
-
-export function hasScheduleInsights(access: PageAccess): boolean {
-  return holdsManage(access, '/admin/schedule', SCHEDULE_INSIGHTS);
 }
 
 export function hasScheduleChanges(access: PageAccess): boolean {
@@ -515,7 +568,7 @@ export function hasInventoryManage(access: PageAccess): boolean {
 
 /** Capabilities that imply view access to the page they belong to. */
 export const CAPABILITIES_BY_PAGE: Record<string, string[]> = {
-  '/admin/schedule': [SCHEDULE_MANAGE, SCHEDULE_TIMESHEET, SCHEDULE_INSIGHTS, SCHEDULE_CHANGES],
+  '/admin/schedule': [SCHEDULE_MANAGE, SCHEDULE_TIMESHEET, SCHEDULE_CHANGES],
   '/admin/partners': [PARTNERS_MANAGE],
   '/admin/referrals': [REFERRALS_MANAGE],
   '/admin/incidents': [INCIDENTS_MANAGE],
@@ -546,6 +599,15 @@ export function canViewPage(access: PageAccess, href: string): boolean {
   // slug against the grant (lib/boards/access). Without this the community
   // manager would hold a board they could not navigate to.
   if (href === BOARDS_HREF && access.pages.some(isBoardGrantKey)) return true;
+  if (href === SEGMENTS_HREF) return canViewPage(access, SUBSCRIBERS_HREF);
+  if (isEmailView(href)) {
+    // The list of names and addresses is the manage side of Newsletters.
+    return (
+      access.pages.includes(EMAILS_HREF) ||
+      (href === SUBSCRIBERS_HREF && access.isAdmin && access.pages.includes(NEWSLETTERS_HREF))
+    );
+  }
+  if (href === EMAILS_HREF) return access.pages.some(isEmailView);
   if (LEGACY_PAGE_GRANTS[href]?.some((legacy) => access.pages.includes(legacy))) return true;
   return (CAPABILITIES_BY_PAGE[href] ?? []).some((key) => access.pages.includes(key));
 }
@@ -571,6 +633,8 @@ export function canViewPath(access: PageAccess, pathname: string): boolean {
   if (pathname === '/admin' || pathname === '/admin/') return true;
   if (isStaffPagePath(pathname)) return true;
   if (pathname === ACCOUNT_HREF) return true;
+  const view = EMAIL_VIEWS.find(({ href }) => pathname === href || pathname.startsWith(`${href}/`));
+  if (view) return canViewPage(access, view.href);
   return ADMIN_TOOLS.some(
     (tool) =>
       canViewPage(access, tool.href) &&
@@ -611,6 +675,13 @@ const adminOnly = (access: PageAccess) => access.isAdmin;
 // Pages nested under a tool. They inherit the tool's view grant (AdminLayout's
 // prefix rule), except the ones with canView, whose pages redirect the rest.
 const ADMIN_SUBPAGES: AdminSubpage[] = [
+  ...EMAIL_VIEWS.map((view) => ({
+    href: view.href,
+    title: view.title,
+    parent: EMAILS_HREF,
+    keywords: [...view.keywords],
+    canView: (access: PageAccess) => canViewPage(access, view.href),
+  })),
   { href: '/admin/schedule/calendar', title: 'Calendar', parent: '/admin/schedule' },
   {
     href: '/admin/schedule/timesheet',
@@ -666,13 +737,6 @@ const ADMIN_SUBPAGES: AdminSubpage[] = [
       'sub requests',
     ],
     canView: hasScheduleManage,
-  },
-  {
-    href: '/admin/schedule/insights',
-    title: 'Schedule Insights',
-    parent: '/admin/schedule',
-    keywords: ['labor cost', 'payroll forecast', 'target hours'],
-    canView: hasScheduleInsights,
   },
   {
     href: '/admin/schedule/changes',
@@ -792,7 +856,18 @@ const ADMIN_SUBPAGES: AdminSubpage[] = [
     href: '/admin/ask/settings',
     title: 'Pyre Agent Settings',
     parent: '/admin/ask',
-    keywords: ['voice', 'speech', 'sound', 'accent', 'read aloud', 'preferences'],
+    keywords: [
+      'voice',
+      'speech',
+      'sound',
+      'accent',
+      'read aloud',
+      'preferences',
+      'memory',
+      'memories',
+      'remember',
+      'approvals',
+    ],
   },
   {
     href: '/admin/ask/log',

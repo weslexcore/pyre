@@ -84,6 +84,8 @@ describe('resolveRole', () => {
       inventory: false,
       web: false,
       reads: [],
+      approval: 'settings',
+      toolsOff: [],
     });
   });
 
@@ -142,6 +144,8 @@ describe('parseKnowledgeScope', () => {
         inventory: true,
         web: false,
         reads: ['checklist_runs', 'lost_found', 'lost_found', 'Bad Op', 7, 'x'.repeat(60)],
+        approval: 'ask',
+        toolsOff: ['schedule', 'bogus', 'web'],
       })
     ).toEqual({
       role: 'admin',
@@ -157,7 +161,16 @@ describe('parseKnowledgeScope', () => {
       inventory: true,
       web: false,
       reads: ['checklist_runs', 'lost_found'],
+      approval: 'ask',
+      toolsOff: ['web', 'schedule'],
     });
+  });
+
+  it("reads the chat's approval mode, and the settings when it names none", () => {
+    expect(parseKnowledgeScope({ approval: 'auto' }).approval).toBe('auto');
+    expect(parseKnowledgeScope({ approval: 'yes' }).approval).toBe('settings');
+    expect(parseKnowledgeScope({}).approval).toBe('settings');
+    expect(parseKnowledgeScope({ toolsOff: 'web' }).toolsOff).toEqual([]);
   });
 
   it('treats the schedule grant as a strict boolean', () => {

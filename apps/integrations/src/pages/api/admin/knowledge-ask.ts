@@ -62,7 +62,16 @@
 // decides are named to the assistant ahead of the question (scope.ts
 // buildAboutBlock); the rest are dropped. Or which artifact — { about:
 // { artifactId } }, from Chat on an artifact — named the same way when the
-// asker may open it (buildArtifactAboutBlock).
+// asker may open it (buildArtifactAboutBlock). Or which newsletter or journey
+// — { about: { newsletterId } } or { journeyId } — for somebody who holds its
+// page (buildEmailAboutBlock).
+//
+// A question says what its chat may do — { capabilities: { approval:
+// 'settings' | 'ask' | 'auto', toolsOff: ('web' | 'boards' | 'inventory' |
+// 'schedule')[] } }, the composer's options menu (lib/pyre-agent/chat-capabilities).
+// Both ride in the knowledge scope: the approval mode comes back on each
+// propose call, and a group switched off is taken out of the scope, so the
+// agent neither offers nor calls its tools. Nothing it sends can widen it.
 //
 // The session runs as the asker: their SOP role, email, and page grants ride
 // in as the knowledge scope (lib/knowledge/scope.ts) and the agent's tools
@@ -77,6 +86,9 @@ import { agentsEveConfig } from '@/lib/agent/eve-config';
 import { assertSameOrigin, requirePage } from '@/lib/auth/admin';
 import { type AgentSuggestionRow, getDb } from '@/lib/db';
 import { normalizeEmail } from '@/lib/email/address';
+import { JOURNEY_ID_RE } from '@/lib/email/journeys/schema';
+import { getJourneyRow } from '@/lib/email/journeys/store';
+import { getIssue } from '@/lib/email/newsletter/admin';
 import { json } from '@/lib/http/route';
 import { createAskSessionToken, verifyAskSessionToken } from '@/lib/knowledge/ask-token';
 import { buildCarryOver } from '@/lib/knowledge/carry';
@@ -89,6 +101,7 @@ import {
   buildAboutBlock,
   buildArtifactAboutBlock,
   buildAskMessage,
+  buildEmailAboutBlock,
   buildQuoteBlock,
   buildSteerMessage,
   buildVoiceBlock,
@@ -108,6 +121,9 @@ import {
   type UpstreamEvent,
 } from '@/lib/knowledge/stream';
 import { loadArtifact } from '@/lib/pyre-agent/artifacts';
+import { narrowScope, parseChatCapabilities } from '@/lib/pyre-agent/chat-capabilities';
+import { canReadJourneys } from '@/lib/pyre-agent/reads/journeys';
+import { canReadNewsletters } from '@/lib/pyre-agent/reads/newsletters';
 import { canDecideSuggestion } from '@/lib/pyre-agent/suggestions';
 import type { EveConfig } from '@/lib/schedule/eve-session';
 import {
@@ -137,8 +153,44 @@ async function aboutBlock(
   raw: unknown
 ): Promise<string | undefined> {
   const artifact = await aboutArtifact(db, email, raw);
+  const newsletter = await aboutNewsletter(db, access, raw);
+  const journey = await aboutJourney(access, raw);
   const suggestions = await aboutSuggestions(db, access, raw);
-  return [artifact, suggestions].filter(Boolean).join('\n') || undefined;
+  return [artifact, newsletter, journey, suggestions].filter(Boolean).join('\n') || undefined;
+}
+
+/** The newsletter a question says it is about, for somebody who holds the Newsletters page. */
+async function aboutNewsletter(
+  db: SupabaseClient,
+  access: PageAccess,
+  raw: unknown
+): Promise<string | undefined> {
+  const id = (raw as { newsletterId?: unknown } | null | undefined)?.newsletterId;
+  if (!isUuid(id) || !canReadNewsletters(access)) return undefined;
+  const issue = await getIssue(db, id).catch(() => null);
+  if (!issue) return undefined;
+  return buildEmailAboutBlock({
+    kind: 'newsletter',
+    id: issue.id,
+    name: issue.content.subject || issue.campaign,
+    canChange: issue.status === 'draft',
+  });
+}
+
+/** The journey a question says it is about, for somebody who holds the Journeys page. */
+async function aboutJourney(access: PageAccess, raw: unknown): Promise<string | undefined> {
+  const id = (raw as { journeyId?: unknown } | null | undefined)?.journeyId;
+  if (typeof id !== 'string' || !JOURNEY_ID_RE.test(id) || !canReadJourneys(access)) {
+    return undefined;
+  }
+  const journey = await getJourneyRow(id).catch(() => null);
+  if (!journey) return undefined;
+  return buildEmailAboutBlock({
+    kind: 'journey',
+    id: journey.id,
+    name: journey.name,
+    canChange: !journey.archived,
+  });
 }
 
 /** The artifact a question says it is about, when this person may open it. */
@@ -307,7 +359,13 @@ export const POST: APIRoute = async ({ cookies, request }) => {
 
   const db = getDb();
   if (!db) return json({ error: 'Storage unavailable' }, 503);
-  const scope = await knowledgeScopeFor(gate);
+  // The chat's own choices (lib/pyre-agent/chat-capabilities): how its
+  // proposals are approved, and the tools switched off, which only narrow.
+  const caps = parseChatCapabilities(body.capabilities);
+  const scope = {
+    ...narrowScope(await knowledgeScopeFor(gate), caps.toolsOff),
+    approval: caps.approval,
+  };
   // Not on a steer: that joins an answer already about something.
   // Nor are the passages they highlighted ({ quotes }, lib/knowledge/scope).
   const quotes = steer ? [] : sanitizeQuotes(body.quotes);

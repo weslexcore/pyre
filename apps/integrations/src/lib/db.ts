@@ -43,7 +43,9 @@ export interface JourneyRow {
   archived: boolean;
   revision: number;
   definition: unknown;
-  /** Position on /admin/journeys, lowest first (shared by everyone). */
+  /** The heading it sits under on /admin/journeys; null for the unnamed group. */
+  section_id: string | null;
+  /** Position within that group, lowest first (shared by everyone). */
   sort_order: number;
   updated_by: string | null;
   created_at: string;
@@ -364,7 +366,7 @@ export interface MomenceReportSnapshotRow {
   created_at: string;
 }
 
-// The normalized daily series /admin/business reads (ET calendar days).
+// The normalized daily series lib/business/overview reads (ET calendar days).
 export interface BusinessMetricRow {
   metric_date: string;
   metric: string;
@@ -601,7 +603,7 @@ export interface AgentSuggestionRunRow {
 }
 
 /**
- * A board or inventory change Pyre Agent proposed in a conversation
+ * A board, inventory, schedule or memory change Pyre Agent proposed in a conversation
  * (/admin/ask), applied only when the asker presses Apply. See lib/pyre-agent.
  */
 export interface PyreAgentActionRow {
@@ -626,7 +628,21 @@ export interface PyreAgentActionRow {
     | 'schedule_shift.create'
     | 'schedule_crew.change'
     | 'schedule_request.decide'
-    | 'schedule_availability.change';
+    | 'schedule_availability.change'
+    | 'memory.create'
+    | 'memory.update'
+    | 'memory.delete'
+    | 'newsletter_section.change'
+    | 'journey_section.change'
+    | 'email_template_section.change'
+    | 'email_template.create'
+    | 'email_template.change'
+    | 'subscriber.add'
+    | 'subscriber.change'
+    | 'subscriber.unsubscribe'
+    | 'segment.create'
+    | 'segment.change'
+    | 'segment.remove';
   summary: string;
   details: string[];
   rationale: string;
@@ -1180,7 +1196,7 @@ export interface QuickBooksTokenRow {
   updated_at: string;
 }
 
-// An admin-entered operating cost on /admin/business (see the business_costs
+// An admin-entered operating cost, from /admin/settings (see the business_costs
 // migration). `amount` means dollars-per-cadence, total dollars, dollars per
 // open hour, or a percent of revenue depending on `kind`; the amortization
 // math lives in lib/business/costs.ts.

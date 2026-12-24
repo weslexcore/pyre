@@ -20,8 +20,11 @@
 //                      scroll to and mark → { open: { url, title } } | 4xx { error }
 //                      (checked here, opened by the chat the person is in; lib/pyre-agent/pages)
 //     op 'propose'   → { kind, ...the change, rationale } → { proposal } | 422 { error }
+//                      (the body may carry approval: 'settings' | 'ask' | 'auto',
+//                      the chat's own approval mode; lib/pyre-agent/chat-capabilities)
 //                      When the person has auto-approve on for that kind
-//                      (lib/pyre-agent/preferences) it is applied at once, as
+//                      (lib/pyre-agent/preferences), or the chat turned it on,
+//                      and the chat did not say ask first, it is applied at once, as
 //                      them, through the routes Apply replays (lib/auth/act-as):
 //                      → { proposal (status applied, or pending with the
 //                      route's error), autoApprove: true }
@@ -54,6 +57,9 @@
 //   cancel, withdraw) and entering time off and preferences (kind
 //   schedule_availability.change) are proposals anyone with the Schedule
 //   page may make, for what the board lets them do themselves.
+//   What the agent remembers about the person is a proposal too (kinds
+//   memory.create, memory.update, memory.delete; lib/pyre-agent/memories),
+//   needing only the Pyre Agent page: the memories are their own.
 //   The schedule ops need the schedule's manage grant. Confirming parts of a
 //   draft is a proposal (op 'propose', kind schedule.review), applied only
 //   when the person presses Apply — the agent never makes a draft live.
@@ -123,6 +129,7 @@ import {
   updateArtifact,
 } from '@/lib/pyre-agent/artifacts';
 import { describeCadence } from '@/lib/pyre-agent/cadence';
+import { appliesWithoutAskingIn, parseApprovalMode } from '@/lib/pyre-agent/chat-capabilities';
 import { parseEmailInput, resolveRecipients, sendAgentEmail } from '@/lib/pyre-agent/email';
 import { pagesForAgent, resolvePage } from '@/lib/pyre-agent/pages';
 import { loadPreferences } from '@/lib/pyre-agent/preferences';
@@ -142,11 +149,15 @@ import {
 import {
   ACTION_KINDS,
   type ActionKind,
-  appliesWithoutAsking,
   INVENTORY_ACTION_KINDS,
+  JOURNEY_ACTION_KINDS,
+  MEMORY_ACTION_KINDS,
+  NEWSLETTER_ACTION_KINDS,
   PYRE_AGENT_HREF,
   SCHEDULE_ACTION_KINDS,
   SCHEDULE_SELF_ACTION_KINDS,
+  SUBSCRIBER_ACTION_KINDS,
+  TEMPLATE_ACTION_KINDS,
 } from '@/lib/pyre-agent/types';
 import {
   type DraftRequester,
@@ -162,6 +173,14 @@ import { isUuid } from '@/lib/suggestions/types';
 import { applyAction, runAsCaller } from '../admin/agent-actions';
 
 const NO_BOARDS = 'This person has no boards; there are no goals or tasks to show them';
+const NO_NEWSLETTERS =
+  'This person does not hold the Newsletters page; its sections are not theirs to arrange';
+const NO_JOURNEYS =
+  'This person does not hold the Journeys page; its sections are not theirs to arrange';
+const NO_TEMPLATES =
+  'This person does not hold the Email Templates page; its templates are not theirs to change';
+const NO_SUBSCRIBERS =
+  'This person does not hold the Subscribers page; the mailing list is not theirs to change';
 const NO_INVENTORY = 'This person does not hold the Inventory page; the list is not theirs to see';
 const NO_SCHEDULE =
   'This person cannot manage the schedule, so they cannot draft or confirm one; a schedule manager or an admin can';
@@ -328,7 +347,8 @@ export const POST: APIRoute = async (context) => {
           db,
           { email, access },
           input.source,
-          isRecord(input.input) ? input.input : {}
+          isRecord(input.input) ? input.input : {},
+          access
         );
         return json(result.body, result.status);
       }
@@ -356,7 +376,27 @@ export const POST: APIRoute = async (context) => {
         if (onOwnSchedule && !canViewPage(access, '/admin/schedule')) {
           return json({ error: NO_SCHEDULE_PAGE }, 403);
         }
-        if (!onInventory && !onSchedule && !onOwnSchedule && !boards) {
+        // A memory is the person's own: the Pyre Agent page is enough.
+        const onMemory = (MEMORY_ACTION_KINDS as readonly string[]).includes(kind);
+        const onNewsletters = (NEWSLETTER_ACTION_KINDS as readonly string[]).includes(kind);
+        if (onNewsletters && !canViewPage(access, '/admin/newsletters')) {
+          return json({ error: NO_NEWSLETTERS }, 403);
+        }
+        const onJourneys = (JOURNEY_ACTION_KINDS as readonly string[]).includes(kind);
+        if (onJourneys && !canViewPage(access, '/admin/journeys')) {
+          return json({ error: NO_JOURNEYS }, 403);
+        }
+        const onTemplates = (TEMPLATE_ACTION_KINDS as readonly string[]).includes(kind);
+        if (onTemplates && !canViewPage(access, '/admin/email-templates')) {
+          return json({ error: NO_TEMPLATES }, 403);
+        }
+        const onList = (SUBSCRIBER_ACTION_KINDS as readonly string[]).includes(kind);
+        if (onList && !canViewPage(access, '/admin/subscribers')) {
+          return json({ error: NO_SUBSCRIBERS }, 403);
+        }
+        const onEmails = onNewsletters || onJourneys || onTemplates || onList;
+        const onBoards = !onInventory && !onSchedule && !onOwnSchedule && !onMemory && !onEmails;
+        if (onBoards && !boards) {
           return json({ error: NO_BOARDS }, 403);
         }
         const result = await proposeAction(
@@ -374,8 +414,11 @@ export const POST: APIRoute = async (context) => {
         // Auto-approve (lib/pyre-agent/preferences): applied now, as the
         // person, through the routes Apply would replay; a refusal leaves it
         // pending with the route's reason, as a failed Apply does.
+        // The chat may say otherwise for itself (lib/pyre-agent/chat-capabilities):
+        // ask first, or auto-approve, still holding back what always asks.
         const prefs = await loadPreferences(db, email);
-        if (appliesWithoutAsking(prefs, kind as ActionKind)) {
+        const mode = parseApprovalMode(body.approval);
+        if (appliesWithoutAskingIn(prefs, mode, kind as ActionKind)) {
           const user = await sessionUserFor(email);
           if (user) {
             const applied = await actAs(user, () =>

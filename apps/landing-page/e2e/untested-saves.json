@@ -1,0 +1,8 @@
+{
+  "DELETE /api/member/sessions/[bookingId]": "Needs a member signed in through Momence itself. Unit-tested in src/lib/cancel-booking.test.ts.",
+  "PATCH /api/member/profile": "Needs a member signed in through Momence itself.",
+  "POST /api/auth/refresh": "Needs a member signed in through Momence itself. Renewal is unit-tested in src/lib/auth-session.test.ts.",
+  "POST /api/verify-turnstile": "Nothing on the site calls it: each form's own route checks the token.",
+  "POST /api/webhooks/momence": "No test yet. The integrations app's Momence webhook has its own (webhooks.spec.ts).",
+  "POST /api/webhooks/momence-backfill": "Run by hand, once, to bring old members in."
+}

@@ -30,6 +30,8 @@ export interface ShiftSlot {
   startsAt: string;
   endsAt: string;
   staffNeeded: number;
+  /** Someone on its shifts must be able to lead (leads.ts). */
+  needsShiftLead: boolean;
   notes: string | null;
   /** Inclusive YYYY-MM-DD bounds; null = open-ended. */
   startsOn: string | null;
@@ -152,6 +154,7 @@ export function buildCoverageWindows(
         label: slot.label,
         staffNeeded: slot.staffNeeded,
         staffNeededOverride: slot.staffNeeded,
+        needsShiftLead: slot.needsShiftLead,
         sessionRefs: [
           { type: 'slot', id: key },
           ...inside.map((e) => ({ type: e.kind, id: e.id })),
@@ -242,6 +245,8 @@ export function parseShiftSlotInput(raw: unknown): Omit<ShiftSlot, 'id'> | strin
   if (!Number.isInteger(staffNeeded) || staffNeeded < 0 || staffNeeded > 20) {
     return 'staffNeeded must be a whole number from 0 to 20';
   }
+  const needsShiftLead = body.needsShiftLead ?? true;
+  if (typeof needsShiftLead !== 'boolean') return 'needsShiftLead must be true or false';
   let notes: string | null = null;
   if (body.notes !== undefined && body.notes !== null) {
     if (typeof body.notes !== 'string') return 'notes must be text';
@@ -269,6 +274,7 @@ export function parseShiftSlotInput(raw: unknown): Omit<ShiftSlot, 'id'> | strin
     startsAt,
     endsAt,
     staffNeeded,
+    needsShiftLead,
     notes,
     startsOn,
     endsOn,
@@ -283,5 +289,5 @@ export function describeShiftSlot(slot: ShiftSlot, names: Record<string, string>
   const regulars = slot.regularStaffIds.map((id) => names[id] ?? 'someone');
   const bounds =
     slot.startsOn || slot.endsOn ? ` (${slot.startsOn ?? '…'} to ${slot.endsOn ?? '…'})` : '';
-  return `${days[slot.dayOfWeek]} ${slot.label} ${formatClock(slot.startsAt)}–${formatClock(slot.endsAt)} (${Number.isInteger(hours) ? hours : hours.toFixed(1)}h), needs ${slot.staffNeeded}${regulars.length ? `, usually ${regulars.join(', ')}` : ''}${bounds}`;
+  return `${days[slot.dayOfWeek]} ${slot.label} ${formatClock(slot.startsAt)}–${formatClock(slot.endsAt)} (${Number.isInteger(hours) ? hours : hours.toFixed(1)}h), needs ${slot.staffNeeded}${slot.needsShiftLead ? '' : ', no shift lead needed'}${regulars.length ? `, usually ${regulars.join(', ')}` : ''}${bounds}`;
 }

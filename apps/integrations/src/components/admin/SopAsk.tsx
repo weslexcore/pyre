@@ -53,6 +53,7 @@ import {
   type RefObject,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -127,7 +128,8 @@ import { ArtifactBeside } from './artifacts/ArtifactBeside';
 import { AgentArtifacts } from './artifacts/ArtifactCard';
 import { claimArtifactSplit } from './artifacts/artifactEvents';
 import { useArtifactChanges } from './artifacts/useArtifact';
-import { AttachButton, PendingFiles, SentFiles, type ShownFile, useChatFiles } from './ChatFiles';
+import { ChatOptionsMenu, useChatCapabilities } from './ChatCapabilities';
+import { PendingFiles, SentFiles, type ShownFile, useChatFiles } from './ChatFiles';
 import {
   CheckIcon,
   CloseIcon,
@@ -355,6 +357,14 @@ export function proposalIdsOf(trail: TrailStep[]): string[] {
     if (id) ids.push(id);
   }
   return ids;
+}
+
+/** What the next message is about, in a word, for its Remove button. */
+function aboutNoun(about: ChatSeed): string {
+  if (about.artifactId) return 'artifact';
+  if (about.newsletterId) return 'newsletter';
+  if (about.journeyId) return 'journey';
+  return 'suggestion';
 }
 
 /** The suggestion ids a turn's trail filed, in order. Exported for tests. */
@@ -926,8 +936,11 @@ export function SopAsk({
 
   // A suggestion card saved, decided, or refreshed after a conflict.
   const updateSuggestion = useCallback((next: SuggestionView, result?: SuggestionResultLink) => {
-    // One brought in from the queue is also on the page under the chat.
-    if (aboutIdsRef.current.includes(next.id)) announceSuggestionsChanged();
+    // One brought in from the queue is also on the page under the chat, and
+    // one just applied may have changed what that page shows.
+    if (aboutIdsRef.current.includes(next.id) || next.status === 'approved') {
+      announceSuggestionsChanged();
+    }
     setSuggestions((prev) => ({
       ...prev,
       items: prev.items.map((s) => (s.id === next.id ? next : s)),
@@ -953,6 +966,18 @@ export function SopAsk({
     el.style.height = 'auto';
     el.style.height = `${Math.min(el.scrollHeight, COMPOSER_MAX_HEIGHT_PX)}px`;
   }, []);
+
+  // Words typed into the server-rendered box before the island hydrated are
+  // in the textarea but not in state, and React hydrates in the background,
+  // after Astro has marked the island done. The box is controlled, so the
+  // next render would set it back to '' and the words would be lost. Take
+  // them in before that render.
+  useLayoutEffect(() => {
+    const typed = composerRef.current?.value;
+    if (!typed) return;
+    setQuestion(typed.slice(0, MAX_QUESTION_LENGTH));
+    resizeComposer();
+  }, [resizeComposer]);
 
   // Hand focus back once an answer lands, so a follow-up is one keystroke
   // away — but not on first paint, which would pop the keyboard on a phone.
@@ -1186,6 +1211,26 @@ export function SopAsk({
 
   /** Local ids whose store request is in flight, so none is stored twice. */
   const storing = useRef(new Set<string>());
+  /**
+   * The server id each stored message was given, by its local id. Whoever
+   * holds a message may have read it a render before it was stored: taken off
+   * the queue by its local id alone, it stayed there under the other one and
+   * was sent again.
+   */
+  const storedAs = useRef(new Map<string, string>());
+  const currentId = useCallback((id: string) => storedAs.current.get(id) ?? id, []);
+  /** Drop a message from the queue, whichever of its ids it is there under. */
+  const dropQueued = useCallback(
+    (id: string) => {
+      const without = (list: QueuedMessage[]) =>
+        list.filter((m) => currentId(m.id) !== currentId(id));
+      // At once as well as on the next render: a store that answers in between
+      // has to see that it is gone.
+      queueRef.current = without(queueRef.current);
+      setQueue(without);
+    },
+    [currentId]
+  );
 
   /** Store a local message in the conversation's queue and adopt its server id. */
   const storeQueued = useCallback(
@@ -1200,6 +1245,7 @@ export function SopAsk({
         });
         if (!res.ok) throw new Error(await readError(res));
         const { item } = (await res.json()) as { item: QueuedMessage };
+        storedAs.current.set(message.id, item.id);
         // Taken off the queue (sent, removed, or edited) meanwhile: follow it.
         const local = queueRef.current.find((m) => m.id === message.id);
         if (!local) {
@@ -1248,10 +1294,11 @@ export function SopAsk({
    */
   const claimQueued = useCallback(
     async (message: QueuedMessage): Promise<boolean> => {
-      setQueue((prev) => prev.filter((m) => m.id !== message.id));
-      if (isLocalId(message.id)) return true;
+      const id = currentId(message.id);
+      dropQueued(id);
+      if (isLocalId(id)) return true;
       try {
-        const res = await fetch(`${QUEUE_URL}?id=${encodeURIComponent(message.id)}`, {
+        const res = await fetch(`${QUEUE_URL}?id=${encodeURIComponent(id)}`, {
           method: 'DELETE',
         });
         if (!res.ok) throw new Error(await readError(res));
@@ -1261,7 +1308,7 @@ export function SopAsk({
       } catch (error) {
         // Could not claim it: put it back rather than risk sending it twice,
         // and pause, so the queue does not retry in a loop.
-        setQueue((prev) => [message, ...prev]);
+        setQueue((prev) => [{ ...message, id }, ...prev]);
         setQueuePaused('failed');
         setNotice(
           `Could not send a queued message: ${error instanceof Error ? error.message : 'unknown error'}`
@@ -1269,7 +1316,7 @@ export function SopAsk({
         return false;
       }
     },
-    [loadQueue]
+    [currentId, dropQueued, loadQueue]
   );
 
   // Which model answers, as chosen when a question goes out: one that waited
@@ -1277,11 +1324,26 @@ export function SopAsk({
   const [intelligence, setIntelligence] = useIntelligence();
   const intelligenceRef = useRef(intelligence);
   intelligenceRef.current = intelligence;
+  // What this conversation may do (./ChatCapabilities): approvals and tools.
+  const {
+    caps: chatCaps,
+    setCaps: setChatCaps,
+    adopt: adoptChatCaps,
+  } = useChatCapabilities(activeSessionId);
+  const chatCapsRef = useRef(chatCaps);
+  chatCapsRef.current = chatCaps;
+
+  // Set the moment a question goes out and cleared when its answer ends.
+  // `busy` says the same a render later, and in that gap the queue sent its
+  // next message too: both streamed from the same place in the log, so the
+  // second question showed the first one's answer.
+  const asking = useRef(false);
 
   const ask = useCallback(
     async (raw: string, heard?: HeardAudio): Promise<TurnOutcome | null> => {
       const text = raw.trim();
-      if (!text || busy || openingSessionId) return null;
+      if (!text || busy || asking.current || openingSessionId) return null;
+      asking.current = true;
       setBusy(true);
       setNotice(null);
       setQuestion('');
@@ -1344,7 +1406,9 @@ export function SopAsk({
               ? {
                   about: {
                     suggestionIds: sentAbout.suggestionIds,
-                    ...(sentAbout.artifactId ? { artifactId: sentAbout.artifactId } : {}),
+                    artifactId: sentAbout.artifactId,
+                    newsletterId: sentAbout.newsletterId,
+                    journeyId: sentAbout.journeyId,
                   },
                 }
               : {}),
@@ -1353,6 +1417,7 @@ export function SopAsk({
             // The answer will be said aloud: it is asked for short and spoken.
             ...(speaksRepliesRef.current ? { voice: true } : {}),
             intelligence: intelligenceRef.current,
+            capabilities: chatCapsRef.current,
             ...(prior
               ? {
                   session: {
@@ -1384,6 +1449,8 @@ export function SopAsk({
         // conversation: same sidebar row, same proposals, same routine.
         const conversationId = body.conversationId ?? body.sessionId;
         const sameConversation = conversationRef.current === conversationId;
+        // A new chat's options go with the conversation its question made.
+        if (!sameConversation) adoptChatCaps(conversationId);
         conversationRef.current = conversationId;
         setActiveSessionId(conversationId);
         if (!sameConversation) {
@@ -1422,6 +1489,7 @@ export function SopAsk({
         setQueuePaused('failed');
         return 'failed';
       } finally {
+        asking.current = false;
         setBusy(false);
         // The agent writes the log row as the turn runs; give it a beat, then
         // refresh the sidebar so this conversation shows up (or moves up).
@@ -1440,6 +1508,7 @@ export function SopAsk({
       storeQueued,
       takeFiles,
       noteTyping,
+      adoptChatCaps,
     ]
   );
 
@@ -1459,36 +1528,41 @@ export function SopAsk({
     [resizeComposer, storeQueued, noteTyping]
   );
 
-  const removeQueued = useCallback((message: QueuedMessage) => {
-    setQueue((prev) => prev.filter((m) => m.id !== message.id));
-    setEditing((e) => (e?.id === message.id ? null : e));
-    if (!isLocalId(message.id)) {
-      void fetch(`${QUEUE_URL}?id=${encodeURIComponent(message.id)}`, { method: 'DELETE' });
-    }
-  }, []);
+  const removeQueued = useCallback(
+    (message: QueuedMessage) => {
+      const id = currentId(message.id);
+      dropQueued(id);
+      setEditing((e) => (e && currentId(e.id) === id ? null : e));
+      if (!isLocalId(id)) {
+        void fetch(`${QUEUE_URL}?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+      }
+    },
+    [currentId, dropQueued]
+  );
 
   const saveQueuedEdit = useCallback(async () => {
     if (!editing) return;
     const text = editing.text.trim().slice(0, MAX_QUESTION_LENGTH);
     setEditing(null);
     if (!text) return;
-    setQueue((prev) => prev.map((m) => (m.id === editing.id ? { ...m, text } : m)));
-    if (isLocalId(editing.id)) return;
+    const id = currentId(editing.id);
+    setQueue((prev) => prev.map((m) => (currentId(m.id) === id ? { ...m, text } : m)));
+    if (isLocalId(id)) return;
     try {
       const res = await fetch(QUEUE_URL, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: editing.id, text }),
+        body: JSON.stringify({ id, text }),
       });
       // Sent or removed in another tab meanwhile: show the queue as it is.
       if (res.status === 404 && conversationRef.current) {
-        setQueue((prev) => prev.filter((m) => m.id !== editing.id));
+        setQueue((prev) => prev.filter((m) => m.id !== id));
         void loadQueue(conversationRef.current);
       }
     } catch {
       // This tab still sends the edited text.
     }
-  }, [editing, loadQueue]);
+  }, [currentId, editing, loadQueue]);
 
   /** Stop the answer being written. What it already wrote stays; the queue pauses. */
   const stop = useCallback(async () => {
@@ -1520,6 +1594,27 @@ export function SopAsk({
     if (!busy) setStopping(false);
   }, [busy]);
 
+  /** Return a message already taken off the queue to its front. */
+  const putBack = useCallback(
+    (message: QueuedMessage) => {
+      const back: QueuedMessage = { id: `local-${nextId.current++}`, text: message.text };
+      queueRef.current = [back, ...queueRef.current];
+      setQueue(queueRef.current);
+      if (conversationRef.current) void storeQueued(back, conversationRef.current, true);
+    },
+    [storeQueued]
+  );
+
+  /** Take a message off the queue and ask it, unless another question went out meanwhile. */
+  const sendQueued = useCallback(
+    async (message: QueuedMessage) => {
+      if (!(await claimQueued(message))) return;
+      if (asking.current) putBack(message);
+      else void ask(message.text);
+    },
+    [ask, claimQueued, putBack]
+  );
+
   /**
    * "Send now": steer a queued message into the answer being written, so the
    * agent takes it into account straight away. It shows inside that turn.
@@ -1533,16 +1628,10 @@ export function SopAsk({
       if (!busy || !turn) {
         // Nothing to steer into: send it now as the next turn.
         if (busy || openingSessionId) return;
-        if (await claimQueued(message)) void ask(message.text);
+        await sendQueued(message);
         return;
       }
       if (!(await claimQueued(message))) return;
-      const putBack = () => {
-        const back: QueuedMessage = { id: `local-${nextId.current++}`, text: message.text };
-        queueRef.current = [back, ...queueRef.current];
-        setQueue(queueRef.current);
-        if (conversationRef.current) void storeQueued(back, conversationRef.current, true);
-      };
       try {
         const res = await fetch(ASK_URL, {
           method: 'POST',
@@ -1551,40 +1640,41 @@ export function SopAsk({
             question: message.text,
             session: { id: turn.session.id, token: turn.session.token },
             turnPolicy: 'steer',
+            capabilities: chatCapsRef.current,
           }),
         });
         if (res.status === 409) {
-          putBack();
+          putBack(message);
           return;
         }
         if (!res.ok) throw new Error(await readError(res));
         patchTurn(turn.localId, (t) => ({ steers: [...(t.steers ?? []), message.text] }));
       } catch (error) {
-        putBack();
+        putBack(message);
         setNotice(
           `Could not send it into the answer: ${error instanceof Error ? error.message : 'unknown error'}`
         );
       }
     },
-    [ask, busy, claimQueued, openingSessionId, patchTurn, storeQueued]
+    [busy, claimQueued, openingSessionId, patchTurn, putBack, sendQueued]
   );
 
   // Send the queue, one message per turn, oldest first, whenever no answer is
   // being written — unless it is paused after Stop or a failure.
   const draining = useRef(false);
   useEffect(() => {
-    if (busy || openingSessionId || queuePaused || draining.current) return;
+    if (busy || asking.current || openingSessionId || queuePaused || draining.current) return;
     const next = queue[0];
     if (!next || storing.current.has(next.id)) return;
     draining.current = true;
     void (async () => {
       try {
-        if (await claimQueued(next)) void ask(next.text);
+        await sendQueued(next);
       } finally {
         draining.current = false;
       }
     })();
-  }, [ask, busy, claimQueued, openingSessionId, queue, queuePaused]);
+  }, [busy, openingSessionId, queue, queuePaused, sendQueued]);
 
   /** Whether leaving this conversation would drop queued messages not stored yet. */
   // -- Voice chat -------------------------------------------------------------
@@ -2270,7 +2360,10 @@ export function SopAsk({
               action === 'delete'
                 ? prev.conversations.filter((c) => c.sessionId !== sessionId)
                 : prev.conversations.map((c) =>
-                    c.sessionId === sessionId ? { ...c, archived: action === 'archive' } : c
+                    c.sessionId === sessionId
+                      ? // Archiving unpins it, as the route does.
+                        { ...c, archived: action === 'archive', pinned: false }
+                      : c
                   ),
           }
         : prev
@@ -2281,6 +2374,31 @@ export function SopAsk({
     } catch (error) {
       setNotice(
         `Could not ${action} the conversation: ${error instanceof Error ? error.message : 'unknown error'}`
+      );
+    } finally {
+      void history.reload();
+    }
+  };
+
+  /**
+   * Pin a conversation to the top of this person's own list, or unpin it.
+   * Theirs to do on a shared one too, and while an answer is being written.
+   */
+  const pinConversation = async (sessionId: string, pinned: boolean) => {
+    history.setData((prev) =>
+      prev
+        ? {
+            conversations: prev.conversations.map((c) =>
+              c.sessionId === sessionId ? { ...c, pinned } : c
+            ),
+          }
+        : prev
+    );
+    try {
+      await sendJson(HISTORY_URL, 'POST', { sessionId, action: pinned ? 'pin' : 'unpin' });
+    } catch (error) {
+      setNotice(
+        `Could not ${pinned ? 'pin' : 'unpin'} the conversation: ${error instanceof Error ? error.message : 'unknown error'}`
       );
     } finally {
       void history.reload();
@@ -2375,6 +2493,7 @@ export function SopAsk({
       onClose={onClose}
       onArchive={(id, archived) => void changeConversation(id, archived ? 'archive' : 'unarchive')}
       onDelete={(id) => void changeConversation(id, 'delete')}
+      onPin={(id, pinned) => void pinConversation(id, pinned)}
     />
   );
 
@@ -2783,7 +2902,11 @@ export function SopAsk({
                                     onSopLink={openPeek}
                                     remoteImages={false}
                                   />
-                                  <AnswerSources sources={split.sources} onSopLink={openPeek} />
+                                  <AnswerSources
+                                    sources={split.sources}
+                                    links={split.links}
+                                    onSopLink={openPeek}
+                                  />
                                 </>
                               );
                             })()}
@@ -2800,7 +2923,11 @@ export function SopAsk({
                                     remoteImages={false}
                                     streaming
                                   />
-                                  <AnswerSources sources={split.sources} onSopLink={openPeek} />
+                                  <AnswerSources
+                                    sources={split.sources}
+                                    links={split.links}
+                                    onSopLink={openPeek}
+                                  />
                                 </>
                               );
                             })()}
@@ -2898,7 +3025,7 @@ export function SopAsk({
                       aria-label={`Queued message ${index + 1}`}
                       className="flex items-start gap-2 rounded-lg border border-dashed border-white/15 bg-white/[0.03] px-3 py-1.5"
                     >
-                      {editing?.id === message.id ? (
+                      {editing && currentId(editing.id) === currentId(message.id) ? (
                         <textarea
                           aria-label="Edit queued message"
                           className="min-h-[1.5rem] flex-1 resize-none bg-transparent text-sm leading-6 text-[var(--pyre-creme)] focus:outline-none"
@@ -2923,7 +3050,7 @@ export function SopAsk({
                         </p>
                       )}
                       <div className="flex shrink-0 gap-1">
-                        {editing?.id === message.id ? (
+                        {editing && currentId(editing.id) === currentId(message.id) ? (
                           <button
                             type="button"
                             aria-label="Save"
@@ -3030,12 +3157,8 @@ export function SopAsk({
                 <button
                   type="button"
                   className="shrink-0 text-white/40 hover:text-white"
-                  aria-label={
-                    about.artifactId
-                      ? 'Remove the artifact from this message'
-                      : 'Remove the suggestion from this message'
-                  }
-                  title={about.artifactId ? 'Remove the artifact' : 'Remove the suggestion'}
+                  aria-label={`Remove the ${aboutNoun(about)} from this message`}
+                  title={`Remove the ${aboutNoun(about)}`}
                   onClick={() => setAbout(null)}
                 >
                   <CloseIcon className="h-3.5 w-3.5" />
@@ -3049,12 +3172,16 @@ export function SopAsk({
               spoken={spokenReplies}
               muted={voice.muted}
               onMutedChange={voice.setMuted}
+              pushing={voice.pushing}
+              onPushToTalk={voice.pushToTalk}
               notice={voice.notice}
               attach={
                 <>
-                  <AttachButton
-                    disabled={openingSessionId !== null || readingFiles}
-                    onPick={(picked) => void addFiles(picked)}
+                  <ChatOptionsMenu
+                    caps={chatCaps}
+                    onChange={setChatCaps}
+                    filesDisabled={openingSessionId !== null || readingFiles}
+                    onPickFiles={(picked) => void addFiles(picked)}
                   />
                   <IntelligencePicker intelligence={intelligence} onChange={setIntelligence} />
                 </>
@@ -3099,9 +3226,12 @@ export function SopAsk({
                       }}
                     />
                   )}
-                  <AttachButton
-                    disabled={openingSessionId !== null || readingFiles}
-                    onPick={(picked) => void addFiles(picked)}
+                  <ChatOptionsMenu
+                    caps={chatCaps}
+                    onChange={setChatCaps}
+                    disabled={openingSessionId !== null}
+                    filesDisabled={readingFiles}
+                    onPickFiles={(picked) => void addFiles(picked)}
                   />
                   <textarea
                     id={docked ? 'ask-question-dock' : 'ask-question'}

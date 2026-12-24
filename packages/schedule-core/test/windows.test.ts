@@ -406,7 +406,7 @@ describe('planShiftSync', () => {
         shift({ id: 'gone', status: 'cancelled' }),
       ]
     );
-    expect(plan).toEqual({ create: [], update: [], cancel: [], flag: [], clearFlag: [], edges: [], staffing: [] });
+    expect(plan).toEqual({ create: [], update: [], cancel: [], flag: [], clearFlag: [], edges: [], staffing: [], leads: [] });
   });
 
   it('re-applies the staffing head count unless it was set by hand', () => {

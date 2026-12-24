@@ -55,7 +55,21 @@ export const TOOL_LABELS: Record<string, string> = {
   propose_shift_crew: 'Proposed a crew change',
   propose_request_decisions: 'Proposed request decisions',
   propose_availability: 'Proposed time off or preferences',
+  propose_newsletter_sections: 'Proposed a newsletter arrangement',
+  propose_journey_sections: 'Proposed a journey arrangement',
+  propose_template_sections: 'Proposed a template arrangement',
+  propose_new_template: 'Proposed an email template',
+  propose_template_change: 'Proposed a template change',
+  get_subscribers: 'Looked at the mailing list',
+  get_segments: 'Looked at the segments',
+  propose_new_subscribers: 'Proposed new subscribers',
+  propose_subscriber_change: 'Proposed a subscriber change',
+  propose_unsubscribe: 'Proposed unsubscribing',
+  propose_new_segment: 'Proposed a segment',
+  propose_segment_change: 'Proposed a segment change',
+  propose_segment_removal: 'Proposed deleting a segment',
   find_photos: 'Looked for photos',
+  look_at_media: 'Looked at a file',
   search_web: 'Searched the web',
   read_web_page: 'Read a web page',
   list_pages: 'Looked up the pages',
@@ -67,6 +81,7 @@ export const TOOL_LABELS: Record<string, string> = {
   list_artifacts: 'Looked up the artifacts',
   list_routines: 'Looked up the routines',
   read_artifact_data: 'Tried a data read',
+  get_business_numbers: 'Read the business numbers',
 };
 
 /** The same tools, present tense, for the line shown while one runs. */
@@ -96,7 +111,21 @@ export const TOOL_ACTIVITY_LABELS: Record<string, string> = {
   propose_shift_crew: 'Preparing a crew change',
   propose_request_decisions: 'Preparing request decisions',
   propose_availability: 'Preparing time off or preferences',
+  propose_newsletter_sections: 'Arranging the newsletters',
+  propose_journey_sections: 'Arranging the journeys',
+  propose_template_sections: 'Arranging the templates',
+  propose_new_template: 'Writing an email template',
+  propose_template_change: 'Changing an email template',
+  get_subscribers: 'Looking at the mailing list',
+  get_segments: 'Looking at the segments',
+  propose_new_subscribers: 'Preparing new subscribers',
+  propose_subscriber_change: 'Preparing a subscriber change',
+  propose_unsubscribe: 'Preparing to unsubscribe',
+  propose_new_segment: 'Putting a segment together',
+  propose_segment_change: 'Preparing a segment change',
+  propose_segment_removal: 'Preparing to delete a segment',
   find_photos: 'Looking for photos',
+  look_at_media: 'Looking at a file',
   search_web: 'Searching the web',
   read_web_page: 'Reading a web page',
   list_pages: 'Finding the page',
@@ -108,6 +137,7 @@ export const TOOL_ACTIVITY_LABELS: Record<string, string> = {
   list_artifacts: 'Looking up the artifacts',
   list_routines: 'Looking up the routines',
   read_artifact_data: 'Trying a data read',
+  get_business_numbers: 'Reading the business numbers',
 };
 
 /** A tool's output as one string for the trail, cut to the cap with a marker. */
@@ -266,6 +296,8 @@ export function summarizeToolResult(step: TrailToolStep): string {
       const count = typeof out.count === 'number' ? out.count : null;
       return count === null ? 'done' : count === 1 ? '1 photo' : `${count} photos`;
     }
+    case 'look_at_media':
+      return typeof out.fileName === 'string' && out.fileName ? out.fileName : 'done';
     case 'read_web_page': {
       if (out.kind === 'image') return 'a photo';
       if (out.kind === 'pdf') {

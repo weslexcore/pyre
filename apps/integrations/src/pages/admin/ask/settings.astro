@@ -1,17 +1,22 @@
 ---
 // Pyre Agent settings: a person's own choices about how the assistant behaves
 // for them. Approvals (auto-approve, and the kinds of change that always ask)
-// are saved through /api/admin/agent-preferences; the voice it speaks in is
+// are saved through /api/admin/agent-preferences, its memories of them
+// through /api/admin/agent-memories; admins also set the API keys it reads
+// other services with, for everyone (/api/admin/agent-api-keys, which checks
+// for an admin itself); the voice it speaks in is
 // kept in the browser, and /api/admin/voice-speak plays a sample. Both check
 // the Ask page grant on every request (the grant reaches this path through
 // AdminLayout's prefix rule).
 import { AgentSettings } from '@/components/admin/AgentSettings';
 import AdminLayout from '@/layouts/AdminLayout.astro';
+
+const canManageKeys = Astro.locals.adminAccess?.isAdmin === true;
 ---
 
 <AdminLayout
   title="Pyre Agent Settings"
-  subtitle="What Pyre Agent may do without asking, and how it sounds"
+  subtitle="What Pyre Agent may do without asking, what it remembers, and how it sounds"
 >
-  <AgentSettings client:load />
+  <AgentSettings client:load canManageKeys={canManageKeys} />
 </AdminLayout>

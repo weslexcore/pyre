@@ -41,7 +41,7 @@ describe('searchablePages', () => {
     const schedule = ADMIN_TOOLS.filter((tool) => tool.href === '/admin/schedule');
     const staffHrefs = searchablePages(schedule, STAFF).map((page) => page.href);
     expect(staffHrefs).toContain('/admin/schedule/timesheet');
-    expect(staffHrefs).not.toContain('/admin/schedule/insights');
+    expect(staffHrefs).not.toContain('/admin/schedule/changes');
   });
 });
 

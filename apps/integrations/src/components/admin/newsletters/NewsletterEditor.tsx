@@ -5,7 +5,12 @@
 // stopped; progress refreshes while it goes out.
 
 import { useEffect, useId, useRef, useState } from 'react';
+import { BackLink } from '@/components/admin/BackLink';
+import { ChatAboutEmail } from '@/components/admin/ChatAboutEmail';
+import { SaveIcon, TrashIcon } from '@/components/admin/ChatIcons';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
+import { StarterPicker } from '@/components/admin/email-templates/StarterPicker';
+import { IconTip } from '@/components/admin/IconTip';
 import { BlockEditor } from '@/components/admin/journeys/BlockEditor';
 import { Field, Section } from '@/components/admin/journeys/Field';
 import {
@@ -17,34 +22,55 @@ import {
   selectClass,
 } from '@/components/admin/journeys/journeyUi';
 import { Modal, modalPanelClass } from '@/components/admin/Modal';
+import { iconButtonClass } from '@/components/admin/ui';
+import { slugifyCampaign } from '@/lib/campaigns/slug';
 import { ApiError, sendJson } from '@/lib/client/api';
 import { invalidateJson, useCachedJson } from '@/lib/client/cachedJson';
+import { MERGE_FIELDS } from '@/lib/email/journeys/merge-fields';
 import type { BlockContent } from '@/lib/email/journeys/schema';
 import type {
+  AudienceCount,
+  NewsletterAudience,
   NewsletterDetailResponse,
   NewsletterDto,
   NewsletterList,
   NewsletterPreviewResponse,
 } from '@/lib/email/newsletter/api-types';
-import { fmtWhen, LIST_LABELS, statusLabel } from './newsletterUi';
+import { onSuggestionsChanged } from '@/lib/pyre-agent/open-chat';
+import { fmtWhen, LIST_LABELS, scheduledFor, statusLabel } from './newsletterUi';
 
 const errorText = (e: unknown) =>
   e instanceof ApiError || e instanceof Error ? e.message : String(e);
 
 interface Draft {
   campaign: string;
-  list: NewsletterList;
+  list: NewsletterAudience;
+  segmentId: string | null;
   content: BlockContent;
 }
 
 const draftOf = (issue: NewsletterDto): Draft => ({
   campaign: issue.campaign,
   list: issue.list,
+  segmentId: issue.segmentId,
   content: issue.content,
 });
 
+function audienceOf(draft: Draft, data: NewsletterDetailResponse): AudienceCount {
+  if (draft.list !== 'segment') return data.audience[draft.list];
+  return (
+    data.segments.find((segment) => segment.id === draft.segmentId) ?? {
+      subscribers: 0,
+      reachable: 0,
+    }
+  );
+}
+
 /** How long after the last change a draft saves itself. */
 const AUTOSAVE_MS = 1500;
+
+/** All that can be filled in for each person here (lib/email/newsletter/content). */
+const NEWSLETTER_FIELDS = [{ key: 'firstName', ...MERGE_FIELDS.firstName }];
 
 // Every unsaved change is also kept in this browser, so a reload, a closed
 // tab or a save the server refused (an empty subject, say) loses nothing.
@@ -72,7 +98,11 @@ function readBackup(id: string): Backup | null {
     ) {
       return null;
     }
-    return backup as Backup;
+    // One kept before segments existed has none.
+    return {
+      base: backup.base,
+      draft: { ...(draft as Draft), segmentId: draft.segmentId ?? null },
+    };
   } catch {
     return null;
   }
@@ -189,6 +219,9 @@ export function NewsletterEditor({ newsletterId }: { newsletterId: string }) {
     return () => window.removeEventListener('pagehide', flush);
   }, [url]);
 
+  // A change approved in the chat is a new version of what is open here.
+  useEffect(() => onSuggestionsChanged(() => void reload()), [reload]);
+
   // Progress refreshes while it is going out.
   useEffect(() => {
     if (issue?.status !== 'sending') return;
@@ -196,11 +229,20 @@ export function NewsletterEditor({ newsletterId }: { newsletterId: string }) {
     return () => clearInterval(timer);
   }, [issue?.status, reload]);
 
-  if (error) return <ErrorBanner>{error}</ErrorBanner>;
+  if (error && !data) return <ErrorBanner>{error}</ErrorBanner>;
   if (!data || !issue || !draft) return <p className="text-sm text-white/50">Loading...</p>;
 
-  const reach = data.audience[draft.list].reachable;
+  const audience = audienceOf(draft, data);
+  const reach = audience.reachable;
+  // What a sent issue went to may since have been removed from the page.
+  const removedSegment =
+    issue.segmentId && !data.segments.some((s) => s.id === issue.segmentId)
+      ? { id: issue.segmentId, name: data.segmentName ?? 'A segment' }
+      : null;
+  // The one its links report to, under the same slug they are counted by.
+  const campaign = data.campaigns.find((c) => c.slug === slugifyCampaign(draft.campaign));
   const status = statusLabel(issue);
+  const scheduled = scheduledFor(issue);
 
   const apply = (next: NewsletterDto) => {
     setData({ ...data, issue: next });
@@ -237,6 +279,8 @@ export function NewsletterEditor({ newsletterId }: { newsletterId: string }) {
         { sendAfter: sendAt ? new Date(sendAt).toISOString() : null }
       );
       apply(result.issue);
+      // Its campaign may have been made just now.
+      void reload();
       if (result.run?.error) setActionError(result.run.error);
     } catch (e) {
       setActionError(errorText(e));
@@ -273,10 +317,8 @@ export function NewsletterEditor({ newsletterId }: { newsletterId: string }) {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <a href="/admin/newsletters" className="text-sm text-white/50 hover:text-white">
-            All newsletters
-          </a>
+        <div className="flex flex-wrap items-center gap-3">
+          <BackLink href="/admin/newsletters">All newsletters</BackLink>
           <span className={badgeClass(status.tone)}>{status.text}</span>
           {saveState && (
             <span role="status" className="text-xs text-white/45">
@@ -284,22 +326,39 @@ export function NewsletterEditor({ newsletterId }: { newsletterId: string }) {
             </span>
           )}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="ml-auto flex flex-wrap items-center gap-2">
           {editable && (
             <>
-              <button type="button" className={buttonClass} onClick={() => void remove()}>
-                Delete draft
-              </button>
-              <button
-                type="button"
-                className={buttonClass}
-                disabled={!dirty || saving}
-                onClick={() => void save()}
-              >
-                Save now
-              </button>
+              <IconTip label="Delete draft">
+                <button
+                  type="button"
+                  className={`${iconButtonClass} hover:!border-[var(--pyre-red)]/60 hover:!text-[var(--pyre-red)]`}
+                  aria-label="Delete draft"
+                  onClick={() => void remove()}
+                >
+                  <TrashIcon />
+                </button>
+              </IconTip>
+              <IconTip label="Save now">
+                <button
+                  type="button"
+                  className={iconButtonClass}
+                  aria-label="Save now"
+                  disabled={!dirty || saving}
+                  onClick={() => void save()}
+                >
+                  <SaveIcon />
+                </button>
+              </IconTip>
             </>
           )}
+          <ChatAboutEmail
+            about={{ newsletterId }}
+            label={`Newsletter: ${draft.content.subject || draft.campaign}`}
+            canChange={editable}
+            // The agent reads the saved copy; a refused save says why beside the status.
+            before={async () => !dirty || (await save())}
+          />
         </div>
       </div>
 
@@ -318,34 +377,73 @@ export function NewsletterEditor({ newsletterId }: { newsletterId: string }) {
         </ErrorBanner>
       )}
 
-      {issue.status !== 'draft' && <Progress issue={issue} reach={reach} />}
+      {issue.status !== 'draft' && !scheduled && <Progress issue={issue} reach={reach} />}
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <fieldset disabled={!editable} className="flex min-w-0 flex-col gap-4">
           <Section number={1} title="Who it goes to">
             <Field
-              label="List"
+              label="List or segment"
               htmlFor="newsletter-list"
-              hint={`${data.audience[draft.list].subscribers} on the list; ${reach} will get it. The rest have unsubscribed, bounced or complained.`}
+              hint={
+                draft.list === 'segment'
+                  ? `${audience.subscribers} in the segment now; ${reach} would get it. Who is in it is worked out again when it sends.`
+                  : `${audience.subscribers} on the list; ${reach} will get it. The rest have unsubscribed, bounced or complained.`
+              }
             >
               <select
                 id="newsletter-list"
                 className={selectClass}
-                value={draft.list}
-                onChange={(e) => setDraft({ ...draft, list: e.target.value as NewsletterList })}
+                value={draft.segmentId ?? draft.list}
+                onChange={(e) => {
+                  const { value } = e.target;
+                  setDraft({
+                    ...draft,
+                    ...(value in LIST_LABELS
+                      ? { list: value as NewsletterList, segmentId: null }
+                      : { list: 'segment', segmentId: value }),
+                  });
+                }}
               >
                 {(Object.keys(LIST_LABELS) as NewsletterList[]).map((list) => (
                   <option key={list} value={list}>
                     {LIST_LABELS[list]}
                   </option>
                 ))}
+                {(data.segments.length > 0 || removedSegment) && (
+                  <optgroup label="Segments">
+                    {data.segments.map((segment) => (
+                      <option key={segment.id} value={segment.id}>
+                        {segment.name}
+                      </option>
+                    ))}
+                    {removedSegment && (
+                      <option value={removedSegment.id}>{removedSegment.name} (removed)</option>
+                    )}
+                  </optgroup>
+                )}
               </select>
             </Field>
             <Field
               label="Campaign"
               htmlFor="newsletter-campaign"
               tip="Every link in the email carries this as utm_campaign, so visits and bookings from it show up on that campaign in the Campaigns tool."
-              hint="Lowercase letters, numbers and dashes, like newsletter-2026-12."
+              hint={
+                campaign ? (
+                  <>
+                    Visits and bookings from it show up on{' '}
+                    <a
+                      href={`/admin/campaigns/${campaign.id}`}
+                      className="underline hover:text-white"
+                    >
+                      {campaign.name}
+                    </a>
+                    .
+                  </>
+                ) : (
+                  'Lowercase letters, numbers and dashes, like newsletter-2026-12. Its campaign is created when this is sent or scheduled.'
+                )
+              }
             >
               <input
                 id="newsletter-campaign"
@@ -355,9 +453,11 @@ export function NewsletterEditor({ newsletterId }: { newsletterId: string }) {
                 onChange={(e) => setDraft({ ...draft, campaign: e.target.value })}
               />
               <datalist id={campaignsId}>
-                {data.campaigns.map((slug) => (
-                  <option key={slug} value={slug} />
-                ))}
+                {data.campaigns
+                  .filter((c) => !c.archived)
+                  .map((c) => (
+                    <option key={c.id} value={c.slug} />
+                  ))}
               </datalist>
             </Field>
           </Section>
@@ -365,14 +465,22 @@ export function NewsletterEditor({ newsletterId }: { newsletterId: string }) {
           <Section
             number={2}
             title="The email"
-            description="Only {{firstName|fallback}} can be filled in for each person. Everything else is the same for everyone."
+            description="Only the first name can be filled in for each person. Everything else is the same for everyone."
           >
+            {editable && (
+              <StarterPicker
+                onPick={(content) => setDraft((now) => (now ? { ...now, content } : now))}
+              />
+            )}
             <BlockEditor
               content={draft.content}
               onChange={(content) => setDraft({ ...draft, content })}
               campaign={draft.campaign}
               stepKey="newsletter"
               logoPicker
+              formatPicker
+              mergeFields={NEWSLETTER_FIELDS}
+              events="newsletter"
             />
           </Section>
         </fieldset>
@@ -396,7 +504,7 @@ export function NewsletterEditor({ newsletterId }: { newsletterId: string }) {
                 <ErrorBanner>
                   The newsletter template is not live, so nothing would go out. Turn on "newsletter"
                   in{' '}
-                  <a href="/admin/email-templates" className="underline">
+                  <a href="/admin/email-templates#newsletter" className="underline">
                     Email Templates
                   </a>{' '}
                   first.
@@ -426,6 +534,14 @@ export function NewsletterEditor({ newsletterId }: { newsletterId: string }) {
             </Section>
           )}
 
+          {scheduled && (
+            <p className="text-sm">
+              Scheduled to send <strong>{scheduled}</strong>
+              <span className="block text-xs text-white/45">
+                It goes out on the first hourly run after that.
+              </span>
+            </p>
+          )}
           {issue.status === 'sending' && data.canSend && (
             <button
               type="button"
@@ -453,31 +569,20 @@ export function NewsletterEditor({ newsletterId }: { newsletterId: string }) {
 }
 
 function Progress({ issue, reach }: { issue: NewsletterDto; reach: number }) {
-  const scheduled =
-    issue.status === 'sending' &&
-    !issue.startedAt &&
-    issue.sendAfter &&
-    new Date(issue.sendAfter).getTime() > Date.now();
   return (
     <div className="flex flex-wrap gap-x-6 gap-y-1 rounded border border-white/10 bg-white/[0.03] p-3 text-sm">
-      {scheduled && issue.sendAfter ? (
-        <span>Scheduled for {fmtWhen(issue.sendAfter)} (Eastern)</span>
-      ) : (
-        <>
-          <span>
-            <strong>{issue.sentCount}</strong>
-            {issue.status === 'sending' ? ` of about ${reach}` : ''} sent
-          </span>
-          <span className="text-white/55">{issue.suppressedCount} skipped (unsubscribed)</span>
-          {issue.failedCount > 0 && (
-            <span className="text-[var(--pyre-red)]">{issue.failedCount} refused by Resend</span>
-          )}
-          {issue.finishedAt && (
-            <span className="text-white/55">
-              {issue.status === 'cancelled' ? 'Stopped' : 'Finished'} {fmtWhen(issue.finishedAt)}
-            </span>
-          )}
-        </>
+      <span>
+        <strong>{issue.sentCount}</strong>
+        {issue.status === 'sending' ? ` of about ${reach}` : ''} sent
+      </span>
+      <span className="text-white/55">{issue.suppressedCount} skipped (unsubscribed)</span>
+      {issue.failedCount > 0 && (
+        <span className="text-[var(--pyre-red)]">{issue.failedCount} refused by Resend</span>
+      )}
+      {issue.finishedAt && (
+        <span className="text-white/55">
+          {issue.status === 'cancelled' ? 'Stopped' : 'Finished'} {fmtWhen(issue.finishedAt)}
+        </span>
       )}
     </div>
   );

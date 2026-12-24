@@ -18,6 +18,9 @@ interface ImportMetaEnv {
   // conflict check)
   readonly MOMENCE_HOST_ID?: string;
   readonly MOMENCE_API_TOKEN?: string;
+  // Stripe, read-only, for Pyre Agent's financial reporting (a restricted key)
+  readonly STRIPE_REPORTING_KEY?: string;
+  readonly STRIPE_API_BASE?: string;
   // Mailchimp
   readonly MAILCHIMP_API_KEY?: string;
   readonly MAILCHIMP_AUDIENCE_ID?: string;

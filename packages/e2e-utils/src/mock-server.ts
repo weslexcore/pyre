@@ -6,8 +6,12 @@
 // that server code run for real against fixture data.
 //
 // Besides the app's routes it serves a small control API:
-//   GET  /__health            readiness probe for Playwright's webServer
-//   GET  /__requests          every request received since the last reset
+//   GET  /__health/<version>  readiness probe for Playwright's webServer: 200
+//                             only from a server started from the code as it
+//                             is now (mock-version.ts)
+//   GET  /__requests          requests received since the last reset, narrowed
+//                             by ?method=, ?path= (or ?pattern=, a RegExp)
+//                             and ?includes= (text in the body, as sent)
 //   POST /__override          { method?, path, status?, json?, bodyIncludes?,
 //                             times? } — answer that route with a canned
 //                             response instead; answers { id }
@@ -23,6 +27,7 @@
 // stop). Without either it answers every matching request until removed.
 
 import { createServer, type IncomingMessage, type Server } from 'node:http';
+import { mockVersion } from './mock-version';
 
 export interface MockRequest {
   method: string;
@@ -58,6 +63,8 @@ export interface MockRoute {
 
 export interface MockServerOptions {
   port: number;
+  /** The file that starts the server: tells a later run whether it is out of date. */
+  entry: string;
   routes: MockRoute[];
   /** Log each request to stdout (visible with DEBUG=pw:webserver). */
   log?: boolean;
@@ -88,11 +95,27 @@ export interface RecordedRequest {
   idempotencyKey?: string;
 }
 
-async function readBody(req: IncomingMessage): Promise<unknown> {
+/** Which received requests to ask for. The log is long by the end of a run: ask for few. */
+export interface RequestFilter {
+  method?: string;
+  path?: string | RegExp;
+  /** Only requests whose body, as it was sent, contains this. */
+  includes?: string;
+}
+
+/** A received request as it is kept: its body unparsed, which is much smaller. */
+interface LoggedRequest extends Omit<RecordedRequest, 'body'> {
+  raw: string;
+}
+
+async function readBody(req: IncomingMessage): Promise<string> {
   const chunks: Buffer[] = [];
   for await (const chunk of req) chunks.push(chunk as Buffer);
-  if (chunks.length === 0) return undefined;
-  const raw = Buffer.concat(chunks).toString('utf8');
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+function parseBody(raw: string): unknown {
+  if (raw === '') return undefined;
   try {
     return JSON.parse(raw);
   } catch {
@@ -108,8 +131,9 @@ export function createMockServer(options: MockServerOptions) {
   // Newest first, so a scoped override wins over an older blanket one.
   let overrides: StoredOverride[] = [];
   let overrideSeq = 0;
-  const requests: RecordedRequest[] = [];
+  const requests: LoggedRequest[] = [];
   const unexpected: RecordedRequest[] = [];
+  const health = `/__health/${mockVersion(options.entry)}`;
 
   const findOverride = (method: string, path: string, haystack: string) =>
     overrides.find(
@@ -118,6 +142,28 @@ export function createMockServer(options: MockServerOptions) {
         overrideKey(o.method, o.path) === overrideKey(method, path) &&
         (o.bodyIncludes === undefined || haystack.includes(o.bodyIncludes))
     );
+
+  const recorded = ({ raw, ...request }: LoggedRequest): RecordedRequest => ({
+    ...request,
+    body: parseBody(raw),
+  });
+
+  const received = (query: URLSearchParams): RecordedRequest[] => {
+    const method = query.get('method');
+    const path = query.get('path');
+    const pattern = query.get('pattern');
+    const matches = pattern === null ? null : new RegExp(pattern, query.get('flags') ?? '');
+    const includes = query.get('includes');
+    return requests
+      .filter(
+        (request) =>
+          (method === null || request.method === method) &&
+          (path === null || request.path === path) &&
+          (matches === null || request.path.search(matches) !== -1) &&
+          (includes === null || request.raw.includes(includes))
+      )
+      .map(recorded);
+  };
 
   const findRoute = (method: string, path: string) =>
     options.routes.find(
@@ -129,7 +175,8 @@ export function createMockServer(options: MockServerOptions) {
   const server: Server = createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', `http://localhost:${options.port}`);
     const method = (req.method ?? 'GET').toUpperCase();
-    const body = await readBody(req);
+    const raw = await readBody(req);
+    const body = parseBody(raw);
 
     const send = async ({ status = 200, json, text, stream, headers = {} }: MockResponse) => {
       if (stream) {
@@ -156,8 +203,10 @@ export function createMockServer(options: MockServerOptions) {
     };
 
     // -- Control API ---------------------------------------------------------
-    if (url.pathname === '/__health') return send({ json: { ok: true } });
-    if (url.pathname === '/__requests') return send({ json: requests });
+    if (url.pathname.startsWith('/__health')) {
+      return send({ status: url.pathname === health ? 200 : 404, json: { version: health } });
+    }
+    if (url.pathname === '/__requests') return send({ json: received(url.searchParams) });
     if (url.pathname === '/__unexpected') {
       if (method === 'DELETE') unexpected.length = 0;
       return send({ json: unexpected });
@@ -196,7 +245,7 @@ export function createMockServer(options: MockServerOptions) {
       method,
       path: url.pathname,
       query: Object.fromEntries(url.searchParams),
-      body,
+      raw,
       ...(typeof req.headers['idempotency-key'] === 'string' && {
         idempotencyKey: req.headers['idempotency-key'],
       }),
@@ -214,7 +263,7 @@ export function createMockServer(options: MockServerOptions) {
 
     const route = findRoute(method, url.pathname);
     if (!route) {
-      unexpected.push(requests[requests.length - 1] as RecordedRequest);
+      unexpected.push(recorded(requests[requests.length - 1] as LoggedRequest));
       console.error(`[mock] unexpected ${method} ${url.pathname}`);
       return send({ status: 404, json: { error: `No mock for ${method} ${url.pathname}` } });
     }
@@ -254,7 +303,15 @@ export function createMockServer(options: MockServerOptions) {
  */
 export async function runMockServer(options: MockServerOptions): Promise<void> {
   const mock = createMockServer(options);
-  await mock.start();
+  try {
+    await mock.start();
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw error;
+    console.error(
+      `Port ${options.port} is taken, most likely by a mock server left from an earlier run, started from older code. Stop it and run again:\n  kill $(lsof -ti tcp:${options.port} -sTCP:LISTEN)`
+    );
+    process.exit(1);
+  }
   console.log(`[mock] listening on ${mock.url}`);
   const shutdown = () => {
     void mock.stop().finally(() => process.exit(0));
@@ -291,9 +348,17 @@ export function mockServerClient(baseUrl: string) {
     clearUnexpected: async (): Promise<void> => {
       await call('DELETE', '/__unexpected');
     },
-    requests: async (): Promise<RecordedRequest[]> => {
-      const res = await fetch(`${baseUrl}/__requests`);
-      return (await res.json()) as RecordedRequest[];
+    /** Requests the app has sent, oldest first. */
+    requests: async (filter: RequestFilter): Promise<RecordedRequest[]> => {
+      const query = new URLSearchParams();
+      if (filter.method) query.set('method', filter.method);
+      if (typeof filter.path === 'string') query.set('path', filter.path);
+      else if (filter.path) {
+        query.set('pattern', filter.path.source);
+        query.set('flags', filter.path.flags);
+      }
+      if (filter.includes) query.set('includes', filter.includes);
+      return (await call('GET', `/__requests?${query}`)) as RecordedRequest[];
     },
   };
 }

@@ -35,7 +35,9 @@ import {
   TRIGGERS,
   type Trigger,
 } from '@/lib/email/journeys/schema';
+import { journeysInOrder, loadJourneySections } from '@/lib/email/journeys/sections';
 import { listJourneyRows } from '@/lib/email/journeys/store';
+import type { EmailSection } from '@/lib/email/sections';
 import type { AgentRead, AgentReader, ReadError } from './types';
 
 export const JOURNEYS_HREF = '/admin/journeys';
@@ -63,7 +65,9 @@ export function describeTrigger(trigger: Trigger): string {
     case 'mailing-list-joined': {
       const parts = [MAILING_LIST_TRIGGER_LIST_LABELS[trigger.list]];
       parts.push(
-        trigger.sources.length > 0 ? `sources: ${trigger.sources.join(', ')}` : 'any website form'
+        trigger.sources.length > 0
+          ? `sources: ${trigger.sources.join(', ')}`
+          : 'any website form, or added by staff'
       );
       return `${label} (${parts.join('; ')}). Most are not Momence customers yet: conditions read as "no", Momence merge fields are empty, and tag actions wait until they are.`;
     }
@@ -151,9 +155,24 @@ function flags(row: JourneyRow) {
 
 export function shapeJourneyList(
   entries: JourneyEntry[],
+  sections: EmailSection[],
   stats: Record<string, JourneyStats>,
   input: { query: string; includeArchived: boolean }
 ) {
+  const names = new Map(sections.map((s) => [s.id, s.name]));
+  const sectionOf = (row: Pick<JourneyRow, 'section_id'>) =>
+    (row.section_id && names.get(row.section_id)) || null;
+  const ordered = journeysInOrder(
+    entries.map(({ row }) => ({
+      id: row.id,
+      name: row.name,
+      archived: row.archived,
+      section: sectionOf(row),
+      sectionId: row.section_id,
+      sortOrder: row.sort_order,
+    })),
+    sections
+  );
   const found = findJourneys(entries, input.query).filter(
     (e) => input.includeArchived || !e.row.archived
   );
@@ -165,6 +184,7 @@ export function shapeJourneyList(
         id: e.row.id,
         name: e.row.name,
         ...flags(e.row),
+        section: sectionOf(e.row),
         revision: e.row.revision,
         ...(e.record
           ? {
@@ -182,6 +202,13 @@ export function shapeJourneyList(
         url: journeyHref(e.row.id),
       };
     }),
+    // The page top to bottom, whatever the filters: what propose_journey_sections changes.
+    arrangement: [null, ...sections.map((s) => s.name)].map((section) => ({
+      section,
+      journeys: ordered
+        .filter((j) => j.section === section)
+        .map(({ id, name, archived }) => ({ id, name, ...(archived ? { archived } : {}) })),
+    })),
     notes: [
       'A journey sends to customers only when it is on and not in test mode (status live). In test mode it sends to the email whitelist only.',
       "Open tracking is off, so lead with delivered and clicked. Visits, bookings and purchases are on get_campaign_performance under the journey's campaign.",
@@ -196,6 +223,8 @@ export interface RenderedStepText {
   subject: string;
   text: string;
   missing: string[];
+  /** Events the email would go out without now, and why. */
+  eventProblems?: string[];
 }
 
 export function shapeJourney(
@@ -245,6 +274,7 @@ export function shapeJourney(
             subject: r.subject,
             text: r.text.length > TEXT_CAP ? `${r.text.slice(0, TEXT_CAP)}…` : r.text,
             ...(r.missing.length > 0 ? { missingMergeFields: r.missing } : {}),
+            ...(r.eventProblems ? { eventProblems: r.eventProblems } : {}),
             note: "Rendered with sample merge values; a real send fills in each person's own.",
           };
   }
@@ -279,6 +309,7 @@ export function shapeJourney(
 
 export interface JourneyReadDeps {
   rows: () => Promise<JourneyEntry[]>;
+  sections: (db: SupabaseClient) => Promise<EmailSection[]>;
   stats: (db: SupabaseClient) => Promise<Record<string, JourneyStats>>;
   performance: (
     db: SupabaseClient,
@@ -294,13 +325,19 @@ export interface JourneyReadDeps {
 
 const defaultDeps: JourneyReadDeps = {
   rows: listJourneyRows,
+  sections: loadJourneySections,
   stats: (db) => journeyStats(db),
   performance: journeyPerformance,
   missingTags,
   async renderStep(campaign, step) {
     const r = await renderStep(campaign, step.content, { stepKey: step.key, plainText: true });
     if ('error' in r) return { error: r.error };
-    return { subject: r.subject, text: r.text ?? '', missing: r.missing };
+    return {
+      subject: r.subject,
+      text: r.text ?? '',
+      missing: r.missing,
+      ...(r.eventProblems.length > 0 ? { eventProblems: r.eventProblems } : {}),
+    };
   },
 };
 
@@ -314,8 +351,12 @@ export async function readJourneyList(
   input: Record<string, unknown>,
   deps: JourneyReadDeps = defaultDeps
 ): Promise<Record<string, unknown> | ReadError> {
-  const [entries, stats] = await Promise.all([deps.rows(), deps.stats(db)]);
-  return shapeJourneyList(entries, stats, {
+  const [entries, sections, stats] = await Promise.all([
+    deps.rows(),
+    deps.sections(db),
+    deps.stats(db),
+  ]);
+  return shapeJourneyList(entries, sections, stats, {
     query: text(input.query),
     includeArchived: input.includeArchived === true,
   });

@@ -10,7 +10,8 @@
 // opening-hours for the core hours, slots and one-off days, and shifts for
 // new shifts; shift-assignments for who is on a live shift; shift-requests,
 // hours-change-requests, shift-sub and shift-swap for decisions on requests;
-// schedule-time-off and staff-preferences for availability; sync-shifts
+// schedule-time-off and staff-preferences for availability; agent-memories
+// for what the agent remembers about the person; sync-shifts
 // re-plans after a partly applied opening hours change), handed this
 // request's own cookies — so the change is made by the person, under their
 // grants, with every rule, trail entry, and notification the page would give
@@ -43,6 +44,7 @@ import { normalizeEmail } from '@/lib/email/address';
 import { dbError, json } from '@/lib/http/route';
 import { conversationOf, sessionsOf } from '@/lib/knowledge/conversation';
 import { actionView, replayAction, type StepResponse } from '@/lib/pyre-agent/actions';
+import { STARTER_API } from '@/lib/pyre-agent/email-templates';
 import { SHIFT_SYNC_API } from '@/lib/pyre-agent/opening-hours';
 import {
   canDecideSuggestion,
@@ -53,16 +55,26 @@ import { type ActionView, type ApplyStep, PYRE_AGENT_HREF } from '@/lib/pyre-age
 import { getPeopleNames } from '@/lib/sops/people';
 import { resolveLinks } from '@/lib/suggestions/store';
 import { currentPayload, isUuid, type SuggestionView } from '@/lib/suggestions/types';
+import * as agentMemories from './agent-memories';
 import * as boardCards from './board-cards';
 import * as boardEvents from './board-events';
 import * as boardOrder from './board-order';
 import * as boardSections from './board-sections';
 import * as boards from './boards';
+import * as emailStarters from './email-starters';
+import * as emailStarter from './email-starters/[id]';
+import * as emailTemplateOrder from './email-template-order';
+import * as emailTemplateSections from './email-template-sections';
+import * as emailTemplates from './email-templates';
 import * as goalKpis from './goal-kpis';
 import * as hoursChangeRequests from './hours-change-requests';
 import * as inventory from './inventory';
 import * as inventoryOrderReceipts from './inventory-order-receipts';
 import * as inventoryOrders from './inventory-orders';
+import * as journeyOrder from './journey-order';
+import * as journeySections from './journey-sections';
+import * as newsletterOrder from './newsletter-order';
+import * as newsletterSections from './newsletter-sections';
 import * as openingHours from './opening-hours';
 import * as scheduleProposals from './schedule-proposals';
 import * as scheduleTimeOff from './schedule-time-off';
@@ -72,6 +84,12 @@ import * as shiftSub from './shift-sub';
 import * as shiftSwap from './shift-swap';
 import * as shifts from './shifts';
 import * as staffPreferences from './staff-preferences';
+import * as subscribers from './subscribers';
+import * as subscriberPerson from './subscribers/person';
+import * as segmentPeople from './subscribers/segment-people';
+import * as segments from './subscribers/segments';
+import * as subscriberTags from './subscribers/tags';
+import * as unsubscribe from './subscribers/unsubscribe';
 import * as syncShifts from './sync-shifts';
 
 export const prerender = false;
@@ -108,6 +126,49 @@ export const ROUTES: Record<string, Partial<Record<ApplyStep['method'], APIRoute
     DELETE: scheduleTimeOff.DELETE,
   },
   '/api/admin/staff-preferences': { PATCH: staffPreferences.PATCH },
+  '/api/admin/agent-memories': {
+    POST: agentMemories.POST,
+    PATCH: agentMemories.PATCH,
+    DELETE: agentMemories.DELETE,
+  },
+  '/api/admin/newsletter-sections': {
+    POST: newsletterSections.POST,
+    PATCH: newsletterSections.PATCH,
+    DELETE: newsletterSections.DELETE,
+  },
+  '/api/admin/newsletter-order': { PUT: newsletterOrder.PUT },
+  '/api/admin/journey-sections': {
+    POST: journeySections.POST,
+    PATCH: journeySections.PATCH,
+    DELETE: journeySections.DELETE,
+  },
+  '/api/admin/journey-order': { PUT: journeyOrder.PUT },
+  '/api/admin/email-template-sections': {
+    POST: emailTemplateSections.POST,
+    PATCH: emailTemplateSections.PATCH,
+    DELETE: emailTemplateSections.DELETE,
+  },
+  '/api/admin/email-template-order': { PUT: emailTemplateOrder.PUT },
+  '/api/admin/email-templates': { PATCH: emailTemplates.PATCH },
+  '/api/admin/email-starters': { POST: emailStarters.POST },
+  // Its own route takes the id from the path; a stored call has it in the query.
+  [STARTER_API]: {
+    PATCH: (context) =>
+      emailStarter.PATCH({
+        ...context,
+        params: { id: context.url.searchParams.get('id') ?? undefined },
+      } as APIContext),
+  },
+  '/api/admin/subscribers': { POST: subscribers.POST },
+  '/api/admin/subscribers/person': { PATCH: subscriberPerson.PATCH },
+  '/api/admin/subscribers/tags': { PATCH: subscriberTags.PATCH },
+  '/api/admin/subscribers/unsubscribe': { POST: unsubscribe.POST },
+  '/api/admin/subscribers/segments': {
+    POST: segments.POST,
+    PATCH: segments.PATCH,
+    DELETE: segments.DELETE,
+  },
+  '/api/admin/subscribers/segment-people': { PATCH: segmentPeople.PATCH },
   // Not a step a proposal can hold: run after a partly applied opening hours change.
   [SHIFT_SYNC_API]: { POST: syncShifts.POST },
 };

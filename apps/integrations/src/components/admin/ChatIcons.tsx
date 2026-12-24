@@ -200,6 +200,16 @@ export function TrashIcon({ className = 'h-4 w-4' }: IconProps) {
   );
 }
 
+/** A circle struck through: call a shift off. */
+export function BanIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <circle cx="8" cy="8" r="5.5" />
+      <path d="M4.1 4.1l7.8 7.8" />
+    </svg>
+  );
+}
+
 /** A tick: save. */
 export function CheckIcon({ className = 'h-4 w-4' }: IconProps) {
   return (
@@ -425,6 +435,16 @@ export function ImageIcon({ className = 'h-4 w-4' }: IconProps) {
   );
 }
 
+/** One person: their profile. */
+export function PersonIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <circle cx="8" cy="5.2" r="2.7" />
+      <path d="M2.8 13.5c.4-2.6 2.5-4 5.2-4s4.8 1.4 5.2 4" />
+    </svg>
+  );
+}
+
 /** A person with an X: take people off. */
 export function PersonXIcon({ className = 'h-4 w-4' }: IconProps) {
   return (
@@ -495,12 +515,53 @@ export function PlusIcon({ className = 'h-4 w-4' }: IconProps) {
   );
 }
 
+/** A folder with a plus: add a section. */
+export function FolderPlusIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <path d="M2 12.5v-9h4l1.5 2H14v7z" />
+      <path d="M8 7.3v3.4M6.3 9h3.4" />
+    </svg>
+  );
+}
+
+/** A floppy disk: save. */
+export function SaveIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <path d="M2.5 2.5h8.5l2.5 2.5v8.5h-11z" />
+      <path d="M5 2.5v3.5h5V2.5M4.5 13.5V9h7v4.5" />
+    </svg>
+  );
+}
+
 /** A magnifying glass: search the conversations. */
 export function SearchIcon({ className = 'h-4 w-4' }: IconProps) {
   return (
     <svg {...base} aria-hidden="true" className={className}>
       <circle cx="7" cy="7" r="4" />
       <path d="M10 10l3.5 3.5" />
+    </svg>
+  );
+}
+
+/** An envelope: emails. */
+export function MailIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <rect x="2" y="3.5" width="12" height="9" rx="1.2" />
+      <path d="m2.5 4.5 5.5 4.2 5.5-4.2" />
+    </svg>
+  );
+}
+
+/** Two stops on a winding way: journeys. */
+export function JourneyIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <circle cx="4" cy="12" r="1.7" />
+      <circle cx="12" cy="4" r="1.7" />
+      <path d="M5.7 12h4.8a2 2 0 0 0 0-4h-5a2 2 0 0 1 0-4h4.8" />
     </svg>
   );
 }
@@ -545,7 +606,7 @@ export function BookmarkIcon({ className = 'h-4 w-4' }: IconProps) {
   );
 }
 
-/** A pushpin: keep it on the home page. */
+/** A pushpin: keep it on the home page, or at the top of a list. */
 export function PinIcon({
   className = 'h-4 w-4',
   filled = false,

@@ -8,16 +8,21 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { businessOverviewRead } from './business';
 import { campaignPerformanceRead, campaignsRead } from './campaigns';
 import { checklistRunsRead } from './checklists';
+import { emailEventsRead } from './email-events';
 import { emailStatsRead } from './email-stats';
 import { emailTemplatesRead } from './email-templates';
 import { findATimeRead } from './find-a-time';
 import { guestCheckinsRead, guestProfileRead, guestSessionsRead } from './guests';
 import { journeyRead, journeysRead } from './journeys';
 import { LOST_FOUND_READ } from './lost-found';
+import { mediaRead } from './media';
+import { momenceRead } from './momence';
 import { newsletterRead, newslettersRead } from './newsletters';
 import { myNotificationsRead } from './notifications';
 import { photosRead } from './photos';
 import { scheduleLintRead } from './schedule-lint';
+import { stripeRead } from './stripe';
+import { segmentsRead, subscribersRead } from './subscribers';
 import { SUGGESTIONS_READ } from './suggestions';
 import { type AgentRead, type AgentReader, isReadError } from './types';
 
@@ -26,6 +31,7 @@ export const AGENT_READS: Record<string, AgentRead> = {
   my_notifications: myNotificationsRead,
   lost_found: LOST_FOUND_READ,
   photos: photosRead,
+  media: mediaRead,
   suggestions: SUGGESTIONS_READ,
   schedule_lint: scheduleLintRead,
   find_a_time: findATimeRead,
@@ -40,7 +46,12 @@ export const AGENT_READS: Record<string, AgentRead> = {
   newsletters: newslettersRead,
   newsletter: newsletterRead,
   email_templates: emailTemplatesRead,
+  email_events: emailEventsRead,
+  subscribers: subscribersRead,
+  segments: segmentsRead,
   business_overview: businessOverviewRead,
+  momence: momenceRead,
+  stripe: stripeRead,
 };
 
 const READ_OPS = new Set(Object.keys(AGENT_READS));
