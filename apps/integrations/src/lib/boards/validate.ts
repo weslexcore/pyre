@@ -23,6 +23,7 @@ import { DEFAULT_DUE_EVERY_MAX, type DefaultDueUnit, isDefaultDueUnit } from './
 import { fileIdsOf, formatFileCount, normalizeFileIds } from './files';
 import { formatLinkCount, linkIdsOf, normalizeLinkIds } from './links';
 import { isRepeatUnit, REPEAT_EVERY_MAX, type RepeatUnit } from './recurrence';
+import { parseReminder, type ReminderSpec } from './reminder';
 import type { ColumnKind, FieldKind } from './types';
 import {
   answerLimit,
@@ -693,6 +694,11 @@ export interface CardCreate {
   waiting_on: string | null;
   area: string | null;
   properties: Record<string, BoardFieldValue>;
+  /**
+   * Not a column: the route turns it into the remind_* columns once it knows
+   * who is saving (lib/boards/reminder reminderColumns). Absent or null: none.
+   */
+  reminder?: ReminderSpec | null;
 }
 
 /**
@@ -728,6 +734,9 @@ export function parseCardCreate(body: Record<string, unknown>): ParseResult<Card
 
   const repeat = parseRepeat(body.repeat);
   if (!repeat.ok) return fail(REPEAT_ERROR);
+
+  const reminder = parseReminder(body.reminder);
+  if (!reminder.ok) return fail(reminder.error);
 
   let dueDate: string | null = null;
   if (body.dueDate !== undefined && body.dueDate !== null && body.dueDate !== '') {
@@ -765,6 +774,7 @@ export function parseCardCreate(body: Record<string, unknown>): ParseResult<Card
       waiting_on: waiting ?? null,
       area: area ?? null,
       properties: {},
+      ...(reminder.value ? { reminder: reminder.value } : {}),
     },
   };
 }
@@ -781,6 +791,8 @@ export interface CardPatch {
   area?: string | null;
   sort_order?: number;
   properties?: Record<string, BoardFieldValue>;
+  /** Not a column (see CardCreate.reminder): null clears the card's reminder. */
+  reminder?: ReminderSpec | null;
 }
 
 export function parseCardPatch(body: Record<string, unknown>): ParseResult<CardPatch> {
@@ -815,6 +827,10 @@ export function parseCardPatch(body: Record<string, unknown>): ParseResult<CardP
   const repeat = parseRepeat(body.repeat);
   if (!repeat.ok) return fail(REPEAT_ERROR);
   if (repeat.value) Object.assign(patch, repeat.value);
+
+  const reminder = parseReminder(body.reminder);
+  if (!reminder.ok) return fail(reminder.error);
+  if (reminder.value !== undefined) patch.reminder = reminder.value;
 
   if (body.dueDate !== undefined) {
     if (body.dueDate === null || body.dueDate === '') patch.due_date = null;

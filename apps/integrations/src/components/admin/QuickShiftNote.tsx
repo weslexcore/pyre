@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { usePresence } from '@/lib/client/usePresence';
 import { SHIFT_NOTES_HREF } from './adminTools';
+import { CloseButton } from './CloseButton';
 import { IconTip } from './IconTip';
 import { type CreatedShiftNote, ShiftNoteComposer } from './ShiftNoteComposer';
 
@@ -98,14 +99,7 @@ export function QuickShiftNote() {
             <h2 id={titleId} className="text-lg font-semibold text-[var(--pyre-creme)]">
               Add a shift note
             </h2>
-            <button
-              type="button"
-              onClick={close}
-              className="shrink-0 rounded border border-white/20 px-2 py-1 font-mono text-[10px] uppercase tracking-wide text-white/60 transition-colors hover:border-white/40 hover:text-white"
-            >
-              <span className="sm:hidden">Close</span>
-              <span className="hidden sm:inline">esc</span>
-            </button>
+            <CloseButton onClick={close} />
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-5 sm:px-6">
             <ShiftNoteComposer heading={null} textareaRef={textareaRef} onCreated={onCreated} />

@@ -59,6 +59,12 @@ const WRITTEN_PER_SEND: Record<
     description: 'An email Pyre Agent writes for someone on the team.',
     writtenOn: null,
   },
+  'task-reminder': {
+    name: 'Task reminder',
+    group: TEMPLATE_GROUP_LABELS.staff,
+    description: 'A reminder set on a task, to the people it is for, when it asks for an email.',
+    writtenOn: { href: '/admin/boards', label: 'Boards' },
+  },
 };
 
 export const BUILT_IN_KEYS = Object.keys(EMAIL_TEMPLATES) as EmailTemplateKey[];

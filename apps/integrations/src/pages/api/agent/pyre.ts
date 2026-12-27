@@ -21,7 +21,9 @@
 //                      (checked here, opened by the chat the person is in; lib/pyre-agent/pages)
 //     op 'propose'   → { kind, ...the change, rationale } → { proposal } | 422 { error }
 //                      (the body may carry approval: 'settings' | 'ask' | 'auto',
-//                      the chat's own approval mode; lib/pyre-agent/chat-capabilities)
+//                      the chat's own approval mode; lib/pyre-agent/chat-capabilities,
+//                      and routineRunId: in a routine's run, the kinds chosen for
+//                      that routine apply too; lib/pyre-agent/routines)
 //                      When the person has auto-approve on for that kind
 //                      (lib/pyre-agent/preferences), or the chat turned it on,
 //                      and the chat did not say ask first, it is applied at once, as
@@ -145,7 +147,7 @@ import { parsePushInput, sendAgentPush } from '@/lib/pyre-agent/push';
 import { isPyreReadOp, runPyreRead } from '@/lib/pyre-agent/read-ops';
 import { isAgentReadOp, runAgentRead } from '@/lib/pyre-agent/reads';
 import { canUseSocial, NO_SOCIAL } from '@/lib/pyre-agent/reads/social';
-import { cadenceOf, type RoutineRow } from '@/lib/pyre-agent/routines';
+import { cadenceOf, type RoutineRow, routineAutoApproves } from '@/lib/pyre-agent/routines';
 import { loadScheduleDraft } from '@/lib/pyre-agent/schedule';
 import { archiveDesignForAgent, saveDesignForAgent } from '@/lib/pyre-agent/social';
 import {
@@ -428,7 +430,11 @@ export const POST: APIRoute = async (context) => {
         // ask first, or auto-approve, still holding back what always asks.
         const prefs = await loadPreferences(db, email);
         const mode = parseApprovalMode(body.approval);
-        if (appliesWithoutAskingIn(prefs, mode, kind as ActionKind)) {
+        if (
+          appliesWithoutAskingIn(prefs, mode, kind as ActionKind) ||
+          (isUuid(body.routineRunId) &&
+            (await routineAutoApproves(db, body.routineRunId, email, kind as ActionKind)))
+        ) {
           const user = await sessionUserFor(email);
           if (user) {
             const applied = await actAs(user, () =>

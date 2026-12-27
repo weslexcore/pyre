@@ -3,7 +3,10 @@
 // that is due; "Run now" on the routines page starts one on the spot. A run
 // opens a fresh Pyre Agent conversation as the routine's owner — their
 // access resolved now, so a grant taken away since they saved it is gone
-// from the answer too — which lands in their history like any question.
+// from the answer too — which lands in their history like any question. The
+// routine's own choices narrow it further: the groups of tools it goes
+// without, and which of the changes it proposes apply without Apply
+// (routineAutoApproves, asked by /api/agent/pyre on each proposal).
 //
 // The agent reports back when the run's turn ends (pyre-agents posts to
 // /api/agent/routines), and the owner gets a notification linking to the
@@ -20,13 +23,20 @@ import { createAskSessionToken } from '@/lib/knowledge/ask-token';
 import { INTELLIGENCE_HEADER, parseIntelligence } from '@/lib/knowledge/intelligence';
 import {
   buildRoutineMessage,
+  type KnowledgeScope,
   knowledgeHeaders,
   knowledgeScopeForAccess,
 } from '@/lib/knowledge/scope';
 import { createNotifications } from '@/lib/notifications/notify';
 import { startEveSession } from '@/lib/schedule/eve-session';
-import { type Cadence, nextRunAt, type RoutineView } from './cadence';
-import { PYRE_AGENT_HREF } from './types';
+import { type Cadence, cadence, nextRunAt, parseKinds, type RoutineView } from './cadence';
+import {
+  narrowScope,
+  parseRoutineApproval,
+  parseToolsOff,
+  toolGroupOfKind,
+} from './chat-capabilities';
+import { type ActionKind, PYRE_AGENT_HREF } from './types';
 
 export interface RoutineRow {
   id: string;
@@ -39,6 +49,16 @@ export interface RoutineRow {
   hour: number;
   /** Which model runs it; absent until its migration is applied. */
   intelligence?: string;
+  // Absent until 20261223170500_pyre_agent_routine_options is applied.
+  section_id?: string | null;
+  sort_order?: number;
+  repeat_every?: number;
+  start_date?: string | null;
+  month_week?: number | null;
+  extra_hours?: number[];
+  tools_off?: string[];
+  approval?: string;
+  auto_approve?: string[];
   enabled: boolean;
   next_run_at: string | null;
   last_run_at: string | null;
@@ -71,13 +91,36 @@ const NOTICE_DAYS = 7;
 const EXCERPT_LENGTH = 220;
 
 export function cadenceOf(
-  row: Pick<RoutineRow, 'frequency' | 'weekdays' | 'month_day' | 'hour'>
+  row: Pick<
+    RoutineRow,
+    | 'frequency'
+    | 'weekdays'
+    | 'month_day'
+    | 'hour'
+    | 'repeat_every'
+    | 'start_date'
+    | 'month_week'
+    | 'extra_hours'
+  >
 ): Cadence {
-  return {
+  return cadence({
     frequency: row.frequency,
     weekdays: row.weekdays ?? [],
     monthDay: row.month_day,
     hour: row.hour,
+    every: row.repeat_every,
+    startDate: row.start_date,
+    monthWeek: row.month_week,
+    moreHours: row.extra_hours,
+  });
+}
+
+/** What a routine's runs may do, as saved on it. */
+export function capabilitiesOf(row: Pick<RoutineRow, 'tools_off' | 'approval' | 'auto_approve'>) {
+  return {
+    toolsOff: parseToolsOff(row.tools_off),
+    approval: parseRoutineApproval(row.approval),
+    autoApprove: parseKinds(row.auto_approve),
   };
 }
 
@@ -89,6 +132,9 @@ export function routineView(row: RoutineRow, lastRun: RoutineRunRow | null): Rou
     cadence: cadenceOf(row),
     intelligence: parseIntelligence(row.intelligence),
     enabled: row.enabled,
+    ...capabilitiesOf(row),
+    sectionId: row.section_id ?? null,
+    sortOrder: row.sort_order ?? 0,
     nextRunAt: row.next_run_at,
     lastRunAt: row.last_run_at,
     lastRun: lastRun
@@ -186,7 +232,14 @@ export async function startRoutineRun(
     return fail('The owner no longer has access to Pyre Agent, so the routine was paused');
   }
 
-  const scope = await knowledgeScopeForAccess(routine.owner_email, access);
+  // Kinds chosen for the routine travel as "ask first" plus the run's id: the
+  // propose route looks the kinds up itself, and anything it can't look up waits.
+  const { toolsOff, approval } = capabilitiesOf(routine);
+  const scope: KnowledgeScope = {
+    ...narrowScope(await knowledgeScopeForAccess(routine.owner_email, access), toolsOff),
+    approval: approval === 'settings' ? 'settings' : 'ask',
+    routineRunId: runId,
+  };
   const config = agentsEveConfig({
     ...knowledgeHeaders(scope, runId),
     [INTELLIGENCE_HEADER]: parseIntelligence(routine.intelligence),
@@ -214,6 +267,40 @@ export async function startRoutineRun(
     sessionId,
     token: createAskSessionToken(sessionId, routine.owner_email.trim().toLowerCase()),
   };
+}
+
+/**
+ * Whether a change of this kind, proposed in this run, applies without Apply
+ * because its owner chose it for the routine. Only while the run is going: a
+ * later question in the same conversation goes by the chat's own approvals.
+ */
+export async function routineAutoApproves(
+  db: SupabaseClient,
+  runId: string,
+  email: string,
+  kind: ActionKind
+): Promise<boolean> {
+  const { data: run } = await db
+    .from('pyre_agent_routine_runs')
+    .select('routine_id')
+    .eq('id', runId)
+    .eq('owner_email', email)
+    .eq('status', 'running')
+    .maybeSingle();
+  const routineId = (run as { routine_id: string | null } | null)?.routine_id;
+  if (!routineId) return false;
+  const { data: routine } = await db
+    .from('pyre_agent_routines')
+    .select('*')
+    .eq('id', routineId)
+    .eq('owner_email', email)
+    .maybeSingle();
+  if (!routine) return false;
+  const { approval, autoApprove, toolsOff } = capabilitiesOf(routine as RoutineRow);
+  const group = toolGroupOfKind(kind);
+  return (
+    approval === 'chosen' && autoApprove.includes(kind) && !(group && toolsOff.includes(group))
+  );
 }
 
 /**

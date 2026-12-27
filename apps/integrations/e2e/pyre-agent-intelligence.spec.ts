@@ -88,7 +88,7 @@ test('a routine runs on the model chosen for it', async ({ page, db, marker }) =
     await main.getByLabel('Model').selectOption('low');
     await main.getByRole('button', { name: 'Create routine' }).click();
 
-    const row = main.getByRole('listitem').filter({ hasText: title });
+    const row = main.getByRole('article', { name: title });
     await expect(row).toContainText('Haiku');
     // Saved with it, and changed on its own.
     await row.getByRole('button', { name: 'Edit' }).click();

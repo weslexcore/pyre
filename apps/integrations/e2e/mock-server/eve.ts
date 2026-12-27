@@ -209,6 +209,9 @@ async function runTool(session: Session, call: ScriptCall): Promise<unknown> {
       sessionId: session.id,
       op,
       input,
+      ...(op === 'propose'
+        ? { approval: session.lastScope?.approval, routineRunId: session.lastScope?.routineRunId }
+        : {}),
     });
     return status >= 400
       ? { error: typeof body.error === 'string' ? body.error : `Request failed (HTTP ${status})` }
@@ -249,6 +252,11 @@ async function runTool(session: Session, call: ScriptCall): Promise<unknown> {
       const result = await pyre('propose', { ...call.input, kind: 'board_card.update' });
       if ('error' in result) return result;
       return { ...result, note: 'Proposed, not applied.' };
+    }
+    case 'propose_memory': {
+      const result = await pyre('propose', { ...call.input, kind: 'memory.create' });
+      if ('error' in result) return result;
+      return { ...result, note: 'Proposed.' };
     }
     case 'propose_new_template': {
       const result = await pyre('propose', { ...call.input, kind: 'email_template.create' });

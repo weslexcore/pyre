@@ -5,7 +5,8 @@
 // sectionRoutes(shelf):
 //   POST   { name }      → { section } 201   (placed last)
 //   PATCH  { id, name }  → { section }       (rename; what is in it follows the id)
-//   DELETE ?id=<uuid>    → { ok: true }      (refused while anything sits in it)
+//   DELETE ?id=<uuid>    → { ok: true }      (refused while anything sits in it,
+//                                             unless the shelf unfilesOnDelete)
 //
 // orderRoute(shelf), one PUT taking either or both shapes:
 //   { sectionIds: string[] }                  — the headings, top to bottom
@@ -13,6 +14,9 @@
 //                                               order, which also files it there
 // Whatever a list leaves out keeps its place (keepUnnamed). Only where a thing
 // sits changes, never the thing, so its updated_at stands (the tables' triggers).
+//
+// On an owned shelf (a person's routines, or artifacts) every read and write is kept to the
+// caller's own rows (ownRows): another person's section or thing is not found.
 
 import {
   type APIRoute,
@@ -29,6 +33,7 @@ import {
   keepUnnamed,
   SECTION_LIMITS as LIMITS,
   loadSections,
+  ownRows,
   SECTION_COLUMNS,
 } from './sections';
 
@@ -49,11 +54,11 @@ export function sectionRoutes(shelf: EmailShelf): Record<'POST' | 'PATCH' | 'DEL
     POST: async ({ cookies, request }) => {
       const ready = await beginMutation(cookies, request, shelf.page);
       if (ready instanceof Response) return ready;
-      const { db, body } = ready;
+      const { db, email, body } = ready;
       const name = readName(body.name);
       if (!name) return json({ error: BAD_NAME }, 400);
 
-      const sections = await loadSections(db, shelf);
+      const sections = await loadSections(db, shelf, email);
       if (taken(sections, name)) {
         return json({ error: `There is already a section called "${name}"` }, 409);
       }
@@ -63,7 +68,7 @@ export function sectionRoutes(shelf: EmailShelf): Record<'POST' | 'PATCH' | 'DEL
       const last = sections.reduce((max, section) => Math.max(max, section.sort_order), -1);
       const { data, error } = await db
         .from(shelf.sectionTable)
-        .insert({ name, sort_order: last + 1 })
+        .insert({ name, sort_order: last + 1, ...(shelf.owned ? { owner_email: email } : {}) })
         .select(SECTION_COLUMNS)
         .single();
       if (error) return dbError(error);
@@ -73,13 +78,13 @@ export function sectionRoutes(shelf: EmailShelf): Record<'POST' | 'PATCH' | 'DEL
     PATCH: async ({ cookies, request }) => {
       const ready = await beginMutation(cookies, request, shelf.page);
       if (ready instanceof Response) return ready;
-      const { db, body } = ready;
+      const { db, email, body } = ready;
       const { id } = body;
       if (!isUuidParam(id)) return json({ error: 'id must be a UUID' }, 400);
       const name = readName(body.name);
       if (!name) return json({ error: BAD_NAME }, 400);
 
-      const sections = await loadSections(db, shelf);
+      const sections = await loadSections(db, shelf, email);
       if (!sections.some((s) => s.id === id)) return json({ error: 'Section not found' }, 404);
       if (taken(sections, name, id)) {
         return json({ error: `There is already a section called "${name}"` }, 409);
@@ -97,27 +102,33 @@ export function sectionRoutes(shelf: EmailShelf): Record<'POST' | 'PATCH' | 'DEL
     DELETE: async ({ cookies, request, url }) => {
       const ready = await beginDelete(cookies, request, shelf.page);
       if (ready instanceof Response) return ready;
-      const { db } = ready;
+      const { db, email } = ready;
       const id = url.searchParams.get('id');
       if (!isUuidParam(id)) return json({ error: 'id must be a UUID' }, 400);
 
-      const section = (await loadSections(db, shelf)).find((s) => s.id === id);
+      const section = (await loadSections(db, shelf, email)).find((s) => s.id === id);
       if (!section) return json({ error: 'Section not found' }, 404);
 
-      const { count, error: countError } = await db
-        .from(shelf.itemTable)
-        .select('id', { count: 'exact', head: true })
-        .eq('section_id', id);
-      if (countError) return dbError(countError);
-      if (count) {
-        const what = `${count} ${count === 1 ? shelf.noun : shelf.plural}`;
-        const note = shelf.notEmptyNote ? ` ${shelf.notEmptyNote}` : '';
-        return json(
-          { error: `"${section.name}" still has ${what} in it. Move them out first.${note}` },
-          409
-        );
+      if (!shelf.unfilesOnDelete) {
+        const { count, error: countError } = await db
+          .from(shelf.itemTable)
+          .select('id', { count: 'exact', head: true })
+          .eq('section_id', id);
+        if (countError) return dbError(countError);
+        if (count) {
+          const what = `${count} ${count === 1 ? shelf.noun : shelf.plural}`;
+          const note = shelf.notEmptyNote ? ` ${shelf.notEmptyNote}` : '';
+          return json(
+            { error: `"${section.name}" still has ${what} in it. Move them out first.${note}` },
+            409
+          );
+        }
       }
-      const { error } = await db.from(shelf.sectionTable).delete().eq('id', id);
+      const { error } = await ownRows(
+        db.from(shelf.sectionTable).delete().eq('id', id),
+        shelf,
+        email
+      );
       if (error) return dbError(error);
       return json({ ok: true });
     },
@@ -138,12 +149,12 @@ export function orderRoute(
   shelf: EmailShelf,
   isItemId: (id: unknown) => id is string = isUuidParam,
   /** Runs before an order is written, for a page whose items may not have rows yet. */
-  prepare?: (db: Db) => Promise<void>
+  prepare?: (db: Db, email: string, itemIds: string[]) => Promise<void>
 ): APIRoute {
   return async ({ cookies, request }) => {
     const ready = await beginMutation(cookies, request, shelf.page);
     if (ready instanceof Response) return ready;
-    const { db, body } = ready;
+    const { db, email, body } = ready;
 
     const hasSections = body.sectionIds !== undefined;
     const hasItems = body[shelf.itemIds] !== undefined;
@@ -162,7 +173,7 @@ export function orderRoute(
     if (sectionId !== null && !isUuidParam(sectionId)) {
       return json({ error: 'sectionId must be a UUID or null' }, 400);
     }
-    const known = (await loadSections(db, shelf)).map((section) => section.id);
+    const known = (await loadSections(db, shelf, email)).map((section) => section.id);
     if (!sectionIds.every((id) => known.includes(id))) {
       return json({ error: 'Unknown section' }, 400);
     }
@@ -172,16 +183,17 @@ export function orderRoute(
 
     if (hasSections) {
       for (const [index, id] of keepUnnamed(known, sectionIds).entries()) {
-        const { error } = await db
-          .from(shelf.sectionTable)
-          .update({ sort_order: index })
-          .eq('id', id);
+        const { error } = await ownRows(
+          db.from(shelf.sectionTable).update({ sort_order: index }).eq('id', id),
+          shelf,
+          email
+        );
         if (error) return dbError(error);
       }
     }
     if (hasItems) {
-      await prepare?.(db);
-      const inGroup = db.from(shelf.itemTable).select('id');
+      await prepare?.(db, email, itemIds);
+      const inGroup = ownRows(db.from(shelf.itemTable).select('id'), shelf, email);
       const { data, error: readError } = await (sectionId === null
         ? inGroup.is('section_id', null)
         : inGroup.eq('section_id', sectionId)
@@ -191,10 +203,14 @@ export function orderRoute(
       if (readError) return dbError(readError);
       const current = (data ?? []).map((row) => row.id as string);
       for (const [index, id] of keepUnnamed(current, itemIds).entries()) {
-        const { error } = await db
-          .from(shelf.itemTable)
-          .update({ section_id: sectionId, sort_order: (index + 1) * 10 })
-          .eq('id', id);
+        const { error } = await ownRows(
+          db
+            .from(shelf.itemTable)
+            .update({ section_id: sectionId, sort_order: (index + 1) * 10 })
+            .eq('id', id),
+          shelf,
+          email
+        );
         if (error) return dbError(error);
       }
     }
