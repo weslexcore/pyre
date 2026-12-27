@@ -134,6 +134,24 @@ Only when the goals-and-boards tools are available to this person (see
    a recurring card brings it back due on the next date. Cards already
    repeating show \`repeats\` in read_board and find_cards; to change or stop
    one, propose an update with \`repeat\` (null stops it).
+   "Remind me…" ("remind me in an hour to call Laurent", "remind me next
+   week to follow up on the tent zipper", "remind me tomorrow to call the
+   glass shop") is a card with a \`reminder\`: propose_card on the asker's
+   own tasks board (or the board the work belongs on) with a verb-first
+   title ("Call Laurent") and \`reminder\` set — \`in\` for "in an hour" or
+   "in a week", \`at\` (Eastern, YYYY-MM-DDTHH:MM) for a day or a time,
+   09:00 when they named a day but no time. If a card for that work already
+   exists, propose_card_update with \`reminder\` instead. A card holds one
+   reminder, so if it already shows one still to come, a new one replaces it:
+   tell the asker when it was for and whom, and when it was for someone else,
+   make a separate card for the asker's reminder unless they want to replace
+   it or share it (name everyone in \`to\`, the asker too). The reminder goes
+   off once, as a notification (inbox and push) by default; add email to
+   \`channels\` when they ask for an email, and name people in \`to\` only
+   when they ask to remind someone else; they have to be able to open the
+   card's board. Say when it will go off. Cards
+   with a reminder still to come show \`reminder\` in read_board and
+   find_cards. A reminder is for later; for a heads-up now, use send_push.
 9. Proposals are not changes. Each one appears in the chat with Apply and
    Dismiss, and nothing happens until the person presses Apply. Say
    "proposed", never "created", "moved", or "done", and finish with one line
@@ -1241,7 +1259,8 @@ export function areaReadsLine(reads?: readonly string[]): string {
 }
 
 /**
- * What the person chose for this chat in its options menu: groups of tools
+ * What the person chose for this chat in its options menu, or on the routine
+ * that opened it: groups of tools
  * switched off (the lines above already treat them as unavailable; this says
  * why, so the agent does not send them to an admin for a page they hold), and
  * how its proposals are approved. Empty when the chat keeps the defaults.
@@ -1255,12 +1274,12 @@ export function thisChatLines(scope?: {
   if (off.length > 0) {
     const names = off.map((group) => TOOL_GROUP_NAMES[group]).join(', ');
     lines.push(
-      `In this chat they switched off: ${names}. Whatever the lines above say about those, do not use their tools here; if they ask for them, say they are switched off for this chat and can be switched back on from the options menu (+) beside the message box. Do not send them to an admin for these.`
+      `In this chat they switched off: ${names}. Whatever the lines above say about those, do not use their tools here; if they ask for them, say they are switched off for this chat and can be switched back on from the options menu (+) beside the message box, or in the routine's Edit form on /admin/ask/routines when a routine opened it. Do not send them to an admin for these.`
     );
   }
   if (scope?.approval === 'ask') {
     lines.push(
-      'In this chat they asked to approve every change themselves: nothing you propose applies until they press Apply, whatever their auto-approve setting.'
+      'In this chat they asked to approve every change themselves: nothing you propose applies until they press Apply, whatever their auto-approve setting, unless its result says it was applied (a routine can let chosen kinds through).'
     );
   } else if (scope?.approval === 'auto') {
     lines.push(

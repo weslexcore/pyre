@@ -16,6 +16,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { fmtHours } from '@/lib/client/format';
 import type { ShiftAssignmentRow, ShiftRow, StaffRow } from '@/lib/db';
 import { shortNameOf } from '@/lib/staff/name';
+import { CloseButton } from './CloseButton';
 
 export interface WeekHoursRow {
   staff: StaffRow;
@@ -367,13 +368,7 @@ export function WeekHoursSheet({
                 </h2>
                 <p className="font-mono text-[10px] text-white/30">{weekLabel}</p>
               </div>
-              <button
-                type="button"
-                onClick={() => setOpen(false)}
-                className="rounded border border-white/10 bg-white/5 px-3 py-1.5 font-mono text-xs uppercase tracking-wide text-white/70 hover:border-white/30 hover:text-white"
-              >
-                Close
-              </button>
+              <CloseButton onClick={() => setOpen(false)} />
             </div>
             <div className="overflow-y-auto px-4 pb-6">
               <WeekHoursList {...list} />

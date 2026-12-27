@@ -6,12 +6,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { confirmAction } from '@/components/admin/ConfirmDialog';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
-import { buttonClass, inputClass } from '@/components/admin/ui';
+import { buttonClass, iconButtonClass, inputClass } from '@/components/admin/ui';
 import { sendJson } from '@/lib/client/api';
 import { useCachedJson } from '@/lib/client/cachedJson';
 import { fmtShortDate } from '@/lib/client/format';
 import { optimistic, rowKey, settleRow, tempId } from '@/lib/client/optimistic';
 import type { PartnerRow, PartnerVerificationRow } from '@/lib/db';
+import { CloseIcon } from './ChatIcons';
 
 const pillClass = (active: boolean) =>
   `px-2.5 py-1.5 rounded text-xs font-mono uppercase tracking-wide border transition-colors ${
@@ -232,12 +233,15 @@ function PartnerCard({
                 {counts.pending} pending
               </span>
             )}
+            {/* One button either way, so the keyboard's focus stays on it. */}
             <button
               type="button"
-              className={`${buttonClass} ml-auto`}
+              aria-label={open ? 'Close' : undefined}
+              title={open ? 'Close' : undefined}
+              className={`${open ? iconButtonClass : buttonClass} ml-auto`}
               onClick={() => setOpen((o) => !o)}
             >
-              {open ? 'Close' : 'Edit'}
+              {open ? <CloseIcon /> : 'Edit'}
             </button>
           </>
         )}
