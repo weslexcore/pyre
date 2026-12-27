@@ -60,6 +60,7 @@ import {
 } from '@/lib/inventory/rules';
 import { INVENTORY_API, type InventoryResponse, type InventoryRow } from '@/lib/inventory/types';
 import { personName } from '@/lib/sops/names';
+import { CloseButton } from './CloseButton';
 import { ErrorBanner } from './ErrorBanner';
 import { CategoryPicker } from './InventoryCategoryPicker';
 import { type DetailsTab, InventoryDetails } from './InventoryDetails';
@@ -1057,9 +1058,7 @@ function CountDialog({
               : ' · never counted'}
           </p>
         </div>
-        <button type="button" className={buttonClass} onClick={onClose}>
-          Close
-        </button>
+        <CloseButton onClick={onClose} />
       </div>
       {item.location && (
         <div className="mb-3 rounded border border-white/15 bg-white/[0.04] p-3">
@@ -1144,9 +1143,7 @@ function OrderInstructions({
             {item.vendor && ` · ${item.vendor}`}
           </p>
         </div>
-        <button ref={closeRef} type="button" className={buttonClass} onClick={onClose}>
-          Close
-        </button>
+        <CloseButton ref={closeRef} onClick={onClose} />
       </div>
       <p className="whitespace-pre-wrap break-words text-sm text-[var(--pyre-creme)]">
         {item.how_to_order}

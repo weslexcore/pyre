@@ -1,8 +1,8 @@
 // Working a board: a task is added, moved along and commented on, and is
 // where it was left when the page is opened again.
 
-import { uniqueTag } from '@pyre/e2e-utils';
-import { ADMIN, STAFF } from './roles';
+import { DESKTOP_ONLY_TAG, uniqueTag } from '@pyre/e2e-utils';
+import { ADMIN, ONE_BOARD, STAFF } from './roles';
 import { expect, expectSameRowOnceSaved, holdSave, open, test } from './test';
 
 test.use({ storageState: ADMIN.storageState as string });
@@ -94,5 +94,123 @@ test('a task is added, finished and commented on, and stays that way', async ({
     await expect(card.getByText('Came in blue.')).toBeVisible();
   } finally {
     await db.from('boards').delete().eq('id', board.id).throwOnError();
+  }
+});
+
+test('a quick pick someone adds for reminders is there on every card, until they remove it', async ({
+  page,
+  db,
+}, testInfo) => {
+  const title = uniqueTag(testInfo, 'Call the plumber');
+  const slug = `e2e-${title.split(' ').pop()}`;
+  // Picks are the person's, not the board's: each worker adds one of its own.
+  const amount = 20 + testInfo.parallelIndex;
+  const label = `In ${amount} days, 5:30 PM`;
+  const { data: board } = await db
+    .from('boards')
+    .insert({ slug, name: title, card_noun: 'task', include_in_all_tasks: false })
+    .select('id')
+    .single()
+    .throwOnError();
+  const forgetPick = () =>
+    db
+      .from('board_reminder_presets')
+      .delete()
+      .eq('user_email', ADMIN.email)
+      .eq('amount', amount)
+      .throwOnError();
+
+  try {
+    await forgetPick();
+    const { data: column } = await db
+      .from('board_columns')
+      .insert({ board_id: board.id, key: 'todo', label: 'To do', kind: 'open', sort_order: 0 })
+      .select('id')
+      .single()
+      .throwOnError();
+    const names = [`${title} today`, `${title} again`];
+    await db
+      .from('board_cards')
+      .insert(
+        names.map((name) => ({
+          board_id: board.id,
+          title: name,
+          column_id: column.id,
+          created_by: ADMIN.email,
+        }))
+      )
+      .throwOnError();
+    const menu = page.getByRole('dialog', { name: 'Reminder: none' });
+    const openPicker = async (name: string) => {
+      await open(page, `/admin/boards/${slug}`);
+      await page.getByRole('button', { name: `To do ${name}` }).click();
+      await page
+        .getByRole('dialog', { name })
+        .getByRole('button', { name: 'Reminder: none' })
+        .click();
+    };
+
+    await openPicker(names[0]);
+    await menu.getByRole('button', { name: 'Add a quick pick' }).click();
+    await menu.getByRole('spinbutton', { name: 'How many' }).fill(String(amount));
+    await menu.getByLabel('Time of day').fill('17:30');
+    await menu.getByRole('button', { name: 'Save the quick pick' }).click();
+    // Can be removed once it is saved.
+    await expect(menu.getByRole('button', { name: `Remove "${label}"` })).toBeEnabled();
+
+    await openPicker(names[1]);
+    await menu.getByRole('button', { name: label, exact: true }).click();
+    await expect(
+      page.getByRole('dialog', { name: names[1] }).getByRole('button', { name: /5:30 PM/ })
+    ).toBeVisible();
+
+    await openPicker(names[0]);
+    await menu.getByRole('button', { name: `Remove "${label}"` }).click();
+    await expect(menu.getByRole('button', { name: label, exact: true })).toBeHidden();
+    await expect
+      .poll(async () => {
+        const { data } = await db
+          .from('board_reminder_presets')
+          .select('id')
+          .eq('user_email', ADMIN.email)
+          .eq('amount', amount)
+          .throwOnError();
+        return data;
+      })
+      .toEqual([]);
+  } finally {
+    await forgetPick();
+    await db.from('boards').delete().eq('id', board.id).throwOnError();
+  }
+});
+
+test('a quick pick is its owner’s alone', { tag: DESKTOP_ONLY_TAG }, async ({ as, db }) => {
+  const url = '/api/admin/reminder-presets';
+  const pick = { amount: 77, unit: 'minute' };
+  // Someone given a single board opens cards too, so they can add picks.
+  const owner = await as(ONE_BOARD);
+  const other = await as(ADMIN);
+  const picksOf = async (who: typeof owner) =>
+    (await (await who.get(url)).json()).presets as { id: string; amount: number }[];
+  const forget = () =>
+    db
+      .from('board_reminder_presets')
+      .delete()
+      .eq('user_email', ONE_BOARD.email)
+      .eq('amount', pick.amount)
+      .throwOnError();
+
+  try {
+    await forget();
+    const added = await owner.post(url, { data: pick });
+    expect(added.status(), await added.text()).toBe(201);
+    const { preset } = await added.json();
+    expect((await owner.post(url, { data: pick })).status(), 'the same one twice').toBe(409);
+
+    expect(await picksOf(other)).not.toContainEqual(expect.objectContaining({ id: preset.id }));
+    await other.delete(`${url}?id=${preset.id}`);
+    expect(await picksOf(owner)).toContainEqual(expect.objectContaining({ id: preset.id }));
+  } finally {
+    await forget();
   }
 });

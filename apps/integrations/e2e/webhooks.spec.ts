@@ -15,6 +15,7 @@ import {
   redemptionsFor,
   seedReferrer,
 } from './referral-helpers';
+import { ADMIN } from './roles';
 import { mailchimpDelivery, momenceDelivery, resendDelivery } from './signing';
 import { expect, test } from './test';
 import { emailsTo, expectUnsubscribeMirrored } from './upstream';
@@ -449,6 +450,72 @@ test.describe('webhooks', { tag: DESKTOP_ONLY_TAG }, () => {
       // The next tick has nothing left to do for it.
       await tick(false);
       expect(await emailsTo(email, 'partner-denied')).toHaveLength(1);
+    });
+  });
+
+  test.describe('task reminders', () => {
+    test('a reminder goes off when its message arrives, once', async ({
+      request,
+      as,
+      db,
+    }, testInfo) => {
+      const admin = await as(ADMIN);
+      const name = uniqueTag(testInfo, 'Reminders');
+      const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+      const board = await admin.post('/api/admin/boards', {
+        data: {
+          slug,
+          name,
+          columns: [
+            { key: 'todo', label: 'To do', kind: 'open' },
+            { key: 'done', label: 'Done', kind: 'done' },
+          ],
+        },
+      });
+      expect(board.status(), await board.text()).toBe(201);
+      const title = `Call the glass shop ${slug}`;
+      let cardId = '';
+      try {
+        const made = await admin.post('/api/admin/board-cards', {
+          data: { board: slug, title, reminder: { in: { amount: 1, unit: 'hour' } } },
+        });
+        expect(made.status(), await made.text()).toBe(201);
+        cardId = ((await made.json()) as { card: { id: string } }).card.id;
+
+        const deliver = async (at: string) => {
+          const response = await request.post('/api/boards/reminders/run', {
+            headers: { authorization: `Bearer ${SECRETS.cron}` },
+            data: { cardId, at },
+          });
+          expect(response.status(), await response.text()).toBe(200);
+          return response.json();
+        };
+        const inbox = async () => {
+          const { data } = await db
+            .from('staff_notifications')
+            .select('recipient_email, kind, title')
+            .eq('source_id', cardId)
+            .eq('kind', 'task_reminder')
+            .throwOnError();
+          return data;
+        };
+
+        // The hour passes.
+        const at = new Date(Date.now() - 1000).toISOString();
+        await db.from('board_cards').update({ remind_at: at }).eq('id', cardId).throwOnError();
+
+        // A message for a time it was moved from does nothing.
+        const moved = new Date(Date.now() - 60_000).toISOString();
+        expect(await deliver(moved)).toEqual({ state: 'skipped', reason: 'moved' });
+        expect(await deliver(at)).toMatchObject({ state: 'sent', notified: 1 });
+        expect(await deliver(at)).toEqual({ state: 'skipped', reason: 'claimed' });
+        expect(await inbox()).toEqual([
+          { recipient_email: ADMIN.email, kind: 'task_reminder', title: `Reminder: ${title}` },
+        ]);
+      } finally {
+        if (cardId) await db.from('staff_notifications').delete().eq('source_id', cardId);
+        await db.from('boards').delete().eq('slug', slug).throwOnError();
+      }
     });
   });
 });

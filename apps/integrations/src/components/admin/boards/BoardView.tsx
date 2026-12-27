@@ -106,6 +106,8 @@ interface BundleResponse {
   unattachedGoals?: GoalRow[];
   people?: PeopleNames;
   owners?: Assignable[];
+  /** Who a card's reminder can be for. */
+  remindable?: Assignable[];
   canManage?: boolean;
   canWorkGoal?: boolean;
   today?: string;
@@ -279,6 +281,11 @@ export function BoardView({ slug }: { slug: string }) {
       repeat_every: null,
       repeat_unit: null,
       waiting_on: null,
+      remind_at: null,
+      remind_channels: ['notification'],
+      remind_emails: [],
+      remind_set_by: null,
+      reminded_at: null,
       area: null,
       sort_order: Math.max(0, ...bundle.cards.map((card) => card.sort_order)) + 1,
       properties: {},
@@ -867,6 +874,7 @@ export function BoardView({ slug }: { slug: string }) {
           fields={fields}
           people={people}
           owners={ownerOptions}
+          remindable={bundle?.remindable}
           links={links}
           onLinkPicked={rememberLink}
           viewerEmail={bundle?.viewerEmail}

@@ -10,6 +10,7 @@ import { useDismiss } from '@/lib/client/useDismiss';
 import type { ArtifactSummary, ArtifactView } from '@/lib/pyre-agent/artifact-types';
 import { openAgentChat, useAgentChatAvailable } from '@/lib/pyre-agent/open-chat';
 import { BookmarkIcon, CheckIcon, PeopleIcon, PinIcon, SpeechIcon } from '../ChatIcons';
+import { IconTip } from '../IconTip';
 import { useChatPeople } from '../ShareConversation';
 import { announceArtifactsChanged } from './artifactEvents';
 import { ARTIFACTS_API } from './useArtifact';
@@ -51,25 +52,28 @@ export function ChatAboutArtifact({
   const available = useAgentChatAvailable();
   if (!available) return null;
   return (
-    <button
-      type="button"
-      className={artifactButtonClass}
-      aria-label="Chat"
-      title={
+    <IconTip
+      label={
         artifact.role === 'owner'
           ? 'Chat with Pyre Agent about it, or have it changed'
           : 'Chat with Pyre Agent about it'
       }
-      onClick={() =>
-        openAgentChat({
-          suggestionIds: [],
-          artifactId: artifact.id,
-          label: `Artifact: ${artifact.title}`,
-        })
-      }
     >
-      <SpeechIcon className="h-4 w-4" />
-    </button>
+      <button
+        type="button"
+        className={artifactButtonClass}
+        aria-label="Chat"
+        onClick={() =>
+          openAgentChat({
+            suggestionIds: [],
+            artifactId: artifact.id,
+            label: `Artifact: ${artifact.title}`,
+          })
+        }
+      >
+        <SpeechIcon className="h-4 w-4" />
+      </button>
+    </IconTip>
   );
 }
 
@@ -88,35 +92,38 @@ export function PinArtifact({
   if (!artifact.saved || artifact.archived || pins === null) return null;
   const pinned = pins.includes(artifact.id);
   return (
-    <button
-      type="button"
-      data-testid="artifact-pin"
-      aria-pressed={pinned}
-      aria-label={pinned ? 'Unpin from home' : 'Pin to home'}
-      title={
+    <IconTip
+      label={
         error ??
         (pinned ? 'Pinned to the home page: press to take it off' : 'Pin it to the home page')
       }
-      disabled={saving}
-      className={`${artifactButtonClass} ${
-        pinned
-          ? 'border-[var(--pyre-gold)] bg-[var(--pyre-gold)]/20 text-[var(--pyre-gold)] hover:border-[var(--pyre-gold)] hover:text-[var(--pyre-gold)]'
-          : ''
-      }`}
-      onClick={async () => {
-        setSaving(true);
-        setError(null);
-        try {
-          await setArtifactPinned(artifact.id, !pinned);
-        } catch (e) {
-          setError(e instanceof Error ? e.message : 'Could not change the pin');
-        } finally {
-          setSaving(false);
-        }
-      }}
     >
-      <PinIcon className="h-4 w-4" filled={pinned} />
-    </button>
+      <button
+        type="button"
+        data-testid="artifact-pin"
+        aria-pressed={pinned}
+        aria-label={pinned ? 'Unpin from home' : 'Pin to home'}
+        disabled={saving}
+        className={`${artifactButtonClass} ${
+          pinned
+            ? 'border-[var(--pyre-gold)] bg-[var(--pyre-gold)]/20 text-[var(--pyre-gold)] hover:border-[var(--pyre-gold)] hover:text-[var(--pyre-gold)]'
+            : ''
+        }`}
+        onClick={async () => {
+          setSaving(true);
+          setError(null);
+          try {
+            await setArtifactPinned(artifact.id, !pinned);
+          } catch (e) {
+            setError(e instanceof Error ? e.message : 'Could not change the pin');
+          } finally {
+            setSaving(false);
+          }
+        }}
+      >
+        <PinIcon className="h-4 w-4" filled={pinned} />
+      </button>
+    </IconTip>
   );
 }
 

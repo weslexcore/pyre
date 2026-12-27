@@ -14,7 +14,7 @@
 // network, and the integrations app checks the live grant again anyway.
 
 import { postAgentApi } from '../api';
-import type { KnowledgeScope } from '../role';
+import { groupOfRead, type KnowledgeScope, switchedOffError } from '../role';
 
 /** Every area read, with the page a person needs for it (for the refusal). */
 export const AREA_READS = {
@@ -59,6 +59,8 @@ export async function readArea(
   signal?: AbortSignal
 ): Promise<Record<string, unknown>> {
   if (!canRead(scope, op)) {
+    const off = switchedOffError(scope, groupOfRead(op));
+    if (off) return { error: off };
     return {
       error: `This person does not have ${AREA_READS[op]}, so this is not available to them; an admin can grant it on /admin/users.`,
     };

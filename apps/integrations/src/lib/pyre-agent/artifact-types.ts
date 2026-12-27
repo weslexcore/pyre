@@ -53,6 +53,12 @@ export interface ArtifactSummary {
   updatedAt: string;
 }
 
+/** Where a person filed an artifact in their own library; 0 is never placed. */
+export interface ArtifactPlace {
+  sectionId: string | null;
+  sortOrder: number;
+}
+
 /** The same with the page, for drawing it. */
 export interface ArtifactView extends ArtifactSummary {
   html: string;

@@ -67,23 +67,36 @@ export function PersonFilter({
   selected,
   onChange,
   className = '',
+  picking,
 }: {
   people: readonly FilterPerson[];
   selected: ReadonlySet<string>;
   onChange: (next: ReadonlySet<string>) => void;
   /** Extra classes for the chip, such as a height to match its row. */
   className?: string;
+  /**
+   * What the people are picked for ("Who to remind"), where it is not a
+   * filter. Somebody has to stay picked: nobody does not mean everyone here.
+   */
+  picking?: string;
 }) {
   const picked = people.filter((p) => selected.has(p.value));
+  const names = picked.map((p) => p.name).join(', ');
 
   return (
     <FilterMultiSelect
       placeholder="Person"
-      options={people.map((p) => ({ value: p.value, label: p.name, icon: <Badge person={p} /> }))}
+      options={people.map((p) => ({
+        value: p.value,
+        label: p.name,
+        icon: <Badge person={p} />,
+        disabled: picking !== undefined && picked.length === 1 && picked[0].value === p.value,
+      }))}
       selected={selected}
       onChange={onChange}
       buttonClassName={`${filterChipClass(selected.size > 0)} inline-flex items-center ${className}`}
-      title={picked.length > 0 ? picked.map((p) => p.name).join(', ') : 'Everyone'}
+      title={names || (picking ?? 'Everyone')}
+      ariaLabel={picking && `${picking}: ${names || 'nobody'}`}
       renderLabel={() => (
         // As tall as a line of text, so the chip matches its neighbours whatever it holds.
         <span className="inline-flex h-4 shrink-0 items-center -space-x-1">
@@ -99,7 +112,7 @@ export function PersonFilter({
           )}
         </span>
       )}
-      clearLabel="Show everyone"
+      clearLabel={picking ? null : 'Show everyone'}
       emptyLabel="Nobody to pick yet."
       panelClassName="min-w-[200px]"
     />

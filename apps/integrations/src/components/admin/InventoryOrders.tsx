@@ -46,6 +46,7 @@ import {
   inventoryItemHref,
 } from '@/lib/inventory/types';
 import { personName } from '@/lib/sops/names';
+import { CloseButton } from './CloseButton';
 import { ErrorBanner } from './ErrorBanner';
 import { Chip } from './incidentUi';
 import { Modal, modalPanelClass } from './Modal';
@@ -816,9 +817,7 @@ function OrderEditor({
         <h2 id={id} className="text-lg font-semibold text-[var(--pyre-creme)]">
           {order ? `Edit ${orderLabel(order)}` : 'New order'}
         </h2>
-        <button type="button" className={buttonClass} onClick={onClose}>
-          Close
-        </button>
+        <CloseButton onClick={onClose} />
       </div>
       <form
         className="space-y-3"

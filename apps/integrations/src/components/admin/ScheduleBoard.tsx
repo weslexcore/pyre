@@ -1,9 +1,9 @@
-// The weekly scheduling board: shifts per day with red/gold/green coverage
-// status (the sheet's row colors), inline shift create/edit, and an
+// The weekly scheduling board: shifts per day with red/green coverage status
+// (red until fully staffed, whoever is on it), inline shift create/edit, and an
 // assignment picker that shows each person's availability — computed locally
 // via lib/schedule/availability from the same time-off data the API returns —
-// plus their hours already scheduled that week. Days the viewer works are
-// picked out in gold, with their own name first in each shift's name list.
+// plus their hours already scheduled that week. Covered shifts the viewer works
+// are picked out in gold, with their own name first in each shift's name list.
 
 import {
   type AssignmentDuty,
@@ -307,12 +307,11 @@ const isUncovered = (shift: BoardShift): boolean =>
   shift.staff_needed > 0 &&
   shift.assignments.filter((a) => !a.is_draft).length < shift.staff_needed;
 
-type CoverageTone = 'empty' | 'under' | 'covered' | 'cancelled';
+type CoverageTone = 'short' | 'covered' | 'cancelled';
 
 const coverageTone = (shift: BoardShift): CoverageTone => {
   if (shift.status === 'cancelled') return 'cancelled';
-  if (shift.assignments.length === 0 && shift.staff_needed > 0) return 'empty';
-  if (shift.assignments.length < shift.staff_needed) return 'under';
+  if (shift.assignments.length < shift.staff_needed) return 'short';
   return 'covered';
 };
 
@@ -325,18 +324,25 @@ const draftIconButtonClass =
   'inline-flex items-center justify-center p-1.5 rounded border transition-colors disabled:opacity-40';
 
 const toneBorder: Record<CoverageTone, string> = {
-  empty: 'border-[var(--pyre-red)]/60',
-  under: 'border-[var(--pyre-gold)]/60',
+  short: 'border-[var(--pyre-red)]/60',
   covered: 'border-[var(--pyre-sage)]/50',
   cancelled: 'border-white/10 opacity-50',
 };
 
 const toneChip: Record<CoverageTone, string> = {
-  empty: 'bg-[var(--pyre-red)]/20 text-[var(--pyre-red)]',
-  under: 'bg-[var(--pyre-gold)]/20 text-[var(--pyre-gold)]',
+  short: 'bg-[var(--pyre-red)]/20 text-[var(--pyre-red)]',
   covered: 'bg-[var(--pyre-sage)]/20 text-[var(--pyre-sage)]',
   cancelled: 'bg-white/10 text-white/50',
 };
+
+/** The card of a shift the viewer is on: gold, but red while it is short. */
+const selfCardClass = (tone: CoverageTone): string =>
+  tone === 'short'
+    ? 'border-l-4 border-l-[var(--pyre-red)] bg-[var(--pyre-red)]/[0.08]'
+    : 'border-l-4 border-l-[var(--pyre-gold)] bg-[var(--pyre-gold)]/[0.08]';
+
+const selfLabelClass = (tone: CoverageTone): string =>
+  tone === 'short' ? 'text-[var(--pyre-red)]' : 'text-[var(--pyre-gold)]';
 
 /**
  * The viewer's own assignment sorts to the front of a shift's name list so
@@ -849,7 +855,7 @@ export function ScheduleBoard() {
     return map;
   }, [data]);
 
-  // Shifts the viewer is on — those cards get the gold treatment (the shift,
+  // Shifts the viewer is on — those cards are highlighted (the shift,
   // not its whole day: a double-shift day has slots they aren't working).
   const selfShiftIds = useMemo(() => {
     const ids = new Set<string>();
@@ -1901,9 +1907,7 @@ export function ScheduleBoard() {
                           id={`shift-${shift.id}`}
                           style={{ order: index * 2 + 1 }}
                           className={`rounded border ${toneBorder[tone]} ${shift.is_draft ? 'border-dashed' : ''} ${
-                            selfWorks
-                              ? 'border-l-4 border-l-[var(--pyre-gold)] bg-[var(--pyre-gold)]/[0.08]'
-                              : 'bg-white/[0.03]'
+                            selfWorks ? selfCardClass(tone) : 'bg-white/[0.03]'
                           } ${
                             initialLink.shift === shift.id
                               ? 'ring-2 ring-[var(--pyre-gold)]/60'
@@ -1917,7 +1921,7 @@ export function ScheduleBoard() {
                               onClick={toggleExpanded}
                             >
                               <span
-                                className={`font-semibold ${selfWorks ? 'text-[var(--pyre-gold)]' : ''}`}
+                                className={`font-semibold ${selfWorks ? selfLabelClass(tone) : ''}`}
                               >
                                 {shift.label}
                               </span>

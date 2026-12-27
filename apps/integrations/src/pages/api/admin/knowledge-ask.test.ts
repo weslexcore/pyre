@@ -31,7 +31,7 @@ vi.mock('@/lib/knowledge/conversation', () => ({
 }));
 vi.mock('@/lib/knowledge/scope', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/knowledge/scope')>()),
-  knowledgeScopeFor: async () => ({ email: 'sam@pyresauna.com' }),
+  knowledgeScopeFor: async () => ({ email: 'sam@pyresauna.com', reads: [] }),
   knowledgeHeaders: () => ({}),
 }));
 vi.mock('@/lib/schedule/eve-session', () => ({

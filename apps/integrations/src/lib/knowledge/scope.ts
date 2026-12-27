@@ -17,6 +17,7 @@ import {
 import type { AdminGate } from '@/lib/auth/admin';
 import { canViewBoardsTool } from '@/lib/boards/access';
 import { INVENTORY_HREF } from '@/lib/inventory/types';
+import { ROUTINE_LIMITS } from '@/lib/pyre-agent/cadence';
 import type { ApprovalMode, ToolGroup } from '@/lib/pyre-agent/chat-capabilities';
 import { AGENT_READS } from '@/lib/pyre-agent/reads';
 import { getSetting } from '@/lib/settings/store';
@@ -80,6 +81,12 @@ export interface KnowledgeScope {
   approval?: ApprovalMode;
   /** The groups of tools switched off for this chat (narrowScope), so the agent can say so. */
   toolsOff?: ToolGroup[];
+  /**
+   * The routine run this message opens (lib/pyre-agent/routines), sent back by
+   * the agent on each propose call, which applies the kinds the routine's
+   * owner chose. A follow-up in the same conversation carries none.
+   */
+  routineRunId?: string;
 }
 
 /** Request headers that turn a pyre-agents session into a knowledge session. */
@@ -289,11 +296,9 @@ export function sanitizeRoutinePrompt(raw: string): string {
     .replace(/<\/?staff-question>?/gi, '')
     .replace(CONTROL_CHARS, '')
     .trim()
-    .slice(0, ROUTINE_PROMPT_MAX)
+    .slice(0, ROUTINE_LIMITS.prompt)
     .trim();
 }
-
-const ROUTINE_PROMPT_MAX = 2000;
 
 import { normalizeEmail } from '@/lib/email/address';
 import { MAX_QUESTION_LENGTH, MAX_QUOTE_LENGTH, MAX_QUOTES } from './question';

@@ -13,6 +13,7 @@
 // file's name and kind.
 import { useEffect, useRef } from 'react';
 import type { ShiftNoteAttachmentRow } from '@/lib/db';
+import { CloseButton } from './CloseButton';
 
 const navButtonClass =
   'rounded border border-white/20 bg-black/60 px-3 py-2 font-mono text-xs uppercase tracking-wide text-white/70 transition-colors hover:border-white/50 hover:text-white disabled:cursor-default disabled:opacity-30';
@@ -105,14 +106,7 @@ export function ShiftNoteViewer<T extends ViewerItem>({
               download
             </a>
           )}
-          <button
-            ref={closeRef}
-            type="button"
-            onClick={onClose}
-            className="shrink-0 rounded border border-white/20 px-3 py-1.5 font-mono text-xs uppercase tracking-wide text-white/60 transition-colors hover:border-white/40 hover:text-white"
-          >
-            Close
-          </button>
+          <CloseButton ref={closeRef} onClick={onClose} />
         </div>
 
         <div className="flex min-h-0 flex-1 items-center justify-center">

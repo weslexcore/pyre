@@ -329,6 +329,25 @@ export function PlayIcon({ className = 'h-4 w-4' }: IconProps) {
   );
 }
 
+/** Two upright bars: pause it. */
+export function PauseIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <path d="M5.5 3.5v9M10.5 3.5v9" strokeWidth={2} />
+    </svg>
+  );
+}
+
+/** A bar and a triangle: carry on after a pause (PlayIcon alone is "run it now"). */
+export function ResumeIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <path d="M3.5 3.5v9" strokeWidth={2} />
+      <path d="M6.75 3.5v9l6.5-4.5-6.5-4.5Z" />
+    </svg>
+  );
+}
+
 /** A microphone crossed out: the microphone is muted. */
 export function MicOffIcon({ className = 'h-4 w-4' }: IconProps) {
   return (
@@ -655,6 +674,16 @@ export function CalendarIcon({ className = 'h-4 w-4' }: IconProps) {
     <svg {...base} aria-hidden="true" className={className}>
       <rect x="2" y="3" width="12" height="11" rx="1.5" />
       <path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3" />
+    </svg>
+  );
+}
+
+/** A bell: a reminder that goes off at a set time. */
+export function ReminderIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <path d="M4 11.5V7a4 4 0 0 1 8 0v4.5l1 1.5H3z" />
+      <path d="M6.5 14.5a1.5 1.5 0 0 0 3 0" />
     </svg>
   );
 }

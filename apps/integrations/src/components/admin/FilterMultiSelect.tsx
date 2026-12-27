@@ -1,6 +1,7 @@
 // A dropdown that looks like the plain <select> filters beside it but lets
 // several options be ticked at once. The button names the filter ("Status")
 // while nothing is picked; an empty selection means no filtering at all.
+// Where it picks something else (who a reminder is for), `ariaLabel` says what.
 
 import { type ReactNode, useCallback, useRef, useState } from 'react';
 import { useDismiss } from '@/lib/client/useDismiss';
@@ -13,6 +14,8 @@ export interface FilterOption<T extends string> {
   label: string;
   /** Drawn before the label in the list, such as a person's photo. */
   icon?: ReactNode;
+  /** Shown as it is, but not to be changed. */
+  disabled?: boolean;
 }
 
 export function FilterMultiSelect<T extends string>({
@@ -24,6 +27,7 @@ export function FilterMultiSelect<T extends string>({
   buttonClassName,
   renderLabel,
   title,
+  ariaLabel = `Filter by ${placeholder.toLowerCase()}`,
   clearLabel = 'Clear',
   emptyLabel = 'Nothing to pick yet.',
   panelClassName = 'min-w-[180px]',
@@ -39,7 +43,10 @@ export function FilterMultiSelect<T extends string>({
   /** Replaces the default "Status: Open" button text (and its chevron). */
   renderLabel?: (picked: readonly FilterOption<T>[]) => ReactNode;
   title?: string;
-  clearLabel?: string;
+  /** What the button is, for a screen reader, when it is not a filter. */
+  ariaLabel?: string;
+  /** Null for a list that cannot be emptied. */
+  clearLabel?: string | null;
   /** Said in the list when there is nothing to pick. */
   emptyLabel?: string;
   panelClassName?: string;
@@ -92,7 +99,7 @@ export function FilterMultiSelect<T extends string>({
         }
         aria-haspopup="true"
         aria-expanded={open}
-        aria-label={`Filter by ${placeholder.toLowerCase()}`}
+        aria-label={ariaLabel}
         title={title}
         onClick={() => setOpen(!open)}
       >
@@ -124,13 +131,14 @@ export function FilterMultiSelect<T extends string>({
                 type="checkbox"
                 className="h-3.5 w-3.5 accent-[var(--pyre-red)]"
                 checked={selected.has(o.value)}
+                disabled={o.disabled}
                 onChange={() => toggle(o.value)}
               />
               {o.icon}
               {o.label}
             </label>
           ))}
-          {picked.length > 0 && (
+          {clearLabel !== null && picked.length > 0 && (
             <button
               type="button"
               className="mt-1 w-full rounded border border-white/10 px-2 py-1 font-mono text-[10px] uppercase tracking-wide text-white/50 hover:text-white"
