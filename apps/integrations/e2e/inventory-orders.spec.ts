@@ -64,7 +64,25 @@ test('an order placed by a manager is received by staff into stock', async ({
     await staff.getByRole('button', { name: 'Undo' }).click();
     await expect(staff.getByText(/^\+2 received by/)).toHaveCount(0);
     await expect.poll(stock).toBe(3);
+
+    // All of it at once, after the same confirm().
+    await staff.getByRole('button', { name: 'Everything arrived' }).click();
+    await expect.poll(stock).toBe(8);
   } finally {
+    // An order can't be deleted while it has deliveries on it.
+    const { data: lines } = await db
+      .from('inventory_purchase_order_lines')
+      .select('id')
+      .eq('item_id', item.id)
+      .throwOnError();
+    await db
+      .from('inventory_purchase_order_receipts')
+      .delete()
+      .in(
+        'line_id',
+        lines.map((l) => l.id)
+      )
+      .throwOnError();
     await db.from('inventory_purchase_orders').delete().eq('vendor', vendor).throwOnError();
     await db.from('inventory').delete().eq('id', item.id).throwOnError();
   }
