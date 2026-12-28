@@ -1,5 +1,5 @@
 // Copy for the /unlimited landing page: sells the Founding Unlimited
-// membership benefits first, and shows the price only in the checkout step at
+// membership benefits first, and shows the founding price only in the checkout step at
 // the bottom of the page (`join`). Anyone not ready to commit is sent to the
 // /intro landing page. Prices, links and the deadline come from membership.ts
 // and sessions.ts so they stay in sync with the rest of the site.
@@ -73,14 +73,14 @@ const unlimited = {
       },
       {
         title: 'Founding rate for life',
-        body: `Your monthly rate never goes up, as long as you stay a member. Standard Unlimited will cost more after ${founding.deadline}; founding members never pay it.`,
+        body: `Your monthly rate never goes up, as long as you stay a member. Unlimited goes to $${originalPrice}/mo after ${founding.deadline}; founding members never pay it.`,
       },
     ] satisfies UnlimitedBenefit[],
   },
 
   founding: {
     heading: 'Why founding?',
-    body: `Founding members are the people who help us build Pyre from day one. As a thank-you, your monthly rate is locked in for as long as you're a member, below what standard Unlimited will cost. The founding rate is only available through ${founding.deadline}, and it won't come back.`,
+    body: `Founding members are the people who help us build Pyre from day one. As a thank-you, your monthly rate is locked in for as long as you're a member, below the $${originalPrice}/mo standard rate. The founding rate is only available through ${founding.deadline}, and it won't come back.`,
     points: [
       'Your rate is locked in for life',
       'Never pay the standard Unlimited rate',
@@ -154,16 +154,16 @@ const unlimited = {
       },
       {
         question: 'When does the founding rate end?',
-        answer: `The founding rate is only available through ${founding.deadline}. After that, Unlimited is sold at the standard rate.`,
+        answer: `The founding rate is only available through ${founding.deadline}. After that, Unlimited goes to the standard rate of $${originalPrice}/mo.`,
       },
     ],
   },
 
-  /** Checkout step: the only place on the page that shows the price. */
+  /** Checkout step: the only place on the page that shows the founding price. */
   join: {
     eyebrow: 'Ready to join?',
     heading: 'Lock in your founding rate',
-    body: `${founding.availability}.`,
+    body: `${founding.availability}. After that, Unlimited goes to $${originalPrice}/mo.`,
     price,
     originalPrice,
     period: '/mo for life',

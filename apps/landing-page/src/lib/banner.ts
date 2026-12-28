@@ -25,7 +25,7 @@ export interface BannerConfig {
 }
 
 const banner: BannerConfig = {
-  id: 'founding-unlimited-through-dec-31',
+  id: 'founding-unlimited-through-jan-6',
   text: founding.announcement,
   desktopText: founding.announcementDeadline,
   // The /unlimited landing page, not the Momence checkout: the page spells out
