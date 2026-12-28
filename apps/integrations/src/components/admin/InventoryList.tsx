@@ -3,7 +3,7 @@
 // cancels. Headers sort, the toolbar searches and filters (due for a count,
 // needs re-ordering, by category). The setup columns (category, location,
 // re-order level, schedule, cost, vendor, how to order) stay hidden until
-// "Show all fields" is ticked, so the everyday view is just what to count.
+// "Show all fields" is ticked in the filter menu, so the everyday view is just what to count.
 // Usage (use per week, when it runs out) shows there too, and always in an
 // item's Analytics tab.
 //
@@ -32,6 +32,7 @@ import {
   compactInputClass,
   compactSelectClass,
   goldButtonClass,
+  iconButtonClass,
 } from '@/components/admin/ui';
 import { sendJson } from '@/lib/client/api';
 import { useCachedJson } from '@/lib/client/cachedJson';
@@ -61,13 +62,16 @@ import {
 } from '@/lib/inventory/rules';
 import { INVENTORY_API, type InventoryResponse, type InventoryRow } from '@/lib/inventory/types';
 import { personName } from '@/lib/sops/names';
+import { PlusIcon, PrintIcon } from './ChatIcons';
 import { CloseButton } from './CloseButton';
 import { ErrorBanner } from './ErrorBanner';
+import { FilterMenu, type FilterOption } from './FilterMenu';
+import { IconTip } from './IconTip';
 import { CategoryPicker } from './InventoryCategoryPicker';
 import { type DetailsTab, InventoryDetails } from './InventoryDetails';
 import { CountOriginLink } from './InventoryOriginLink';
-import { Chip } from './incidentUi';
 import { Modal, modalPanelClass } from './Modal';
+import { SearchToolbar } from './SearchToolbar';
 
 // The viewer's last sort, so the list opens the way they left it.
 const SORT_KEY = 'pyre-inventory-sort';
@@ -408,85 +412,97 @@ export function InventoryList() {
   const orderItem = orderId ? items.find((i) => i.id === orderId) : undefined;
   const countItem = countId ? items.find((i) => i.id === countId) : undefined;
 
-  const filters: { key: InventoryFilter; label: string }[] = [
-    { key: 'all', label: `All (${activeCount})` },
-    { key: 'due', label: `Due for a count (${dueCount})` },
-    { key: 'reorder', label: `Needs re-order (${lowCount})` },
+  const filters: FilterOption<InventoryFilter>[] = [
+    { value: 'all', label: 'All', count: activeCount },
+    { value: 'due', label: 'Due for a count', count: dueCount },
+    { value: 'reorder', label: 'Needs re-order', count: lowCount },
     // Only once something has been set aside (or while it's the filter).
     ...(activeCount < items.length || query.filter === 'inactive'
-      ? [{ key: 'inactive' as const, label: `Inactive (${items.length - activeCount})` }]
+      ? [{ value: 'inactive' as const, label: 'Inactive', count: items.length - activeCount }]
       : []),
   ];
+  const categoryLabel = query.category === UNCATEGORISED ? 'No category' : query.category;
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <input
-          type="search"
-          value={query.search}
-          onChange={(e) => setQuery((q) => ({ ...q, search: e.target.value }))}
-          placeholder="Search items, categories, locations, vendors"
-          aria-label="Search inventory"
-          className={`${compactInputClass} w-full sm:w-64`}
-        />
-        {filters.map((f) => (
-          <Chip
-            key={f.key}
-            label={f.label}
-            selected={query.filter === f.key}
-            onClick={() => setQuery((q) => ({ ...q, filter: f.key }))}
-          />
-        ))}
-        {categories.length > 0 && (
-          <select
-            value={query.category}
-            onChange={(e) => setQuery((q) => ({ ...q, category: e.target.value }))}
-            aria-label="Filter by category"
-            className={compactSelectClass}
+      <SearchToolbar
+        label="Search inventory"
+        value={query.search}
+        onChange={(search) => setQuery((q) => ({ ...q, search }))}
+        summary={
+          <p role="status">
+            {[filters.find((f) => f.value === query.filter)?.label, categoryLabel]
+              .filter(Boolean)
+              .join(', ')}
+            : {rows.length === 1 ? '1 item' : `${rows.length} items`}
+          </p>
+        }
+        filter={
+          <FilterMenu
+            options={filters}
+            value={query.filter}
+            usual="all"
+            onChange={(filter) => setQuery((q) => ({ ...q, filter }))}
+            also={categoryLabel}
           >
-            <option value="">All categories</option>
-            {categories.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-            <option value={UNCATEGORISED}>No category</option>
-          </select>
-        )}
-        <label className="flex cursor-pointer items-center gap-2 font-mono text-xs uppercase tracking-wide text-white/60 sm:ml-auto">
-          <input
-            type="checkbox"
-            checked={showAll}
-            onChange={(e) => {
-              setShowAll(e.target.checked);
-              writeShowAllPref(e.target.checked);
-            }}
-            className="h-4 w-4 accent-[var(--pyre-gold)]"
-          />
-          Show all fields
-        </label>
+            {categories.length > 0 && (
+              <select
+                value={query.category}
+                onChange={(e) => setQuery((q) => ({ ...q, category: e.target.value }))}
+                aria-label="Filter by category"
+                className={`${compactSelectClass} w-full`}
+              >
+                <option value="">All categories</option>
+                {categories.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+                <option value={UNCATEGORISED}>No category</option>
+              </select>
+            )}
+            <label className="flex cursor-pointer items-center gap-2 text-sm text-[var(--pyre-creme)]">
+              <input
+                type="checkbox"
+                checked={showAll}
+                onChange={(e) => {
+                  setShowAll(e.target.checked);
+                  writeShowAllPref(e.target.checked);
+                }}
+                className="h-4 w-4 accent-[var(--pyre-gold)]"
+              />
+              Show all fields
+            </label>
+          </FilterMenu>
+        }
+      >
         {rows.length > 0 && (
-          <a
-            href={inventoryPrintHref({ ...query, group: 'area' })}
-            target="_blank"
-            rel="noopener"
-            className={buttonClass}
-            title="Open a count sheet of the items showing"
-          >
-            Print count sheet
-          </a>
+          <IconTip label="Print count sheet">
+            <a
+              href={inventoryPrintHref({ ...query, group: 'area' })}
+              target="_blank"
+              rel="noopener"
+              className={iconButtonClass}
+              aria-label="Print count sheet"
+            >
+              <PrintIcon />
+            </a>
+          </IconTip>
         )}
         {canManage && (
-          <button
-            type="button"
-            className={goldButtonClass}
-            onClick={() => setAdding(true)}
-            disabled={adding}
-          >
-            Add item
-          </button>
+          <IconTip label="Add item">
+            <button
+              type="button"
+              className={`${iconButtonClass} !border-[var(--pyre-gold)]/40 !bg-[var(--pyre-gold)]/10 !text-[var(--pyre-gold)] hover:!border-[var(--pyre-gold)]`}
+              aria-label="Add item"
+              onClick={() => setAdding(true)}
+              disabled={adding}
+            >
+              <PlusIcon />
+            </button>
+          </IconTip>
         )}
-      </div>
+      </SearchToolbar>
 
       {saveError && <ErrorBanner>{saveError}</ErrorBanner>}
 

@@ -3,7 +3,7 @@
 // Each test seeds items of its own under a unique tag and searches for it.
 
 import type { Page } from '@playwright/test';
-import { DESKTOP_ONLY_TAG, uniqueTag } from '@pyre/e2e-utils';
+import { DESKTOP_ONLY_TAG, expectNoSidewaysScroll, uniqueTag } from '@pyre/e2e-utils';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { ADMIN, MANAGER, STAFF } from './roles';
 import { expect, open, test } from './test';
@@ -144,10 +144,12 @@ test('the due-for-count and re-order views, by button and by link', async ({
 
   await openFiltered(page, tag);
   await expect(row(page, fine)).toBeVisible();
-  await page.getByRole('button', { name: /^Due for a count/ }).click();
+  await page.getByRole('button', { name: 'Filter: All' }).click();
+  await page.getByRole('menuitemradio', { name: /^Due for a count/ }).click();
   await expect(row(page, due)).toBeVisible();
   await expect(row(page, fine)).toHaveCount(0);
-  await page.getByRole('button', { name: /^Needs re-order/ }).click();
+  await page.getByRole('button', { name: 'Filter: Due for a count' }).click();
+  await page.getByRole('menuitemradio', { name: /^Needs re-order/ }).click();
   await expect(row(page, low)).toBeVisible();
   await expect(row(page, due)).toHaveCount(0);
 
@@ -155,6 +157,29 @@ test('the due-for-count and re-order views, by button and by link', async ({
   await openFiltered(page, tag, '/admin/inventory?filter=reorder');
   await expect(row(page, low)).toBeVisible();
   await expect(row(page, fine)).toHaveCount(0);
+});
+
+test('the filter menu narrows by category and shows every field', async ({
+  page,
+  db,
+}, testInfo) => {
+  const tag = uniqueTag(testInfo, 'Menu');
+  const soap = `${tag} soap`;
+  const salt = `${tag} salt`;
+  await seedItem(db, { name: soap, category: `${tag} cleaning` });
+  await seedItem(db, { name: salt });
+
+  await openFiltered(page, tag);
+  await expect(row(page, salt)).toBeVisible();
+  await page.getByRole('button', { name: 'Filter: All' }).click();
+  await page.getByLabel('Filter by category').selectOption(`${tag} cleaning`);
+  await expect(row(page, salt)).toHaveCount(0);
+  await expect(row(page, soap)).toBeVisible();
+  await expect(page.getByRole('button', { name: `Filter: All, ${tag} cleaning` })).toBeVisible();
+
+  await page.getByRole('checkbox', { name: 'Show all fields' }).check();
+  await expect(page.getByRole('columnheader', { name: /^Category/ })).toBeVisible();
+  await expectNoSidewaysScroll(page);
 });
 
 test('the count sheet prints the items showing, area by area', async ({ page, db }, testInfo) => {
