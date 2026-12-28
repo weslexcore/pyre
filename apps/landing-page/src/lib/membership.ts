@@ -6,14 +6,15 @@ import type { MembershipContent } from './types';
 // these, so a price or deadline change is one edit here.
 
 /** Last day the founding membership can be bought, for display. */
-export const FOUNDING_DEADLINE = 'Dec 31';
+export const FOUNDING_DEADLINE = 'Jan 6';
 
 /** End of the founding offer (exclusive), for anything that auto-expires. */
-export const FOUNDING_ENDS_AT = '2027-01-01T00:00:00-05:00';
+export const FOUNDING_ENDS_AT = '2027-01-07T00:00:00-05:00';
 
 const UNLIMITED = {
   price: 199,
-  originalPrice: 249,
+  /** Standard rate once the founding offer ends; shown struck through next to the founding price. */
+  originalPrice: 219,
   href: 'https://momence.com/m/943595',
 };
 
@@ -37,7 +38,10 @@ const membership: MembershipContent = {
         { text: '15% off merch + drinks + private rentals' },
         { text: 'Access to members-only events + merch + members-only WhatsApp group' },
         { text: 'Pause up to 3 months in any 12-month period' },
-        { text: `Only available through ${FOUNDING_DEADLINE}`, highlighted: true },
+        {
+          text: `Only available through ${FOUNDING_DEADLINE}, then $${UNLIMITED.originalPrice}/mo`,
+          highlighted: true,
+        },
       ],
       cta: {
         label: 'Claim Founding Membership',
@@ -66,14 +70,14 @@ export const founding = {
     href: UNLIMITED.href,
     ariaLabel: `Claim the Founding Unlimited membership: $${UNLIMITED.price} per month for life`,
   },
-  /** Availability line: "Only available through Dec 31". */
+  /** Availability line: "Only available through Jan 6". */
   availability: `Only available through ${FOUNDING_DEADLINE}`,
   /** One-line pitch, used on partner pages. */
-  pitch: `Unlimited access at $${UNLIMITED.price}/mo, locked in for life. The founding rate is only available through ${FOUNDING_DEADLINE}.`,
-  /** Announcement used by the site banner. No price: the banner links to /unlimited, which shows it at checkout. */
+  pitch: `Unlimited access at $${UNLIMITED.price}/mo, locked in for life. The founding rate is only available through ${FOUNDING_DEADLINE}, then Unlimited goes to $${UNLIMITED.originalPrice}/mo.`,
+  /** Announcement used by the site banner. No founding price: the banner links to /unlimited, which shows it at checkout. */
   announcement: 'Founding Unlimited Membership: your rate locked in for life.',
   /** Deadline sentence after the banner announcement; hidden on mobile, where the day countdown covers it. */
-  announcementDeadline: `Only available through ${FOUNDING_DEADLINE}.`,
+  announcementDeadline: `Join by ${FOUNDING_DEADLINE}, before it goes to $${UNLIMITED.originalPrice}/mo.`,
 };
 
 export default membership;
