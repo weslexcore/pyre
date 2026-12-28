@@ -18,6 +18,9 @@ interface ItemInput {
   reorder_at?: number | null;
   count_every_days?: number | null;
   last_counted_at?: string | null;
+  category?: string;
+  location?: string;
+  count_instructions?: string;
 }
 
 async function seedItem(db: SupabaseClient, input: ItemInput): Promise<string> {
@@ -152,6 +155,41 @@ test('the due-for-count and re-order views, by button and by link', async ({
   await openFiltered(page, tag, '/admin/inventory?filter=reorder');
   await expect(row(page, low)).toBeVisible();
   await expect(row(page, fine)).toHaveCount(0);
+});
+
+test('the count sheet prints the items showing, area by area', async ({ page, db }, testInfo) => {
+  const tag = uniqueTag(testInfo, 'Sheet');
+  const cups = `${tag} cups`;
+  const mops = `${tag} mops`;
+  await seedItem(db, {
+    name: cups,
+    category: 'Bar',
+    location: `${tag} front desk`,
+    count_instructions: 'Count full sleeves only',
+  });
+  await seedItem(db, { name: mops, category: 'Cleaning', location: `${tag} storage` });
+  const other = `${uniqueTag(testInfo, 'Elsewhere')}`;
+  await seedItem(db, { name: other });
+
+  await openFiltered(page, tag);
+  await expect(row(page, cups)).toBeVisible();
+  const link = page.getByRole('link', { name: 'Print count sheet' });
+  await expect(link).toHaveAttribute('href', /search=/);
+  await open(page, (await link.getAttribute('href')) as string);
+
+  await expect(row(page, cups)).toContainText('Count full sleeves only');
+  await expect(row(page, cups)).toContainText('Bar');
+  await expect(page.getByRole('rowheader', { name: `${tag} front desk (1 item)` })).toBeVisible();
+  await expect(page.getByRole('rowheader', { name: `${tag} storage (1 item)` })).toBeVisible();
+  await expect(row(page, other)).toHaveCount(0);
+
+  await page.getByRole('link', { name: 'No groups' }).click();
+  await expect(page.getByRole('link', { name: 'No groups' })).toHaveAttribute(
+    'aria-current',
+    'true'
+  );
+  await expect(page.getByRole('rowheader')).toHaveCount(0);
+  await expect(row(page, mops)).toBeVisible();
 });
 
 test.describe('staff', { tag: DESKTOP_ONLY_TAG }, () => {
