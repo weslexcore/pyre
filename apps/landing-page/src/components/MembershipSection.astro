@@ -61,7 +61,7 @@ const maxMobileFeatures = 10;
             <p class="text-xs md:text-sm lg:hidden opacity-70 line-clamp-2">{tier.description}</p>
           </div>
 
-          {/* No price here: the founding tier links to /unlimited, which shows it at checkout. */}
+          {/* No founding price here: the tier links to /unlimited, which shows it at checkout. */}
           {tier.id === 'unlimited' && (
             <div class="flex items-center gap-2 flex-wrap mb-3 md:mb-6 lg:mb-3">
               <span class="text-xs font-mono-bold uppercase tracking-wide px-2 py-0.5 rounded-full bg-[var(--pyre-muted-gold)]/20 text-[var(--pyre-muted-gold)]">
