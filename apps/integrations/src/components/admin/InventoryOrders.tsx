@@ -387,7 +387,13 @@ function OrderCard({
               tip="Everything arrived: add all that's still to come to stock"
               tone="gold"
               disabled={busy}
-              onClick={() => void receive(null)}
+              onClick={() => {
+                if (
+                  window.confirm("Mark everything still to come as arrived? It's added to stock.")
+                ) {
+                  void receive(null);
+                }
+              }}
             >
               <CheckAllIcon />
             </ActionButton>
