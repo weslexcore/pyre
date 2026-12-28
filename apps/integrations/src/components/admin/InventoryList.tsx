@@ -38,6 +38,7 @@ import { useCachedJson } from '@/lib/client/cachedJson';
 import { etStamp } from '@/lib/client/format';
 import { optimistic } from '@/lib/client/optimistic';
 import { INVENTORY_ORDERS_HREF } from '@/lib/inventory/orders';
+import { inventoryPrintHref } from '@/lib/inventory/print';
 import {
   COUNT_SCHEDULES,
   countEveryLabel,
@@ -464,6 +465,17 @@ export function InventoryList() {
           />
           Show all fields
         </label>
+        {rows.length > 0 && (
+          <a
+            href={inventoryPrintHref({ ...query, group: 'area' })}
+            target="_blank"
+            rel="noopener"
+            className={buttonClass}
+            title="Open a count sheet of the items showing"
+          >
+            Print count sheet
+          </a>
+        )}
         {canManage && (
           <button
             type="button"

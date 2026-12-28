@@ -1,0 +1,137 @@
+---
+// Printable count sheet: /admin/inventory/print takes the list's filters
+// (lib/inventory/print) and lays the items out as a table to count on paper.
+// Like /admin/sops/print it is not an AdminLayout page, so it repeats the
+// layout's page gate itself; the middleware has already validated the
+// session. The print dialog waits for the button, so the grouping can be
+// chosen first.
+import { canViewPath } from '@/components/admin/adminTools';
+import { InventoryPrint } from '@/components/admin/InventoryPrint';
+import Favicon from '@/components/Favicon.astro';
+import { etStampWithYear } from '@/lib/client/format';
+import { getDb } from '@/lib/db';
+import {
+  inventoryPrintHref,
+  PRINT_GROUP_LABELS,
+  PRINT_GROUPS,
+  type PrintSection,
+  parsePrintQuery,
+  printSections,
+} from '@/lib/inventory/print';
+import { numericRow } from '@/lib/inventory/rules';
+import { INVENTORY_HREF, type InventoryRow } from '@/lib/inventory/types';
+import '@/styles/admin.css';
+
+Astro.response.headers.set('Cache-Control', 'private, no-store');
+
+const user = Astro.locals.adminUser ?? null;
+const access = Astro.locals.adminAccess ?? null;
+const allowed = !!user && !!access && canViewPath(access, INVENTORY_HREF);
+const query = parsePrintQuery(Astro.url.searchParams);
+const now = new Date();
+
+let sections: PrintSection[] = [];
+let error: string | null = null;
+
+const db = getDb();
+if (!allowed) {
+  Astro.response.status = 403;
+} else if (!db) {
+  error = 'Storage unavailable';
+  Astro.response.status = 503;
+} else {
+  const { data, error: dbError } = await db.from('inventory').select('*').order('name');
+  if (dbError) {
+    error = dbError.message;
+    Astro.response.status = 500;
+  } else {
+    sections = printSections(((data ?? []) as InventoryRow[]).map(numericRow), query, now);
+  }
+}
+
+const count = sections.reduce((sum, s) => sum + s.items.length, 0);
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Inventory count — Print — Pyre Admin</title>
+    <Favicon />
+    <style is:global>
+      @page {
+        size: letter landscape;
+        margin: 0.5in;
+      }
+      @media print {
+        html,
+        body {
+          background: white !important;
+        }
+      }
+    </style>
+  </head>
+  <body class="min-h-screen bg-neutral-200 font-sans text-black antialiased print:bg-white">
+    {
+      !allowed ? (
+        <main class="mx-auto max-w-md px-4 py-16 text-center">
+          <h1 class="mb-4 text-2xl font-semibold">Unauthorized</h1>
+          <p class="text-black/60">You do not have access to this page.</p>
+        </main>
+      ) : (
+        <>
+          <div class="sticky top-0 z-10 border-b border-black/10 bg-white print:hidden">
+            <div class="mx-auto flex max-w-[11in] flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 font-mono text-xs">
+              <a href={INVENTORY_HREF} class="uppercase tracking-wide text-black/60 hover:text-black">
+                Inventory
+              </a>
+              <nav aria-label="Group by" class="flex flex-wrap items-center gap-1.5">
+                <span class="text-black/60">Group by</span>
+                {PRINT_GROUPS.map((group) => (
+                  <a
+                    href={inventoryPrintHref({ ...query, group })}
+                    aria-current={query.group === group ? 'true' : undefined}
+                    class:list={[
+                      'rounded border px-2 py-1',
+                      query.group === group
+                        ? 'border-black bg-black text-white'
+                        : 'border-black/20 text-black/70 hover:border-black',
+                    ]}
+                  >
+                    {PRINT_GROUP_LABELS[group]}
+                  </a>
+                ))}
+              </nav>
+              <span class="ml-auto text-black/60">{count === 1 ? '1 item' : `${count} items`}</span>
+              {count > 0 && (
+                <button
+                  type="button"
+                  data-print
+                  class="rounded border border-black bg-black px-3 py-1.5 uppercase tracking-wide text-white hover:bg-black/80"
+                >
+                  Print
+                </button>
+              )}
+            </div>
+          </div>
+          <main class="mx-auto my-6 max-w-[11in] overflow-x-auto bg-white p-[0.5in] shadow print:m-0 print:max-w-none print:overflow-visible print:p-0 print:shadow-none">
+            {error ? (
+              <p class="text-red-700">Couldn't load inventory: {error}</p>
+            ) : count === 0 ? (
+              <p class="text-black/60">No items to print. Change the filters on the inventory list and try again.</p>
+            ) : (
+              <div class="min-w-[9in] print:min-w-0">
+                <InventoryPrint sections={sections} printedOn={etStampWithYear(now.toISOString())} />
+              </div>
+            )}
+          </main>
+        </>
+      )
+    }
+    <script>
+      document.querySelector('[data-print]')?.addEventListener('click', () => window.print());
+    </script>
+  </body>
+</html>
