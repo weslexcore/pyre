@@ -11,7 +11,7 @@ import type { MembershipContent } from './types';
 export { FOUNDING_ENDS_AT };
 
 /** Last day the founding membership can be bought, for display. */
-export const FOUNDING_DEADLINE = 'Dec 31';
+export const FOUNDING_DEADLINE = 'Jan 6';
 
 const UNLIMITED = {
   price: 199,
@@ -68,7 +68,7 @@ export const founding = {
     href: UNLIMITED.href,
     ariaLabel: `Claim the Founding Unlimited membership: $${UNLIMITED.price} per month for life`,
   },
-  /** Availability line: "Only available through Dec 31". */
+  /** Availability line: "Only available through Jan 6". */
   availability: `Only available through ${FOUNDING_DEADLINE}`,
   /** One-line pitch, used on partner pages. */
   pitch: `Unlimited access at $${UNLIMITED.price}/mo, locked in for life. The founding rate is only available through ${FOUNDING_DEADLINE}.`,
@@ -80,7 +80,7 @@ export const founding = {
 
 /** Regular Unlimited: sold from FOUNDING_ENDS_AT on. */
 const REGULAR_UNLIMITED = {
-  price: 199,
+  price: 219,
   href: 'https://momence.com/m/1012456',
 };
 
@@ -117,7 +117,7 @@ export const regularMembership: MembershipContent = {
 /** Wording shared by every page that pitches the regular Unlimited membership. */
 export const unlimitedMembership = {
   unlimited: REGULAR_UNLIMITED,
-  /** Monthly price: "$199/mo". */
+  /** Monthly price: "$219/mo". */
   fromPrice: REGULAR_UNLIMITED.price,
   eyebrow: 'Unlimited Membership',
   /** The /unlimited landing page with every membership detail. The price is shown there, at checkout. */

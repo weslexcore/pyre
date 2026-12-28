@@ -17,8 +17,8 @@
 // Once the switch has happened, remove the founding half of every `phased()`
 // and this file (tracked in a GitHub issue).
 
-/** End of the founding offer (exclusive): midnight Eastern, Dec 31 → Jan 1. */
-export const FOUNDING_ENDS_AT = '2027-01-01T00:00:00-05:00';
+/** End of the founding offer (exclusive): midnight Eastern at the end of Jan 6. */
+export const FOUNDING_ENDS_AT = '2027-01-07T00:00:00-05:00';
 
 const FOUNDING_ENDS_AT_MS = Date.parse(FOUNDING_ENDS_AT);
 
