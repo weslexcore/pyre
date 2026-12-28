@@ -1,8 +1,7 @@
 ---
 // "X days left at the founding rate" pill. The day count is computed on the
 // visitor's clock from FOUNDING_ENDS_AT so a prerendered page never shows a
-// stale number. The same script hides anything marked
-// `data-founding-only` once the founding offer has ended.
+// stale number, and the pill removes itself once the founding offer has ended.
 import { founding } from '../lib/membership';
 
 interface Props {
@@ -34,14 +33,12 @@ const variantClasses =
 
   function updateFoundingCountdowns() {
     const now = Date.now();
-    let ended = false;
 
     document.querySelectorAll<HTMLElement>('[data-founding-countdown]').forEach((pill) => {
       const endsAt = Date.parse(pill.dataset.endsAt ?? '');
       if (Number.isNaN(endsAt)) return;
       const msLeft = endsAt - now;
       if (msLeft <= 0) {
-        ended = true;
         pill.remove();
         return;
       }
@@ -58,10 +55,6 @@ const variantClasses =
       pill.classList.remove('hidden');
       pill.classList.add('inline-flex');
     });
-
-    if (ended) {
-      document.querySelectorAll('[data-founding-only]').forEach((el) => el.remove());
-    }
   }
 
   updateFoundingCountdowns();

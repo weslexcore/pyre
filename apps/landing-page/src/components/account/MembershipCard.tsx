@@ -166,6 +166,7 @@ function NoMembershipDisplay({ credits, hasCredits }: NoMembershipDisplayProps) 
             {tiers.map((tier) => (
               <a
                 key={tier.id}
+                data-offer={tier.offer}
                 href={tier.cta.href}
                 aria-label={tier.cta.ariaLabel}
                 className="block p-4 rounded-lg border border-[var(--pyre-creme)]/30 hover:border-[var(--pyre-creme)] hover:bg-[var(--pyre-creme)]/10 transition-colors"

@@ -1,0 +1,13 @@
+---
+// Copy that may change when the founding offer ends. Both versions are in the
+// page and styles/global.css shows the one that is on (see lib/offer-phase.ts).
+import type { OfferCopy } from '../lib/offer-phase';
+
+interface Props {
+  copy: OfferCopy;
+}
+
+const { copy } = Astro.props;
+---
+
+{typeof copy === 'string' ? copy : <><span data-offer="founding">{copy.founding}</span><span data-offer="standard">{copy.standard}</span></>}
