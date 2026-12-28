@@ -1,3 +1,5 @@
+import { MEMBERSHIP_NAME } from './membership';
+import { phased } from './offer-phase';
 import { withBase } from './paths';
 import type { ActionRef } from './types';
 
@@ -77,7 +79,10 @@ export const introOffer = {
 export const introPriceNote = 'for 2 weeks unlimited';
 
 /** Membership upsell line for the intro: "Join during your intro and take $50 off your first month." */
-export const introMembershipPerk = `Join the Founding Unlimited membership during your intro and take $${introOffer.membershipDiscount} off your first month.`;
+export const introMembershipPerk = phased(
+  (offer) =>
+    `Join the ${MEMBERSHIP_NAME[offer]} membership during your intro and take $${introOffer.membershipDiscount} off your first month.`
+);
 
 /** A price plus its struck-through value and savings vs. buying single credits. */
 const creditPricing = (credits: number, price: number) => ({

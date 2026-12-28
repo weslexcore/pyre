@@ -196,6 +196,12 @@
   --sidebar-ring: var(--pyre-red);
 }
 
+/* Copy for the phase of the founding offer that is not on (lib/offer-phase.ts). */
+[data-offer-phase='founding'] [data-offer='standard'],
+[data-offer-phase='standard'] [data-offer='founding'] {
+  display: none;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

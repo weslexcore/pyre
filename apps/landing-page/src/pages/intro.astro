@@ -8,10 +8,12 @@ import Button from '../components/Button.astro';
 import CheckoutBackground from '../components/CheckoutBackground.astro';
 import CtaTracking from '../components/CtaTracking.astro';
 import GoogleRatingBadge from '../components/GoogleRatingBadge.astro';
+import OfferText from '../components/OfferText.astro';
 import SectionDivider from '../components/SectionDivider.astro';
 import StickyOfferBar from '../components/StickyOfferBar.astro';
 import Layout from '../layouts/main.astro';
 import intro from '../lib/intro';
+import { currentText } from '../lib/offer-phase';
 import testimonials from '../lib/testimonials';
 
 // What the intro includes first; the price appears only in the `claim` (checkout) section at the bottom.
@@ -27,7 +29,7 @@ const faqSchema = {
   mainEntity: faqs.items.map((faq) => ({
     '@type': 'Question',
     name: faq.question,
-    acceptedAnswer: { '@type': 'Answer', text: faq.answer },
+    acceptedAnswer: { '@type': 'Answer', text: currentText(faq.answer) },
   })),
 };
 ---
@@ -129,7 +131,7 @@ const faqSchema = {
                 </svg>
                 <div>
                   <h3 class="font-mono-bold text-sm md:text-base uppercase tracking-[0.12em] text-[var(--pyre-muted-gold)] mb-2">{benefit.title}</h3>
-                  <p class="text-sm opacity-70 leading-relaxed">{benefit.body}</p>
+                  <p class="text-sm opacity-70 leading-relaxed"><OfferText copy={benefit.body} /></p>
                 </div>
               </div>
             </li>
@@ -151,7 +153,7 @@ const faqSchema = {
                 {index + 1}
               </span>
               <h3 class="font-mono-bold text-sm md:text-base uppercase tracking-wide mb-1.5">{step.title}</h3>
-              <p class="text-sm opacity-75">{step.body}</p>
+              <p class="text-sm opacity-75"><OfferText copy={step.body} /></p>
             </li>
           ))}
         </ol>
@@ -235,7 +237,7 @@ const faqSchema = {
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v12M6 12h12" />
                 </svg>
               </summary>
-              <p class="pb-5 text-sm md:text-base opacity-70 leading-relaxed">{faq.answer}</p>
+              <p class="pb-5 text-sm md:text-base opacity-70 leading-relaxed"><OfferText copy={faq.answer} /></p>
             </details>
           ))}
         </div>
@@ -291,11 +293,10 @@ const faqSchema = {
 
         <a
           href={claim.membership.href}
-          aria-label={claim.membership.ariaLabel}
           data-track-placement="intro_claim_membership"
           class="mt-8 inline-block text-sm underline underline-offset-4 opacity-80 hover:opacity-100"
         >
-          {claim.membership.label}
+          <OfferText copy={claim.membership.label} />
         </a>
       </div>
     </section>

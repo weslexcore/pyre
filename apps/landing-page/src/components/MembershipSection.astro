@@ -1,8 +1,9 @@
 ---
-import membership, { founding } from '../lib/membership';
+import membership, { membershipLanding } from '../lib/membership';
 import { introMembershipPerk } from '../lib/sessions';
 import Button from './Button.astro';
 import FoundingCountdown from './FoundingCountdown.astro';
+import OfferText from './OfferText.astro';
 import SectionDivider from './SectionDivider.astro';
 
 const maxMobileFeatures = 10;
@@ -21,7 +22,7 @@ const maxMobileFeatures = 10;
         <p class="text-base md:text-lg lg:text-sm opacity-80">{membership.subtitle}</p>
       )}
       {membership.note && (
-        <p class="text-xs md:text-sm opacity-60 mt-2 italic">{membership.note}</p>
+        <p class="text-xs md:text-sm opacity-60 mt-2 italic"><OfferText copy={membership.note} /></p>
       )}
       
     </div>
@@ -30,6 +31,7 @@ const maxMobileFeatures = 10;
     <div class="grid grid-cols-1 gap-3 md:gap-6 lg:gap-3 max-w-3xl mx-auto lg:max-w-none">
       {membership.tiers.map((tier) => (
         <div
+          data-offer={tier.offer}
           class={`pricing-card relative flex flex-col p-4 md:p-6 lg:p-3 border rounded-lg transition-all duration-300 ${
             tier.popular
               ? 'border-[var(--pyre-muted-gold)] bg-[var(--pyre-muted-gold)]/5 md:scale-105 lg:scale-100 shadow-lg lg:shadow-none'
@@ -61,8 +63,8 @@ const maxMobileFeatures = 10;
             <p class="text-xs md:text-sm lg:hidden opacity-70 line-clamp-2">{tier.description}</p>
           </div>
 
-          {/* No founding price here: the tier links to /unlimited, which shows it at checkout. */}
-          {tier.id === 'unlimited' && (
+          {/* No price here: the tier links to /unlimited, which shows it at checkout. */}
+          {tier.offer === 'founding' && (
             <div class="flex items-center gap-2 flex-wrap mb-3 md:mb-6 lg:mb-3">
               <span class="text-xs font-mono-bold uppercase tracking-wide px-2 py-0.5 rounded-full bg-[var(--pyre-muted-gold)]/20 text-[var(--pyre-muted-gold)]">
                 Rate locked in for life
@@ -96,18 +98,16 @@ const maxMobileFeatures = 10;
           </ul> */}
 
           <Button
-            href={tier.id === 'unlimited' ? founding.landing.href : tier.cta.href}
+            href={membershipLanding[tier.offer].href}
             data-track-placement="home_membership"
             variant={tier.popular ? 'primary' : 'outline'}
             size="sm"
-            ariaLabel={tier.id === 'unlimited' ? 'Explore the Founding Unlimited membership and everything it includes' : tier.cta.ariaLabel}
+            ariaLabel={membershipLanding[tier.offer].ariaLabel}
             class="w-full text-xs md:text-base lg:text-xs"
           >
-            {tier.id === 'unlimited' ? founding.landing.label : tier.cta.label}
+            {membershipLanding[tier.offer].label}
           </Button>
-          {tier.id === 'unlimited' && (
-            <p class="mt-3 text-center text-xs md:text-sm lg:text-xs text-[var(--pyre-muted-gold)]">{introMembershipPerk}</p>
-          )}
+          <p class="mt-3 text-center text-xs md:text-sm lg:text-xs text-[var(--pyre-muted-gold)]">{introMembershipPerk[tier.offer]}</p>
         </div>
       ))}
     </div>
