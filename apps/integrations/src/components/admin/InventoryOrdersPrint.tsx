@@ -31,7 +31,7 @@ export function InventoryOrdersPrint({
 }) {
   return (
     <>
-      <PrintHeader title="Inventory orders" printedOn={printedOn} byLabel="Received by" />
+      <PrintHeader title="Orders" printedOn={printedOn} byLabel="Received by" />
       <PrintTable columns={COLUMNS}>
         {orders.map((order) => (
           <tbody key={order.id}>
