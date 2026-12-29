@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import type { MomenceEvent } from '@/lib/momence-events';
 import { type FeedWindow, horizonOf, normalizeFeed } from './feed';
 import { defaultRules } from './registry';
-import { definitionFor } from './rules';
+import { definitionFor, severityFor } from './rules';
 import type { Finding, LintReport, RuleInstance, Severity } from './types';
 
 const SEVERITY_ORDER: Record<Severity, number> = { cancel: 0, fix: 1, notice: 2 };
@@ -45,6 +45,7 @@ export function runLint(
     for (const f of def.run(sessions, ctx, rule.params)) {
       findings.push({
         ...f,
+        severity: severityFor(rule.params, f.severity),
         // Two custom rules of one kind must not share keys; built-ins are
         // singletons and keep their bare keys.
         key: rule.builtIn ? f.key : `${rule.id}:${f.key}`,

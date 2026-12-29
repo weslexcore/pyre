@@ -1,5 +1,6 @@
 // The schedule lint's rules (/admin/schedule-lint).
 //
+// The tags, look-ahead and run hour every rule shares are ScheduleLintSettings.
 // Built-in rules are always listed and can be switched off or tuned; custom
 // rules are instances of a template (opening hours, required tag, expected
 // capacity) an admin adds with their own settings. "Preview" runs every rule
@@ -22,6 +23,7 @@ import {
   type DayWindow,
   type DayWindows,
   type Finding,
+  type LintSettings,
   NOTE_MAX,
   type OpeningHours,
   type ParamField,
@@ -33,6 +35,7 @@ import {
 import { ConfirmDialog } from './ConfirmDialog';
 import { QuietBadge } from './guestUi';
 import { cardClass, inputClass, labelClass, primaryButtonClass, SectionTitle } from './incidentUi';
+import { ScheduleLintSettings } from './ScheduleLintSettings';
 
 const API = '/api/admin/schedule-lint';
 
@@ -53,8 +56,9 @@ interface StateResponse {
   rules: ListedRule[];
   resolutions: Resolution[];
   kinds: KindInfo[];
+  settings: LintSettings;
   sessionTypes: string[];
-  horizonDays: number;
+  specialEventType: string;
 }
 
 interface PreviewReport {
@@ -144,6 +148,21 @@ function ParamInput({
           checked={value === true}
           onChange={(e) => onChange(e.target.checked)}
         />
+      );
+    case 'choice':
+      return (
+        <select
+          id={id}
+          className={inputClass}
+          value={typeof value === 'string' ? value : ''}
+          onChange={(e) => onChange(e.target.value)}
+        >
+          {field.options?.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
       );
     case 'type':
       return (
@@ -440,6 +459,8 @@ export function ScheduleLintRules() {
                 rules: result.rules,
                 resolutions: result.resolutions ?? prev.resolutions,
                 kinds: result.kinds,
+                settings: result.settings,
+                sessionTypes: result.sessionTypes,
               }
             : prev
         );
@@ -502,10 +523,35 @@ export function ScheduleLintRules() {
     }
   };
 
+  const [settingsError, setSettingsError] = useState<string | null>(null);
+  const saveSettings = async (settings: Record<string, unknown>): Promise<boolean> => {
+    setBusy('settings');
+    setSettingsError(null);
+    try {
+      const result = await sendJson<StateResponse>(API, 'POST', { action: 'settings', settings });
+      setData((prev) => (prev ? { ...prev, ...result } : prev));
+      invalidateJson(API);
+      setPreview(null);
+      return true;
+    } catch (e) {
+      setSettingsError(e instanceof Error ? e.message : 'Request failed');
+      return false;
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const startAdd = (kind: RuleKind) => {
     const info = kindOf(kind);
     if (!info) return;
-    setAdding({ kind, label: info.title, params: { ...info.defaults } });
+    // A template may start from a type the settings no longer have.
+    const params = { ...info.defaults };
+    for (const field of info.fields) {
+      if (field.type === 'type' && !sessionTypes.includes(params[field.key] as string)) {
+        params[field.key] = sessionTypes[0];
+      }
+    }
+    setAdding({ kind, label: info.title, params });
     setMessage(null);
   };
 
@@ -681,7 +727,7 @@ export function ScheduleLintRules() {
             >
               {rule.enabled ? 'Turn off' : 'Turn on'}
             </button>
-            {!isEditing && (info?.fields.length || !rule.builtIn) ? (
+            {!isEditing && (
               <button
                 type="button"
                 className={formButtonClass}
@@ -690,7 +736,7 @@ export function ScheduleLintRules() {
               >
                 Edit
               </button>
-            ) : null}
+            )}
             {!rule.builtIn && (
               <button
                 type="button"
@@ -706,20 +752,18 @@ export function ScheduleLintRules() {
 
         {isEditing && info && (
           <div className="mt-3 space-y-3 rounded border border-white/10 bg-white/[0.02] p-3">
-            {!rule.builtIn && (
-              <div>
-                <label className={labelClass} htmlFor={`edit-label-${rule.id}`}>
-                  Label
-                </label>
-                <input
-                  id={`edit-label-${rule.id}`}
-                  className={inputClass}
-                  maxLength={80}
-                  value={draft.label}
-                  onChange={(e) => setDraft({ ...draft, label: e.target.value })}
-                />
-              </div>
-            )}
+            <div>
+              <label className={labelClass} htmlFor={`edit-label-${rule.id}`}>
+                Label
+              </label>
+              <input
+                id={`edit-label-${rule.id}`}
+                className={inputClass}
+                maxLength={80}
+                value={draft.label}
+                onChange={(e) => setDraft({ ...draft, label: e.target.value })}
+              />
+            </div>
             <ParamsForm
               idPrefix={`edit-${rule.id}`}
               fields={info.fields}
@@ -833,17 +877,23 @@ export function ScheduleLintRules() {
         >
           {busy === 'send' ? 'Running…' : 'Email admins now'}
         </button>
-        {data?.horizonDays ? (
-          <span className="font-mono text-xs text-white/40">
-            Looks {data.horizonDays} days ahead
-          </span>
-        ) : null}
       </div>
 
       {error && <p className="text-sm text-[var(--pyre-red)]">Couldn't load: {error}</p>}
       {message && <p className="text-sm text-[var(--pyre-red)]">{message}</p>}
       {notice && <p className="text-sm text-[var(--pyre-sage)]">{notice}</p>}
       {loading && <p className="font-mono text-xs text-white/40">Loading…</p>}
+
+      {data && (
+        <ScheduleLintSettings
+          settings={data.settings}
+          specialEventType={data.specialEventType}
+          disabled={busy !== null}
+          saving={busy === 'settings'}
+          error={settingsError}
+          onSave={saveSettings}
+        />
+      )}
 
       {builtIns.length > 0 && (
         <section className="space-y-3">

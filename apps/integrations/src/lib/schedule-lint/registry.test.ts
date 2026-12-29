@@ -33,10 +33,13 @@ const def = (kind: string) => {
 
 describe('normalizeParams', () => {
   it('fills missing settings from the defaults and rejects wrong ones by name', () => {
-    expect(normalizeParams(def('draft-soon'), {})).toEqual({ ok: true, params: { days: 7 } });
+    expect(normalizeParams(def('draft-soon'), {})).toEqual({
+      ok: true,
+      params: { days: 7, severity: 'fix' },
+    });
     expect(normalizeParams(def('draft-soon'), { days: '10' })).toEqual({
       ok: true,
-      params: { days: 10 },
+      params: { days: 10, severity: 'fix' },
     });
     expect(normalizeParams(def('draft-soon'), { days: 0 })).toMatchObject({
       ok: false,
@@ -191,7 +194,10 @@ describe('resolveRules', () => {
       row({ id: 'capacity-outlier', kind: 'capacity-outlier', params: { minGroup: 'lots' } }),
     ]);
     expect(rules.filter((r) => !r.builtIn)).toEqual([]);
-    expect(rules.find((r) => r.id === 'capacity-outlier')?.params).toEqual({ minGroup: 6 });
+    expect(rules.find((r) => r.id === 'capacity-outlier')?.params).toEqual({
+      minGroup: 6,
+      severity: 'notice',
+    });
     expect(warn).toHaveBeenCalledTimes(3);
     warn.mockRestore();
   });
@@ -199,11 +205,11 @@ describe('resolveRules', () => {
 
 describe('summarizeParams', () => {
   it('describes each kind of setting in a line', () => {
-    expect(summarizeParams(def('draft-soon'), { days: 7 })).toBe(
-      'Flag drafts starting within (days): 7'
+    expect(summarizeParams(def('draft-soon'), { days: 7, severity: 'fix' })).toBe(
+      'Flag drafts starting within (days): 7 · Report as: Fix'
     );
     expect(summarizeParams(def('special-event-overlap'), { cancelTypes: [] })).toBe(
-      'Mark these types cancel: any'
+      'Mark these types cancel: none'
     );
     expect(
       summarizeParams(def('opening-hours'), {
@@ -220,9 +226,10 @@ describe('summarizeParams', () => {
           sat: [{ open: '10:00', close: '16:00' }],
         },
         types: ['open hours'],
+        severity: 'fix',
       })
     ).toBe(
-      'Wed 4:00 PM–8:00 PM · Thu 7:00 AM–10:00 AM, 4:00 PM–8:00 PM · Sat 10:00 AM–4:00 PM · Only check these types: open hours'
+      'Wed 4:00 PM–8:00 PM · Thu 7:00 AM–10:00 AM, 4:00 PM–8:00 PM · Sat 10:00 AM–4:00 PM · Only check these types: open hours · Report as: Fix'
     );
     expect(
       summarizeParams(def('duration-variants'), { type: 'social', durations: [60, 120, 180] })

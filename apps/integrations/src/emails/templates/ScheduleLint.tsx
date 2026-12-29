@@ -175,8 +175,8 @@ function OverlapsSection({ overlaps }: Pick<ScheduleLintProps, 'overlaps'>) {
       <Hr style={divider} />
       <Text style={sectionTitle}>Special events on top of regular sessions</Text>
       <Text style={{ ...text, margin: '0 0 14px' }}>
-        Guests can still book these. The ones marked <strong>cancel</strong> are Open Hours and
-        Social slots that need to come off the calendar; <strong>review</strong> may be intentional.
+        Guests can still book these. The ones marked <strong>cancel</strong> need to come off the
+        calendar; <strong>review</strong> may be intentional.
       </Text>
       {overlaps.map((group, i) => (
         <div
@@ -336,7 +336,7 @@ ScheduleLint.PreviewProps = {
     {
       rule: 'Schedule running out',
       message:
-        'Open Hours and Social are published through Sun, Sep 27 only; the site promises about three weeks ahead',
+        'Open Hours and Social published through Sun, Sep 27 only; should be at least 14 days ahead',
     },
   ],
 } satisfies ScheduleLintProps;

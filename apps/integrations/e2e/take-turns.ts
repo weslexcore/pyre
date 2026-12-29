@@ -18,6 +18,7 @@ const PORTS = {
   // The send job works every issue that is due, whoever's it is. In production
   // a lock in Redis keeps it to one run at a time; the suite has no Redis.
   'newsletter send': 25396,
+  'schedule lint': 25397,
 };
 
 /** The longest wait for a turn: a few copies of a test, each at it for some seconds. */

@@ -34,7 +34,7 @@ export const specialEventOverlap: RuleDefinition<SpecialEventOverlapParams> = {
   kind: 'special-event-overlap',
   title: 'Special event overlaps',
   description:
-    'Regular sessions sitting under a session tagged Special Event. Guests can still book them until they are cancelled in Momence.',
+    'Regular sessions sitting under a special event. Guests can still book them until they are cancelled in Momence.',
   builtIn: true,
   defaults: { cancelTypes: [...PRESELECT_TYPES] },
   fields: [
@@ -42,6 +42,7 @@ export const specialEventOverlap: RuleDefinition<SpecialEventOverlapParams> = {
       key: 'cancelTypes',
       label: 'Mark these types cancel',
       type: 'types',
+      whenEmpty: 'none',
       hint: 'Overlapping sessions of any other type are listed as review, since they may be intentional.',
     },
   ],
