@@ -247,7 +247,7 @@ export const SETTINGS = {
     section: 'suggestions',
     label: 'Suggest automatically',
     description:
-      'After the classifier reads a note and finds one of the signals below, the agent looks at it without anyone pressing the AI button — once per version of the note, and not again after a suggestion from it was dismissed.',
+      'After the classifier reads a note and finds one of the signals below, or the note has a photo, video or file attached, the agent looks at it without anyone pressing the AI button — once per version of the note, and not again after a suggestion from it was dismissed.',
     default: false,
     env: 'SUGGESTIONS_AUTO',
   },

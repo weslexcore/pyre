@@ -12,7 +12,7 @@ import {
 } from '../agent/lib/role';
 import { scoreCard, searchTerms } from '../agent/lib/suggester/cards';
 import { shapeReplies, shapeRoster } from '../agent/lib/suggester/context';
-import { scoreItem } from '../agent/lib/suggester/inventory';
+import { scoreItem, shapeRecentChanges } from '../agent/lib/suggester/inventory';
 import { saveSuggestionsInput } from '../agent/lib/suggester/save-suggestions';
 
 const NOTE = '0b6c1f8e-2f9a-4c1e-9a55-6a1d2b3c4d5e';
@@ -128,6 +128,22 @@ describe('scoreItem codes', () => {
   });
 });
 
+describe('recent changes on a running item', () => {
+  it('gives the Eastern day, how far the stock moved and where it landed', () => {
+    const recent = shapeRecentChanges([
+      // 9 pm on the 27th in New York is already the 28th in UTC.
+      {
+        item_id: NOTE,
+        changes: { in_stock: { from: 385, to: 331 } },
+        in_stock: '331',
+        changed_at: '2026-12-28T02:00:00Z',
+      },
+      { item_id: NOTE, changes: {}, in_stock: 385, changed_at: '2026-12-26T15:00:00Z' },
+    ]);
+    expect(recent.get(NOTE)).toEqual([{ date: '2026-12-27', change: -54, stockAfter: 331 }]);
+  });
+});
+
 describe('save_suggestions run size', () => {
   const count = (i: number) => ({
     kind: 'inventory.count' as const,
@@ -136,11 +152,11 @@ describe('save_suggestions run size', () => {
   });
   it('takes a whole inventory-count note, beyond the cap on other kinds', () => {
     expect(
-      saveSuggestionsInput.safeParse({ suggestions: Array.from({ length: 18 }, (_, i) => count(i)) })
+      saveSuggestionsInput.safeParse({ suggestions: Array.from({ length: 120 }, (_, i) => count(i)) })
         .success
     ).toBe(true);
     expect(
-      saveSuggestionsInput.safeParse({ suggestions: Array.from({ length: 51 }, (_, i) => count(i)) })
+      saveSuggestionsInput.safeParse({ suggestions: Array.from({ length: 151 }, (_, i) => count(i)) })
         .success
     ).toBe(false);
   });

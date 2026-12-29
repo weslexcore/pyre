@@ -120,6 +120,8 @@ async function conversationSource(
     label: 'Pyre Agent chat',
     href: sourceHref('pyre_agent', conversationId),
     closed: false,
+    closedByPerson: false,
+    hasMedia: false,
     author: email,
     recordedAt: now,
   };

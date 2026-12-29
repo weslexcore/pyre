@@ -137,10 +137,16 @@ export function kindLabel(kind: SuggestionKind, payload?: unknown): string {
 export const MAX_SUGGESTIONS_PER_RUN = 8;
 /**
  * At most this many inventory changes from one run. Kept apart from the cap
- * above: an inventory-count note lists every supply on the shelf, often
- * twenty or more, and each is one row of a single batch to approve.
+ * above: an inventory-count note, or a photographed count sheet, lists every
+ * supply on the shelf, and each is one row of a single update to approve.
+ * The agent's save_suggestions schema (apps/agents) carries the same number.
  */
-export const MAX_INVENTORY_PER_RUN = 50;
+export const MAX_INVENTORY_PER_RUN = 150;
+/**
+ * At most this many suggestions decided in one request, which has to finish
+ * inside the function's time limit; the review UI sends a longer update in parts.
+ */
+export const MAX_DECISION_BATCH = 50;
 
 /** Whether a list stays within both caps; the error names the one it breaks. */
 export function checkRunSize(kinds: readonly unknown[]): string | null {
