@@ -34,9 +34,20 @@ import { type AgentReader, isReadError } from './reads/types';
  * business_overview or the guest reads instead. email_events is for writing
  * emails, and the schedule it lists is already public. subscribers is
  * people's addresses, which sharing a page would hand to people without that
- * page; segments has the counts.
+ * page; segments has the counts. The Social page's reads (designs, one
+ * design's code, the brand guide) are for making designs in the chat, not
+ * for showing on a page; the Social page shows them itself.
  */
-const NOT_FOR_ARTIFACTS = new Set(['photos', 'media', 'momence', 'email_events', 'subscribers']);
+const NOT_FOR_ARTIFACTS = new Set([
+  'photos',
+  'media',
+  'momence',
+  'email_events',
+  'subscribers',
+  'social_designs',
+  'social_design',
+  'social_guide',
+]);
 
 /** Every source a page may read, by name. */
 export function artifactSources(): string[] {
