@@ -3,8 +3,8 @@
 // via /api/admin/knowledge-history), newest activity first, with a way to
 // start a new one. The ones they pinned come first, under Pinned. A
 // conversation a saved routine opened is listed under the routine's name
-// with a routine icon; a task's conversation carries a task icon; a shared
-// one carries a people icon. Rendered twice by SopAsk — as the desktop
+// with a routine icon; a task's conversation carries a task icon; an email
+// thread carries an envelope; a shared one carries a people icon. Rendered twice by SopAsk — as the desktop
 // sidebar and inside the mobile drawer — so it carries no layout of its own.
 
 import {
@@ -375,6 +375,7 @@ function ConversationRow({
             <ConversationMarks
               routine={!!conversation.routine}
               task={conversation.task}
+              email={conversation.email}
               sharedBy={conversation.sharedBy}
               sharedWith={conversation.sharedWith}
               className="mt-0.5"
@@ -494,18 +495,19 @@ function RowMenu({
 }
 
 /** What the filter at the top of the list narrows it to. */
-export type HistoryKind = 'all' | 'conversations' | 'routines';
-const KINDS: readonly HistoryKind[] = ['all', 'conversations', 'routines'];
+export type HistoryKind = 'all' | 'conversations' | 'emails' | 'routines';
+const KINDS: readonly HistoryKind[] = ['all', 'conversations', 'emails', 'routines'];
 const KIND_LABELS: Record<HistoryKind, string> = {
   all: 'All',
   conversations: 'Conversations',
+  emails: 'Emails',
   routines: 'Routines',
 };
 
 /**
  * The conversations a filter and a search leave: routines are the ones a
- * saved routine opened, conversations the ones a person started, and the
- * search matches every word typed against the name the row shows (the
+ * saved routine opened, emails the ones opened by emailing the agent,
+ * conversations the rest, and the search matches every word typed against the name the row shows (the
  * routine's name for a routine, otherwise the first question).
  */
 export function filterConversations(
@@ -516,7 +518,8 @@ export function filterConversations(
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   return conversations.filter((conversation) => {
     if (kind === 'routines' && !conversation.routine) return false;
-    if (kind === 'conversations' && conversation.routine) return false;
+    if (kind === 'emails' && !conversation.email) return false;
+    if (kind === 'conversations' && (conversation.routine || conversation.email)) return false;
     if (words.length === 0) return true;
     const name = (conversation.routine?.title ?? conversation.title).toLowerCase();
     return words.every((word) => name.includes(word));
@@ -589,8 +592,8 @@ export function AskHistory({
     );
   };
 
-  // What the list is narrowed to: by who started the conversation (a saved
-  // routine, or the person), and by words in its title. Both work on the
+  // What the list is narrowed to: by how the conversation started (a saved
+  // routine, an email, or in the chat), and by words in its title. Both work on the
   // list already loaded, and apply to the archived ones too.
   const [kind, setKind] = useState<HistoryKind>('all');
   const [query, setQuery] = useState('');

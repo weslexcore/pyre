@@ -6,7 +6,7 @@
 import { DESKTOP_ONLY_TAG, uniqueTag } from '@pyre/e2e-utils';
 import { APP_ENV, SECRETS } from './env';
 import { MOCK_URL } from './ports';
-import { eve } from './pyre-agent-helpers';
+import { eve, openChat } from './pyre-agent-helpers';
 import { SCHEDULER } from './roles';
 import { resendDelivery } from './signing';
 import { expect, test } from './test';
@@ -39,10 +39,13 @@ async function incoming(id: string, to: string, subject: string, text: string, r
   );
 }
 
+test.use({ storageState: SCHEDULER.storageState as string });
+
 test.describe('emailing Pyre Agent', { tag: DESKTOP_ONLY_TAG }, () => {
   test('answers by email, and a reply continues the conversation', async ({
     request,
     db,
+    page,
   }, testInfo) => {
     const tag = uniqueTag(testInfo, 'inbox').replace(/ /g, '-');
     const subject = `Towels ${tag}`;
@@ -113,6 +116,21 @@ test.describe('emailing Pyre Agent', { tag: DESKTOP_ONLY_TAG }, () => {
         expect.stringContaining(first),
         expect.stringContaining(second),
       ]);
+
+      // In the chat it is marked as an email, and the filter finds it as one.
+      await openChat(page, session.id);
+      await expect(page.getByTestId('email-mark').first()).toBeVisible();
+      const row = page
+        .getByRole('navigation', { name: 'Previous conversations' })
+        .locator('li')
+        .filter({ has: page.getByTitle(`Email conversation: ${subject}`) });
+      await expect(row).toBeVisible();
+      await page.getByRole('button', { name: 'Filter: All' }).click();
+      await page.getByRole('menuitemradio', { name: 'Conversations' }).click();
+      await expect(row).toHaveCount(0);
+      await page.getByRole('button', { name: 'Filter: Conversations' }).click();
+      await page.getByRole('menuitemradio', { name: 'Emails' }).click();
+      await expect(row).toBeVisible();
     } finally {
       await db.from('pyre_agent_inbound_emails').delete().like('resend_email_id', `${tag}-%`);
       await db.from('pyre_agent_email_threads').delete().like('subject', `%${tag}`);
