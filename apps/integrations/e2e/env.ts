@@ -33,6 +33,7 @@ export const SECRETS = {
   agentApi: AGENT_API_SECRET,
   // Svix format: whsec_ + base64 of the signing key.
   resendWebhook: `whsec_${Buffer.from('e2e-resend-signing-key').toString('base64')}`,
+  resendInbound: `whsec_${Buffer.from('e2e-resend-inbound-key').toString('base64')}`,
 } as const;
 
 /** Every variable the app reads, blank unless set below. */
@@ -91,6 +92,10 @@ const BLANK = Object.fromEntries(
     'VAPID_PUBLIC_KEY',
     'VAPID_PRIVATE_KEY',
     'VAPID_SUBJECT',
+    'RESEND_INBOUND_WEBHOOK_SECRET',
+    'AGENT_EMAIL_ADDRESS',
+    'AGENT_EMAIL_NAME',
+    'AGENT_EMAIL_AUTHSERV_IDS',
   ].map((name) => [name, ''])
 );
 
@@ -161,6 +166,11 @@ export const APP_ENV: Record<string, string> = {
   MAILCHIMP_WEBHOOK_SECRET: SECRETS.mailchimpWebhook,
   MAILCHIMP_WEBHOOK_SIGNING_SECRET: SECRETS.mailchimpSigning,
   RESEND_WEBHOOK_SECRET: SECRETS.resendWebhook,
+
+  // Pyre Agent's own mailbox, received through the Resend mock.
+  RESEND_INBOUND_WEBHOOK_SECRET: SECRETS.resendInbound,
+  AGENT_EMAIL_ADDRESS: 'agent@agent.e2e.test',
+  AGENT_EMAIL_AUTHSERV_IDS: 'mx.e2e.test',
   BOARD_INTAKE_SECRET: SECRETS.boardIntake,
 
   // The tag a referrer's reward rides on (left blank, the app would look up a

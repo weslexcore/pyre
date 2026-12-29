@@ -7,7 +7,8 @@
 // Pure and client-bundle-safe: the editor, the API and the send all read it.
 //
 // Not here: journey and newsletter (their words are already blocks on their
-// own pages), and pyre-agent-email and admin-message (written per send).
+// own pages), and pyre-agent-email, pyre-agent-reply and admin-message
+// (written per send).
 
 export const EDITABLE_TEMPLATE_KEYS = [
   'confirmation',

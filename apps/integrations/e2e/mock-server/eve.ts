@@ -49,6 +49,7 @@
 //                                             app has stored the session id
 //   POST /agents/__sessions/:id/report-mention the same, for a session a task
 //                                             comment naming the agent opened
+//   POST /agents/__sessions/:id/report-email   the same, for one an email opened
 //   POST /agents/__sessions/:id/release       finish a held turn with its answer
 
 import type { MockRequest, MockResponse, MockRoute } from '@pyre/e2e-utils/server';
@@ -81,6 +82,8 @@ export interface EveSessionView {
   routineRunId: string | null;
   /** The task-comment mention the session was opened for (x-pyre-card-mention). */
   cardMentionId: string | null;
+  /** The email to the agent's address it is answering (x-pyre-email-run). */
+  emailRunId: string | null;
   /** Which level the latest message asked for (x-pyre-intelligence). */
   intelligence: string | null;
   /** Suggester sessions: the run to save into, and the record (`shift_note:<id>`). */
@@ -481,6 +484,7 @@ async function openSession(request: MockRequest): Promise<MockResponse> {
     lastScope: scope,
     routineRunId: header(request, 'x-pyre-routine-run') ?? null,
     cardMentionId: header(request, 'x-pyre-card-mention') ?? null,
+    emailRunId: header(request, 'x-pyre-email-run') ?? null,
     intelligence: header(request, 'x-pyre-intelligence') ?? null,
     suggestRunId: header(request, 'x-pyre-suggest-run') ?? null,
     suggestSource: header(request, 'x-pyre-suggest-source') ?? null,
@@ -544,6 +548,7 @@ async function followUp(request: MockRequest): Promise<MockResponse> {
   session.messages.push(message);
   // As pyre-agents reads it: the mention is the message's, not the session's.
   session.cardMentionId = header(request, 'x-pyre-card-mention') ?? null;
+  session.emailRunId = header(request, 'x-pyre-email-run') ?? null;
   session.intelligence = header(request, 'x-pyre-intelligence') ?? null;
   session.lastScope = parseScope(header(request, 'x-pyre-knowledge-scope')) ?? session.lastScope;
   if (session.role === 'knowledge') {
@@ -645,6 +650,7 @@ function view(session: Session): EveSessionView {
     lastScope,
     routineRunId,
     cardMentionId,
+    emailRunId,
     intelligence,
     suggestRunId,
     suggestSource,
@@ -661,6 +667,7 @@ function view(session: Session): EveSessionView {
     lastScope,
     routineRunId,
     cardMentionId,
+    emailRunId,
     intelligence,
     suggestRunId,
     suggestSource,
@@ -678,6 +685,7 @@ export function eveRoutes(): MockRoute[] {
   const controlPath = new RegExp(`^${AGENTS_PATH}/__sessions/[^/]+$`);
   const reportPath = new RegExp(`^${AGENTS_PATH}/__sessions/[^/]+/report-routine$`);
   const mentionPath = new RegExp(`^${AGENTS_PATH}/__sessions/[^/]+/report-mention$`);
+  const emailPath = new RegExp(`^${AGENTS_PATH}/__sessions/[^/]+/report-email$`);
   const cancelPath = new RegExp(`^${SESSION_BASE}/[^/]+/cancel$`);
   const releasePath = new RegExp(`^${AGENTS_PATH}/__sessions/[^/]+/release$`);
   return [
@@ -721,6 +729,22 @@ export function eveRoutes(): MockRoute[] {
         }
         const result = await callApp('/api/agent/card-mentions', {
           runId: session.cardMentionId,
+          sessionId: session.id,
+          turnId: `turn-${session.turnCount}`,
+        });
+        return { status: result.status, json: result.body };
+      },
+    },
+    {
+      method: 'POST',
+      path: emailPath,
+      handler: async ({ path }) => {
+        const session = sessions.get(decodeURIComponent(path.split('/').at(-2) ?? ''));
+        if (!session?.emailRunId || session.state !== 'waiting') {
+          return { status: 409, json: { error: 'No completed email turn to report' } };
+        }
+        const result = await callApp('/api/agent/email-runs', {
+          runId: session.emailRunId,
           sessionId: session.id,
           turnId: `turn-${session.turnCount}`,
         });
