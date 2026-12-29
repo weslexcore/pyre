@@ -23,6 +23,7 @@ export interface SentEmail {
   cc?: string | string[];
   subject: string;
   html: string;
+  text?: string;
   reply_to?: string | string[];
   headers?: Record<string, string>;
   tags?: { name: string; value: string }[];

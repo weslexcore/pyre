@@ -78,8 +78,8 @@
 //     op 'artifact_data'   → { source, input? } one of the reads a page may make
 //                            (pyre.read), as this person: what the page will get
 //
-//   op 'email' → { to: string[], subject, bodyMd, plain?, routineRunId? } an internal email
-//                (plain: true sends the body alone as text, no branded template),
+//   op 'email' → { to: string[], subject, bodyMd, shareChat?, routineRunId? } an internal email
+//                (plain text; shareChat: true gives the recipients the conversation too),
 //                written by the agent for this person and sent now: every
 //                recipient must be an active person on the staff roster
 //                ("me", "admins", "shift leads", "everyone", a display name,

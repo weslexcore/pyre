@@ -88,16 +88,6 @@ describe('parseEmailInput', () => {
     ).toEqual({ ok: true, email: { to: ['me'], subject: 'Re-order list', bodyMd: '- towels' } });
   });
 
-  it('keeps plain only when it is exactly true', () => {
-    const base = { to: ['me'], subject: 's', bodyMd: 'b' };
-    expect(parseEmailInput({ ...base, plain: true })).toEqual({
-      ok: true,
-      email: { ...base, plain: true },
-    });
-    expect(parseEmailInput({ ...base, plain: false })).toEqual({ ok: true, email: base });
-    expect(parseEmailInput({ ...base, plain: 'yes' })).toEqual({ ok: true, email: base });
-  });
-
   it('shares the chat only when it is exactly true', () => {
     const base = { to: ['me'], subject: 's', bodyMd: 'b' };
     expect(parseEmailInput({ ...base, shareChat: true })).toEqual({
@@ -125,13 +115,6 @@ describe('emailDigest', () => {
     expect(emailDigest({ ...email, to: ['someone else'] }, ['a@pyre.test'])).toBe(a);
     expect(emailDigest({ ...email, bodyMd: 'c' }, ['a@pyre.test'])).not.toBe(a);
     expect(emailDigest(email, ['b@pyre.test'])).not.toBe(a);
-  });
-
-  it('tells a plain email from the branded one with the same words', () => {
-    const email = { to: ['me'], subject: 's', bodyMd: 'b' };
-    expect(emailDigest({ ...email, plain: true }, ['a@pyre.test'])).not.toBe(
-      emailDigest(email, ['a@pyre.test'])
-    );
   });
 });
 

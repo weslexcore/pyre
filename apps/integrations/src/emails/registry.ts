@@ -3,6 +3,7 @@ import { ConfirmationEmail, confirmationEditable } from './components/Confirmati
 import { customHtmlEmail } from './custom-html';
 import type { EditableTemplate } from './editable';
 import { plainEmail } from './plain';
+import { pyreAgentEmailText, pyreAgentReplyText } from './pyre-agent-text';
 import { AdminMessage } from './templates/AdminMessage';
 import { HoursChangeDecision, hoursChangeDecisionEditable } from './templates/HoursChangeDecision';
 import { IncidentReported, incidentReportedEditable } from './templates/IncidentReported';
@@ -149,12 +150,13 @@ export const EMAIL_TEMPLATES: Registry = {
   'pyre-agent-email': {
     subject: (p) => p.subject,
     Component: PyreAgentEmail,
-    plainText: (p) => (p.plain ? p.bodyMd : null),
+    plainText: pyreAgentEmailText,
   },
   // Pyre Agent's answer to an email sent to its own address; "Re: <their subject>".
   'pyre-agent-reply': {
     subject: (p) => p.subject,
     Component: PyreAgentReply,
+    plainText: pyreAgentReplyText,
   },
   // A reminder set on a card came due (lib/boards/reminders); the card's title says what.
   'task-reminder': {

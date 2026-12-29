@@ -129,7 +129,7 @@ test.describe('emailing Pyre Agent', { tag: DESKTOP_ONLY_TAG }, () => {
       expect(await eve.reportEmail(session.id)).toEqual({ ok: true, closed: true });
 
       const [answer] = await replies();
-      expect(answer?.html).toContain(first);
+      expect(answer?.text).toContain(first);
       expect(answer?.headers?.['In-Reply-To']).toBe(`<${tag}-1@mail.e2e.test>`);
       const replyTo = [answer?.reply_to].flat()[0] ?? '';
       expect(replyTo).toMatch(/^agent\+[a-z0-9]+@agent\.e2e\.test$/);
@@ -146,7 +146,7 @@ test.describe('emailing Pyre Agent', { tag: DESKTOP_ONLY_TAG }, () => {
       );
       await sessionSaved(2);
       expect(await eve.reportEmail(session.id)).toEqual({ ok: true, closed: true });
-      expect((await replies()).map((e) => e.html)).toEqual([
+      expect((await replies()).map((e) => e.text)).toEqual([
         expect.stringContaining(first),
         expect.stringContaining(second),
       ]);
@@ -219,10 +219,10 @@ test.describe('emailing Pyre Agent', { tag: DESKTOP_ONLY_TAG }, () => {
         .toEqual([{ owner_email: SCHEDULER.email, shared_with_email: SCHEDULE_VIEWER.email }]);
       expect(await eve.reportEmail(session.id)).toEqual({ ok: true, closed: true });
       const [answer] = await replyTo(SCHEDULER);
-      expect(answer?.html).toContain(first);
+      expect(answer?.text).toContain(first);
       expect(answer?.cc).toEqual([SCHEDULE_VIEWER.email, vendor]);
-      expect(answer?.html).toContain('This conversation is shared');
-      expect(answer?.html).toContain(SCHEDULE_VIEWER.displayName);
+      expect(answer?.text).toContain('This conversation is shared');
+      expect(answer?.text).toContain(SCHEDULE_VIEWER.displayName);
 
       // The colleague replies to all: the same conversation, as themselves.
       const thread = [answer?.reply_to].flat()[0] ?? '';
@@ -243,7 +243,7 @@ test.describe('emailing Pyre Agent', { tag: DESKTOP_ONLY_TAG }, () => {
       await started(2);
       expect(await eve.reportEmail(session.id)).toEqual({ ok: true, closed: true });
       const [toColleague] = await replyTo(SCHEDULE_VIEWER);
-      expect(toColleague?.html).toContain(second);
+      expect(toColleague?.text).toContain(second);
       expect(toColleague?.cc).toEqual([SCHEDULER.email, vendor]);
     } finally {
       await db.from('pyre_agent_inbound_emails').delete().like('resend_email_id', `${tag}-%`);
@@ -319,7 +319,11 @@ test.describe('emailing Pyre Agent', { tag: DESKTOP_ONLY_TAG }, () => {
       expect(thread).toMatch(/^agent\+[a-z0-9]+@agent\.e2e\.test$/);
       // A colleague's reply reaches the agent and the person it was sent for.
       expect(theirs?.reply_to).toEqual([thread, SCHEDULER.email]);
-      expect(theirs?.html).toContain('which you cannot see');
+      expect(theirs?.text).toContain('which you cannot see');
+      // Plain text, with the way back only for someone who can open it.
+      expect(mine?.html).toBeUndefined();
+      expect(mine?.text).toContain(`/admin/ask?c=${chat.id}`);
+      expect(theirs?.text).not.toContain('/admin/ask?c=');
       // Someone without Pyre Agent has only the person to reply to.
       const [other] = await sentTo(STAFF);
       expect([other?.reply_to].flat()).toEqual([SCHEDULER.email]);
@@ -334,8 +338,8 @@ test.describe('emailing Pyre Agent', { tag: DESKTOP_ONLY_TAG }, () => {
       // Answered, and still not let in: no link, no share.
       const answers = await emailsTo(SCHEDULE_VIEWER.email, 'pyre-agent-reply');
       const answer = answers.find((e) => e.subject.includes(tag));
-      expect(answer?.html).toContain(`(${tag} two)`);
-      expect(answer?.html).not.toContain('Open in Pyre Agent');
+      expect(answer?.text).toContain(`(${tag} two)`);
+      expect(answer?.text).not.toContain('Open the conversation');
       expect(await sharedTo(chat.id)).toEqual([]);
 
       // Only the one who started the chat may share it.

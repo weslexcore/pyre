@@ -423,8 +423,8 @@ in its text, and again when a file is added to it.
   chooses whether recipients get the email alone (the default: they can reply
   into the conversation without seeing it) or the conversation too
   (`shareChat`, its owner only). It is sent
-  in the branded layout, or, with `plain: true` (asked for in plain text),
-  as the body alone in a text-only email with nothing added —
+  as plain text, unlike the branded emails, with a link back to the
+  conversation for whoever can open it —
   logged in `email_sends` with a send key of session + content, so a
   replayed tool step cannot send twice; a session may send at most 10
   emails. Recipients come back by display name only. Like every template,
