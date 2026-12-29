@@ -167,6 +167,16 @@ function authorized(request: MockRequest): boolean {
 
 const unauthorized: MockResponse = { status: 401, json: { code: 'unauthorized' } };
 
+/** A message as text: a plain string, or its text parts, with each file part named as `[file count.png image/png]`. */
+function messageText(message: unknown): string {
+  if (!Array.isArray(message)) return String(message ?? '');
+  return (message as { type: string; text?: string; filename?: string; mediaType?: string }[])
+    .map((part) =>
+      part.type === 'file' ? `[file ${part.filename} ${part.mediaType}]` : (part.text ?? '')
+    )
+    .join('\n');
+}
+
 /** The question inside a knowledge message's <staff-question> block, as the audit hook records it. */
 function questionOf(message: string): string {
   const match = /<staff-question>\n?([\s\S]*?)\n?<\/staff-question>/.exec(message);
@@ -458,7 +468,7 @@ function sessionIdOf(path: string): string {
 
 async function openSession(request: MockRequest): Promise<MockResponse> {
   if (!authorized(request)) return unauthorized;
-  const message = String((request.body as { message?: unknown })?.message ?? '');
+  const message = messageText((request.body as { message?: unknown })?.message);
   const role = (header(request, 'x-pyre-agent') ?? 'scheduler') as EveRole;
   const scope = parseScope(header(request, 'x-pyre-knowledge-scope'));
   const id = `e2e-eve-${role}-${Date.now().toString(36)}-${++sequence}`;
@@ -521,7 +531,7 @@ async function followUp(request: MockRequest): Promise<MockResponse> {
     return { status: 409, json: { code: 'session_not_active' } };
   }
   const body = (request.body ?? {}) as { message?: unknown; turnPolicy?: unknown };
-  const message = String(body.message ?? '');
+  const message = messageText(body.message);
   // Steer: the message joins the held turn (same turnId) and it finishes.
   if (body.turnPolicy === 'steer' && session.held) {
     const { turnId, end } = session.held;
