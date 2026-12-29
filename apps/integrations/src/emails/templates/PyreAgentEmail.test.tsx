@@ -30,6 +30,13 @@ describe('PyreAgentEmail', () => {
     expect(html).toContain('Weekly re-order');
   });
 
+  it('warns a colleague that replying puts them in the whole conversation', async () => {
+    const warning = 'you will be able to read all of it';
+    expect(await render(<PyreAgentEmail {...base} replyReaches="both" />)).toContain(warning);
+    expect(await render(<PyreAgentEmail {...base} replyReaches="agent" />)).not.toContain(warning);
+    expect(await render(<PyreAgentEmail {...base} />)).not.toContain(warning);
+  });
+
   it('is the body alone when asked for in plain text, and the layout otherwise', () => {
     const { plainText } = EMAIL_TEMPLATES['pyre-agent-email'];
     expect(plainText?.({ ...base, bodyMd: 'Towels are low.', plain: true })).toBe(

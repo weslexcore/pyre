@@ -203,6 +203,8 @@ export interface AgentEmailResult {
   alreadySent: string[];
   /** Display names it could not reach, and why. */
   notSent: { name: string; reason: string }[];
+  /** Display names of those who see this whole conversation if they reply. */
+  canJoinByReplying?: string[];
   note?: string;
 }
 
@@ -271,6 +273,8 @@ export async function sendAgentEmail(
   const holders = new Set(pageMentionCandidates(roster, PYRE_AGENT_HREF).map((p) => p.email));
   const answering = recipients.filter((to) => holders.has(to));
   let thread: string | null = null;
+  /** Already in the conversation, so a reply shows them nothing new. */
+  let owner = sender;
   if (mailbox && answering.length > 0) {
     const { conversationId, ownerEmail, role } = await conversationAccess(db, sender, sessionId);
     const stored =
@@ -285,7 +289,10 @@ export async function sendAgentEmail(
             bodyMd: email.bodyMd,
             recipients: answering,
           });
-    if (stored) thread = threadAddress(mailbox, stored.token);
+    if (stored) {
+      thread = threadAddress(mailbox, stored.token);
+      owner = ownerEmail;
+    }
   }
   /** Where this person's reply goes. */
   const replyTo = (to: string): string | string[] => {
@@ -325,6 +332,17 @@ export async function sendAgentEmail(
   }
   if (result.sentTo.length === 0 && result.alreadySent.length === 0) {
     result.note = 'Nothing was delivered. Tell the person why, from notSent.';
+  } else {
+    const joining = results
+      .filter((r) => r.status === 'sent' || r.reason === 'already-sent')
+      .filter((r) => thread && holders.has(r.to) && r.to !== sender && r.to !== owner)
+      .map((r) => nameFor(roster, r.to));
+    if (joining.length > 0) {
+      result.canJoinByReplying = joining;
+      result.note =
+        'Warn the person: anyone in canJoinByReplying who replies to this email is added to this ' +
+        'conversation and can read all of it, including what was said before the email.';
+    }
   }
   return { ok: true, result };
 }

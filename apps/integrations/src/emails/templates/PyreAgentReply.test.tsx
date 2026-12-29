@@ -29,6 +29,11 @@ describe('PyreAgentReply', () => {
     expect(html).toContain('1 proposed change is waiting');
   });
 
+  it('says who can read the whole conversation, when it is shared', async () => {
+    const html = await render(<PyreAgentReply {...base} sharedNote="Shared with Sam Staff." />);
+    expect(html).toContain('Shared with Sam Staff.');
+  });
+
   it('keeps the subject it was given', () => {
     expect(EMAIL_TEMPLATES['pyre-agent-reply'].subject(base)).toBe('Re: Towels');
   });

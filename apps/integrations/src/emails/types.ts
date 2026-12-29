@@ -192,6 +192,8 @@ export interface PyreAgentReplyProps {
   bodyMd: string;
   /** What the answer proposed that is waiting to be applied, when anything is. */
   pendingNote?: string;
+  /** Who on the team can read the whole conversation, when it is shared. */
+  sharedNote?: string;
   /** The conversation on the dashboard's Pyre Agent page. */
   conversationUrl: string;
 }

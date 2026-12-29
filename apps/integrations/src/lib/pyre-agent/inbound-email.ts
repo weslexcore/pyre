@@ -59,9 +59,15 @@ import {
   knowledgeHeaders,
   knowledgeScopeForAccess,
 } from '@/lib/knowledge/scope';
-import { buildSenderBlock, conversationAccess, shareWith } from '@/lib/knowledge/sharing';
+import {
+  buildSenderBlock,
+  conversationAccess,
+  sharedWith,
+  shareWith,
+} from '@/lib/knowledge/sharing';
 import { pageMentionCandidates } from '@/lib/mentions';
 import { absolutizeLinks } from '@/lib/notifications/messages';
+import { nameFor } from '@/lib/notifications/recipients';
 import { appOrigin } from '@/lib/origins';
 import { readEveSessionTail, sendEveFollowUp, startEveSession } from '@/lib/schedule/eve-session';
 import { emailFiles } from './email-files';
@@ -679,9 +685,9 @@ async function sendReply(
   row: Pick<InboundEmailRow, 'id' | 'asker_email' | 'subject' | 'message_id' | 'session_id'>,
   thread: EmailThreadRow | null,
   bodyMd: string,
-  answer: { pendingNote?: string; cc?: string[] | null } = {}
+  answer: { pendingNote?: string; sharedNote?: string; cc?: string[] | null } = {}
 ): Promise<void> {
-  const { pendingNote, cc } = answer;
+  const { pendingNote, sharedNote, cc } = answer;
   if (!row.asker_email) return;
   const origin = appOrigin();
   const sessionId = row.session_id ?? thread?.session_id;
@@ -694,6 +700,7 @@ async function sendReply(
         subject: replySubject(row.subject || (thread?.subject ?? '')),
         bodyMd: absolutizeLinks(bodyMd, origin),
         ...(pendingNote ? { pendingNote } : {}),
+        ...(sharedNote ? { sharedNote } : {}),
         conversationUrl: sessionId
           ? `${origin}${PYRE_AGENT_HREF}?c=${encodeURIComponent(sessionId)}`
           : `${origin}${PYRE_AGENT_HREF}`,
@@ -785,6 +792,25 @@ export async function finishEmailRun(
   return true;
 }
 
+/**
+ * The warning on an answer in a shared conversation: being on the email, or
+ * replying to it, let these people read everything in it.
+ */
+async function sharedNoteFor(
+  db: SupabaseClient,
+  thread: EmailThreadRow | null
+): Promise<string | undefined> {
+  if (!thread?.conversation_id) return undefined;
+  const people = await sharedWith(db, thread.owner_email, thread.conversation_id);
+  if (people.length === 0) return undefined;
+  const roster = (await listStaff()) ?? [];
+  const names = [thread.owner_email, ...people].map((email) => nameFor(roster, email));
+  return (
+    `This conversation is shared: ${names.join(', ')} can read all of it in Pyre Agent, ` +
+    'including anything said before they joined.'
+  );
+}
+
 /** Send the reply a closed run owes: what was noted on it, else the agent's answer. */
 async function deliverReply(
   db: SupabaseClient,
@@ -817,7 +843,11 @@ async function deliverReply(
     }
   }
   if (!answer) return sendReply(db, mailbox, run, thread, FAILED_REPLY);
-  await sendReply(db, mailbox, run, thread, answer, { pendingNote, cc: run.cc_addresses });
+  await sendReply(db, mailbox, run, thread, answer, {
+    pendingNote,
+    sharedNote: await sharedNoteFor(db, thread),
+    cc: run.cc_addresses,
+  });
 }
 
 /**

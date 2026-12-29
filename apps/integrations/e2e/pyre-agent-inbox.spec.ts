@@ -221,6 +221,8 @@ test.describe('emailing Pyre Agent', { tag: DESKTOP_ONLY_TAG }, () => {
       const [answer] = await replyTo(SCHEDULER);
       expect(answer?.html).toContain(first);
       expect(answer?.cc).toEqual([SCHEDULE_VIEWER.email, vendor]);
+      expect(answer?.html).toContain('This conversation is shared');
+      expect(answer?.html).toContain(SCHEDULE_VIEWER.displayName);
 
       // The colleague replies to all: the same conversation, as themselves.
       const thread = [answer?.reply_to].flat()[0] ?? '';
@@ -298,6 +300,9 @@ test.describe('emailing Pyre Agent', { tag: DESKTOP_ONLY_TAG }, () => {
       );
       expect(result.status, JSON.stringify(result.body)).toBe(200);
 
+      // The agent is told who a reply lets in, to warn the person.
+      expect(result.body.canJoinByReplying).toEqual([SCHEDULE_VIEWER.displayName]);
+
       const [mine] = await sentTo(SCHEDULER);
       const [theirs] = await sentTo(SCHEDULE_VIEWER);
       const thread = [mine?.reply_to].flat()[0] ?? '';
@@ -305,6 +310,8 @@ test.describe('emailing Pyre Agent', { tag: DESKTOP_ONLY_TAG }, () => {
       expect(thread).toMatch(/^agent\+[a-z0-9]+@agent\.e2e\.test$/);
       // A colleague's reply reaches the agent and the person it was sent for.
       expect(theirs?.reply_to).toEqual([thread, SCHEDULER.email]);
+      expect(theirs?.html).toContain('you will be able to read all of it');
+      expect(mine?.html).not.toContain('you will be able to read all of it');
       // Someone without Pyre Agent has only the person to reply to.
       const [other] = await sentTo(STAFF);
       expect([other?.reply_to].flat()).toEqual([SCHEDULER.email]);

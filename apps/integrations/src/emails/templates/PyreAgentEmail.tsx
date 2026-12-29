@@ -37,7 +37,7 @@ export function PyreAgentEmail({
         {replyReaches === 'sender'
           ? `Written by Pyre Agent. Reply to this email to reach ${senderName}.`
           : replyReaches === 'both'
-            ? `Written by Pyre Agent. Reply to this email to reach Pyre Agent and ${senderName}.`
+            ? `Written by Pyre Agent. Reply to this email to reach Pyre Agent and ${senderName}. Replying adds you to the Pyre Agent conversation it came from: you will be able to read all of it, and everyone in it will see your reply.`
             : 'Written by Pyre Agent. Reply to this email to carry on the conversation.'}
       </Text>
       <Button style={button} href={agentUrl}>

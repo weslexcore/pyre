@@ -18,6 +18,7 @@ export function PyreAgentReply({
   subject,
   bodyMd,
   pendingNote,
+  sharedNote,
   conversationUrl,
 }: PyreAgentReplyProps) {
   return (
@@ -26,6 +27,7 @@ export function PyreAgentReply({
         {bodyMd}
       </ReactMarkdown>
       {pendingNote ? <Text style={text}>{pendingNote}</Text> : null}
+      {sharedNote ? <Text style={muted}>{sharedNote}</Text> : null}
       <Text style={muted}>
         Pyre Agent. Reply to this email to keep the conversation going, or pick it up in the
         dashboard.

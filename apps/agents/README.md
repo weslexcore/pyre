@@ -419,7 +419,9 @@ in its text, and again when a file is added to it.
   `sendTemplate` as the `pyre-agent-email` template, from the agent's address. A reply from anyone who holds the Pyre
   Agent page continues the conversation or routine run that sent it
   (`pyre_agent_email_threads`, `started_by = 'agent'`), with the person copied;
-  anyone else's goes to the person. It is sent
+  anyone else's goes to the person. A colleague who replies has the whole
+  conversation shared with them, so the agent warns before sending, the result
+  names them (`canJoinByReplying`), and the email's footer says so. It is sent
   in the branded layout, or, with `plain: true` (asked for in plain text),
   as the body alone in a text-only email with nothing added —
   logged in `email_sends` with a send key of session + content, so a
