@@ -6,7 +6,6 @@
 //   /momence/api/v2/*   Momence v2 host API, including its OAuth token, with
 //                       members, sessions, bookings and tags specs add at
 //                       runtime (momence-world.ts, driven by e2e/momence.ts)
-//   /mailchimp/3.0/*    Mailchimp's audience members (mailchimp.ts)
 //   /site/*             the landing site's events and blog feeds
 //   /resend/*           Resend: records every email; specs read them back
 //                       through mockServerClient(MOCK_URL).requests()
@@ -30,7 +29,6 @@ import { fileURLToPath } from 'node:url';
 import { type MockRequest, type MockResponse, runMockServer } from '@pyre/e2e-utils/server';
 import { MOCK_PORT } from '../ports';
 import { eveRoutes } from './eve';
-import { mailchimpRoutes } from './mailchimp';
 import { momenceEvents } from './momence-fixtures';
 import { ACCESS_TOKEN, momenceWorld } from './momence-world';
 import { stripeRoutes } from './stripe';
@@ -131,8 +129,6 @@ await runMockServer({
     { method: 'POST', path: '/momence/api/v2/auth/token', handler: issueToken },
     // Members, sessions, bookings and tags that specs added (e2e/momence.ts).
     ...momenceWorld(),
-    // -- Mailchimp -----------------------------------------------------------
-    ...mailchimpRoutes(),
     // -- Stripe --------------------------------------------------------------
     ...stripeRoutes(),
     // -- pyre-agents (Eve) ---------------------------------------------------

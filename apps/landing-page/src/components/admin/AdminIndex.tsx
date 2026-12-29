@@ -14,11 +14,6 @@ const ADMIN_LINKS: AdminLink[] = [
     description: 'Inspect recent webhook events, payloads, traces, and failures.',
   },
   {
-    href: '/admin/mailchimp-tags',
-    title: 'Mailchimp Tags',
-    description: 'Look up tag IDs for the configured Mailchimp audience.',
-  },
-  {
     href: '/admin/campaigns',
     title: 'Campaign Performance',
     description: 'Clicks, visits, signups, and bookings per campaign, attributed via PostHog.',

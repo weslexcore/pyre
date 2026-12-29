@@ -48,9 +48,6 @@ const BLANK = Object.fromEntries(
     'MOMENCE_INTRO_OFFER_MEMBERSHIP_IDS',
     'STRIPE_REPORTING_KEY',
     'STRIPE_API_BASE',
-    'MAILCHIMP_API_KEY',
-    'MAILCHIMP_AUDIENCE_ID',
-    'MAILCHIMP_API_BASE',
     'KV_REST_API_URL',
     'KV_REST_API_TOKEN',
     'POSTHOG_API_KEY',
@@ -136,11 +133,6 @@ export const APP_ENV: Record<string, string> = {
   RESEND_BASE_URL: `${MOCK_URL}/resend`,
   RESEND_API_KEY: 're_e2e',
   RESEND_FROM: 'Pyre E2E <e2e@pyresauna.com>',
-
-  // Mailchimp -> mock server: the suppression mirror and subscriber sync.
-  MAILCHIMP_API_BASE: `${MOCK_URL}/mailchimp/3.0`,
-  MAILCHIMP_API_KEY: 'e2e-key-us1',
-  MAILCHIMP_AUDIENCE_ID: 'e2e-audience',
 
   // Stripe -> mock server (mock-server/stripe.ts). No key: a spec saves one
   // on Pyre Agent settings.

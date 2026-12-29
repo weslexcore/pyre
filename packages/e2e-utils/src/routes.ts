@@ -28,35 +28,6 @@ export async function stubJson(
   return seen;
 }
 
-type MailchimpResponse = { result: 'success' | 'error'; msg?: string };
-
-/**
- * Mailchimp's embedded-form JSONP endpoint (`/subscribe/post-json?c=<callback>`).
- * Responds by calling the page's callback with `{ result, msg }`. Pass a list
- * to answer successive submissions differently (an error, then a successful
- * retry); the last entry repeats. Returns the request URLs so a test can
- * assert on the submitted fields (EMAIL, tags, …).
- */
-export async function stubMailchimpJsonp(
-  page: Page,
-  response: MailchimpResponse | MailchimpResponse[] = { result: 'success' }
-): Promise<URL[]> {
-  const responses = Array.isArray(response) ? response : [response];
-  const seen: URL[] = [];
-  await page.route('**/subscribe/post-json**', async (route) => {
-    const url = new URL(route.request().url());
-    seen.push(url);
-    const callback = url.searchParams.get('c') ?? 'callback';
-    const answer = responses[Math.min(seen.length, responses.length) - 1];
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/javascript',
-      body: `${callback}(${JSON.stringify({ msg: '', ...answer })});`,
-    });
-  });
-  return seen;
-}
-
 /**
  * Set on a widget's container once the fake Turnstile (stubTurnstile) has
  * handed the page its token. Wait for it before a submit that needs one.
