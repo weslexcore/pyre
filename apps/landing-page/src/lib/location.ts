@@ -12,10 +12,10 @@ const location: LocationContent = {
   tagline: 'SELF-CARE TOGETHER',
   // Times are 24h wall clock so the LocalBusiness JSON-LD in layouts/main.astro
   // can read the same source the displayed hours do; formatHour() makes the
-  // marketing label ("16:00" -> "4PM"). The hours change along with the prices:
-  // `founding` holds the ones until then, `standard` the ones after (offer-phase.ts).
+  // marketing label ("16:00" -> "4PM"). They change on a date:
+  // `old` holds the hours until then, `new` the ones from then on (offer-phase.ts).
   hours: {
-    founding: [
+    old: [
       { day: 'WED', dayOfWeek: 'Wednesday', windows: [{ open: '16:00', close: '20:00' }] },
       {
         day: 'THURS',
@@ -36,7 +36,7 @@ const location: LocationContent = {
       { day: 'SAT', dayOfWeek: 'Saturday', windows: [{ open: '09:00', close: '20:00' }] },
       { day: 'SUN', dayOfWeek: 'Sunday', windows: [{ open: '13:00', close: '20:00' }] },
     ],
-    standard: [
+    new: [
       { day: 'WED', dayOfWeek: 'Wednesday', windows: [{ open: '16:00', close: '21:00' }] },
       { day: 'THURS', dayOfWeek: 'Thursday', windows: [{ open: '10:00', close: '21:00' }] },
       { day: 'FRI', dayOfWeek: 'Friday', windows: [{ open: '10:00', close: '21:00' }] },

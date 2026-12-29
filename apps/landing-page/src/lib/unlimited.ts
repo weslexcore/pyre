@@ -5,7 +5,7 @@
 // and sessions.ts so they stay in sync with the rest of the site.
 import { CREDIT_PRICE_USD } from './credits';
 import membership, { founding, membershipIntro, standard } from './membership';
-import { type OfferCopy, type OfferPhase, type PhasedText, phased } from './offer-phase';
+import { type OfferCopy, type OfferPhase, type PhasedText, phased, ratesText } from './offer-phase';
 import { introOffer } from './sessions';
 
 const { price, originalPrice } = founding.unlimited;
@@ -116,9 +116,9 @@ const unlimited = {
       },
       {
         title: `${GUEST_PASSES} guest passes / month`,
-        body: phased(
-          (offer) =>
-            `Bring a friend, partner or coworker on us, four times a month. That's up to $${GUEST_PASSES * CREDIT_PRICE_USD[offer]} of sessions to share.`
+        body: ratesText(
+          (rates) =>
+            `Bring a friend, partner or coworker on us, four times a month. That's up to $${GUEST_PASSES * CREDIT_PRICE_USD[rates]} of sessions to share.`
         ),
       },
       {
