@@ -13,15 +13,12 @@ const UNLIMITED = {
   price: 199,
   /** Standard rate once the founding offer ends; shown struck through next to the founding price. */
   originalPrice: 219,
+  /** Momence checkout for the founding membership. */
   href: 'https://momence.com/m/943595',
 };
 
-/**
- * Momence checkout for the standard membership. It is the founding product's
- * link, so that product has to charge the standard rate once the offer ends;
- * if standard Unlimited gets a product of its own, put its link here.
- */
-const STANDARD_HREF = UNLIMITED.href;
+/** Momence checkout for the standard membership. */
+const STANDARD_HREF = 'https://momence.com/m/1012456';
 
 const FEATURES: MembershipFeature[] = [
   { text: 'Unlimited monthly credits', highlighted: true },

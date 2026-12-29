@@ -33,7 +33,10 @@ test('once the founding offer has ended, the new membership is on sale', async (
   });
   const checkout = page.locator('#join');
   await expect(checkout).toContainText('$219', { useInnerText: true });
-  await expect(checkout.getByRole('link', { name: /Join the Unlimited membership/ })).toBeVisible();
+  // Its own Momence product, not the founding one.
+  await expect(
+    checkout.getByRole('link', { name: /Join the Unlimited membership/ })
+  ).toHaveAttribute('href', /momence\.com\/m\/1012456/);
 });
 
 test('on the last day of the founding offer, the new hours are already on', async ({ page }) => {
