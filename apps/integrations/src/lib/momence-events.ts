@@ -73,7 +73,7 @@ export interface ResolvedSession {
 // Type used when an event carries no recognized type tag. It is intentionally
 // absent from CONFIRMATION_BY_TYPE / FAQS_BY_TYPE, so it routes to the general
 // confirmation template + DEFAULT_FAQS.
-const DEFAULT_SESSION_TYPE = 'general';
+export const DEFAULT_SESSION_TYPE = 'general';
 
 // Explicit Momence tags -> canonical session type. Tags are a controlled
 // vocabulary set on the event, so we key off them rather than parsing the
@@ -100,10 +100,16 @@ const TAG_TO_TYPE: Record<string, string> = {
 export const SPECIAL_EVENT_TYPE = 'special event';
 
 /**
- * Every canonical session type, the special-event type included, in first-
- * appearance order. What the schedule lint's settings offer to choose from.
+ * TAG_TO_TYPE the other way round: every canonical session type with its
+ * tags, in first-appearance order. What the schedule lint starts from until an
+ * admin changes its tags on /admin/schedule-lint.
  */
-export const SESSION_TYPES: readonly string[] = [...new Set(Object.values(TAG_TO_TYPE))];
+export const SESSION_TYPE_TAGS: readonly { type: string; tags: readonly string[] }[] = [
+  ...new Set(Object.values(TAG_TO_TYPE)),
+].map((type) => ({
+  type,
+  tags: Object.keys(TAG_TO_TYPE).filter((tag) => TAG_TO_TYPE[tag] === type),
+}));
 
 /**
  * Canonical session type for a set of Momence tags — the first recognised

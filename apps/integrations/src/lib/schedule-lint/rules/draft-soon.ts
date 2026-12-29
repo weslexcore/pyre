@@ -22,7 +22,14 @@ export const draftSoon: RuleDefinition<DraftSoonParams> = {
   builtIn: true,
   defaults: { days: DRAFT_SOON_DAYS },
   fields: [
-    { key: 'days', label: 'Flag drafts starting within (days)', type: 'number', min: 1, max: 60 },
+    {
+      key: 'days',
+      label: 'Flag drafts starting within (days)',
+      type: 'number',
+      min: 1,
+      max: 60,
+      withinHorizon: true,
+    },
   ],
   run(sessions: NormalizedSession[], { now }: RuleContext, { days }): RuleFinding[] {
     const cutoff = now.getTime() + days * DAY_MS;

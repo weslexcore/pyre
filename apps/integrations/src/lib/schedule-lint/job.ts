@@ -13,7 +13,7 @@
 // forgotten when the week turns over. So: something new, an email that day;
 // the same trouble, one email a week; a list that only lost items, silence.
 //
-// Cadence. Once a day, off hours: the first hourly tick at/after LINT_HOUR_ET
+// Cadence. Once a day, off hours: the first hourly tick at/after the page's hour (3am ET)
 // with no done-key for today. That is at most one email a day — Momence edits
 // do not trigger runs, so a burst of schedule changes waits for the night.
 // Two other ways in:
@@ -34,14 +34,9 @@ import { adminEmails } from '@/lib/notifications/recipients';
 import { buildEmailProps } from './email';
 import { countFindings, runLint } from './lint';
 import { defaultRules, resolveRules } from './registry';
+import { defaultSettings, resolveSettings } from './settings';
 import { listResolutions, listRuleRows, touchResolutions } from './store';
-import type { RuleInstance, Severity } from './types';
-
-/**
- * Hour (ET) the daily run starts. Off hours, so the email is waiting in the
- * morning and the night's quiet schedule is what gets linted.
- */
-export const LINT_HOUR_ET = 3;
+import type { LintSettings, RuleInstance, Severity } from './types';
 
 /** Set when a run ran out of time mid-send; the next tick finishes it. */
 export const RESUME_KEY = 'schedule-lint:resume';
@@ -83,21 +78,28 @@ export interface ScheduleLintSummary {
   wouldSend?: string[];
 }
 
+export interface LintConfig {
+  rules: RuleInstance[];
+  settings: LintSettings;
+}
+
 /**
- * The rules as configured on /admin/schedule-lint; the built-in defaults
+ * The rules and settings from /admin/schedule-lint; the built-in defaults
  * when Supabase is unavailable, so a storage hiccup never silences the lint.
  */
-export async function loadRules(): Promise<RuleInstance[]> {
+export async function loadConfig(): Promise<LintConfig> {
+  const fallback = () => ({ rules: defaultRules(), settings: defaultSettings() });
   const db = getDb();
-  if (!db) return defaultRules();
+  if (!db) return fallback();
   try {
-    return resolveRules(await listRuleRows(db));
+    const rows = await listRuleRows(db);
+    return { rules: resolveRules(rows), settings: resolveSettings(rows) };
   } catch (e) {
     console.warn(
       '[schedule-lint] could not load rules, using defaults:',
       e instanceof Error ? e.message : e
     );
-    return defaultRules();
+    return fallback();
   }
 }
 
@@ -152,6 +154,7 @@ export async function runScheduleLint(
     failed: [],
   };
 
+  let config: LintConfig | null = null;
   const redis = getRedis();
   if (!ctx.dryRun && !ctx.force) {
     // Without Redis there is no day gate, and an hourly lint would email
@@ -160,16 +163,22 @@ export async function runScheduleLint(
     if (await redis.get(RESUME_KEY)) {
       base.trigger = 'resume';
     } else {
-      if (eastern.minutes < LINT_HOUR_ET * 60) return { ...base, skipped: 'before-lint-hour' };
       if (await redis.get(doneKey)) return { ...base, skipped: 'already-done' };
+      config = await loadConfig();
+      if (eastern.minutes < config.settings.runHourEt * 60) {
+        return { ...base, skipped: 'before-lint-hour' };
+      }
     }
   }
 
   // Throws on an outage; the tick records the error and nothing is marked
   // done, so the next tick simply tries again.
   const events = await fetchMomenceEvents();
-  const [rules, resolvedKeys] = await Promise.all([loadRules(), loadResolvedKeys()]);
-  const report = runLint(events, { now }, rules, resolvedKeys);
+  const [{ rules, settings }, resolvedKeys] = await Promise.all([
+    config ?? loadConfig(),
+    loadResolvedKeys(),
+  ]);
+  const report = runLint(events, { now, ...settings }, rules, resolvedKeys);
   const summary: ScheduleLintSummary = {
     ...base,
     horizonStart: report.horizonStart,

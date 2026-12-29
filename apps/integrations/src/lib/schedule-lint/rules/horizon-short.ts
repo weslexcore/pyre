@@ -9,7 +9,7 @@
 
 import { utcToEastern } from '@pyre/schedule-core';
 import type { NormalizedSession } from '../feed';
-import { formatDayLabel } from '../labels';
+import { formatDayLabel, titleLabel } from '../labels';
 import { PRESELECT_TYPES } from '../types';
 import type { RuleContext, RuleDefinition, RuleFinding } from './rule';
 
@@ -28,7 +28,7 @@ export const horizonShort: RuleDefinition<HorizonShortParams> = {
   kind: 'horizon-short',
   title: 'Schedule running out',
   description:
-    'The regular schedule is published fewer days ahead than the website promises (about three weeks).',
+    'The regular schedule is published fewer days ahead than it should be. The website promises about three weeks.',
   builtIn: true,
   defaults: { minDays: MIN_PUBLISHED_DAYS, types: [...PRESELECT_TYPES] },
   fields: [
@@ -38,15 +38,22 @@ export const horizonShort: RuleDefinition<HorizonShortParams> = {
       type: 'number',
       min: 1,
       max: 90,
+      withinHorizon: true,
     },
     {
       key: 'types',
       label: 'The regular schedule is',
       type: 'types',
+      whenEmpty: 'none',
       hint: 'Only these types count; a guided session further out does not extend the schedule.',
     },
   ],
-  run(sessions: NormalizedSession[], { now }: RuleContext, { minDays, types }): RuleFinding[] {
+  run(
+    sessions: NormalizedSession[],
+    { now, horizon }: RuleContext,
+    { minDays, types }
+  ): RuleFinding[] {
+    const names = types.map(titleLabel);
     let last: NormalizedSession | null = null;
     for (const s of sessions) {
       if (!s.isPublished || s.isSpecialEvent || !types.includes(s.type)) continue;
@@ -60,7 +67,7 @@ export const horizonShort: RuleDefinition<HorizonShortParams> = {
           severity: 'notice',
           key: 'horizon-short:none',
           session: null,
-          message: 'No Open Hours or Social sessions are published in the next four weeks',
+          message: `No ${names.join(' or ') || 'regular'} sessions are published in the next ${horizon.days} days`,
         },
       ];
     }
@@ -75,7 +82,7 @@ export const horizonShort: RuleDefinition<HorizonShortParams> = {
         severity: 'notice',
         key: `horizon-short:${utcToEastern(lastIso).date}`,
         session: null,
-        message: `Open Hours and Social are published through ${formatDayLabel(lastIso)} only; the site promises about three weeks ahead`,
+        message: `${names.join(' and ')} published through ${formatDayLabel(lastIso)} only; should be at least ${minDays} days ahead`,
       },
     ];
   },

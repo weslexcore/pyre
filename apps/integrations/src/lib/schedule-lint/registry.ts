@@ -7,9 +7,9 @@
 // are instances of a custom kind, as many as the admins like.
 
 import type { ScheduleLintResolutionRow, ScheduleLintRuleRow } from '@/lib/db';
-import { SESSION_TYPES } from '@/lib/momence-events';
 import { formatClockLabel, formatDurationLabel } from './labels';
 import { BUILT_IN_DEFINITIONS, definitionFor, type RuleDefinition } from './rules';
+import { defaultSettings, resolveSettings, SETTINGS_ID, typeNames } from './settings';
 import {
   DAY_KEYS,
   type DayKey,
@@ -71,7 +71,11 @@ function normalizeDay(raw: unknown, day: string): DayWindows | string {
   return blocks;
 }
 
-function normalizeField(field: ParamField, raw: unknown): { value: unknown } | { error: string } {
+function normalizeField(
+  field: ParamField,
+  raw: unknown,
+  sessionTypes: readonly string[]
+): { value: unknown } | { error: string } {
   switch (field.type) {
     case 'number': {
       const n = typeof raw === 'string' ? Number(raw) : raw;
@@ -96,10 +100,17 @@ function normalizeField(field: ParamField, raw: unknown): { value: unknown } | {
     case 'boolean':
       return { value: raw === true || raw === 'true' };
     case 'type': {
-      if (typeof raw !== 'string' || !SESSION_TYPES.includes(raw.trim().toLowerCase())) {
-        return { error: `${field.label} must be one of ${SESSION_TYPES.join(', ')}` };
+      if (typeof raw !== 'string' || !sessionTypes.includes(raw.trim().toLowerCase())) {
+        return { error: `${field.label} must be one of ${sessionTypes.join(', ')}` };
       }
       return { value: raw.trim().toLowerCase() };
+    }
+    case 'choice': {
+      const options = field.options ?? [];
+      if (!options.some((o) => o.value === raw)) {
+        return { error: `${field.label} must be ${options.map((o) => o.label).join(' or ')}` };
+      }
+      return { value: raw };
     }
     case 'types': {
       if (!Array.isArray(raw)) return { error: `${field.label} must be a list of session types` };
@@ -107,7 +118,7 @@ function normalizeField(field: ParamField, raw: unknown): { value: unknown } | {
       for (const item of raw) {
         if (typeof item !== 'string') return { error: `${field.label} must be session types` };
         const type = item.trim().toLowerCase();
-        if (!SESSION_TYPES.includes(type))
+        if (!sessionTypes.includes(type))
           return { error: `${field.label}: unknown type "${item}"` };
         if (!values.includes(type)) values.push(type);
       }
@@ -155,14 +166,19 @@ function normalizeField(field: ParamField, raw: unknown): { value: unknown } | {
 /**
  * Validate raw settings against a definition's fields. Missing keys take the
  * default, so a rule saved before a field was added keeps working; a wrong
- * value is an error naming the field, never a silent default.
+ * value is an error naming the field, never a silent default. `sessionTypes`
+ * are the types the lint's settings define.
  */
-export function normalizeParams(def: RuleDefinition, raw: unknown): ParamsResult {
+export function normalizeParams(
+  def: RuleDefinition,
+  raw: unknown,
+  sessionTypes: readonly string[] = typeNames(defaultSettings())
+): ParamsResult {
   const source = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   const params: Record<string, unknown> = {};
   for (const field of def.fields) {
     const value = field.key in source ? source[field.key] : def.defaults[field.key];
-    const result = normalizeField(field, value);
+    const result = normalizeField(field, value, sessionTypes);
     if ('error' in result) return { ok: false, error: result.error };
     params[field.key] = result.value;
   }
@@ -193,6 +209,7 @@ export function defaultRules(): RuleInstance[] {
  * than taking the whole lint down.
  */
 export function resolveRules(rows: ScheduleLintRuleRow[]): RuleInstance[] {
+  const sessionTypes = typeNames(resolveSettings(rows));
   const byId = new Map(rows.map((r) => [r.id, r]));
   const rules: RuleInstance[] = [];
 
@@ -203,7 +220,7 @@ export function resolveRules(rows: ScheduleLintRuleRow[]): RuleInstance[] {
       rules.push({ ...base, enabled: true, params: { ...def.defaults } });
       continue;
     }
-    const result = normalizeParams(def, row.params);
+    const result = normalizeParams(def, row.params, sessionTypes);
     if (!result.ok) {
       console.warn(`[schedule-lint] ${def.kind}: ${result.error}; using defaults`);
     }
@@ -216,7 +233,7 @@ export function resolveRules(rows: ScheduleLintRuleRow[]): RuleInstance[] {
   }
 
   const custom = rows
-    .filter((r) => !BUILT_IN_DEFINITIONS.some((d) => d.kind === r.id))
+    .filter((r) => r.id !== SETTINGS_ID && !BUILT_IN_DEFINITIONS.some((d) => d.kind === r.id))
     .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
   for (const row of custom) {
     const def = definitionFor(row.kind);
@@ -224,7 +241,7 @@ export function resolveRules(rows: ScheduleLintRuleRow[]): RuleInstance[] {
       console.warn(`[schedule-lint] rule ${row.id}: unknown kind "${row.kind}"; skipped`);
       continue;
     }
-    const result = normalizeParams(def, row.params);
+    const result = normalizeParams(def, row.params, sessionTypes);
     if (!result.ok) {
       console.warn(`[schedule-lint] rule ${row.id} (${row.label}): ${result.error}; skipped`);
       continue;
@@ -257,12 +274,17 @@ export function summarizeParams(def: RuleDefinition, params: Record<string, unkn
       case 'boolean':
         parts.push(`${field.label}: ${value ? 'yes' : 'no'}`);
         break;
+      case 'choice':
+        parts.push(
+          `${field.label}: ${field.options?.find((o) => o.value === value)?.label ?? value}`
+        );
+        break;
       case 'type':
         parts.push(`${field.label}: ${value}`);
         break;
       case 'types': {
         const list = Array.isArray(value) ? value : [];
-        parts.push(`${field.label}: ${list.length ? list.join(', ') : 'any'}`);
+        parts.push(`${field.label}: ${list.length ? list.join(', ') : (field.whenEmpty ?? 'any')}`);
         break;
       }
       case 'durations': {

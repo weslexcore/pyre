@@ -3,10 +3,12 @@
 // GET  — every rule as configured (built-ins with defaults filled in, then
 //        custom rules), the findings marked resolved, the kinds an admin can
 //        add, and the session types the settings forms offer.
-// POST — one of seven actions, same-origin, JSON-only:
+// POST — one of eight actions, same-origin, JSON-only:
 //        { action: 'create', kind, label, params }        add a custom rule
 //        { action: 'update', id, label?, enabled?, params? }
 //                                                        tune or toggle any rule
+//        { action: 'settings', settings }                 change the tags, look-
+//                                                        ahead and run hour
 //        { action: 'delete', id }                         remove a custom rule
 //        { action: 'resolve', key, ruleId, summary?, note? }
 //                                                        call one finding fine
@@ -24,7 +26,7 @@ import type { APIRoute } from 'astro';
 import { assertSameOrigin, requirePage } from '@/lib/auth/admin';
 import { getDb } from '@/lib/db';
 import { json } from '@/lib/http/route';
-import { fetchMomenceEvents, SESSION_TYPES } from '@/lib/momence-events';
+import { fetchMomenceEvents, SPECIAL_EVENT_TYPE } from '@/lib/momence-events';
 import { runScheduleLint } from '@/lib/schedule-lint/job';
 import { countFindings, runLint } from '@/lib/schedule-lint/lint';
 import {
@@ -43,6 +45,13 @@ import {
   isRuleKind,
 } from '@/lib/schedule-lint/rules';
 import {
+  normalizeSettings,
+  resolveSettings,
+  SETTINGS_ID,
+  settingsConflict,
+  typeNames,
+} from '@/lib/schedule-lint/settings';
+import {
   deleteResolution,
   deleteResolutionsForRule,
   deleteRuleRow,
@@ -52,7 +61,7 @@ import {
   saveResolution,
   saveRuleRow,
 } from '@/lib/schedule-lint/store';
-import { HORIZON_DAYS, SCHEDULE_LINT_PAGE } from '@/lib/schedule-lint/types';
+import { SCHEDULE_LINT_PAGE } from '@/lib/schedule-lint/types';
 
 export const prerender = false;
 
@@ -75,6 +84,7 @@ const describeKind = (kind: string) => {
 
 async function loadState(db: NonNullable<ReturnType<typeof getDb>>) {
   const [rows, resolutionRows] = await Promise.all([listRuleRows(db), listResolutions(db)]);
+  const settings = resolveSettings(rows);
   const rules = resolveRules(rows).map((rule) => {
     const def = definitionFor(rule.kind);
     return { ...rule, summary: def ? summarizeParams(def, rule.params) : '' };
@@ -85,8 +95,10 @@ async function loadState(db: NonNullable<ReturnType<typeof getDb>>) {
     kinds: [...BUILT_IN_DEFINITIONS, ...CUSTOM_DEFINITIONS]
       .map((d) => describeKind(d.kind))
       .filter(Boolean),
-    sessionTypes: SESSION_TYPES,
-    horizonDays: HORIZON_DAYS,
+    settings,
+    sessionTypes: typeNames(settings),
+    /** The one type the rules rely on, so the form keeps it. */
+    specialEventType: SPECIAL_EVENT_TYPE,
   };
 }
 
@@ -135,7 +147,8 @@ export const POST: APIRoute = async ({ cookies, request }) => {
         if (!def || def.builtIn) {
           return json({ error: 'Built-in rules cannot be added; tune the existing one' }, 400);
         }
-        const params = normalizeParams(def, body.params ?? def.defaults);
+        const settings = resolveSettings(await listRuleRows(db));
+        const params = normalizeParams(def, body.params ?? def.defaults, typeNames(settings));
         if (!params.ok) return json({ error: params.error }, 400);
         const row = await saveRuleRow(db, {
           id: crypto.randomUUID(),
@@ -154,29 +167,47 @@ export const POST: APIRoute = async ({ cookies, request }) => {
         if (!id) return json({ error: 'id is required' }, 400);
 
         // A built-in's row may not exist yet; its kind is its id.
-        const existing = await findRuleRow(db, id);
+        const rows = await listRuleRows(db);
+        const existing = rows.find((r) => r.id === id);
+        const settings = resolveSettings(rows);
         const kind = existing?.kind ?? id;
         const def = definitionFor(kind);
         if (!def || (!existing && !def.builtIn)) return json({ error: 'Rule not found' }, 404);
 
         const current = existing
-          ? normalizeParams(def, existing.params)
+          ? normalizeParams(def, existing.params, typeNames(settings))
           : { ok: true as const, params: { ...def.defaults } };
         const params =
           body.params !== undefined
-            ? normalizeParams(def, body.params)
+            ? normalizeParams(def, body.params, typeNames(settings))
             : current.ok
               ? current
               : { ok: true as const, params: { ...def.defaults } };
         if (!params.ok) return json({ error: params.error }, 400);
 
+        const label =
+          body.label !== undefined
+            ? normalizeLabel(body.label, def.title)
+            : (existing?.label ?? def.title);
+        // Only when its settings change: switching a rule off must always work.
+        if (body.params !== undefined) {
+          const conflict = settingsConflict(settings, [
+            {
+              id,
+              kind: def.kind,
+              label,
+              enabled: true,
+              params: params.params,
+              builtIn: def.builtIn,
+            },
+          ]);
+          if (conflict) return json({ error: conflict }, 400);
+        }
+
         const row = await saveRuleRow(db, {
           id,
           kind: def.kind,
-          label:
-            body.label !== undefined
-              ? normalizeLabel(body.label, def.title)
-              : (existing?.label ?? def.title),
+          label,
           enabled: typeof body.enabled === 'boolean' ? body.enabled : (existing?.enabled ?? true),
           params: params.params,
           actor,
@@ -185,11 +216,28 @@ export const POST: APIRoute = async ({ cookies, request }) => {
         return json({ ok: true, ...(await loadState(db)) });
       }
 
+      case 'settings': {
+        const result = normalizeSettings(body.settings);
+        if (!result.ok) return json({ error: result.error }, 400);
+        const conflict = settingsConflict(result.settings, resolveRules(await listRuleRows(db)));
+        if (conflict) return json({ error: conflict }, 400);
+        await saveRuleRow(db, {
+          id: SETTINGS_ID,
+          kind: SETTINGS_ID,
+          label: 'Settings',
+          enabled: true,
+          params: { ...result.settings },
+          actor,
+        });
+        console.info(`[schedule-lint] ${actor} changed the settings`);
+        return json({ ok: true, ...(await loadState(db)) });
+      }
+
       case 'delete': {
         const id = typeof body.id === 'string' ? body.id : '';
         if (!id) return json({ error: 'id is required' }, 400);
         const existing = await findRuleRow(db, id);
-        if (!existing) return json({ error: 'Rule not found' }, 404);
+        if (!existing || id === SETTINGS_ID) return json({ error: 'Rule not found' }, 404);
         if (definitionFor(existing.kind)?.builtIn) {
           return json({ error: 'Built-in rules cannot be deleted; disable it instead' }, 400);
         }
@@ -234,13 +282,14 @@ export const POST: APIRoute = async ({ cookies, request }) => {
       case 'preview': {
         // What the saved rules find right now, disabled ones included so an
         // admin can see what switching one on would send.
-        const saved = resolveRules(await listRuleRows(db));
+        const rows = await listRuleRows(db);
+        const saved = resolveRules(rows);
         const rules = saved.map((r) => ({ ...r, enabled: true }));
         const resolutions = await listResolutions(db);
         const events = await fetchMomenceEvents();
         const report = runLint(
           events,
-          { now: new Date() },
+          { now: new Date(), ...resolveSettings(rows) },
           rules,
           new Set(resolutions.map((r) => r.key))
         );
@@ -280,7 +329,8 @@ export const POST: APIRoute = async ({ cookies, request }) => {
       default:
         return json(
           {
-            error: 'action must be create, update, delete, resolve, unresolve, preview, or send',
+            error:
+              'action must be create, update, settings, delete, resolve, unresolve, preview, or send',
           },
           400
         );

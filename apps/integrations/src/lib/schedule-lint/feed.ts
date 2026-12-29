@@ -4,8 +4,15 @@
 // is handled here once.
 
 import { addDays, easternToUtc, utcToEastern } from '@pyre/schedule-core';
-import { type MomenceEvent, SPECIAL_EVENT_TYPE, sessionTypeForTags } from '@/lib/momence-events';
+import {
+  DEFAULT_SESSION_TYPE,
+  type MomenceEvent,
+  SESSION_TYPE_TAGS,
+  SPECIAL_EVENT_TYPE,
+} from '@/lib/momence-events';
 import { HORIZON_DAYS, type SessionRef } from './types';
+
+type TagTypes = readonly { type: string; tags: readonly string[] }[];
 
 export interface NormalizedSession {
   event: MomenceEvent;
@@ -30,17 +37,35 @@ export interface FeedWindow {
   now: Date;
   /** ET calendar days ahead to scan; defaults to HORIZON_DAYS. */
   horizonDays?: number;
+  /** Which tags mean which type; defaults to the built-in spellings. */
+  tagTypes?: TagTypes;
 }
 
 export const norm = (value: string): string => value.trim().toLowerCase();
 
 /**
- * Explicit membership test, not sessionTypeForTags(): that helper returns
+ * The session type for a set of tags: the first recognised tag wins, and
+ * unrecognised or missing tags are the generic type.
+ */
+export function typeForTags(tags: string[], tagTypes: TagTypes = SESSION_TYPE_TAGS): string {
+  for (const tag of tags) {
+    const found = tagTypes.find((t) => t.tags.includes(norm(tag)));
+    if (found) return found.type;
+  }
+  return DEFAULT_SESSION_TYPE;
+}
+
+/**
+ * Explicit membership test, not typeForTags(): that helper returns
  * the FIRST recognised tag, so a DJ night tagged ['Social', 'Special Event']
  * would come back 'social' and end up on the wrong side of the check.
  */
-export function isSpecialEvent(tags: string[] | undefined): boolean {
-  return (tags ?? []).some((tag) => norm(tag) === SPECIAL_EVENT_TYPE);
+export function isSpecialEvent(
+  tags: string[] | undefined,
+  tagTypes: TagTypes = SESSION_TYPE_TAGS
+): boolean {
+  const special = tagTypes.find((t) => t.type === SPECIAL_EVENT_TYPE)?.tags ?? [];
+  return (tags ?? []).some((tag) => special.includes(norm(tag)));
 }
 
 /** Seats taken, from whichever counters the feed carries; null when it carries none. */
@@ -77,10 +102,11 @@ export function horizonOf({ now, horizonDays = HORIZON_DAYS }: FeedWindow): {
   end: string;
   /** ms since epoch, exclusive. */
   endMs: number;
+  days: number;
 } {
   const start = utcToEastern(now.toISOString()).date;
   const end = addDays(start, horizonDays);
-  return { start, end, endMs: Date.parse(easternToUtc(end, '00:00')) };
+  return { start, end, endMs: Date.parse(easternToUtc(end, '00:00')), days: horizonDays };
 }
 
 /**
@@ -110,8 +136,8 @@ export function normalizeFeed(events: MomenceEvent[], window: FeedWindow): Norma
       end,
       durationMinutes: event.duration,
       tags,
-      type: sessionTypeForTags(tags),
-      isSpecialEvent: isSpecialEvent(tags),
+      type: typeForTags(tags, window.tagTypes),
+      isSpecialEvent: isSpecialEvent(tags, window.tagTypes),
       isPublished: event.published !== false,
       location: event.location?.trim() || null,
       bookingCount: bookingCountOf(event),

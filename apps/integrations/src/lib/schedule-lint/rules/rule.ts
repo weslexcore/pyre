@@ -4,7 +4,7 @@ import type { Finding, ParamField, RuleKind } from '../types';
 export interface RuleContext {
   now: Date;
   /** ET calendar dates the run covers; `endMs` is exclusive. */
-  horizon: { start: string; end: string; endMs: number };
+  horizon: { start: string; end: string; endMs: number; days: number };
 }
 
 /** What a rule reports; lint.ts stamps the instance id and label on top. */

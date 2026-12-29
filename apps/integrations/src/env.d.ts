@@ -47,6 +47,16 @@ interface ImportMetaEnv {
   readonly MAILING_LIST_API_SECRET?: string;
   // Resend webhook (svix) signing secret
   readonly RESEND_WEBHOOK_SECRET?: string;
+  // Pyre Agent's own mailbox (lib/pyre-agent/mailbox): the address it sends
+  // from and receives at (a subdomain whose MX points at Resend Inbound), the
+  // name it sends as, the svix secret of the Resend webhook endpoint that
+  // delivers email.received, and the mail servers whose Authentication-Results
+  // are trusted to vouch for a sender (comma-separated authserv-ids). Without
+  // the address the agent sends from RESEND_FROM and receives nothing.
+  readonly AGENT_EMAIL_ADDRESS?: string;
+  readonly AGENT_EMAIL_NAME?: string;
+  readonly RESEND_INBOUND_WEBHOOK_SECRET?: string;
+  readonly AGENT_EMAIL_AUTHSERV_IDS?: string;
   // Web Push (VAPID) for dashboard push notifications (lib/notifications/push).
   // Generate a pair with `npx web-push generate-vapid-keys`; without both
   // keys push is off. VAPID_SUBJECT is a mailto: or https: contact, the app

@@ -155,7 +155,7 @@ Monitoring.
 | --- | --- | --- |
 | `/admin` | — | Tool directory |
 | `/admin/water` | Operations | Cold tub water log — test results, chemical doses, dosing recommendations |
-| `/admin/schedule-lint` | Operations | The checks run against the Momence schedule: switch built-in rules off or tune them, add opening-hours / required-tag / expected-capacity / duration-variants rules, preview what they catch, mark a finding resolved so it stops being emailed, run the email by hand |
+| `/admin/schedule-lint` | Operations | The checks run against the Momence schedule: set which Momence tags mean which session type, the look-ahead and the run hour, switch built-in rules off or tune them, add opening-hours / required-tag / expected-capacity / duration-variants rules, preview what they catch, mark a finding resolved so it stops being emailed, run the email by hand |
 | `/admin/guests` | Operations | Guest profiles — staff-facing preferences and notes per Momence member, beside their live Momence account; `/admin/guests/sessions` shows who is booked into each session |
 | `/admin/emails` | Marketing | Opens on the first of its views the person holds. A grant of `/admin/emails` opens them all; each can also be granted alone, except Segments, which comes with Subscribers |
 | `/admin/newsletters` | Emails | Newsletters: write, file into sections, schedule and send |
@@ -251,7 +251,7 @@ curl -H "Authorization: Bearer $CRON_SECRET" "https://<integrations>/api/cron/ti
 The schedule is built by hand in Momence, and Momence's API has no way to edit
 a session, so the most the integrations app can do is notice when the schedule
 is wrong and say so. The `schedule-lint` job reads the Momence events feed for
-the next 28 days and runs every rule in `src/lib/schedule-lint/rules/`:
+the next 28 days (changeable on the page) and runs every rule in `src/lib/schedule-lint/rules/`:
 
 | Rule | Severity | What it catches |
 | --- | --- | --- |
@@ -262,11 +262,23 @@ the next 28 days and runs every rule in `src/lib/schedule-lint/rules/`:
 | `capacity-outlier` | notice | A session whose capacity differs from the other sessions of its type and length (needs 6 siblings). |
 | `horizon-short` | notice | Open Hours / Social published fewer than 14 days out. |
 
-Every built-in can be switched off or tuned on `/admin/schedule-lint`, and
-admins can add rules from three templates there — **opening hours** (sessions on
+What every rule shares is under **Tags and timing** on `/admin/schedule-lint`:
+the Momence tags that mean each session type (types can be added), how many
+days ahead a run looks, and the hour of the daily run. It is the `settings` row
+of `schedule_lint_rules`, validated by `src/lib/schedule-lint/settings.ts`;
+without one the defaults apply. These tags are the lint's own: confirmation
+emails keep using `TAG_TO_TYPE` in `src/lib/momence-events.ts`. A change that a
+saved rule could not run with (removing a type it names, looking fewer days
+ahead than it checks) is refused, naming the rule.
+
+Every built-in can be switched off, renamed or tuned there, and every rule but
+the overlap one can report as a fix or a notice (the table shows the defaults;
+the overlap rule's severity follows its list of types to cancel). Admins can
+also add rules from four templates — **opening hours** (sessions on
 a closed day or outside the day's window), **required tag** (a title phrase that
 must carry a tag), **expected capacity** (a type and length that must have
-exactly N seats). Rows live in `schedule_lint_rules`; a built-in has a row only
+exactly N seats), **missing length options** (start times that should offer every
+listed length). Rows live in `schedule_lint_rules`; a built-in has a row only
 once someone changes it, and every row is validated against the rule kind's
 fields on write and on read (`src/lib/schedule-lint/registry.ts`). The page's
 **Preview findings** runs every rule (disabled ones too) against Momence right
@@ -287,7 +299,8 @@ admin page overrides that and sends the current list.
 
 It runs two ways:
 
-- **Daily, off hours**: the first tick at or after 3am ET (`LINT_HOUR_ET`),
+- **Daily, off hours**: the first tick at or after the hour set on the page (3am ET
+  unless changed),
   gated by a Redis done-key — so at most one email a day. Momence session
   edits do not trigger runs; a day's changes are linted that night. A run that
   runs out of time mid-send sets `schedule-lint:resume` and the next tick

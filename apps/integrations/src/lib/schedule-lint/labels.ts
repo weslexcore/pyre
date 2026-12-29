@@ -61,6 +61,11 @@ export function bookingLabel(session: Pick<SessionRef, 'bookingCount'>): string 
   return `${session.bookingCount} booked`;
 }
 
+/** "Open Hours" / "Social" — a type as a name in a sentence. */
+export function titleLabel(type: string): string {
+  return type.split(' ').map(typeLabel).join(' ');
+}
+
 /** "Open hours" / "Social" / "Guided" — the canonical type, capitalised. */
 export function typeLabel(type: string): string {
   return type.charAt(0).toUpperCase() + type.slice(1);
