@@ -355,10 +355,10 @@ if (popups.length === 0 || Astro.url.pathname.startsWith('/admin')) return;
           panel.classList.add('opacity-100', 'scale-100');
         });
 
-        // Focus the close button for accessibility
-        setTimeout(() => {
-          closeBtn.focus();
-        }, 100);
+        // Move focus into the dialog in the same step that shows it. On a timer,
+        // it is taken from the email field of a visitor who got there first, and
+        // what they type next is lost.
+        closeBtn.focus();
       }
 
       function dismiss() {
