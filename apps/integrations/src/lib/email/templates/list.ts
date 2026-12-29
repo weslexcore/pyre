@@ -62,7 +62,8 @@ const WRITTEN_PER_SEND: Record<
   'pyre-agent-reply': {
     name: 'Pyre Agent reply',
     group: TEMPLATE_GROUP_LABELS.staff,
-    description: "Pyre Agent's answer to an email someone on the team sent to its address.",
+    description:
+      "Pyre Agent's answer to an email someone on the team sent to its address, to everyone on that email.",
     writtenOn: null,
   },
   'task-reminder': {

@@ -42,6 +42,8 @@ export interface MockResponse {
   status?: number;
   json?: unknown;
   text?: string;
+  /** A binary body (a file download). */
+  bytes?: Uint8Array;
   /**
    * A body written chunk by chunk as it is produced, for upstreams that hold
    * a response open and stream (an NDJSON event stream). The signal aborts
@@ -178,7 +180,7 @@ export function createMockServer(options: MockServerOptions) {
     const raw = await readBody(req);
     const body = parseBody(raw);
 
-    const send = async ({ status = 200, json, text, stream, headers = {} }: MockResponse) => {
+    const send = async ({ status = 200, json, text, bytes, stream, headers = {} }: MockResponse) => {
       if (stream) {
         const abort = new AbortController();
         res.on('close', () => abort.abort());
@@ -198,7 +200,7 @@ export function createMockServer(options: MockServerOptions) {
         res.end(JSON.stringify(json));
       } else {
         res.writeHead(status, { 'Content-Type': 'text/plain', ...headers });
-        res.end(text ?? '');
+        res.end(bytes ?? text ?? '');
       }
     };
 

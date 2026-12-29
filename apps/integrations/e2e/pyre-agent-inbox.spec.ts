@@ -7,18 +7,29 @@ import { DESKTOP_ONLY_TAG, uniqueTag } from '@pyre/e2e-utils';
 import { APP_ENV, SECRETS } from './env';
 import { MOCK_URL } from './ports';
 import { eve, openChat } from './pyre-agent-helpers';
-import { SCHEDULER } from './roles';
+import { type Role, SCHEDULE_VIEWER, SCHEDULER } from './roles';
 import { resendDelivery } from './signing';
 import { expect, test } from './test';
 import { emailsTo } from './upstream';
 
 const AGENT = APP_ENV.AGENT_EMAIL_ADDRESS as string;
 const PASS = `Authentication-Results: mx.e2e.test; dmarc=pass header.from=e2e.test`;
+/** A 1x1 PNG. */
+const PNG =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 const FAIL = `Authentication-Results: mx.e2e.test; spf=fail smtp.mailfrom=evil.test; dmarc=none`;
 
 /** Put an email in the Resend mock, and return the webhook delivery that announces it. */
-async function incoming(id: string, to: string, subject: string, text: string, results: string[]) {
-  const from = `${SCHEDULER.displayName} <${SCHEDULER.email}>`;
+async function incoming(
+  id: string,
+  to: string,
+  subject: string,
+  text: string,
+  results: string[],
+  files: { filename: string; content_type: string; content: string }[] = [],
+  { sender = SCHEDULER, cc = [] }: { sender?: Role; cc?: string[] } = {}
+) {
+  const from = `${sender.displayName} <${sender.email}>`;
   const messageId = `<${id}@mail.e2e.test>`;
   const stored = await fetch(`${MOCK_URL}/resend/__received`, {
     method: 'POST',
@@ -26,7 +37,14 @@ async function incoming(id: string, to: string, subject: string, text: string, r
     body: JSON.stringify({
       id,
       raw: [...results, `From: ${from}`, `Subject: ${subject}`, '', text].join('\r\n'),
-      email: { from, to: [to], subject, text, html: null, message_id: messageId },
+      email: { from, to: [to], cc, subject, text, html: null, message_id: messageId },
+      files: files.map((file, i) => ({
+        id: `file-${i}`,
+        size: Buffer.from(file.content, 'base64').length,
+        content_id: null,
+        content_disposition: 'attachment',
+        ...file,
+      })),
     }),
   });
   expect(stored.ok, 'store the received email').toBe(true);
@@ -61,7 +79,18 @@ test.describe('emailing Pyre Agent', { tag: DESKTOP_ONLY_TAG }, () => {
     };
 
     try {
-      const email = await incoming(`${tag}-1`, AGENT, subject, 'How many towels?', [PASS]);
+      const email = await incoming(
+        `${tag}-1`,
+        AGENT,
+        subject,
+        'How many towels?',
+        [PASS],
+        [
+          { filename: 'shelf.png', content_type: 'image/png', content: PNG },
+          { filename: 'count.csv', content_type: 'text/csv', content: btoa('towels,38') },
+          { filename: 'stock.xlsx', content_type: 'application/vnd.ms-excel', content: btoa('x') },
+        ]
+      );
       expect(await post(email)).toBe('accepted');
       // Resend delivers again: nothing starts twice.
       expect(await post(email)).toBe('duplicate');
@@ -69,6 +98,11 @@ test.describe('emailing Pyre Agent', { tag: DESKTOP_ONLY_TAG }, () => {
       const session = await eve.knowledgeSession(tag);
       expect(session.scope?.email).toBe(SCHEDULER.email);
       expect(session.messages[0]).toContain('<staff-question>\nHow many towels?');
+      // What it came with: the photo and the CSV to read, the spreadsheet only named.
+      expect(session.messages[0]).toContain('[file shelf.png image/png]');
+      expect(session.messages[0]).toMatch(/- shelf\.png \(ref: chat\//);
+      expect(session.messages[0]).toContain('towels,38');
+      expect(session.messages[0]).toContain('stock.xlsx: only JPEG');
       const sessionSaved = (n: number) =>
         expect
           .poll(async () => {
@@ -131,6 +165,84 @@ test.describe('emailing Pyre Agent', { tag: DESKTOP_ONLY_TAG }, () => {
       await page.getByRole('button', { name: 'Filter: Conversations' }).click();
       await page.getByRole('menuitemradio', { name: 'Emails' }).click();
       await expect(row).toBeVisible();
+    } finally {
+      await db.from('pyre_agent_inbound_emails').delete().like('resend_email_id', `${tag}-%`);
+      await db.from('pyre_agent_email_threads').delete().like('subject', `%${tag}`);
+    }
+  });
+
+  test('answers everyone on the email, and shares the chat with the team on it', async ({
+    request,
+    db,
+  }, testInfo) => {
+    const tag = uniqueTag(testInfo, 'everyone').replace(/ /g, '-');
+    const subject = `Laundry ${tag}`;
+    const vendor = `${tag}@laundry.test`.toLowerCase();
+    const first = `Pickup is Friday (${tag} one).`;
+    const second = `Moved to Monday (${tag} two).`;
+    await eve.script(tag, [{ answer: first }, { answer: second }]);
+    const post = async (delivery: ReturnType<typeof resendDelivery>) =>
+      expect((await request.post('/api/webhooks/resend-inbound', delivery)).status()).toBe(200);
+    const replyTo = async (person: Role) =>
+      (await emailsTo(person.email, 'pyre-agent-reply')).filter((e) => e.subject.includes(tag));
+    /** The email's run and its thread are both stored: the webhook's work is done. */
+    const started = (n: number) =>
+      expect
+        .poll(async () => {
+          const { data } = await db
+            .from('pyre_agent_inbound_emails')
+            .select('session_id')
+            .eq('resend_email_id', `${tag}-${n}`)
+            .single();
+          return data?.session_id;
+        })
+        .toBeTruthy();
+
+    try {
+      const email = await incoming(`${tag}-1`, AGENT, subject, 'When is pickup?', [PASS], [], {
+        cc: [`Viewer <${SCHEDULE_VIEWER.email}>`, vendor],
+      });
+      await post(email);
+      const session = await eve.knowledgeSession(tag);
+      expect(session.messages[0]).toContain(`${SCHEDULE_VIEWER.email} (on the team)`);
+      expect(session.messages[0]).toContain(`${vendor} (outside the team)`);
+      await started(1);
+      // Shared with the one on the team, and nobody else.
+      await expect
+        .poll(async () => {
+          const { data } = await db
+            .from('pyre_agent_conversation_shares')
+            .select('owner_email, shared_with_email')
+            .eq('conversation_id', session.id);
+          return data;
+        })
+        .toEqual([{ owner_email: SCHEDULER.email, shared_with_email: SCHEDULE_VIEWER.email }]);
+      expect(await eve.reportEmail(session.id)).toEqual({ ok: true, closed: true });
+      const [answer] = await replyTo(SCHEDULER);
+      expect(answer?.html).toContain(first);
+      expect(answer?.cc).toEqual([SCHEDULE_VIEWER.email, vendor]);
+
+      // The colleague replies to all: the same conversation, as themselves.
+      const thread = [answer?.reply_to].flat()[0] ?? '';
+      const reply = await incoming(
+        `${tag}-2`,
+        thread,
+        `Re: ${subject}`,
+        'Make it Monday',
+        [PASS],
+        [],
+        { sender: SCHEDULE_VIEWER, cc: [SCHEDULER.email, vendor] }
+      );
+      await post(reply);
+      await expect.poll(async () => (await eve.session(session.id)).messages.length).toBe(2);
+      expect((await eve.session(session.id)).messages[1]).toContain(
+        `<sent-by>${SCHEDULE_VIEWER.email}</sent-by>`
+      );
+      await started(2);
+      expect(await eve.reportEmail(session.id)).toEqual({ ok: true, closed: true });
+      const [toColleague] = await replyTo(SCHEDULE_VIEWER);
+      expect(toColleague?.html).toContain(second);
+      expect(toColleague?.cc).toEqual([SCHEDULER.email, vendor]);
     } finally {
       await db.from('pyre_agent_inbound_emails').delete().like('resend_email_id', `${tag}-%`);
       await db.from('pyre_agent_email_threads').delete().like('subject', `%${tag}`);

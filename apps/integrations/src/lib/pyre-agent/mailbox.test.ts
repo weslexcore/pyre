@@ -10,6 +10,7 @@ import {
   messageIdOf,
   newThreadToken,
   parseRawHeaders,
+  replyAllTo,
   replySubject,
   stripQuotedReply,
   threadAddress,
@@ -76,6 +77,27 @@ describe('agentRecipient and threadAddress', () => {
       addressed: true,
       token: null,
     });
+  });
+});
+
+describe('replyAllTo', () => {
+  const wes = 'wes@pyresauna.com';
+
+  it('is everyone on the email but its sender and the agent, once each', () => {
+    expect(
+      replyAllTo(mailbox, wes, [
+        'Pyre Agent <agent+0123456789abcdef@agent.pyresauna.com>',
+        'Wes <WES@pyresauna.com>',
+        'Sam <sam@pyresauna.com>',
+        'sam@pyresauna.com',
+        'vendor@towels.test',
+        'not an address',
+      ])
+    ).toEqual(['sam@pyresauna.com', 'vendor@towels.test']);
+  });
+
+  it('is nobody when the agent was blind copied', () => {
+    expect(replyAllTo(mailbox, wes, ['vendor@towels.test'])).toEqual([]);
   });
 });
 

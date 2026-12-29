@@ -8,8 +8,8 @@ import { markdownComponents } from './AdminMessage';
 // Pyre Agent's answer to an email a staff member sent its own address
 // (lib/pyre-agent/inbound-email). Sent from the agent's mailbox, threaded
 // under their email, with Reply-To set to the thread's address, so replying
-// carries the conversation on. Only ever sent to the verified staff member
-// who wrote in. The body is the agent's markdown answer, drawn the same way
+// carries the conversation on. Sent to the verified staff member who wrote in,
+// with everyone else on their email copied. The body is the agent's markdown answer, drawn the same way
 // an admin message is.
 
 const muted = { ...text, color: COLORS.creme, opacity: 0.7, fontSize: '14px', lineHeight: '22px' };

@@ -2623,6 +2623,7 @@ __metadata:
     react-markdown: "npm:^10.1.0"
     remark-gfm: "npm:^4.0.1"
     resend: "npm:^6.18.0"
+    sharp: "npm:^0.35.6"
     tailwindcss: "npm:^4.3.5"
     tsx: "npm:^4.23.15"
     typescript: "npm:^6.0.3"
