@@ -1,8 +1,8 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
 import { createWebhookLogger } from '@pyre/webhook-core';
 import { captureEvent } from '@/lib/analytics/posthog';
 import { getDb } from '@/lib/db';
 import { suppressEmail } from '@/lib/email/suppression';
+import { verifySvixSignature } from '@/lib/email/svix';
 import { json } from '@/lib/http/route';
 import { instrumentWebhook, type TracedAPIRoute } from '@/lib/webhooks/instrument';
 
@@ -20,39 +20,6 @@ const log = createWebhookLogger('Resend');
 //  3. Engagement on the send log — the first delivered/opened/clicked/bounced
 //     time is stamped on the email_sends row (matched by resend_id), so
 //     /admin/journeys can show who received and engaged with each step.
-
-// --- Svix signature verification (HMAC-SHA256, no svix dependency needed) ---
-// Signed content is `${svix-id}.${svix-timestamp}.${rawBody}`; the secret is
-// `whsec_<base64>`; the signature header holds space-separated `v1,<base64>`.
-
-const TIMESTAMP_TOLERANCE_SECONDS = 5 * 60;
-
-function verifySvixSignature(rawBody: string, headers: Headers, secret: string): boolean {
-  const id = headers.get('svix-id');
-  const timestamp = headers.get('svix-timestamp');
-  const signatureHeader = headers.get('svix-signature');
-  if (!id || !timestamp || !signatureHeader) return false;
-
-  const now = Math.floor(Date.now() / 1000);
-  const ts = Number.parseInt(timestamp, 10);
-  if (!Number.isFinite(ts) || Math.abs(now - ts) > TIMESTAMP_TOLERANCE_SECONDS) return false;
-
-  const secretBytes = Buffer.from(secret.replace(/^whsec_/, ''), 'base64');
-  const expected = createHmac('sha256', secretBytes)
-    .update(`${id}.${timestamp}.${rawBody}`)
-    .digest('base64');
-  const expectedBuf = Buffer.from(expected);
-
-  for (const part of signatureHeader.split(' ')) {
-    const [version, signature] = part.split(',');
-    if (version !== 'v1' || !signature) continue;
-    const candidate = Buffer.from(signature);
-    if (candidate.length === expectedBuf.length && timingSafeEqual(candidate, expectedBuf)) {
-      return true;
-    }
-  }
-  return false;
-}
 
 // --- Event payloads (the subset we consume) ---
 

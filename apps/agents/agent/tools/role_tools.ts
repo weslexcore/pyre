@@ -121,6 +121,7 @@ import { readPublicPdf } from '../lib/knowledge/web-pdf';
 import { askedUrls, sessionKnownUrls } from '../lib/knowledge/web-state';
 import {
   cardMentionOf,
+  emailRunOf,
   intelligenceOf,
   type KnowledgeScope,
   resolveRole,
@@ -223,14 +224,14 @@ export default defineDynamic({
           }),
           look_at_attachment: defineTool({
             description:
-              "Look at one file attached to the shift note (its attachments in get_suggestion_context): a photo comes to you as the image itself, a video or a phone photo you cannot open as a description written by a vision model that watched it (what is seen, said and heard), a PDF as its text. Look at every attachment before deciding what to suggest: the photo of the leak, the error code on the display, the empty shelf can be the whole point of the note.",
+              "Look at one file attached to the shift note (its attachments in get_suggestion_context): a photo comes to you as the image itself, a video or a phone photo you cannot open as a description written by a vision model that watched it (what is seen, said and heard), a PDF as its text. Look at every attachment before deciding what to suggest: the photo of the leak, the error code on the display, the empty shelf, the filled-in count sheet or towel log can be the whole point of the note.",
             inputSchema: z.object({
               attachmentId: z.string().uuid().describe('An attachmentId from get_suggestion_context.'),
               question: z
                 .string()
                 .max(300)
                 .optional()
-                .describe('For a video: what to pay attention to, e.g. "what does the heater display say?".'),
+                .describe('For a video, or a photo that comes as a description: what to pay attention to, e.g. "what does the heater display say?" or "copy out every row from Laundry down".'),
             }),
             execute(input, ctx) {
               return lookAtNoteAttachment(suggestTargetOf(ctx).source.id, input, ctx.abortSignal);
@@ -449,7 +450,7 @@ export default defineDynamic({
           }),
           execute(input, ctx) {
             const auth = ctx.session?.auth;
-            const watched = !routineRunOf(auth) && !cardMentionOf(auth);
+            const watched = !routineRunOf(auth) && !cardMentionOf(auth) && !emailRunOf(auth);
             return openPage(scopeOf(ctx), input, watched, ctx.abortSignal);
           },
         }),

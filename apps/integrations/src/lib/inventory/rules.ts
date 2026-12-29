@@ -29,6 +29,18 @@ export function countEveryLabel(days: number): string {
   return `Every ${days} days`;
 }
 
+/**
+ * PostgREST returns `numeric` as strings when they don't fit a JS number
+ * exactly; normalise so the numbers can be compared and added.
+ */
+export function numericRow(row: InventoryRow): InventoryRow {
+  return {
+    ...row,
+    in_stock: Number(row.in_stock),
+    reorder_at: row.reorder_at == null ? null : Number(row.reorder_at),
+  };
+}
+
 /** '12', '2.5' — no trailing zeros. */
 export function formatQuantity(n: number): string {
   return Number.isInteger(n) ? String(n) : String(Number(n.toFixed(2)));

@@ -19,8 +19,8 @@ export interface SourceRecord {
   text: string;
   /**
    * The version of the record a run looked at. For a shift note this covers
-   * its replies too (./sources noteThreadHash), so a reply is a new version:
-   * the suggester reads the thread with the note.
+   * its replies and attached files too (./sources noteThreadHash), so a reply
+   * or a photo is a new version: the suggester takes them in with the note.
    */
   hash: string;
   /** A short name for links and notifications: "Maya's shift note (Sep 24)". */
@@ -28,6 +28,14 @@ export interface SourceRecord {
   href: string;
   /** Whether the work it describes is already dealt with (a resolved note). */
   closed: boolean;
+  /**
+   * Whether a person closed it, rather than the classifier's triage. Triage
+   * reads only the words, so it resolves "count sheet attached" as owing
+   * nothing; that must not keep the suggester from looking at the sheet.
+   */
+  closedByPerson: boolean;
+  /** Whether photos, video or documents are attached for the agent to look at. */
+  hasMedia: boolean;
   /**
    * Who wrote it (their email), and when. A suggestion that records an
    * observation from the text (an inventory count) credits it to them, at
@@ -43,8 +51,9 @@ export interface SuggestionSource {
   /**
    * Whether a classification of this record should start a suggestion run on
    * its own: the record is still open and the classifier found one of
-   * `autoSignals` in it (the suggestions.autoSignals setting). An admin's
-   * AI button ignores this.
+   * `autoSignals` in it (the suggestions.autoSignals setting), or it was
+   * written lately and has files attached, whose contents the classifier
+   * never sees. An admin's AI button ignores this.
    */
   autoEligible(record: SourceRecord, signals: unknown, autoSignals: readonly string[]): boolean;
   /**
@@ -91,27 +100,62 @@ export interface ThreadReply {
 }
 
 /**
- * The version of a note the suggester reads: its body, plus the comments in
- * its thread in writing order. A note nobody replied to hashes as its body
- * alone, the same as before replies counted, so its runs and suggestions
- * keep matching.
+ * A note's words: its body, plus the comments in its thread in writing order.
+ * A note nobody replied to hashes as its body alone, the same as before
+ * replies counted, so its runs and suggestions keep matching.
  */
-export function noteThreadHash(body: string, replies: readonly ThreadReply[]): string {
+function threadTextHash(body: string, replies: readonly ThreadReply[]): string {
   if (replies.length === 0) return contentHash(body);
   return contentHash(
     [body, ...replies.map((r) => `\u0000reply ${r.id}\u0000${r.body}`)].join('\n')
   );
 }
 
+/**
+ * The version of a note the suggester reads: its words, plus the files
+ * attached to it, in any order. Without files it is the hash of the words.
+ * The files are hashed over the words' own hash, because contentHash caps its
+ * input and a long thread must not push them out of it.
+ */
+export function noteThreadHash(
+  body: string,
+  replies: readonly ThreadReply[],
+  attachmentIds: readonly string[] = []
+): string {
+  const words = threadTextHash(body, replies);
+  if (attachmentIds.length === 0) return words;
+  return contentHash([words, ...[...attachmentIds].sort()].join('\n'));
+}
+
+/**
+ * How long after a note is written its files can start a look on their own. A
+ * bulk reclassify of the whole log would otherwise open every old photo, and
+ * read months-old count sheets as today's stock.
+ */
+export const MEDIA_AUTO_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
+
+/** Whether a record's files alone are reason to look at it (see autoEligible). */
+export function hasFreshMedia(
+  record: Pick<SourceRecord, 'hasMedia' | 'closed' | 'closedByPerson' | 'recordedAt'>,
+  now = Date.now()
+): boolean {
+  return (
+    record.hasMedia &&
+    !(record.closed && record.closedByPerson) &&
+    now - Date.parse(record.recordedAt) < MEDIA_AUTO_WINDOW_MS
+  );
+}
+
 type NoteFields = Pick<
   ShiftNoteRow,
-  'id' | 'body' | 'note_date' | 'author_email' | 'status' | 'created_at'
+  'id' | 'body' | 'note_date' | 'author_email' | 'status' | 'status_by' | 'created_at'
 >;
 
 function noteRecord(
   note: NoteFields,
   names: Map<string, string>,
-  replies: readonly ThreadReply[]
+  replies: readonly ThreadReply[],
+  attachmentIds: readonly string[]
 ): SourceRecord {
   const email = note.author_email.trim().toLowerCase();
   const author = names.get(email);
@@ -119,10 +163,12 @@ function noteRecord(
     type: 'shift_note',
     id: note.id,
     text: note.body,
-    hash: noteThreadHash(note.body, replies),
+    hash: noteThreadHash(note.body, replies, attachmentIds),
     label: `${author ? `${author}'s shift note` : 'Shift note'} (${formatMonthDay(note.note_date)})`,
     href: sourceHref('shift_note', note.id),
     closed: note.status === 'resolved',
+    closedByPerson: note.status === 'resolved' && note.status_by !== null,
+    hasMedia: attachmentIds.length > 0,
     author: email || null,
     recordedAt: note.created_at,
   };
@@ -140,7 +186,7 @@ async function staffNames(db: SupabaseClient, emails: string[]): Promise<Map<str
   return names;
 }
 
-const NOTE_COLUMNS = 'id, body, note_date, author_email, status, created_at';
+const NOTE_COLUMNS = 'id, body, note_date, author_email, status, status_by, created_at';
 
 /** The comments in each note's thread, oldest first, keyed by note id. Events are not replies. */
 async function threadReplies(
@@ -162,6 +208,26 @@ async function threadReplies(
     const reply = { id: row.id, body: row.body };
     if (list) list.push(reply);
     else out.set(row.note_id, [reply]);
+  }
+  return out;
+}
+
+/** The ids of the files attached to each note, keyed by note id. */
+async function noteAttachmentIds(
+  db: SupabaseClient,
+  noteIds: readonly string[]
+): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  if (noteIds.length === 0) return out;
+  const { data, error } = await db
+    .from('shift_note_attachments')
+    .select('id, note_id')
+    .in('note_id', [...noteIds]);
+  if (error) throw new Error(error.message);
+  for (const row of (data ?? []) as { id: string; note_id: string }[]) {
+    const list = out.get(row.note_id);
+    if (list) list.push(row.id);
+    else out.set(row.note_id, [row.id]);
   }
   return out;
 }
@@ -189,6 +255,8 @@ function conversationRecord(start: ConversationStart, names: Map<string, string>
     label: `${who ? `${who}'s Pyre Agent chat` : 'Pyre Agent chat'} (${formatMonthDay(start.asked_at.slice(0, 10))})`,
     href: sourceHref('pyre_agent', start.session_id),
     closed: false,
+    closedByPerson: false,
+    hasMedia: false,
     author: email || null,
     recordedAt: start.asked_at,
   };
@@ -218,11 +286,12 @@ export const SUGGESTION_SOURCES: Record<SuggestionSourceType, SuggestionSource> 
       const { data } = await db.from('shift_notes').select(NOTE_COLUMNS).eq('id', id).maybeSingle();
       const note = data as NoteFields | null;
       if (!note) return null;
-      const [names, replies] = await Promise.all([
+      const [names, replies, files] = await Promise.all([
         staffNames(db, [note.author_email]),
         threadReplies(db, [note.id]),
+        noteAttachmentIds(db, [note.id]),
       ]);
-      return noteRecord(note, names, replies.get(note.id) ?? []);
+      return noteRecord(note, names, replies.get(note.id) ?? [], files.get(note.id) ?? []);
     },
     async loadMany(db, ids) {
       const out = new Map<string, SourceRecord>();
@@ -233,23 +302,27 @@ export const SUGGESTION_SOURCES: Record<SuggestionSourceType, SuggestionSource> 
         .in('id', [...ids]);
       if (error) throw new Error(error.message);
       const notes = (data ?? []) as NoteFields[];
-      const [names, replies] = await Promise.all([
+      const noteIds = notes.map((n) => n.id);
+      const [names, replies, files] = await Promise.all([
         staffNames(
           db,
           notes.map((n) => n.author_email)
         ),
-        threadReplies(
-          db,
-          notes.map((n) => n.id)
-        ),
+        threadReplies(db, noteIds),
+        noteAttachmentIds(db, noteIds),
       ]);
       for (const note of notes) {
-        out.set(note.id, noteRecord(note, names, replies.get(note.id) ?? []));
+        out.set(
+          note.id,
+          noteRecord(note, names, replies.get(note.id) ?? [], files.get(note.id) ?? [])
+        );
       }
       return out;
     },
     autoEligible(record, signals, autoSignals) {
-      return !record.closed && hasAutoSuggestSignal(signals, autoSignals);
+      return (
+        hasFreshMedia(record) || (!record.closed && hasAutoSuggestSignal(signals, autoSignals))
+      );
     },
     replyEligible(record) {
       return !record.closed;

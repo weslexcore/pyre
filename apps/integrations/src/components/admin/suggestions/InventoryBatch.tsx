@@ -237,10 +237,14 @@ export function InventoryBatch({
   };
 
   const approve = async () => {
-    const batch = chosen.flatMap((s) => {
-      const check = rowCheck(s);
-      return check.ok ? [{ id: s.id, payload: check.value }] : [];
-    });
+    // In the order they apply, since a long batch is sent in parts.
+    const batch = orderInventoryChanges(
+      chosen.flatMap((s) => {
+        const check = rowCheck(s);
+        return check.ok ? [{ id: s.id, kind: s.kind, payload: check.value }] : [];
+      }),
+      (row) => inventoryPhase(row.kind, row.payload)
+    ).map(({ id, payload }) => ({ id, payload }));
     if (batch.length === 0) return;
     setBusy(true);
     setErrors({});

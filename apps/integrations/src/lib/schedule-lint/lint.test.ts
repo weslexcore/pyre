@@ -257,7 +257,7 @@ describe('buildEmailProps', () => {
     expect(props.notices).toEqual([
       {
         rule: 'Schedule running out',
-        message: 'No Open Hours or Social sessions are published in the next four weeks',
+        message: 'No Open Hours or Social sessions are published in the next 28 days',
       },
     ]);
     expect(props.noticeCount).toBe(1);

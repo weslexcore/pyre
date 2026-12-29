@@ -63,6 +63,7 @@ import { readError, sendJson } from '@/lib/client/api';
 import { useCachedJson } from '@/lib/client/cachedJson';
 import { marksOf } from '@/lib/client/markText';
 import { useChannel, useRealtimeSession } from '@/lib/client/realtime';
+import { useFileDrop } from '@/lib/client/useFileDrop';
 import { splitSources } from '@/lib/knowledge/answer-sources';
 import type {
   ConversationAction,
@@ -129,7 +130,7 @@ import { AgentArtifacts } from './artifacts/ArtifactCard';
 import { claimArtifactSplit } from './artifacts/artifactEvents';
 import { useArtifactChanges } from './artifacts/useArtifact';
 import { ChatOptionsMenu, useChatCapabilities } from './ChatCapabilities';
-import { PendingFiles, SentFiles, type ShownFile, useChatFiles } from './ChatFiles';
+import { DropFilesHere, PendingFiles, SentFiles, type ShownFile, useChatFiles } from './ChatFiles';
 import {
   CheckIcon,
   CloseIcon,
@@ -2497,6 +2498,14 @@ export function SopAsk({
     />
   );
 
+  // Files dropped anywhere on the chat are attached, like ones picked or pasted.
+  const fileDrop = useFileDrop({
+    disabled: openingSessionId !== null || readingFiles,
+    onFiles: (dropped) => {
+      void addFiles(dropped);
+      if (!voiceOn) composerRef.current?.focus();
+    },
+  });
   const canSend = !busy && !openingSessionId && !readingFiles && question.trim().length > 0;
   /** Whose question it is, when it is somebody else's in a shared conversation. */
   const senderOf = (turn: Turn): string | null => {
@@ -2539,7 +2548,12 @@ export function SopAsk({
   const examples = hasBoards ? [...BOARD_EXAMPLES, ...EXAMPLES.slice(0, 2)] : EXAMPLES;
 
   return (
-    <div ref={rootRef} className={`flex min-h-0 flex-1 ${docked ? 'relative' : 'gap-4'}`}>
+    <div
+      ref={rootRef}
+      className={`relative flex min-h-0 flex-1 ${docked ? '' : 'gap-4'}`}
+      {...fileDrop.handlers}
+    >
+      {fileDrop.over && <DropFilesHere />}
       {!docked && (
         <aside
           ref={sidebarRef}

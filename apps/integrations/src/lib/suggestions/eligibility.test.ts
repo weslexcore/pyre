@@ -5,6 +5,8 @@ import { isStale, runState } from './runs';
 import {
   formatMonthDay,
   hasAutoSuggestSignal,
+  hasFreshMedia,
+  MEDIA_AUTO_WINDOW_MS,
   noteThreadHash,
   type SourceRecord,
   SUGGESTION_SOURCES,
@@ -95,6 +97,52 @@ describe('noteThreadHash', () => {
 
   it('does not mistake a reply for more of the body', () => {
     expect(noteThreadHash(body, [reply])).not.toBe(contentHash(`${body}\n${reply.body}`));
+  });
+});
+
+describe('noteThreadHash with files', () => {
+  const body = 'Inventory count sheet attached.';
+
+  it('is a new version when a file is added, in whatever order they are read', () => {
+    const one = noteThreadHash(body, [], ['a']);
+    expect(one).not.toBe(noteThreadHash(body, []));
+    expect(noteThreadHash(body, [], ['a', 'b'])).not.toBe(one);
+    expect(noteThreadHash(body, [], ['b', 'a'])).toBe(noteThreadHash(body, [], ['a', 'b']));
+  });
+
+  it('still sees a new file on a note as long as notes get', () => {
+    const long = 'x'.repeat(20_000);
+    expect(noteThreadHash(long, [], ['a'])).not.toBe(noteThreadHash(long, []));
+  });
+});
+
+describe('a note with files', () => {
+  const now = Date.parse('2026-12-28T12:00:00Z');
+  const record = (over: Partial<SourceRecord> = {}) =>
+    ({
+      hasMedia: true,
+      closed: false,
+      closedByPerson: false,
+      recordedAt: '2026-12-28T03:00:00Z',
+      ...over,
+    }) as SourceRecord;
+
+  it('is looked at even when triage resolved it on its words alone', () => {
+    expect(hasFreshMedia(record(), now)).toBe(true);
+    expect(hasFreshMedia(record({ closed: true }), now)).toBe(true);
+  });
+
+  it('is left alone once an admin resolved it, when it is old, or without files', () => {
+    expect(hasFreshMedia(record({ closed: true, closedByPerson: true }), now)).toBe(false);
+    expect(hasFreshMedia(record(), now + MEDIA_AUTO_WINDOW_MS)).toBe(false);
+    expect(hasFreshMedia(record({ hasMedia: false }), now)).toBe(false);
+  });
+
+  it('needs no signal, while a note without files still does', () => {
+    const { autoEligible } = SUGGESTION_SOURCES.shift_note;
+    const recordedAt = new Date().toISOString();
+    expect(autoEligible(record({ recordedAt }), [], ['action'])).toBe(true);
+    expect(autoEligible(record({ recordedAt, hasMedia: false }), [], ['action'])).toBe(false);
   });
 });
 

@@ -16,6 +16,14 @@ import faqs from '../lib/faqs';
 import location from '../lib/location';
 import membership from '../lib/membership';
 import {
+  currentOffer,
+  currentRates,
+  currentText,
+  FOUNDING_ENDS_AT,
+  isCurrent,
+  NEW_RATES_AT,
+} from '../lib/offer-phase';
+import {
   ORGANIZATION,
   SITE_LOCALE,
   SITE_NAME,
@@ -102,9 +110,14 @@ const canonicalURL = new URL(Astro.url.pathname, Astro.site).toString();
 const llmsTxtUrl = Astro.site ? new URL('/llms.txt', Astro.site).toString() : '/llms.txt';
 ---
 
-<html lang="en" style={`--asset-base: ${base};`}> 
+<html lang="en" data-offer-phase={currentOffer} data-rates-phase={currentRates} style={`--asset-base: ${base};`}>
 	<head>
 		<meta charset="utf-8" />
+		{/* Ends the founding offer, and starts the new prices and hours, on time, before the first paint, on pages built before then (lib/offer-phase.ts). */}
+		<script is:inline define:vars={{ endsAt: FOUNDING_ENDS_AT, newRatesAt: NEW_RATES_AT }}>
+			if (Date.now() >= Date.parse(endsAt)) document.documentElement.dataset.offerPhase = 'standard';
+			if (Date.now() >= Date.parse(newRatesAt)) document.documentElement.dataset.ratesPhase = 'new';
+		</script>
 		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
 		<meta name="theme-color" content="#23221c" />
     <link rel="icon" type="image/png" sizes="32x32" href={`${base}favicon.png`} />
@@ -234,7 +247,7 @@ const llmsTxtUrl = Astro.site ? new URL('/llms.txt', Astro.site).toString() : '/
 					addressCountry: 'US',
 				},
 				sameAs: ['https://instagram.com/pyre_sauna'],
-				openingHoursSpecification: location.hours.flatMap((day) =>
+				openingHoursSpecification: location.hours[currentRates].flatMap((day) =>
 					day.windows.map((window) => ({
 						'@type': 'OpeningHoursSpecification',
 						dayOfWeek: day.dayOfWeek,
@@ -246,7 +259,7 @@ const llmsTxtUrl = Astro.site ? new URL('/llms.txt', Astro.site).toString() : '/
 					'@type': 'OfferCatalog',
 					name: 'Sauna & Wellness Services',
 					itemListElement: [
-						...sessions.items.flatMap((item) => [
+						...sessions.items.filter(isCurrent).flatMap((item) => [
 							{
 								'@type': 'Offer',
 								itemOffered: {
@@ -272,7 +285,7 @@ const llmsTxtUrl = Astro.site ? new URL('/llms.txt', Astro.site).toString() : '/
 									]
 								: []),
 						]),
-						...membership.tiers.map((tier) => ({
+						...membership.tiers.filter(isCurrent).map((tier) => ({
 							'@type': 'Offer',
 							itemOffered: {
 								'@type': 'Service',
@@ -297,7 +310,7 @@ const llmsTxtUrl = Astro.site ? new URL('/llms.txt', Astro.site).toString() : '/
 					name: faq.question,
 					acceptedAnswer: {
 						'@type': 'Answer',
-						text: faq.answer,
+						text: currentText(faq.answer),
 					},
 				})),
 			})} />

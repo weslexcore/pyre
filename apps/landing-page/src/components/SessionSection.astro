@@ -1,6 +1,7 @@
 ---
 import sessions, { introMembershipPerk } from '../lib/sessions';
 import Button from './Button.astro';
+import OfferText from './OfferText.astro';
 import SectionDivider from './SectionDivider.astro';
 ---
 
@@ -22,9 +23,10 @@ import SectionDivider from './SectionDivider.astro';
     </div>
     <SectionDivider variant="wave" revealAnimation="draw" visibleAnimation="pulse" class="mx-auto w-72 my-4" flip={true} scrollAware={true}/>
 
-    <div class="space-y-4 lg:space-y-3">
+    <div class="flex flex-col gap-4 lg:gap-3">
       {sessions.items.map((item) => (
         <div
+          data-rates={item.rates}
           class={`session-item flex flex-col gap-3 p-5 lg:p-4 border ${item.subscription ? '' : 'lg:flex-row lg:items-center lg:justify-between'} rounded-lg transition-all duration-300 ${
             item.highlighted
               ? 'border-[var(--pyre-muted-gold)] bg-[var(--pyre-muted-gold)]/10'
@@ -48,7 +50,7 @@ import SectionDivider from './SectionDivider.astro';
             </div>
             <p class="text-sm opacity-70 mt-1 lg:mt-0.5">{item.description}</p>
             {item.id === 'intro' && (
-              <p class="text-xs text-[var(--pyre-muted-gold)] mt-1">{introMembershipPerk}</p>
+              <p class="text-xs text-[var(--pyre-muted-gold)] mt-1"><OfferText copy={introMembershipPerk} /></p>
             )}
           </div>
           {item.subscription ? (

@@ -1,8 +1,11 @@
-import sessions, { introMembershipPerk, introOffer, SINGLE_CREDIT_PRICE } from './sessions';
+import { MEMBERSHIP_NAME } from './membership';
+import { phased, type RatesPhase, ratesText } from './offer-phase';
+import sessions, { introMembershipPerk, introOffer } from './sessions';
 import type { FAQContent } from './types';
 
-/** Cheapest multi-credit pack, for "credit packs start at …". */
-const smallestPack = sessions.items.find((item) => item.id === 'pack-2');
+/** Price of the cheapest multi-credit pack, for "credit packs start at …". */
+const smallestPackPrice = (rates: RatesPhase) =>
+  sessions.items.find((item) => item.id === 'pack-2' && item.rates === rates)?.price;
 
 const faqs: FAQContent = {
   title: 'Frequently Asked Questions',
@@ -13,11 +16,22 @@ const faqs: FAQContent = {
     },
     {
       question: 'What happens after my intro?',
-      answer: `${introMembershipPerk} Prefer to come less often? Credit packs start at $${smallestPack?.price ?? SINGLE_CREDIT_PRICE} for ${smallestPack?.name.toLowerCase() ?? '1 credit'}, and every credit can be shared with friends and family.`,
+      answer: [
+        introMembershipPerk,
+        ratesText(
+          (rates) =>
+            ` Prefer to come less often? Credit packs start at $${smallestPackPrice(rates)} for 2 credits, and every credit can be shared with friends and family.`
+        ),
+      ],
     },
     {
       question: 'Can I pause or cancel my membership?',
-      answer: `You can pause your membership for up to 3 months in any 12-month period, and your founding rate stays the same. If you cancel, the founding rate ends, and rejoining later would be at the standard rate.`,
+      answer: {
+        founding:
+          'You can pause your membership for up to 3 months in any 12-month period, and your founding rate stays the same. If you cancel, the founding rate ends, and rejoining later would be at the standard rate.',
+        standard:
+          'You can pause your membership for up to 3 months in any 12-month period. Founding members keep their rate while paused, but if they cancel, rejoining later would be at the standard rate.',
+      },
     },
     {
       question: 'What should I bring to my session?',
@@ -65,8 +79,10 @@ const faqs: FAQContent = {
     },
     {
       question: 'Can I bring guests?',
-      answer:
-        'Yes! You can book for your friends and family when signing up for a session. Founding Unlimited members get 4 guest passes a month, intro guests get 1, and you can book a group session for private events.',
+      answer: phased(
+        (offer) =>
+          `Yes! You can book for your friends and family when signing up for a session. ${MEMBERSHIP_NAME[offer]} members get 4 guest passes a month, intro guests get 1, and you can book a group session for private events.`
+      ),
     },
   ],
 };

@@ -131,6 +131,16 @@ describe('runScheduleLint', () => {
       expect(summary.sent).toBe(2);
     });
 
+    it('waits for the hour saved on the page instead', async () => {
+      getDb.mockReturnValue({});
+      listRuleRows.mockResolvedValue([
+        { id: 'settings', kind: 'settings', label: 'Settings', params: { runHourEt: 9 } },
+      ]);
+      expect((await runScheduleLint(ctx)).skipped).toBe('before-lint-hour'); // 8am EDT
+      vi.setSystemTime(new Date('2026-09-14T13:05:00Z')); // 9:05am EDT
+      expect((await runScheduleLint(ctx)).skipped).toBeUndefined();
+    });
+
     it('ignores a stale dirty flag left by the old webhook trigger', async () => {
       store.set(DONE_KEY, { finishedAt: 'x' });
       store.set('schedule-lint:dirty', { reason: 'session-created', at: 'x' });

@@ -1,5 +1,5 @@
 // Files attached to a Pyre Agent message, in the composer (picked from its
-// options menu, ./ChatCapabilities): the chips for what is waiting to go, and
+// options menu, ./ChatCapabilities, pasted, or dropped on the chat): the chips for what is waiting to go, and
 // the reading that turns a picked file into what the Ask route takes
 // (lib/knowledge/files). Photos are shrunk
 // first, like every other upload here; images and PDFs become data URLs and
@@ -130,6 +130,22 @@ export function useChatFiles() {
   }, []);
 
   return { files, error, reading, add, remove, take, clear };
+}
+
+/**
+ * Drawn over the chat while files are dragged across it (useFileDrop). It
+ * takes the pointer, so an artifact's frame underneath can't catch the drop.
+ */
+export function DropFilesHere() {
+  return (
+    <div
+      data-testid="drop-files"
+      className="absolute inset-0 z-50 flex items-center justify-center gap-2 rounded border-2 border-dashed border-[var(--pyre-gold)] bg-[var(--pyre-black)]/85 text-sm text-[var(--pyre-creme)]"
+    >
+      <PaperclipIcon className="h-4 w-4 text-[var(--pyre-gold)]" />
+      Drop files to attach them
+    </div>
+  );
 }
 
 /** The files waiting above the composer, each removable. */

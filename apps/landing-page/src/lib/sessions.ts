@@ -1,3 +1,6 @@
+import { CREDIT_PRICE_USD } from './credits';
+import { MEMBERSHIP_NAME } from './membership';
+import { phased, RATES_PHASES, type RatesPhase } from './offer-phase';
 import { withBase } from './paths';
 import type { ActionRef } from './types';
 
@@ -15,6 +18,8 @@ export interface SessionSubscription {
 
 export interface SessionItem {
   id: string;
+  /** Set when the item is only sold at these prices before, or after, they change (offer-phase.ts). */
+  rates?: RatesPhase;
   name: string;
   price: number;
   originalPrice?: number;
@@ -43,9 +48,6 @@ export interface SessionsContent {
   items: SessionItem[];
   cta?: ActionRef;
 }
-
-/** Drop-in price of one credit; pack and subscription savings are measured against it. */
-export const SINGLE_CREDIT_PRICE = 25;
 
 /**
  * The intro offer, in one place. The credits section, partner pages, /hi and
@@ -77,17 +79,90 @@ export const introOffer = {
 export const introPriceNote = 'for 2 weeks unlimited';
 
 /** Membership upsell line for the intro: "Join during your intro and take $50 off your first month." */
-export const introMembershipPerk = `Join the Founding Unlimited membership during your intro and take $${introOffer.membershipDiscount} off your first month.`;
+export const introMembershipPerk = phased(
+  (offer) =>
+    `Join the ${MEMBERSHIP_NAME[offer]} membership during your intro and take $${introOffer.membershipDiscount} off your first month.`
+);
 
-/** A price plus its struck-through value and savings vs. buying single credits. */
-const creditPricing = (credits: number, price: number) => ({
-  price,
-  originalPrice: credits * SINGLE_CREDIT_PRICE,
-  savings: credits * SINGLE_CREDIT_PRICE - price,
-});
+interface CreditPrices {
+  pack2: number;
+  pack4: number;
+  subscription4: number;
+  pack8: number;
+  subscription8: number;
+}
+
+/** What packs and subscriptions cost, before and after the prices change. */
+const CREDIT_PRICES: Record<RatesPhase, CreditPrices> = {
+  old: { pack2: 45, pack4: 85, subscription4: 75, pack8: 165, subscription8: 140 },
+  new: { pack2: 50, pack4: 95, subscription4: 85, pack8: 185, subscription8: 160 },
+};
 
 const PACK_CAPTION = 'Expires 3 months after purchase';
 const SUBSCRIPTION_CAPTION = 'Billed monthly, credits expire monthly';
+
+/** Credits, packs and subscriptions at the old prices or the new. */
+function creditItems(rates: RatesPhase): SessionItem[] {
+  const prices = CREDIT_PRICES[rates];
+  /** A price plus its struck-through value and savings vs. buying single credits. */
+  const creditPricing = (credits: number, price: number) => ({
+    price,
+    originalPrice: credits * CREDIT_PRICE_USD[rates],
+    savings: credits * CREDIT_PRICE_USD[rates] - price,
+  });
+
+  return [
+    {
+      rates,
+      id: 'single',
+      name: '1 Credit',
+      price: CREDIT_PRICE_USD[rates],
+      description: 'Drop-in for an hour',
+      href: '/events',
+    },
+    {
+      rates,
+      id: 'pack-2',
+      name: '2 Credits',
+      ...creditPricing(2, prices.pack2),
+      description:
+        'Come for a special event, stay for 2 hours, or come back again. Expires 3 months after purchase.',
+      href: 'https://momence.com/m/702636',
+    },
+    {
+      rates,
+      id: 'pack-4',
+      name: '4 Credits',
+      ...creditPricing(4, prices.pack4),
+      description: 'Build momentum - come back often or bring a friend.',
+      caption: PACK_CAPTION,
+      href: 'https://momence.com/m/630915',
+      subscription: {
+        name: 'Subscription',
+        ...creditPricing(4, prices.subscription4),
+        period: '/mo',
+        caption: SUBSCRIPTION_CAPTION,
+        href: 'https://momence.com/m/966625',
+      },
+    },
+    {
+      rates,
+      id: 'pack-8',
+      name: '8 Credits',
+      ...creditPricing(8, prices.pack8),
+      description: 'Our best value - designed for consistency and shared experiences.',
+      caption: PACK_CAPTION,
+      href: 'https://momence.com/m/630916',
+      subscription: {
+        name: 'Subscription',
+        ...creditPricing(8, prices.subscription8),
+        period: '/mo',
+        caption: SUBSCRIPTION_CAPTION,
+        href: 'https://momence.com/m/966622',
+      },
+    },
+  ];
+}
 
 const sessions: SessionsContent = {
   title: 'Credits',
@@ -103,51 +178,7 @@ const sessions: SessionsContent = {
       landing: true,
       ctaLabel: 'Learn more',
     },
-    {
-      id: 'single',
-      name: '1 Credit',
-      price: SINGLE_CREDIT_PRICE,
-      description: 'Drop-in for an hour',
-      href: '/events',
-    },
-    {
-      id: 'pack-2',
-      name: '2 Credits',
-      ...creditPricing(2, 45),
-      description:
-        'Come for a special event, stay for 2 hours, or come back again. Expires 3 months after purchase.',
-      href: 'https://momence.com/m/702636',
-    },
-    {
-      id: 'pack-4',
-      name: '4 Credits',
-      ...creditPricing(4, 85),
-      description: 'Build momentum - come back often or bring a friend.',
-      caption: PACK_CAPTION,
-      href: 'https://momence.com/m/630915',
-      subscription: {
-        name: 'Subscription',
-        ...creditPricing(4, 75),
-        period: '/mo',
-        caption: SUBSCRIPTION_CAPTION,
-        href: 'https://momence.com/m/966625',
-      },
-    },
-    {
-      id: 'pack-8',
-      name: '8 Credits',
-      ...creditPricing(8, 165),
-      description: 'Our best value - designed for consistency and shared experiences.',
-      caption: PACK_CAPTION,
-      href: 'https://momence.com/m/630916',
-      subscription: {
-        name: 'Subscription',
-        ...creditPricing(8, 140),
-        period: '/mo',
-        caption: SUBSCRIPTION_CAPTION,
-        href: 'https://momence.com/m/966622',
-      },
-    },
+    ...RATES_PHASES.flatMap(creditItems),
   ],
 };
 

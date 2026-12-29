@@ -23,7 +23,7 @@ import { SUGGESTION_SOURCES } from './sources';
 import { claim, dismissPending, finishApproved, loadSuggestion, release, saveEdit } from './store';
 import {
   currentPayload,
-  MAX_INVENTORY_PER_RUN,
+  MAX_DECISION_BATCH,
   type ParseResult,
   parsePayload,
   type SopEditPayload,
@@ -163,8 +163,8 @@ export async function approveSuggestion(
   };
 }
 
-/** At most this many suggestions decided in one batch: a run's whole inventory update. */
-export const MAX_BATCH = MAX_INVENTORY_PER_RUN;
+/** At most this many suggestions decided in one request. */
+export const MAX_BATCH = MAX_DECISION_BATCH;
 
 export type BatchDecision = { id: string } & DecisionResult;
 

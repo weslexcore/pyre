@@ -1,15 +1,35 @@
 // Copy for the homepage offer section: how a first visit leads to membership,
-// plus the intro and founding offers side by side. Neither card shows a price:
+// plus the intro and membership offers side by side. Neither card shows a price:
 // each sends people to its landing page (/intro, /unlimited), which spells out
 // the offer and shows the price at checkout. Steps and perks are shared with
 // the /unlimited page (unlimited.ts) so the two never drift apart.
-import { founding } from './membership';
+import { MEMBERSHIP_NAME, membershipIntro, membershipLanding } from './membership';
+import type { OfferPhase, PhasedText } from './offer-phase';
 import { introMembershipPerk, introOffer } from './sessions';
 import unlimited from './unlimited';
 
+const MEMBER_PERKS = [
+  'Unlimited sauna + cold plunge',
+  '4 guest passes every month',
+  'Pause up to 3 months a year',
+];
+
+/** The membership card, in each phase of the founding offer. */
+const membershipCard = (offer: OfferPhase, tagline: string) => ({
+  offer,
+  label: membershipIntro.eyebrow[offer],
+  name: MEMBERSHIP_NAME[offer],
+  tagline,
+  perks: MEMBER_PERKS,
+  cta: membershipLanding[offer],
+});
+
 const offer = {
   eyebrow: 'New here? Start here',
-  heading: 'From first visit to founding member',
+  heading: {
+    founding: 'From first visit to founding member',
+    standard: 'From first visit to member',
+  } satisfies PhasedText,
   steps: unlimited.intro.steps,
 
   intro: {
@@ -26,21 +46,10 @@ const offer = {
     },
   },
 
-  founding: {
-    label: founding.eyebrow,
-    name: 'Founding Unlimited',
-    tagline: 'Your monthly rate, locked in for life.',
-    perks: [
-      'Unlimited sauna + cold plunge',
-      '4 guest passes every month',
-      'Pause up to 3 months a year',
-    ],
-    cta: {
-      label: founding.landing.label,
-      href: founding.landing.href,
-      ariaLabel: 'Explore the Founding Unlimited membership and everything it includes',
-    },
-  },
+  memberships: [
+    membershipCard('founding', 'Your monthly rate, locked in for life.'),
+    membershipCard('standard', 'Make heat, cold and community part of your week.'),
+  ],
 };
 
 export default offer;

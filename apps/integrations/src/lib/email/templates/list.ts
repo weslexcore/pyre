@@ -59,6 +59,12 @@ const WRITTEN_PER_SEND: Record<
     description: 'An email Pyre Agent writes for someone on the team.',
     writtenOn: null,
   },
+  'pyre-agent-reply': {
+    name: 'Pyre Agent reply',
+    group: TEMPLATE_GROUP_LABELS.staff,
+    description: "Pyre Agent's answer to an email someone on the team sent to its address.",
+    writtenOn: null,
+  },
   'task-reminder': {
     name: 'Task reminder',
     group: TEMPLATE_GROUP_LABELS.staff,
