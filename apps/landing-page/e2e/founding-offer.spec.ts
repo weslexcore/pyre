@@ -1,9 +1,10 @@
-// The founding membership ends by itself, and credit prices and opening hours
-// change with it: pages built before then switch once the visitor's clock
-// passes the deadline. Remove with src/lib/offer-phase.ts.
+// The founding membership ends by itself at the end of January 6; credit prices
+// and opening hours change by themselves at the start of that day. Pages built
+// before then switch once the visitor's clock gets there. Remove with
+// src/lib/offer-phase.ts.
 
 import { DESKTOP_ONLY_TAG } from '@pyre/e2e-utils';
-import { FOUNDING_ENDS_AT } from '../src/lib/offer-phase';
+import { FOUNDING_ENDS_AT, NEW_RATES_AT } from '../src/lib/offer-phase';
 import { expect, test } from './test';
 
 test.beforeEach(({ page }) => page.clock.setFixedTime(Date.parse(FOUNDING_ENDS_AT)));
@@ -24,9 +25,7 @@ for (const path of ['/', '/intro', '/hi', '/events', '/bft']) {
   });
 }
 
-test('once the founding offer has ended, the new membership, prices and hours are on', async ({
-  page,
-}) => {
+test('once the founding offer has ended, the new membership is on sale', async ({ page }) => {
   await page.goto('/unlimited');
   await expect(page).not.toHaveTitle(/founding/i);
   await expect(page.locator('body')).not.toHaveText(/founding|\$199|Jan 6/i, {
@@ -35,15 +34,21 @@ test('once the founding offer has ended, the new membership, prices and hours ar
   const checkout = page.locator('#join');
   await expect(checkout).toContainText('$219', { useInnerText: true });
   await expect(checkout.getByRole('link', { name: /Join the Unlimited membership/ })).toBeVisible();
-
-  const hours = page.locator('footer');
-  await expect(hours).toContainText('10AM - 9PM', { useInnerText: true });
-  await expect(hours).not.toContainText('8AM - 12PM', { useInnerText: true });
 });
 
-test('once the founding offer has ended, credits sell at the new prices only', {
+test('on the last day of the founding offer, the new hours are already on', async ({ page }) => {
+  await page.clock.setFixedTime(Date.parse(NEW_RATES_AT));
+  await page.goto('/hi');
+  const body = page.locator('body');
+  await expect(body).toContainText('Founding Unlimited', { useInnerText: true });
+  await expect(body).toContainText('10AM–9PM', { useInnerText: true });
+  await expect(body).not.toContainText('8AM–12PM', { useInnerText: true });
+});
+
+test('on the last day of the founding offer, credits already sell at the new prices only', {
   tag: DESKTOP_ONLY_TAG,
 }, async ({ page }) => {
+  await page.clock.setFixedTime(Date.parse(NEW_RATES_AT));
   await page.goto('/');
   const credits = page.locator('#sessions');
   await expect(credits).toContainText('$185', { useInnerText: true });

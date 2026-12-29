@@ -254,7 +254,7 @@ const packHref = (id: string, href?: string): string =>
 
         <ul class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 md:gap-6">
           {packs.map((item) => (
-            <li data-offer={item.offer} class="flex flex-col border border-current/20 rounded-lg bg-[var(--pyre-creme)]/5 p-5 md:p-6">
+            <li data-rates={item.rates} class="flex flex-col border border-current/20 rounded-lg bg-[var(--pyre-creme)]/5 p-5 md:p-6">
               <h3 class="font-mono-bold text-sm uppercase tracking-wide mb-3">{item.name}</h3>
               <div class="flex items-baseline gap-2 mb-1">
                 <span class="font-primary-semibold text-3xl text-[var(--pyre-muted-gold)] leading-none">

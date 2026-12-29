@@ -95,7 +95,7 @@ function SessionPacks() {
       </h3>
       <div className="flex flex-col gap-2">
         {sessions.items.map((item) => (
-          <SessionPackRow key={`${item.id}-${item.offer}`} item={item} />
+          <SessionPackRow key={`${item.id}-${item.rates}`} item={item} />
         ))}
       </div>
     </div>
@@ -107,7 +107,7 @@ function SessionPackRow({ item }: { item: SessionItem }) {
 
   return (
     <div
-      data-offer={item.offer}
+      data-rates={item.rates}
       className={`flex items-center justify-between gap-3 rounded-md px-3 py-2.5 ${
         isHighlighted
           ? 'bg-[var(--pyre-gold)]/15 ring-1 ring-[var(--pyre-gold)]/40'

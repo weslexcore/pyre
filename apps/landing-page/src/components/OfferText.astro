@@ -1,6 +1,6 @@
 ---
-// Copy that may change when the founding offer ends. Both versions are in the
-// page and styles/global.css shows the one that is on (see lib/offer-phase.ts).
+// Copy that may change on a date. Every version is in the page and
+// styles/global.css shows the one that is on (see lib/offer-phase.ts).
 import type { OfferCopy } from '../lib/offer-phase';
 
 interface Props {
@@ -8,6 +8,11 @@ interface Props {
 }
 
 const { copy } = Astro.props;
+const parts = Array.isArray(copy) ? copy : [copy];
 ---
 
-{typeof copy === 'string' ? copy : <><span data-offer="founding">{copy.founding}</span><span data-offer="standard">{copy.standard}</span></>}
+{parts.map((part) => {
+  if (typeof part === 'string') return part;
+  if ('founding' in part) return <><span data-offer="founding">{part.founding}</span><span data-offer="standard">{part.standard}</span></>;
+  return <><span data-rates="old">{part.old}</span><span data-rates="new">{part.new}</span></>;
+})}
