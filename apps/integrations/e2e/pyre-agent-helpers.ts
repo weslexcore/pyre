@@ -90,6 +90,15 @@ export const eve = {
     expect(response.status, 'report the mention ended').toBe(200);
     return (await response.json()) as { ok: boolean; closed: boolean };
   },
+  /** The agent's report that the turn an email started has ended. */
+  async reportEmail(id: string): Promise<{ ok: boolean; closed: boolean }> {
+    const response = await fetch(
+      `${MOCK_URL}${AGENTS_PATH}/__sessions/${encodeURIComponent(id)}/report-email`,
+      { method: 'POST' }
+    );
+    expect(response.status, 'report the email run ended').toBe(200);
+    return (await response.json()) as { ok: boolean; closed: boolean };
+  },
   /** Release the real completion callback after the routine start has returned. */
   async reportRoutine(id: string): Promise<void> {
     const response = await fetch(

@@ -40,6 +40,8 @@ export const LIVE_TEMPLATES = [
   'lost-found-claimed',
   // A severe incident, to the managers.
   'incident-reported',
+  // Pyre Agent's answer to an email sent to its address.
+  'pyre-agent-reply',
   // The newsletter send job does nothing unless its template is live.
   'newsletter',
 ];
