@@ -3,7 +3,8 @@
 // at the bottom of the page (`claim`). The offer itself (length, perks,
 // checkout link) lives in sessions.ts; the membership upsell comes from
 // membership.ts so the two pages never drift apart.
-import { founding } from './membership';
+import { founding, MEMBERSHIP_NAME, membershipDetails } from './membership';
+import { type OfferCopy, phased } from './offer-phase';
 import { withBase } from './paths';
 import { introMembershipPerk, introOffer, introPriceNote } from './sessions';
 
@@ -11,7 +12,7 @@ const WEEKS = introOffer.days / 7;
 
 export interface IntroBenefit {
   title: string;
-  body: string;
+  body: OfferCopy;
 }
 
 const intro = {
@@ -71,7 +72,10 @@ const intro = {
       },
       {
         title: `$${introOffer.membershipDiscount} off your first month`,
-        body: `Join the Founding Unlimited membership before your intro ends and take $${introOffer.membershipDiscount} off your first month. Founding rate through ${founding.deadline}.`,
+        body: {
+          founding: `Join the Founding Unlimited membership before your intro ends and take $${introOffer.membershipDiscount} off your first month. Founding rate through ${founding.deadline}.`,
+          standard: `Join the Unlimited membership before your intro ends and take $${introOffer.membershipDiscount} off your first month.`,
+        },
       },
     ] satisfies IntroBenefit[],
   },
@@ -93,7 +97,10 @@ const intro = {
       },
       {
         title: 'Decide later',
-        body: `Love it? Join as a founding member before your intro ends and save $${introOffer.membershipDiscount} on month one. Prefer to come less often? Credit packs work too.`,
+        body: phased(
+          (offer) =>
+            `Love it? Join as a ${offer === 'founding' ? 'founding member' : 'member'} before your intro ends and save $${introOffer.membershipDiscount} on month one. Prefer to come less often? Credit packs work too.`
+        ),
       },
     ],
   },
@@ -132,7 +139,10 @@ const intro = {
       },
       {
         question: 'What happens after my intro?',
-        answer: `${introMembershipPerk} Prefer to come less often? Credit packs are available too, and every credit can be shared with friends and family.`,
+        answer: phased(
+          (offer) =>
+            `${introMembershipPerk[offer]} Prefer to come less often? Credit packs are available too, and every credit can be shared with friends and family.`
+        ),
       },
       {
         question: 'Can I buy the intro more than once?',
@@ -160,9 +170,8 @@ const intro = {
     },
     finePrint: 'Available once per customer.',
     membership: {
-      label: 'Ready to commit? See the Founding Unlimited membership',
-      href: founding.details.href,
-      ariaLabel: 'Explore the Founding Unlimited membership',
+      label: phased((offer) => `Ready to commit? See the ${MEMBERSHIP_NAME[offer]} membership`),
+      href: membershipDetails.href,
     },
   },
 };

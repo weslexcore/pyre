@@ -23,23 +23,13 @@ import { beginDelete, beginMutation, beginRead, dbError, isUuid, json } from '@/
 import { notifyIfLow } from '@/lib/inventory/alerts';
 import { recordChange, usageByItem } from '@/lib/inventory/history';
 import { onOrder } from '@/lib/inventory/order-store';
-import { normalizeFields } from '@/lib/inventory/rules';
+import { normalizeFields, numericRow } from '@/lib/inventory/rules';
 import { INVENTORY_HREF, type InventoryResponse, type InventoryRow } from '@/lib/inventory/types';
 import { getPeopleNames } from '@/lib/sops/people';
 import { suggestionOrigins } from '@/lib/suggestions/origins';
 
 const DUPLICATE = 'An item already has that name';
 const NEEDS_MANAGE = 'Configuring inventory needs the inventory:manage permission';
-
-// PostgREST returns `numeric` as strings when they don't fit a JS number
-// exactly; normalise so the island can do arithmetic.
-function numericRow(row: InventoryRow): InventoryRow {
-  return {
-    ...row,
-    in_stock: Number(row.in_stock),
-    reorder_at: row.reorder_at == null ? null : Number(row.reorder_at),
-  };
-}
 
 export const GET: APIRoute = async ({ cookies }) => {
   const ready = await beginRead(cookies, INVENTORY_HREF);

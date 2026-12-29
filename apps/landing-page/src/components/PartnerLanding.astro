@@ -1,11 +1,12 @@
 ---
 import { Image } from 'astro:assets';
 import Layout from '../layouts/main.astro';
-import membership, { founding } from '../lib/membership';
+import membership, { membershipIntro } from '../lib/membership';
 import { type PartnerContent, partnerPrice } from '../lib/partner';
 import sessions, { introOffer, introPriceNote } from '../lib/sessions';
 import Button from './Button.astro';
 import CtaTracking from './CtaTracking.astro';
+import OfferText from './OfferText.astro';
 import PartnerVerifyForm from './PartnerVerifyForm.astro';
 import SectionDivider from './SectionDivider.astro';
 import SignupForm from './SignupForm.astro';
@@ -253,7 +254,7 @@ const packHref = (id: string, href?: string): string =>
 
         <ul class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 md:gap-6">
           {packs.map((item) => (
-            <li class="flex flex-col border border-current/20 rounded-lg bg-[var(--pyre-creme)]/5 p-5 md:p-6">
+            <li data-rates={item.rates} class="flex flex-col border border-current/20 rounded-lg bg-[var(--pyre-creme)]/5 p-5 md:p-6">
               <h3 class="font-mono-bold text-sm uppercase tracking-wide mb-3">{item.name}</h3>
               <div class="flex items-baseline gap-2 mb-1">
                 <span class="font-primary-semibold text-3xl text-[var(--pyre-muted-gold)] leading-none">
@@ -294,7 +295,7 @@ const packHref = (id: string, href?: string): string =>
       <div class="max-w-5xl mx-auto">
         <div class="text-center mb-8 md:mb-12">
           <p class="font-mono-bold text-xs md:text-sm tracking-[0.2em] uppercase text-[var(--pyre-muted-gold)] mb-3">
-            {founding.eyebrow}
+            <OfferText copy={membershipIntro.eyebrow} />
           </p>
           <h2
             id="membership-heading"
@@ -303,13 +304,14 @@ const packHref = (id: string, href?: string): string =>
             {content.membershipSection.title}
           </h2>
           <p class="text-base md:text-lg opacity-80 max-w-xl mx-auto">
-            {founding.pitch}
+            <OfferText copy={membershipIntro.pitch} />
           </p>
         </div>
 
-        <div class={`grid grid-cols-1 gap-6 md:gap-8 items-stretch ${membership.tiers.length > 1 ? 'md:grid-cols-2' : 'max-w-xl mx-auto'}`}>
+        <div class="max-w-xl mx-auto">
           {membership.tiers.map((tier) => (
             <div
+              data-offer={tier.offer}
               class={`relative flex flex-col rounded-lg p-6 md:p-8 ${
                 tier.popular
                   ? 'border-2 border-[var(--pyre-muted-gold)] bg-[var(--pyre-muted-gold)]/5 shadow-lg'
@@ -375,7 +377,7 @@ const packHref = (id: string, href?: string): string =>
         </div>
 
         {membership.note && (
-          <p class="mt-6 text-xs md:text-sm opacity-60 text-center italic">{membership.note}</p>
+          <p class="mt-6 text-xs md:text-sm opacity-60 text-center italic"><OfferText copy={membership.note} /></p>
         )}
       </div>
     </section>

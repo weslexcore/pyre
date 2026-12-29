@@ -75,7 +75,15 @@ suggesting. Both go through `agent/lib/media/look.ts`:
 - a PDF reaches it as its text, or as the PDF itself when it is a small scan;
 - video, HEIC phone photos and larger images are watched by `VISION_MODEL`
   (a Gemini model with video input, through AI Gateway), and the model reads
-  its description of what is seen, said and heard.
+  its description of what is seen, said and heard. Anything written (a count
+  sheet, a log, a receipt) is copied out row by row rather than summed up.
+
+The suggester turns what a file shows into suggestions like the note's words:
+a count sheet into counts, a towel log into changes, a packing slip into
+deliveries, damage into a card. Running items carry `recentChanges` in its
+context so a log photographed twice is not counted twice. With automatic
+suggestions on, a note with files is looked at whatever the classifier found
+in its text, and again when a file is added to it.
 
 ### Knowledge assistant
 

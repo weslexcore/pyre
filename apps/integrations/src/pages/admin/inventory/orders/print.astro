@@ -1,0 +1,52 @@
+---
+// Printable delivery checklist: /admin/inventory/orders/print takes the
+// orders page's view and search (lib/inventory/order-list) and lays the
+// orders out line by line, to tick off a delivery on paper. It is not an
+// AdminLayout page, so it repeats the layout's page gate itself; the
+// middleware has already validated the session.
+import { canViewPath } from '@/components/admin/adminTools';
+import { InventoryOrdersPrint } from '@/components/admin/InventoryOrdersPrint';
+import PrintLayout from '@/layouts/PrintLayout.astro';
+import { etStampWithYear } from '@/lib/client/format';
+import { getDb } from '@/lib/db';
+import { listOrders, parseOrdersPrintQuery } from '@/lib/inventory/order-list';
+import { loadOrders } from '@/lib/inventory/order-store';
+import { INVENTORY_ORDERS_HREF, type Order } from '@/lib/inventory/orders';
+
+Astro.response.headers.set('Cache-Control', 'private, no-store');
+
+const user = Astro.locals.adminUser ?? null;
+const access = Astro.locals.adminAccess ?? null;
+const allowed = !!user && !!access && canViewPath(access, INVENTORY_ORDERS_HREF);
+
+let orders: Order[] = [];
+let error: string | null = null;
+
+const db = getDb();
+if (!allowed) {
+  Astro.response.status = 403;
+} else if (!db) {
+  error = 'Storage unavailable';
+  Astro.response.status = 503;
+} else {
+  try {
+    const query = parseOrdersPrintQuery(Astro.url.searchParams);
+    orders = listOrders(await loadOrders(db, { status: 'all' }), query);
+  } catch (e) {
+    console.error('[inventory-orders] could not load the print sheet', e);
+    error = e instanceof Error ? e.message : 'Something went wrong';
+    Astro.response.status = 500;
+  }
+}
+---
+
+<PrintLayout
+  title="Orders"
+  back={{ href: INVENTORY_ORDERS_HREF, label: 'Orders' }}
+  allowed={allowed}
+  error={error}
+  count={orders.length}
+  noun={['order', 'orders']}
+>
+  <InventoryOrdersPrint orders={orders} printedOn={etStampWithYear(new Date().toISOString())} />
+</PrintLayout>

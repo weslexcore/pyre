@@ -1,7 +1,7 @@
 // When a suggestion run starts on its own: after a classification (called
 // from the classifier's after-hook, lib/classify/activity, once a record's
-// signals are saved), and after someone replies on a shift note (the
-// replies route). The rules are ./eligibility.
+// signals are saved), after someone replies on a shift note (the replies
+// route), and after a file is added to one (the media route). The rules are ./eligibility.
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { dispatchSuggestion } from './dispatch';
@@ -50,6 +50,40 @@ export async function maybeSuggestAfterReply(
     }
   } catch (error) {
     console.error(`[suggestions] reply check for ${sourceType} ${sourceId} failed:`, error);
+  }
+}
+
+/**
+ * How long a run started by an upload waits. Files are uploaded one at a
+ * time and each is a new version of the note, so by the time the first job
+ * runs the rest are usually in: it looks at them all, and the later jobs find
+ * that version already looked at.
+ */
+export const MEDIA_SETTLE_SECONDS = 60;
+
+/**
+ * After a photo, video or document was added to a record that already
+ * existed: queue an automatic run over it, if the rules in ./eligibility
+ * allow one. (Files a new note is posted with are covered by the run after
+ * its classification.) Best-effort; never throws, since the file has already
+ * been saved.
+ */
+export async function maybeSuggestAfterMedia(
+  db: SupabaseClient,
+  sourceType: SuggestionSourceType,
+  sourceId: string
+): Promise<void> {
+  if (!(await autoSuggestEnabled())) return;
+  try {
+    const check = await autoSuggestCheck(db, sourceType, sourceId, null);
+    if (check.ok) {
+      await dispatchSuggestion(
+        { sourceType, sourceId, trigger: 'auto' },
+        { delaySeconds: MEDIA_SETTLE_SECONDS }
+      );
+    }
+  } catch (error) {
+    console.error(`[suggestions] media check for ${sourceType} ${sourceId} failed:`, error);
   }
 }
 

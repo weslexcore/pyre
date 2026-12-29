@@ -32,6 +32,7 @@ import { normalizeEmail } from '@/lib/email/address';
 import { fetchMomenceEvents, type MomenceEvent } from '@/lib/momence-events';
 import { runLint } from '@/lib/schedule-lint/lint';
 import { resolveRules } from '@/lib/schedule-lint/registry';
+import { resolveSettings } from '@/lib/schedule-lint/settings';
 import { listResolutions, listRuleRows } from '@/lib/schedule-lint/store';
 import {
   type Finding,
@@ -164,11 +165,11 @@ export function parseLintInput(input: Record<string, unknown>, today: string): L
 }
 
 /** How many ET days from today the lint must scan to cover `to`. */
-export function horizonDaysFor(today: string, to: string): number {
+export function horizonDaysFor(today: string, to: string, usual: number = HORIZON_DAYS): number {
   const days = Math.round(
     (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 864e5
   );
-  return Math.max(HORIZON_DAYS, days + 1);
+  return Math.max(usual, days + 1);
 }
 
 const slug = (s: string) => s.trim().toLowerCase().replace(/\s+/g, '-');
@@ -344,6 +345,7 @@ async function scheduleLintForAgent(
     staffNamesByEmail(db),
   ]);
   const saved = resolveRules(ruleRows);
+  const settings = resolveSettings(ruleRows);
   const rules = input.includeDisabled ? saved.map((r) => ({ ...r, enabled: true })) : saved;
 
   let events: MomenceEvent[];
@@ -358,7 +360,11 @@ async function scheduleLintForAgent(
 
   const report = runLint(
     events,
-    { now, horizonDays: horizonDaysFor(today, input.to) },
+    {
+      now,
+      tagTypes: settings.tagTypes,
+      horizonDays: horizonDaysFor(today, input.to, settings.horizonDays),
+    },
     rules,
     new Set(resolutionRows.map((r) => r.key))
   );

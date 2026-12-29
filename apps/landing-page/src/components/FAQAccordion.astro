@@ -1,5 +1,6 @@
 ---
 import faqs from '../lib/faqs';
+import OfferText from './OfferText.astro';
 import SectionDivider from './SectionDivider.astro';
 ---
 
@@ -44,7 +45,7 @@ import SectionDivider from './SectionDivider.astro';
           >
             <div class="pb-5 lg:pb-4 pr-10">
               <p class="leading-relaxed lg:text-sm opacity-80">
-                {faq.answer}
+                <OfferText copy={faq.answer} />
               </p>
             </div>
           </div>

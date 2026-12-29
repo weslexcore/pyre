@@ -124,6 +124,16 @@ export function FilterIcon({ className = 'h-4 w-4' }: IconProps) {
   );
 }
 
+/** A printer: open a printable copy. */
+export function PrintIcon({ className = 'h-4 w-4' }: IconProps) {
+  return (
+    <svg {...base} aria-hidden="true" className={className}>
+      <path d="M4.5 6V2.5h7V6M4.5 11.5h-2V6h11v5.5h-2" />
+      <path d="M4.5 9.5h7v4h-7z" />
+    </svg>
+  );
+}
+
 /** Two overlapping sheets: copy. */
 export function CopyIcon({ className = 'h-4 w-4' }: IconProps) {
   return (

@@ -367,7 +367,7 @@ describe('checkRunSize', () => {
       checkRunSize([...Array(8).fill('board_card.create'), ...Array(30).fill('inventory.count')])
     ).toBeNull();
     expect(checkRunSize(Array(9).fill('board_card.create'))).toMatch(/besides inventory/);
-    expect(checkRunSize(Array(51).fill('inventory.create'))).toMatch(/50 inventory/);
+    expect(checkRunSize(Array(151).fill('inventory.create'))).toMatch(/150 inventory/);
   });
 });
 

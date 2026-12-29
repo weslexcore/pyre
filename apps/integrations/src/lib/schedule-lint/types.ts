@@ -7,11 +7,34 @@
 // each run, and the send log's key (built from the report digest) is the
 // only memory of what was said.
 
-/** How far ahead the lint looks, in ET calendar days from today. */
+/** How far ahead the lint looks, in ET calendar days from today, unless changed on the page. */
 export const HORIZON_DAYS = 28;
+export const MIN_HORIZON_DAYS = 7;
+export const MAX_HORIZON_DAYS = 120;
 
 /**
- * Session types (see TAG_TO_TYPE in lib/momence-events.ts) that are the
+ * Hour (ET) the daily run starts, unless changed on the page. Off hours, so
+ * the email is waiting in the morning and the night's quiet schedule is what
+ * gets linted.
+ */
+export const LINT_HOUR_ET = 3;
+
+/** A session type and the Momence tags (lowercase) that mean it. */
+export interface TagType {
+  type: string;
+  tags: string[];
+}
+
+/** What every rule shares; see settings.ts. */
+export interface LintSettings {
+  /** A tag belongs to one type; on a session the first recognised tag wins. */
+  tagTypes: TagType[];
+  horizonDays: number;
+  runHourEt: number;
+}
+
+/**
+ * Session types that are the
  * recurring, stacked sessions a special event sits on top of. The default
  * for the overlap rule's "cancel these" list and the horizon rule's "regular
  * schedule" list; both are editable on /admin/schedule-lint.
@@ -50,7 +73,7 @@ export type Severity = 'cancel' | 'fix' | 'notice';
 export interface SessionRef {
   id: number;
   title: string;
-  /** Canonical type from sessionTypeForTags(): 'open hours', 'social', 'guided', ..., 'general'. */
+  /** The type its tags mean under the lint's settings: 'open hours', 'social', 'guided', ..., 'general'. */
   type: string;
   /** ISO 8601 UTC. */
   startsAt: string;
@@ -140,6 +163,7 @@ export type OpeningHours = Record<DayKey, DayWindows>;
  *   text           — a short string
  *   boolean        — a checkbox
  *   type           — one session type
+ *   choice         — one of the field's `options`
  *   types          — a set of session types (empty allowed)
  *   durations      — one or more lengths in minutes, each within [min, max]
  *   opening-hours  — a week of open/close blocks, a day at a time
@@ -149,6 +173,7 @@ export type ParamFieldType =
   | 'text'
   | 'boolean'
   | 'type'
+  | 'choice'
   | 'types'
   | 'durations'
   | 'opening-hours';
@@ -163,6 +188,12 @@ export interface ParamField {
   max?: number;
   /** Text fields: may be left blank. */
   optional?: boolean;
+  /** Type lists: what choosing nothing means, for the summary; "any" unless given. */
+  whenEmpty?: string;
+  /** Choice fields: what can be picked. */
+  options?: { value: string; label: string }[];
+  /** Number fields: a count of days that has to stay short of the look-ahead. */
+  withinHorizon?: boolean;
 }
 
 /** A rule as configured: what the job runs and what the page lists. */

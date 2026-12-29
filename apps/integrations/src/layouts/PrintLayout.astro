@@ -1,0 +1,90 @@
+---
+// A sheet to print (the inventory count, the orders' delivery checklist):
+// black on white, landscape letter, under a bar that stays off the paper. No
+// AdminLayout, so the page does its own access check and passes `allowed`.
+// The print dialog waits for the button, so what's on the sheet can be
+// looked over first. The bar's own controls go in the "controls" slot.
+import Favicon from '@/components/Favicon.astro';
+import '@/styles/admin.css';
+
+interface Props {
+  title: string;
+  back: { href: string; label: string };
+  allowed: boolean;
+  /** Why the sheet couldn't load, when it couldn't. */
+  error?: string | null;
+  count: number;
+  /** One and many of what's counted: ['item', 'items']. */
+  noun: [string, string];
+}
+
+const { title, back, allowed, error = null, count, noun } = Astro.props;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>{title} — Print — Pyre Admin</title>
+    <Favicon />
+    <style is:global>
+      @page {
+        size: letter landscape;
+        margin: 0.5in;
+      }
+      @media print {
+        html,
+        body {
+          background: white !important;
+        }
+      }
+    </style>
+  </head>
+  <body class="min-h-screen bg-neutral-200 font-sans text-black antialiased print:bg-white">
+    {
+      !allowed ? (
+        <main class="mx-auto max-w-md px-4 py-16 text-center">
+          <h1 class="mb-4 text-2xl font-semibold">Unauthorized</h1>
+          <p class="text-black/60">You do not have access to this page.</p>
+        </main>
+      ) : (
+        <>
+          <div class="sticky top-0 z-10 border-b border-black/10 bg-white print:hidden">
+            <div class="mx-auto flex max-w-[11in] flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 font-mono text-xs">
+              <a href={back.href} class="uppercase tracking-wide text-black/60 hover:text-black">
+                {back.label}
+              </a>
+              <slot name="controls" />
+              <span class="ml-auto text-black/60">{count} {count === 1 ? noun[0] : noun[1]}</span>
+              {count > 0 && (
+                <button
+                  type="button"
+                  data-print
+                  class="rounded border border-black bg-black px-3 py-1.5 uppercase tracking-wide text-white hover:bg-black/80"
+                >
+                  Print
+                </button>
+              )}
+            </div>
+          </div>
+          <main class="mx-auto my-6 max-w-[11in] overflow-x-auto bg-white p-[0.5in] shadow print:m-0 print:max-w-none print:overflow-visible print:p-0 print:shadow-none">
+            {error ? (
+              <p class="text-red-700">Couldn't load this sheet: {error}</p>
+            ) : count === 0 ? (
+              <p class="text-black/60">No {noun[1]} to print. Change the filters on the list and try again.</p>
+            ) : (
+              <div class="min-w-[9in] print:min-w-0">
+                <slot />
+              </div>
+            )}
+          </main>
+        </>
+      )
+    }
+    <script>
+      document.querySelector('[data-print]')?.addEventListener('click', () => window.print());
+    </script>
+  </body>
+</html>

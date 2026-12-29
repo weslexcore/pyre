@@ -35,6 +35,20 @@ test('an order placed by a manager is received by staff into stock', async ({
     await expect(page.getByText(vendor)).toBeVisible();
     expect(await stock()).toBe(3);
 
+    // The filter menu and the printed checklist, narrowed to this order.
+    await page.getByLabel('Search orders').fill(vendor);
+    await page.getByRole('button', { name: 'Filter: Open' }).click();
+    await page.getByRole('menuitemradio', { name: /^Delivered/ }).click();
+    await expect(page.getByText(vendor)).toHaveCount(0);
+    await page.getByRole('button', { name: 'Filter: Delivered' }).click();
+    await page.getByRole('menuitemradio', { name: /^All/ }).click();
+    const print = page.getByRole('link', { name: 'Print orders' });
+    await expect(print).toHaveAttribute('href', /search=.*view=all/);
+    await open(page, (await print.getAttribute('href')) as string);
+    await expect(page.getByRole('rowheader')).toHaveCount(1);
+    await expect(page.getByRole('rowheader')).toContainText(vendor);
+    await expect(page.getByRole('row').filter({ hasText: name })).toContainText('5');
+
     const staff = await pageAs(STAFF);
     await open(staff, '/admin/inventory/orders');
     await staff.getByLabel('Search orders').fill(vendor);
@@ -50,7 +64,25 @@ test('an order placed by a manager is received by staff into stock', async ({
     await staff.getByRole('button', { name: 'Undo' }).click();
     await expect(staff.getByText(/^\+2 received by/)).toHaveCount(0);
     await expect.poll(stock).toBe(3);
+
+    // All of it at once, after the same confirm().
+    await staff.getByRole('button', { name: 'Everything arrived' }).click();
+    await expect.poll(stock).toBe(8);
   } finally {
+    // An order can't be deleted while it has deliveries on it.
+    const { data: lines } = await db
+      .from('inventory_purchase_order_lines')
+      .select('id')
+      .eq('item_id', item.id)
+      .throwOnError();
+    await db
+      .from('inventory_purchase_order_receipts')
+      .delete()
+      .in(
+        'line_id',
+        lines.map((l) => l.id)
+      )
+      .throwOnError();
     await db.from('inventory_purchase_orders').delete().eq('vendor', vendor).throwOnError();
     await db.from('inventory').delete().eq('id', item.id).throwOnError();
   }
