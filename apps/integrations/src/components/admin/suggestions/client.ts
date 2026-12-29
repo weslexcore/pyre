@@ -4,11 +4,12 @@
 import type { Assignable } from '@/lib/boards/people';
 import type { BoardFieldRow } from '@/lib/db';
 import type { DueDays } from '@/lib/suggestions/priority';
-import type {
-  InventoryOption,
-  SuggestionResultLink,
-  SuggestionSourceType,
-  SuggestionView,
+import {
+  type InventoryOption,
+  MAX_DECISION_BATCH,
+  type SuggestionResultLink,
+  type SuggestionSourceType,
+  type SuggestionView,
 } from '@/lib/suggestions/types';
 
 const ENDPOINT = '/api/admin/suggestions';
@@ -63,18 +64,33 @@ export type BatchDecision =
 
 /**
  * Approve several at once (an inventory update); each succeeds or fails on
- * its own. A reason is recorded on every one of them.
+ * its own. A reason is recorded on every one of them. A long update goes in
+ * parts, in the order given, so the caller puts increases before decreases
+ * (inventory-order). If a later part fails as a whole, it and the rest come
+ * back as failed, and what the earlier parts settled still counts.
  */
 export async function approveMany(
   items: { id: string; payload: unknown }[],
   note?: string
 ): Promise<BatchDecision[]> {
-  const { decisions } = await send<{ decisions: BatchDecision[] }>('POST', {
-    action: 'approve_many',
-    items,
-    ...(note ? { note } : {}),
-  });
-  return decisions;
+  const settled: BatchDecision[] = [];
+  for (let i = 0; i < items.length; i += MAX_DECISION_BATCH) {
+    try {
+      const { decisions } = await send<{ decisions: BatchDecision[] }>('POST', {
+        action: 'approve_many',
+        items: items.slice(i, i + MAX_DECISION_BATCH),
+        ...(note ? { note } : {}),
+      });
+      settled.push(...decisions);
+    } catch (e) {
+      if (i === 0) throw e;
+      const error = e instanceof Error ? e.message : 'Something went wrong';
+      const status = e instanceof SuggestionError ? e.status : 0;
+      settled.push(...items.slice(i).map(({ id }) => ({ id, ok: false as const, status, error })));
+      break;
+    }
+  }
+  return settled;
 }
 
 export function dismiss(id: string, note?: string): Promise<Decided> {

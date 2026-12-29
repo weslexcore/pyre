@@ -6,6 +6,8 @@
 // carries no run, so save_suggestions only validates (dry run) and nothing is
 // filed for review.
 
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import type { EveEvalTurn } from 'eve/evals';
 import { getDb } from '../../agent/lib/db';
 
@@ -28,6 +30,35 @@ export async function withShiftNote<T>(
     return await fn(id);
   } finally {
     await db.from('shift_notes').delete().eq('id', id);
+  }
+}
+
+/** A photo attached to the note, from evals/fixtures; the file goes afterwards, its row with the note. */
+export async function withNotePhoto<T>(
+  noteId: string,
+  fixture: string,
+  fn: () => Promise<T>
+): Promise<T> {
+  const db = getDb();
+  const bytes = await readFile(join(process.cwd(), 'evals', 'fixtures', fixture));
+  const path = `shift-notes/${noteId}/${fixture}`;
+  const bucket = db.storage.from('shift-note-media');
+  const { error: uploadError } = await bucket.upload(path, bytes, { contentType: 'image/png' });
+  if (uploadError) throw new Error(`fixture photo: ${uploadError.message}`);
+  try {
+    const { error } = await db.from('shift_note_attachments').insert({
+      note_id: noteId,
+      storage_path: path,
+      file_name: fixture,
+      mime_type: 'image/png',
+      size_bytes: bytes.byteLength,
+      kind: 'photo',
+      uploaded_by: EVAL_AUTHOR,
+    });
+    if (error) throw new Error(`fixture photo row: ${error.message}`);
+    return await fn();
+  } finally {
+    await bucket.remove([path]);
   }
 }
 

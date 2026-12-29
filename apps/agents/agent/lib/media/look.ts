@@ -34,6 +34,8 @@ export const MEDIA_MAX_BYTES = 52_428_800;
 /** How much of a PDF's text is handed over. */
 const PDF_TEXT_MAX_CHARS = 30_000;
 const DESCRIBE_TIMEOUT_MS = 90_000;
+/** Room for a full page of rows: a count sheet is copied out, not summed up. */
+const DESCRIBE_MAX_OUTPUT_TOKENS = 8_000;
 const FETCH_TIMEOUT_MS = 30_000;
 
 /** Image types the agent's models take as pixels. */
@@ -98,7 +100,8 @@ const DESCRIBE_SYSTEM = [
   'You describe a photo or video that staff of Pyre, a sauna and cold plunge business, attached to a shift note, task, lost and found item or procedure.',
   'Another assistant, who cannot see the file, will rely on your description to understand it, so be concrete and factual: what is shown, where, the condition of equipment, any damage, leaks, mess or hazard, readings on displays or gauges, labels, error codes and any text you can read, counts of items, and what changes over the course of a video.',
   'For a video, also give what people say (a short transcript of speech that matters) and sounds that matter (an alarm, a hiss, a rattle), with rough timestamps.',
-  'Do not guess at what you cannot see; say when something is unclear. Do not identify people by name or describe faces beyond what matters (for example "a staff member points at the valve"). Plain text, no preamble, under 300 words unless the file needs more.',
+  'When it shows something written or printed to be read (a count sheet, a log, a checklist, a form, a receipt, a packing slip, a whiteboard), copy it out in full instead of summing it up: the title, any date and name, the column headings, then every row in order, one per line, with each cell under its heading. Say which entries are handwritten, write "blank" for an empty cell, give crossed-out values as crossed out with what replaced them, and never skip rows or work out totals yourself. Mark any character you are not sure of as "unclear" with the possible readings.',
+  'Do not guess at what you cannot see; say when something is unclear. Do not identify people by name or describe faces beyond what matters (for example "a staff member points at the valve"). Plain text, no preamble. Under 300 words, except that writing copied out takes as long as it takes.',
 ].join(' ');
 
 export const gatewayDescribe: Describe = async (request, signal) => {
@@ -124,10 +127,14 @@ export const gatewayDescribe: Describe = async (request, signal) => {
         ],
       },
     ],
-    maxOutputTokens: 1500,
+    maxOutputTokens: DESCRIBE_MAX_OUTPUT_TOKENS,
     abortSignal: signal ? AbortSignal.any([signal, timeout]) : timeout,
   });
-  return result.text.trim();
+  const text = result.text.trim();
+  // A page cut off partway must not read as the whole page.
+  return text && result.finishReason === 'length'
+    ? `${text}\n\n(This account was cut short here; the file holds more.)`
+    : text;
 };
 
 function base64(bytes: Uint8Array): string {

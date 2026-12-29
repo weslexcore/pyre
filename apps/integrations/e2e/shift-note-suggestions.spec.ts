@@ -3,7 +3,8 @@
 // like "we have 3 left, order a case" turns into suggestions the way the
 // note itself would have. And what the agent saves from a reply: a count
 // credited to whoever wrote the reply, and tasks on the people the thread
-// names (active staff only) by the date it gives.
+// names (active staff only) by the date it gives. A photo added to a note has
+// the agent look again too.
 //
 // The agent is the mock Eve app (mock-server/eve.ts), where suggester
 // sessions only park; the spec plays the suggester by saving through the
@@ -23,6 +24,12 @@ import { ADMIN, STAFF, STAFF_2 } from './roles';
 import { test as base, expect } from './test';
 
 const agentAuth = { Authorization: `Bearer ${AGENT_API_SECRET}` };
+
+/** A 1x1 PNG: the mock agent never opens it. */
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64'
+);
 
 interface Cleanup {
   notes: string[];
@@ -143,6 +150,41 @@ test.describe('a reply has the suggester read the note again', { tag: DESKTOP_ON
     // Each run read a different version of the thread.
     const hashes = (await autoRuns(db, id)).map((r) => r.source_hash);
     expect(new Set(hashes).size).toBe(2);
+  });
+});
+
+test.describe('a photo has the suggester look at the note again', { tag: DESKTOP_ONLY_TAG }, () => {
+  test('each file added to a note is a new version, a staged one is not', async ({
+    as,
+    db,
+    made,
+    tag,
+  }) => {
+    const staff = await as(STAFF);
+    const id = await writeNote(staff, made, `Inventory count sheet attached. ${tag}`);
+    const upload = async (name: string, noteId?: string) => {
+      const response = await staff.post('/api/admin/shift-note-media', {
+        multipart: {
+          ...(noteId ? { noteId } : {}),
+          file: { name, mimeType: 'image/png', buffer: PNG },
+        },
+      });
+      expect(response.status(), await response.text()).toBe(201);
+      return ((await response.json()).attachment as { id: string }).id;
+    };
+
+    await upload('sheet-page-1.png', id);
+    await waitForRun(db, id, 1);
+    await upload('sheet-page-2.png', id);
+    await waitForRun(db, id, 2);
+    const hashes = (await autoRuns(db, id)).map((r) => r.source_hash);
+    expect(new Set(hashes).size).toBe(2);
+
+    // Still in the composer: no note to look at yet.
+    const staged = await upload('staged.png');
+    const removed = await staff.delete(`/api/admin/shift-note-media?id=${staged}`);
+    expect(removed.status(), await removed.text()).toBe(200);
+    expect(await autoRuns(db, id)).toHaveLength(2);
   });
 });
 

@@ -19,7 +19,12 @@
 // a direct-to-storage signed URL so size, MIME type, and per-note count are
 // all enforced server-side, and the attachment row and the object are
 // created together.
+//
+// Adding a file to a note that already exists also has the suggestion agent
+// look at the note again (lib/suggestions/trigger maybeSuggestAfterMedia),
+// when automatic suggestions are on.
 
+import { waitUntil } from '@vercel/functions';
 import type { APIRoute } from 'astro';
 import { SHIFT_NOTES_HREF } from '@/components/admin/adminTools';
 import { type AdminGate, assertSameOrigin, requirePage } from '@/lib/auth/admin';
@@ -40,6 +45,7 @@ import {
   MAX_ATTACHMENTS_PER_NOTE,
   MAX_STAGED_PER_UPLOADER,
 } from '@/lib/shift-notes/media';
+import { maybeSuggestAfterMedia } from '@/lib/suggestions/trigger';
 
 const BUCKET = 'shift-note-media';
 
@@ -178,6 +184,8 @@ export const POST: APIRoute = async ({ cookies, request }) => {
   );
   if (attachment instanceof Response) return attachment;
 
+  // A photo added to a note is something new to look at; a staged one waits for its note.
+  if (noteId) waitUntil(maybeSuggestAfterMedia(db, 'shift_note', noteId));
   return json({ attachment }, 201);
 };
 

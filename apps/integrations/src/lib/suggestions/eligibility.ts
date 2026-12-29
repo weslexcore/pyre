@@ -2,7 +2,9 @@
 // looked at automatically at most once per version of its text (the runs
 // table's unique index), and not at all while that version has a dismissed
 // suggestion — an admin already said no to what it would propose. Editing
-// the text, or replying on a note, makes it eligible again. A run after a
+// the text, replying on a note, or adding a photo or file to it makes it
+// eligible again. A note with files is looked at whatever the classifier
+// found, since it reads only the words (./sources hasFreshMedia). A run after a
 // reply does not need the classifier to have found work in the note: the
 // reply may be what calls for it. A note's AI button skips all this.
 
