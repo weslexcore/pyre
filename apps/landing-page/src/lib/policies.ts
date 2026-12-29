@@ -87,7 +87,9 @@ export const privacyPolicy: PolicyDocument = {
             {
               text: 'Booking Platform: Third-party service that handles account creation and booking management',
             },
-            { text: 'Email Marketing: Mailchimp for sending marketing communications' },
+            {
+              text: 'Email Delivery: Resend for sending booking emails and marketing communications',
+            },
             { text: 'Analytics: Google Analytics for website usage analysis' },
           ],
         },
@@ -225,7 +227,6 @@ export const cookiePolicy: PolicyDocument = {
       heading: 'Third-Party Cookies',
       paragraphs: [
         "Google Analytics: We use Google Analytics to analyze website usage. Google may use the data collected to contextualize and personalize ads in its advertising network. For more information about Google's privacy practices, visit: https://policies.google.com/privacy",
-        'Mailchimp: When you interact with our email signup forms, Mailchimp may set cookies to track the effectiveness of our email campaigns.',
       ],
     },
     {

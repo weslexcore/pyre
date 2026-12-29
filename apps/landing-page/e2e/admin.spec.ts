@@ -37,7 +37,6 @@ for (const path of [
   '/api/admin/webhook-logs',
   '/api/admin/webhook-stats',
   '/api/admin/campaign-performance',
-  '/api/admin/mailchimp-tags',
 ]) {
   test(`${path} refuses an anonymous caller`, { tag: DESKTOP_ONLY_TAG }, async ({ request }) => {
     const response = await request.get(path);

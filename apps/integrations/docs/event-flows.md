@@ -56,8 +56,8 @@ intentionally out of scope).
 
 ## 2. A new member is created in Momence
 
-`member-assigned` / `member-updated` events keep the marketing audiences in sync.
-Mailchimp is the primary sync target; Resend contacts are best-effort.
+`member-assigned` / `member-updated` events put the customer on the mailing list
+(`newsletter_subscribers`). A failure returns a 500, so Momence tries again.
 
 ```mermaid
 sequenceDiagram
@@ -65,19 +65,15 @@ sequenceDiagram
     participant Momence
     participant WH as /api/webhooks/momence
     participant API as Momence API
-    participant MC as Mailchimp
-    participant Resend
+    participant SB as Supabase
 
     Momence->>WH: POST member-assigned {email, name, memberId}
-    WH->>API: fetch member (phone, birthday, tags)
-    WH->>MC: upsert subscriber
-    WH->>MC: set tags (member tags + "Active Guest")
-    WH->>Resend: upsert contact (best-effort — failure only logs)
+    WH->>API: fetch member (phone, tags)
+    WH->>SB: add to the mailing list (idempotent), save phone and tags
     WH-->>Momence: 200 OK
 ```
 
-Address events (`member-address-created/updated/deleted`) follow the same shape but
-only update or clear the Mailchimp address field. The manual backfill endpoint
+Address events are ignored. The manual backfill endpoint
 (`/api/webhooks/momence-backfill`) walks the full member list and runs this same
 sync per member, for bootstrapping or repair.
 
@@ -219,7 +215,6 @@ sequenceDiagram
     participant SUP as suppressEmail()
     participant SB as Supabase
     participant Resend
-    participant MC as Mailchimp
     participant Send as future marketing sends
 
     User->>UNSUB: GET ?token=... (or POST via one-click header)
@@ -227,11 +222,7 @@ sequenceDiagram
     Note over UNSUB: Token is signed at send time —<br/>no per-recipient state, can't be forged.
     UNSUB->>SUP: suppress(email, unsubscribe)
     SUP->>SB: upsert email_suppressions (idempotent, first reason wins)
-    par mirror to Resend (best-effort)
-        SUP->>Resend: mark contact unsubscribed
-    and mirror to Mailchimp (best-effort)
-        SUP->>MC: set subscriber status unsubscribed
-    end
+    SUP->>Resend: mark contact unsubscribed (best-effort)
     UNSUB-->>User: confirmation page
     Note over Send: Every later marketing send calls isSuppressed()<br/>and skips this address. Transactional email<br/>(booking confirmations) is unaffected.
 ```

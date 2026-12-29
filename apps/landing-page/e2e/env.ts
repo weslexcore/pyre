@@ -48,7 +48,7 @@ export const APP_ENV: Record<string, string> = {
   CLOUDFLARE_TURNSTILE_SECRET_KEY: TURNSTILE_SECRET,
   CLOUDFLARE_TURNSTILE_VERIFY_URL: `${MOCK_URL}/turnstile/v0/siteverify`,
   // Not configured: Redis (so rate limits fail open), Google Places, PostHog,
-  // Momence OAuth, Mailchimp, admin list, webhooks.
+  // Momence OAuth, admin list.
   KV_REST_API_URL: '',
   KV_REST_API_TOKEN: '',
   GOOGLE_PLACES_API_KEY: '',
@@ -59,13 +59,8 @@ export const APP_ENV: Record<string, string> = {
   POSTHOG_HOST: '',
   MOMENCE_OAUTH_CLIENT_ID: '',
   MOMENCE_OAUTH_CLIENT_SECRET: '',
-  MOMENCE_WEBHOOK_SECRET: '',
-  MOMENCE_WEBHOOK_SIGNING_SECRET: '',
   MOMENCE_HOST_EMAIL: '',
   MOMENCE_HOST_PASSWORD: '',
-  MOMENCE_BACKFILL_SECRET: '',
-  MAILCHIMP_API_KEY: '',
-  MAILCHIMP_AUDIENCE_ID: '',
   ADMIN_EMAILS: '',
   // Root base path and a localhost site URL, whatever .env says.
   PUBLIC_ASTRO_BASE: '/',
