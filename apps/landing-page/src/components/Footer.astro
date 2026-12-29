@@ -2,6 +2,7 @@
 import pyreLogoRaw from '../assets/logos/pyre_logo.svg?raw';
 import footerConfig from '../lib/footer';
 import location, { formatWindow } from '../lib/location';
+import { OFFER_PHASES } from '../lib/offer-phase';
 import { withBase } from '../lib/paths';
 import { footerGrainGradient } from '../lib/shader-configs';
 import InstagramIcon from './icons/InstagramIcon.astro';
@@ -72,15 +73,19 @@ const pyreLogo = pyreLogoRaw.replace('<svg', '<svg class="h-full w-auto"');
       <!-- Hours -->
       <div class="lg:col-span-1">
         <h3 class="font-mono-bold uppercase tracking-wide text-sm mb-4">Hours</h3>
-        <div class="space-y-1 text-sm">
-          {location.hours.map((h) => (
-            <div class="flex justify-between max-w-[200px]">
-              <span class="opacity-70">{h.day}</span>
-              <span class="text-right">
-                {h.windows.map((w) => (
-                  <span class="block whitespace-nowrap">{formatWindow(w)}</span>
-                ))}
-              </span>
+        <div class="text-sm">
+          {OFFER_PHASES.map((offer) => (
+            <div data-offer={offer} class="space-y-1">
+              {location.hours[offer].map((h) => (
+                <div class="flex justify-between max-w-[200px]">
+                  <span class="opacity-70">{h.day}</span>
+                  <span class="text-right">
+                    {h.windows.map((w) => (
+                      <span class="block whitespace-nowrap">{formatWindow(w)}</span>
+                    ))}
+                  </span>
+                </div>
+              ))}
             </div>
           ))}
           <p class="text-xs opacity-60 mt-2">Last entry is 1 hour before closing</p>

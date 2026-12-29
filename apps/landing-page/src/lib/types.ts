@@ -355,7 +355,7 @@ export interface LocationContent {
   instagram: string;
   instagramUrl: string;
   mapsUrl?: string;
-  hours: DayHours[];
+  hours: Record<OfferPhase, DayHours[]>;
   tagline?: string;
 }
 

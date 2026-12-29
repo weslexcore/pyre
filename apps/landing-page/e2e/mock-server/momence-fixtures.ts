@@ -68,7 +68,7 @@ export const SHARED_CAPACITY_EVENT = {
  */
 export const OPEN_HOURS = {
   title: 'E2E Open Hours',
-  // Momence drop-in prices; the modal shows them as credits ($25 a credit).
+  // Momence drop-in prices; the modal shows them as credits ($25 a credit; src/lib/credits.ts).
   entry: { id: 900011, minutes: 60, price: 25, credits: 1, capacity: 20, booked: 2 },
   twoHour: { id: 900012, minutes: 120, price: 50, credits: 2, capacity: 20, booked: 1 },
   threeHour: { id: 900013, minutes: 180, price: 75, credits: 3, capacity: 2, booked: 2 },
