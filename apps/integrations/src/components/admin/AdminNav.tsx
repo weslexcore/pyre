@@ -3,7 +3,13 @@ import { normalizePins, TOOL_PINS_EVENT } from '@/lib/admin/pinOrder';
 import { useStaffEntry } from '@/lib/client/staffDirectory';
 import { useDismiss } from '@/lib/client/useDismiss';
 import { HEADER_PANEL_EXIT_MS, usePresence } from '@/lib/client/usePresence';
-import { ACCOUNT_HREF, ADMIN_TOOL_SECTIONS, type AdminTool, STAFF_PAGES } from './adminTools';
+import {
+  ACCOUNT_HREF,
+  ADMIN_TOOL_SECTIONS,
+  type AdminTool,
+  menuPath,
+  STAFF_PAGES,
+} from './adminTools';
 import { ChevronRightIcon } from './ChatIcons';
 import { StaffAvatar } from './StaffAvatar';
 import { ToolIcon } from './ToolIcon';
@@ -34,7 +40,8 @@ function isActive(currentPath: string, href: string): boolean {
   // The dashboard is the parent of every tool page, so it only counts as
   // active on an exact match.
   if (href === '/admin') return currentPath === '/admin' || currentPath === '/admin/';
-  return currentPath === href || currentPath.startsWith(`${href}/`);
+  const path = menuPath(currentPath);
+  return path === href || path.startsWith(`${href}/`);
 }
 
 const LINK_BASE =

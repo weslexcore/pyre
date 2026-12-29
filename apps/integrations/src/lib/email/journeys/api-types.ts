@@ -1,3 +1,4 @@
+import type { EmailSection } from '@/lib/email/sections';
 import type { JourneyDefinition } from './schema';
 
 // Shapes the /api/admin/journeys routes return — shared by the routes and the
@@ -20,6 +21,8 @@ export interface JourneySummaryDto {
   testMode: boolean;
   archived: boolean;
   revision: number;
+  /** The section it is filed under; null for the unnamed group. */
+  sectionId: string | null;
   sortOrder: number;
   updatedAt: string;
   updatedBy: string | null;
@@ -31,6 +34,7 @@ export interface JourneySummaryDto {
 
 export interface JourneyListResponse {
   journeys: JourneySummaryDto[];
+  sections: EmailSection[];
   /** False when the shared `journey` template is gated — block emails only reach the whitelist. */
   journeyTemplateLive: boolean;
 }
@@ -129,6 +133,8 @@ export interface PreviewResponse {
   subject: string;
   html: string;
   missing: string[];
+  /** Events the email would go out without, and why. */
+  eventProblems: string[];
   values: Record<string, string>;
 }
 

@@ -1,9 +1,9 @@
-// The daily Momence report pull behind /admin/business. Once a day (first
+// The daily Momence report pull behind the business numbers. Once a day (first
 // hourly tick at/after 6am ET), create one report run per DAILY_REPORTS type
 // over a trailing window, poll until each completes, and persist:
 //
 //   momence_report_snapshots   raw items, verbatim (re-normalization source)
-//   business_metrics_daily     normalized daily series (what the page reads)
+//   business_metrics_daily     normalized daily series (what lib/business/overview reads)
 //
 // Every run covers the whole trailing window and upserts in place, so late
 // refunds, cancellations, and edited attendance self-heal daily with no
@@ -35,7 +35,7 @@ import { SYNC_HOUR_ET } from '@/lib/reports/schedule';
  * sourced; they need a different collector built on the host endpoints that
  * do expose them (/host/sessions carries capacity + bookingCount,
  * /host/sessions/{id}/bookings carries checkedIn, /host/members carries
- * firstSeen). Until that exists those metrics stay null on /admin/business.
+ * firstSeen). Until that exists those metrics stay null in the business numbers.
  */
 export const DAILY_REPORTS: MomenceReportType[] = ['TOTAL_SALES'];
 
@@ -65,7 +65,7 @@ interface SyncCursor {
   rangeTo: string;
   pending: PendingRun[];
   failed: Array<{ reportType: string; error: string }>;
-  /** True when the cursor was created by a forced run (manual sync /
+  /** True when the cursor was created by a forced run (a
    * backfill) — those must not set the day's done-key when they finish, so
    * the scheduled daily pull still happens. Absent on cursors written before
    * this field existed, which only daily (non-force) runs ever were. */

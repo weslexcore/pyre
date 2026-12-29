@@ -25,7 +25,7 @@ import { readError } from '@/lib/client/api';
 import { type Backup, clearBackup, readBackup } from '@/lib/client/autosave';
 import { invalidateJson } from '@/lib/client/cachedJson';
 import { etStamp } from '@/lib/client/format';
-import { optimistic, tempId } from '@/lib/client/optimistic';
+import { optimistic, rowKey, settleRow, tempId } from '@/lib/client/optimistic';
 import type { AdminMessageReplyRow, AdminMessageRow } from '@/lib/db';
 import { namesOf } from '@/lib/mentions';
 import {
@@ -252,13 +252,9 @@ export function MessageThread({
     }
   };
 
-  /** The thread with `reply` in place of the row it replaces (or added), in writing order. */
-  const withReply = (
-    prev: AdminMessageReplyRow[],
-    reply: AdminMessageReplyRow,
-    replacing: string = reply.id
-  ) =>
-    [...prev.filter((r) => r.id !== replacing && r.id !== reply.id), reply].sort((a, b) =>
+  /** The thread with `reply` in it (in place of its older copy, if any), in writing order. */
+  const withReply = (prev: AdminMessageReplyRow[], reply: AdminMessageReplyRow) =>
+    [...prev.filter((r) => r.id !== reply.id), reply].sort((a, b) =>
       a.created_at.localeCompare(b.created_at)
     );
 
@@ -293,7 +289,7 @@ export function MessageThread({
       (prev) => withReply(prev, pending),
       () => sendReply({ method: 'POST', body: JSON.stringify({ messageId: message.id, bodyMd }) }),
       {
-        reconcile: (prev, data) => withReply(prev, data.reply, pending.id),
+        reconcile: (prev, data) => withReply(settleRow(prev, pending.id, data.reply), data.reply),
         onError: (message) => {
           setError(message || 'Failed to post the reply');
           // Hand the words back so they are not lost.
@@ -594,7 +590,10 @@ export function MessageThread({
               : `${replies.length} ${replies.length === 1 ? 'reply' : 'replies'}`}
           </h2>
           {replies.map((reply) => (
-            <div key={reply.id} className="rounded border border-white/10 bg-white/5 px-3 py-2">
+            <div
+              key={rowKey(reply.id)}
+              className="rounded border border-white/10 bg-white/5 px-3 py-2"
+            >
               <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                 <span className="inline-flex items-center gap-1.5 self-center text-xs font-semibold">
                   <StaffAvatar

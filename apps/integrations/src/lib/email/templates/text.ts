@@ -1,9 +1,10 @@
 // A template's words as plain lines, for diffs (revision history, the
 // suggestion card). Client-safe.
 
+import type { EmailBlock } from '../journeys/schema';
 import type { TemplateDoc } from './schema';
 
-type AnyBlock = TemplateDoc['content']['blocks'][number];
+type AnyBlock = TemplateDoc['content']['blocks'][number] | EmailBlock;
 
 function blockLines(block: AnyBlock): string[] {
   switch (block.type) {
@@ -21,6 +22,13 @@ function blockLines(block: AnyBlock): string[] {
       return [`[image] ${block.alt || block.src}`];
     case 'signoff':
       return [`[sign-off] ${block.text}`];
+    case 'event':
+      return [
+        `[event] ${block.tags ? `next ${block.limit} tagged ${block.tags.join(' or ') || '(none chosen)'}` : (block.event?.title ?? block.eventId ?? 'not picked yet')}${block.image ? '' : ' (no picture)'}`,
+        ...(block.title ? [`# ${block.title}`] : []),
+        ...block.text.split('\n'),
+        ...(block.buttonLabel ? [`[button] ${block.buttonLabel}`] : []),
+      ];
     case 'slot':
       return [`[section: ${block.name}]`];
     default:

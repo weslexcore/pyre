@@ -15,6 +15,8 @@
 // URL) — extra params can break them, and click attribution for those comes
 // from Resend's click webhook instead.
 
+import { withoutAddressNames } from '@/lib/email/newsletter/address-name';
+
 export function emailLink(
   url: string,
   campaign: string,
@@ -61,6 +63,9 @@ export function journeyLinkContent(
   label: string,
   href?: string
 ): string {
+  // A link's name is the same for everyone who gets it.
+  href = href && withoutAddressNames(href);
+  label = withoutAddressNames(label);
   let name = label;
   if (href && label.trim() === href.trim()) {
     try {
@@ -90,7 +95,7 @@ export function isTaggedHost(href: string): boolean {
  */
 export type EmailUtmSource = 'lifecycle' | 'newsletter';
 
-/** The link as it will be sent: tagged when it points at our site or Momence. */
+/** The link as it will be sent: tagged when it points at our site or Momence. Empty `content` is left off. */
 export function journeyLink(
   href: string,
   campaign: string,
@@ -106,7 +111,7 @@ export function journeyLink(
     ['utm_content', content],
   ];
   for (const [key, value] of tags) {
-    if (!url.searchParams.get(key)) url.searchParams.set(key, value);
+    if (value && !url.searchParams.get(key)) url.searchParams.set(key, value);
   }
   return url.toString();
 }

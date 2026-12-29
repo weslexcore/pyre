@@ -144,6 +144,7 @@ export interface ShiftSlotRow {
   starts_at: string;
   ends_at: string;
   staff_needed: number;
+  needs_shift_lead: boolean;
   notes: string | null;
   starts_on: string | null;
   ends_on: string | null;
@@ -151,7 +152,7 @@ export interface ShiftSlotRow {
 }
 
 const SLOT_COLUMNS =
-  'id, day_of_week, label, starts_at, ends_at, staff_needed, notes, starts_on, ends_on, shift_slot_staff(staff_id, position)';
+  'id, day_of_week, label, starts_at, ends_at, staff_needed, needs_shift_lead, notes, starts_on, ends_on, shift_slot_staff(staff_id, position)';
 
 export function shiftSlotFromRow(row: ShiftSlotRow): ShiftSlot {
   return {
@@ -161,6 +162,7 @@ export function shiftSlotFromRow(row: ShiftSlotRow): ShiftSlot {
     startsAt: shortTime(row.starts_at) ?? row.starts_at,
     endsAt: shortTime(row.ends_at) ?? row.ends_at,
     staffNeeded: row.staff_needed,
+    needsShiftLead: row.needs_shift_lead,
     notes: row.notes,
     startsOn: row.starts_on,
     endsOn: row.ends_on,
@@ -177,6 +179,7 @@ export function shiftSlotToRow(slot: Omit<ShiftSlot, 'id' | 'regularStaffIds'>) 
     starts_at: slot.startsAt,
     ends_at: slot.endsAt,
     staff_needed: slot.staffNeeded,
+    needs_shift_lead: slot.needsShiftLead,
     notes: slot.notes,
     starts_on: slot.startsOn,
     ends_on: slot.endsOn,

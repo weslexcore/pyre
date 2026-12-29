@@ -1,0 +1,12 @@
+---
+// Emails opens on its first view this person holds. Someone who holds none
+// falls through to the layout, which says so.
+import { canViewPage, EMAIL_VIEWS } from '@/components/admin/adminTools';
+import AdminLayout from '@/layouts/AdminLayout.astro';
+
+const access = Astro.locals.adminAccess ?? null;
+const first = EMAIL_VIEWS.find((view) => access && canViewPage(access, view.href));
+if (first) return Astro.redirect(first.href, 302);
+---
+
+<AdminLayout title="Emails" />

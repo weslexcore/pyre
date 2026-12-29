@@ -45,6 +45,7 @@ import type {
   TimeOffRow,
 } from '@/lib/db';
 import { shortNameOf } from '@/lib/staff/name';
+import { formatYmd } from './campaigns/campaignUi';
 
 interface BoardData {
   staff: StaffRow[];
@@ -83,6 +84,9 @@ function extraPayNote(pay: StaffPay | undefined): string | null {
 const inputClass =
   'px-3 py-2 rounded bg-white/5 border border-white/10 text-sm text-[var(--pyre-creme)] focus:outline-none focus:border-white/30';
 
+/** The toolbar's fields: as tall as buttonClass (a text-xs line, its padding and border). */
+const toolbarFieldClass = `${inputClass} h-[calc(1.75rem+2px)] !py-1`;
+
 const todayLocal = (): string => {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
@@ -97,20 +101,22 @@ const defaultRange = () => {
   return { start: addDays(period, -28), end: addDays(period, 27) };
 };
 
+/** "Nov 23, 2026 - Dec 6, 2026": `days` days from `from`. */
+const rangeLabel = (from: string, days: number) =>
+  `${formatYmd(from)} - ${formatYmd(addDays(from, days - 1))}`;
+
 /** "Jump to" choices: recent weeks and pay periods, newest first. */
 const jumpOptions = () => {
   const week = weekStartOf(todayLocal());
   const period = payPeriodStartOf(todayLocal());
   const weeks = [0, 1, 2, 3].map((n) => {
     const s = addDays(week, -7 * n);
-    const name = n === 0 ? 'This week' : n === 1 ? 'Last week' : `Week of ${s}`;
-    return { value: `week:${s}`, label: n < 2 ? `${name} (${s})` : name };
+    return { value: `week:${s}`, label: `${rangeLabel(s, 7)}${n === 0 ? ' (current)' : ''}` };
   });
   const periods = [-1, 0, 1, 2, 3, 4, 5].map((n) => {
     const s = addDays(period, -14 * n);
-    const name = n === -1 ? 'Next' : n === 0 ? 'Current' : n === 1 ? 'Last' : null;
-    const dates = `${s} – ${addDays(s, 13)}, paid ${addDays(s, 14)}`;
-    return { value: `period:${s}`, label: name ? `${name}: ${dates}` : dates };
+    const marker = n === -1 ? ' (next)' : n === 0 ? ' (current)' : '';
+    return { value: `period:${s}`, label: `${rangeLabel(s, 14)}${marker}` };
   });
   return { weeks, periods };
 };
@@ -372,7 +378,7 @@ export function ScheduleHours() {
         <div className="flex w-full min-w-0 items-center gap-2 sm:w-auto">
           <input
             type="date"
-            className={`${inputClass} min-w-0 flex-1`}
+            className={`${toolbarFieldClass} min-w-0 flex-1`}
             value={start}
             onChange={(e) => {
               if (!e.target.value) return;
@@ -386,7 +392,7 @@ export function ScheduleHours() {
           </span>
           <input
             type="date"
-            className={`${inputClass} min-w-0 flex-1`}
+            className={`${toolbarFieldClass} min-w-0 flex-1`}
             value={end}
             onChange={(e) => {
               if (!e.target.value) return;
@@ -399,7 +405,7 @@ export function ScheduleHours() {
         {/* Full width on a phone: a select is as wide as its longest option
             (pay-period labels), which is wider than the screen. */}
         <select
-          className={`${inputClass} w-full max-w-full sm:w-auto`}
+          className={`${toolbarFieldClass} w-full max-w-full sm:w-auto`}
           value={jumpValue}
           onChange={(e) => {
             const [kind, from] = e.target.value.split(':');
@@ -425,7 +431,7 @@ export function ScheduleHours() {
           {/* Keep a picked week / period outside the recent list selectable. */}
           {jumpValue && !jump.periods.concat(jump.weeks).some((o) => o.value === jumpValue) && (
             <option value={jumpValue}>
-              {jumpValue.startsWith('week:') ? 'Week of' : 'Pay period'} {start}
+              {rangeLabel(start, jumpValue.startsWith('week:') ? 7 : 14)}
             </option>
           )}
         </select>

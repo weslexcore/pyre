@@ -42,6 +42,9 @@ const common = {
     .describe('How sure you are the admin will want this, 0–1.'),
 };
 
+/** A whole photographed count sheet; the integrations app's MAX_INVENTORY_PER_RUN is the same. */
+const MAX_INVENTORY_CHANGES = 150;
+
 export const saveSuggestionsInput = z.object({
   suggestions: z
     .array(
@@ -277,15 +280,15 @@ export const saveSuggestionsInput = z.object({
         }),
       ])
     )
-    .max(58)
-    .refine((list) => list.filter((s) => s.kind.startsWith('inventory')).length <= 50, {
-      message: 'At most 50 inventory changes.',
+    .max(MAX_INVENTORY_CHANGES + 8)
+    .refine((list) => list.filter((s) => s.kind.startsWith('inventory')).length <= MAX_INVENTORY_CHANGES, {
+      message: `At most ${MAX_INVENTORY_CHANGES} inventory changes.`,
     })
     .refine((list) => list.filter((s) => !s.kind.startsWith('inventory')).length <= 8, {
       message: 'At most 8 suggestions besides inventory changes.',
     })
     .describe(
-      'Everything you propose for this record; empty when it needs nothing. Up to 8 tasks, comments, SOP edits, new SOPs and hours changes, plus one inventory suggestion for every supply the note counts or reports delivered (up to 50).'
+      `Everything you propose for this record; empty when it needs nothing. Up to 8 tasks, comments, SOP edits, new SOPs and hours changes, plus one inventory suggestion for every supply the note or a file on it counts or reports delivered (up to ${MAX_INVENTORY_CHANGES}).`
     ),
 });
 

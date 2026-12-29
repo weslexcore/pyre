@@ -10,11 +10,20 @@
 // Links: ?order=<id> opens on an order; ?new=1&item=<id> starts a new order
 // with that item on it (the inventory list's Order button).
 
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { buttonClass, goldButtonClass } from '@/components/admin/ui';
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { buttonClass, goldButtonClass, iconButtonClass } from '@/components/admin/ui';
 import { sendJson } from '@/lib/client/api';
 import { useCachedJson } from '@/lib/client/cachedJson';
 import { etStamp } from '@/lib/client/format';
+import {
+  inView,
+  listOrders,
+  ORDER_VIEW_LABELS,
+  ORDER_VIEWS,
+  type OrderView,
+  orderDate,
+  ordersPrintHref,
+} from '@/lib/inventory/order-list';
 import {
   INVENTORY_ORDERS_API,
   INVENTORY_RECEIPTS_API,
@@ -46,18 +55,22 @@ import {
   inventoryItemHref,
 } from '@/lib/inventory/types';
 import { personName } from '@/lib/sops/names';
+import {
+  BanIcon,
+  CheckAllIcon,
+  CheckIcon,
+  EditIcon,
+  PlusIcon,
+  PrintIcon,
+  RefreshIcon,
+  TrashIcon,
+} from './ChatIcons';
+import { CloseButton } from './CloseButton';
 import { ErrorBanner } from './ErrorBanner';
-import { Chip } from './incidentUi';
+import { FilterMenu, type FilterOption } from './FilterMenu';
+import { IconTip } from './IconTip';
 import { Modal, modalPanelClass } from './Modal';
-
-type View = 'open' | 'received' | 'cancelled' | 'all';
-
-const VIEWS: { key: View; label: string }[] = [
-  { key: 'open', label: 'Open' },
-  { key: 'received', label: 'Delivered' },
-  { key: 'cancelled', label: 'Cancelled' },
-  { key: 'all', label: 'All' },
-];
+import { SearchToolbar } from './SearchToolbar';
 
 const STATUS_CLASS: Record<OrderStatus, string> = {
   ordered: 'border-sky-400/40 bg-sky-400/10 text-sky-300',
@@ -74,29 +87,6 @@ const fieldClass =
 const selectFieldClass =
   'rounded border border-white/10 bg-white/5 px-2 py-2.5 text-base text-[var(--pyre-creme)] focus:border-white/30 focus:outline-none sm:py-1.5 sm:text-sm [&>option]:bg-[var(--pyre-black)]';
 const microLabel = 'font-mono text-[10px] uppercase tracking-wide text-white/50';
-
-function inView(order: Order, view: View): boolean {
-  if (view === 'all') return true;
-  if (view === 'open') return isOpenStatus(order.status);
-  return order.status === view;
-}
-
-function matches(order: Order, search: string): boolean {
-  const q = search.trim().toLowerCase();
-  if (!q) return true;
-  return [order.vendor, order.reference, order.note, ...order.lines.map((l) => l.item_name)].some(
-    (s) => s?.toLowerCase().includes(q)
-  );
-}
-
-function ymd(d: string): string {
-  return new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    timeZone: 'UTC',
-  });
-}
 
 /** Every vendor the list or a past order names, once each, A to Z. */
 function knownVendors(items: InventoryRow[], orders: Order[]): string[] {
@@ -128,7 +118,7 @@ export function InventoryOrders() {
     { freshMs: 0 }
   );
   const inventory = useCachedJson<InventoryResponse>(INVENTORY_API);
-  const [view, setView] = useState<View>('open');
+  const [view, setView] = useState<OrderView>('open');
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState<{ order: Order | null; seedItem: string | null } | null>(
     null
@@ -151,15 +141,12 @@ export function InventoryOrders() {
   }, [highlight, data]);
 
   const orders = data?.orders ?? [];
-  const shown = useMemo(
-    () => orders.filter((o) => inView(o, view) && matches(o, search)),
-    [orders, view, search]
-  );
-  const counts = useMemo(
-    () =>
-      Object.fromEntries(VIEWS.map((v) => [v.key, orders.filter((o) => inView(o, v.key)).length])),
-    [orders]
-  );
+  const shown = useMemo(() => listOrders(orders, { view, search }), [orders, view, search]);
+  const views: FilterOption<OrderView>[] = ORDER_VIEWS.map((value) => ({
+    value,
+    label: ORDER_VIEW_LABELS[value],
+    count: orders.filter((o) => inView(o, value)).length,
+  }));
 
   if (loading) return <p className="text-sm text-white/50">Loading orders…</p>;
   if (error || !data) return <ErrorBanner>{error ?? 'Could not load orders'}</ErrorBanner>;
@@ -187,33 +174,43 @@ export function InventoryOrders() {
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <input
-          type="search"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search vendors, order numbers, items"
-          aria-label="Search orders"
-          className={`${fieldClass} w-full sm:w-64`}
-        />
-        {VIEWS.map((v) => (
-          <Chip
-            key={v.key}
-            label={`${v.label} (${counts[v.key] ?? 0})`}
-            selected={view === v.key}
-            onClick={() => setView(v.key)}
-          />
-        ))}
-        {canManage && (
-          <button
-            type="button"
-            className={`${goldButtonClass} sm:ml-auto`}
-            onClick={() => setEditing({ order: null, seedItem: null })}
-          >
-            New order
-          </button>
+      <SearchToolbar
+        label="Search orders"
+        value={search}
+        onChange={setSearch}
+        summary={
+          <p role="status">
+            {ORDER_VIEW_LABELS[view]}: {shown.length === 1 ? '1 order' : `${shown.length} orders`}
+          </p>
+        }
+        filter={<FilterMenu options={views} value={view} usual="open" onChange={setView} />}
+      >
+        {shown.length > 0 && (
+          <IconTip label="Print orders">
+            <a
+              href={ordersPrintHref({ view, search })}
+              target="_blank"
+              rel="noopener"
+              className={iconButtonClass}
+              aria-label="Print orders"
+            >
+              <PrintIcon />
+            </a>
+          </IconTip>
         )}
-      </div>
+        {canManage && (
+          <IconTip label="New order">
+            <button
+              type="button"
+              className={`${iconButtonClass} !border-[var(--pyre-gold)]/40 !bg-[var(--pyre-gold)]/10 !text-[var(--pyre-gold)] hover:!border-[var(--pyre-gold)]`}
+              aria-label="New order"
+              onClick={() => setEditing({ order: null, seedItem: null })}
+            >
+              <PlusIcon />
+            </button>
+          </IconTip>
+        )}
+      </SearchToolbar>
 
       {banner && <ErrorBanner>{banner}</ErrorBanner>}
 
@@ -221,7 +218,7 @@ export function InventoryOrders() {
         <p className="rounded border border-white/10 bg-white/[0.03] p-4 text-sm text-white/60">
           {orders.length === 0
             ? canManage
-              ? 'No orders yet. Press New order when you place one, and mark it received when it arrives — what comes in is added to stock.'
+              ? 'No orders yet. Press the plus button when you place one, and mark it received when it arrives — what comes in is added to stock.'
               : 'No orders yet. Someone who manages inventory enters them; you can mark deliveries in when they arrive.'
             : 'No orders here.'}
         </p>
@@ -360,8 +357,8 @@ function OrderCard({
             </span>
           </div>
           <p className="mt-0.5 text-xs text-white/50">
-            Ordered {ymd(order.ordered_on)} by {personName(order.created_by, people)}
-            {order.expected_on && open && ` · expected ${ymd(order.expected_on)}`}
+            Ordered {orderDate(order.ordered_on)} by {personName(order.created_by, people)}
+            {order.expected_on && open && ` · expected ${orderDate(order.expected_on)}`}
             {total != null && ` · ${formatCents(total)}`}
             {order.reference && /^https?:\/\//i.test(order.reference) && (
               <>
@@ -385,25 +382,30 @@ function OrderCard({
         </div>
         <div className="flex flex-wrap gap-2 sm:shrink-0 sm:justify-end">
           {open && waiting.length > 0 && (
-            <button
-              type="button"
-              className={goldButtonClass}
+            <ActionButton
+              label="Everything arrived"
+              tip="Everything arrived: add all that's still to come to stock"
+              tone="gold"
               disabled={busy}
-              onClick={() => void receive(null)}
-              title="Mark everything still to come as delivered, and add it to stock"
+              onClick={() => {
+                if (
+                  window.confirm("Mark everything still to come as arrived? It's added to stock.")
+                ) {
+                  void receive(null);
+                }
+              }}
             >
-              Everything arrived
-            </button>
+              <CheckAllIcon />
+            </ActionButton>
           )}
           {canManage && (
-            <button type="button" className={buttonClass} disabled={busy} onClick={onEdit}>
-              Edit
-            </button>
+            <ActionButton label="Edit order" disabled={busy} onClick={onEdit}>
+              <EditIcon />
+            </ActionButton>
           )}
           {canManage && open && (
-            <button
-              type="button"
-              className={buttonClass}
+            <ActionButton
+              label="Cancel order"
               disabled={busy}
               onClick={() => {
                 if (window.confirm('Cancel everything on this order that has not arrived?')) {
@@ -411,13 +413,13 @@ function OrderCard({
                 }
               }}
             >
-              Cancel order
-            </button>
+              <BanIcon />
+            </ActionButton>
           )}
           {canManage && !delivered && (
-            <button type="button" className={buttonClass} disabled={busy} onClick={destroy}>
-              Delete
-            </button>
+            <ActionButton label="Delete order" tone="danger" disabled={busy} onClick={destroy}>
+              <TrashIcon />
+            </ActionButton>
           )}
         </div>
       </div>
@@ -442,6 +444,44 @@ function OrderCard({
       </ul>
       {error && <ErrorBanner className="mt-2">{error}</ErrorBanner>}
     </li>
+  );
+}
+
+const ACTION_TONES = {
+  plain: '',
+  gold: '!border-[var(--pyre-gold)]/40 !bg-[var(--pyre-gold)]/10 !text-[var(--pyre-gold)] hover:!border-[var(--pyre-gold)]',
+  danger: 'hover:!border-[var(--pyre-red)]/60 hover:!text-[var(--pyre-red)]',
+};
+
+/** An icon button on an order or one of its lines, named on hover. */
+function ActionButton({
+  label,
+  tip = label,
+  tone = 'plain',
+  disabled,
+  onClick,
+  children,
+}: {
+  label: string;
+  /** What the hover says, when it's more than the name. */
+  tip?: string;
+  tone?: keyof typeof ACTION_TONES;
+  disabled: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <IconTip label={tip}>
+      <button
+        type="button"
+        className={`${iconButtonClass} ${ACTION_TONES[tone]}`}
+        aria-label={label}
+        disabled={disabled}
+        onClick={onClick}
+      >
+        {children}
+      </button>
+    </IconTip>
   );
 }
 
@@ -481,7 +521,7 @@ function LineRow({
 
   return (
     <li className="space-y-2 px-3 py-2.5">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+      <div className="flex items-center gap-2">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-baseline gap-x-2">
             {line.item_id ? (
@@ -525,11 +565,11 @@ function LineRow({
           </p>
         </div>
         {((remaining > 0 && !receiving) || (canManage && state !== 'received')) && (
-          <div className="flex flex-wrap items-center gap-3 sm:shrink-0">
+          <div className="flex shrink-0 items-center gap-2">
             {remaining > 0 && !receiving && (
-              <button
-                type="button"
-                className={buttonClass}
+              <ActionButton
+                label="Received"
+                tip="Received: say how many arrived"
                 disabled={busy}
                 onClick={() => {
                   setAmount(formatQuantity(remaining));
@@ -537,19 +577,22 @@ function LineRow({
                   setReceiving(true);
                 }}
               >
-                Received
-              </button>
+                <CheckIcon />
+              </ActionButton>
             )}
             {canManage && state !== 'received' && (
-              <button
-                type="button"
-                className="py-1.5 font-mono text-[10px] uppercase tracking-wide text-white/40 hover:text-white"
+              <ActionButton
+                label={line.cancelled ? 'Un-cancel line' : 'Cancel line'}
+                tip={
+                  line.cancelled
+                    ? 'Un-cancel line: expect the rest again'
+                    : 'Cancel line: the rest will not come'
+                }
                 disabled={busy}
                 onClick={() => onCancel(!line.cancelled)}
-                title={line.cancelled ? 'Expect the rest again' : 'The rest will not come'}
               >
-                {line.cancelled ? 'Un-cancel' : 'Cancel line'}
-              </button>
+                {line.cancelled ? <RefreshIcon /> : <BanIcon />}
+              </ActionButton>
             )}
           </div>
         )}
@@ -816,9 +859,7 @@ function OrderEditor({
         <h2 id={id} className="text-lg font-semibold text-[var(--pyre-creme)]">
           {order ? `Edit ${orderLabel(order)}` : 'New order'}
         </h2>
-        <button type="button" className={buttonClass} onClick={onClose}>
-          Close
-        </button>
+        <CloseButton onClick={onClose} />
       </div>
       <form
         className="space-y-3"

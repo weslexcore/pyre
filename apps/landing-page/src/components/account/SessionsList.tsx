@@ -1,13 +1,35 @@
 // SessionsList component
 // Displays user's upcoming booked sessions with cancel functionality
 
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '@/hooks/useAuth';
+import { useMemberData } from '@/hooks/useMemberData';
 import { type CancelError, useMemberSessions } from '@/hooks/useMemberSessions';
 import { accountConfig } from '@/lib/account-config';
 import type { MemberSession } from '@/lib/momence-member-types';
 
-export function SessionsList() {
+/** The longest the bookings wait for the cards above them. */
+const HOLD_MS = 4000;
+
+/**
+ * Whether the bookings can take their place. The cards above are much taller
+ * once loaded than while loading, so bookings shown before them jumped down
+ * the page, and "Cancel" moved out from under a tap. Once true it stays true.
+ */
+function useSettled(referralSettled: boolean): boolean {
+  const { loading } = useMemberData();
+  const [settled, setSettled] = useState(false);
+  const ready = referralSettled && !loading;
+  useEffect(() => {
+    // A slow card does not keep the bookings away for good.
+    const timer = setTimeout(() => setSettled(true), ready ? 0 : HOLD_MS);
+    return () => clearTimeout(timer);
+  }, [ready]);
+  return settled;
+}
+
+export function SessionsList({ referralSettled }: { referralSettled: boolean }) {
+  const settled = useSettled(referralSettled);
   const { sessions, loading, error, cancelSession, cancelling, cancelError } = useMemberSessions();
   const { login } = useAuth();
   const [confirmCancel, setConfirmCancel] = useState<number | null>(null);
@@ -32,7 +54,7 @@ export function SessionsList() {
   }, []);
 
   // Loading state
-  if (loading) {
+  if (loading || !settled) {
     return (
       <div className="space-y-3">
         {[1, 2].map((i) => (

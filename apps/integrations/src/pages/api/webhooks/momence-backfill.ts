@@ -66,6 +66,8 @@ async function syncMember(
             email: member.email,
             firstName: member.firstName,
             lastName: member.lastName,
+            phone: member.phone,
+            tags: member.tags,
             list: 'newsletter',
             source: 'momence',
           }),

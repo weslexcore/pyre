@@ -6,6 +6,7 @@ import { timeToMinutes } from '../src/availability';
 import { expandOpenHours, type ScheduleEvent } from '../src/core-hours';
 import {
   buildCoverageWindows,
+  describeShiftSlot,
   parseShiftSlotInput,
   type ShiftSlot,
   slotIdOfRefs,
@@ -23,6 +24,7 @@ const slot = (partial: Partial<ShiftSlot>): ShiftSlot => ({
   startsAt: '06:30',
   endsAt: '12:30',
   staffNeeded: 2,
+  needsShiftLead: true,
   notes: null,
   startsOn: null,
   endsOn: null,
@@ -202,6 +204,26 @@ describe('planShiftSync with slots', () => {
     expect(plan.staffing).toEqual([{ shiftId: 's1', staffNeeded: 3 }]);
   });
 
+  it('moves a shift to its slot\'s shift-lead setting, unless it was set by hand', () => {
+    const setup = buildCoverageWindows([], [{ ...evening, needsShiftLead: false }], [], THU, THU);
+    expect(planShiftSync(setup, [shift({ needs_shift_lead: true })]).leads).toEqual([
+      { shiftId: 's1', needsShiftLead: false },
+    ]);
+    // Staffed and locked shifts follow too: only the board's warning changes.
+    expect(
+      planShiftSync(setup, [shift({ needs_shift_lead: true, sync_locked: true, assignmentCount: 2 })]).leads
+    ).toHaveLength(1);
+    expect(planShiftSync(setup, [shift({ needs_shift_lead: false })]).leads).toEqual([]);
+    expect(
+      planShiftSync(windows(), [shift({ needs_shift_lead: false, needs_shift_lead_manual: true })]).leads
+    ).toEqual([]);
+  });
+
+  it('leaves the shift-lead setting alone on a shift with no slot', () => {
+    const padded = buildCoverageWindows([session(9, '16:00', '18:00')], [], [], THU, THU);
+    expect(planShiftSync(padded, [shift({ needs_shift_lead: false })]).leads).toEqual([]);
+  });
+
   it('never lets a padded window take a slot shift', () => {
     const slotShift = shift({ momence_session_ids: [{ type: 'slot', id: `e@${THU}` }], starts_at: '15:00', ends_at: '21:00' });
     const padded = buildCoverageWindows([session(9, '20:00', '22:00')], [], [], THU, THU);
@@ -254,6 +276,21 @@ describe('parseShiftSlotInput', () => {
     expect(parseShiftSlotInput({ dayOfWeek: 4, label: '', startsAt: '06:00', endsAt: '08:00' })).toBe(
       'label must be 1–40 characters'
     );
+  });
+});
+
+describe('the shift-lead setting on a slot', () => {
+  const input = { dayOfWeek: 4, label: 'Set-up', startsAt: '06:00', endsAt: '08:00' };
+
+  it('needs a lead unless told otherwise', () => {
+    expect(parseShiftSlotInput(input)).toMatchObject({ needsShiftLead: true });
+    expect(parseShiftSlotInput({ ...input, needsShiftLead: false })).toMatchObject({ needsShiftLead: false });
+    expect(parseShiftSlotInput({ ...input, needsShiftLead: 'no' })).toBe('needsShiftLead must be true or false');
+  });
+
+  it('is described only when no lead is needed', () => {
+    expect(describeShiftSlot(slot({}))).not.toContain('shift lead');
+    expect(describeShiftSlot(slot({ needsShiftLead: false }))).toContain('needs 2, no shift lead needed');
   });
 });
 

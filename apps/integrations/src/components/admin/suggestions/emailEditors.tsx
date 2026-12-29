@@ -21,6 +21,7 @@ import {
   journeyStepChanges,
   NEWSLETTER_LISTS,
   type NewsletterCreatePayload,
+  type NewsletterEditPayload,
   type StepChange,
 } from '@/lib/suggestions/email-kinds';
 import { SopDiff } from '../SopDiff';
@@ -263,6 +264,8 @@ export function JourneyCreateEditor({
   );
 }
 
+type NewsletterValue = Omit<NewsletterCreatePayload, 'list'> & Pick<NewsletterEditPayload, 'list'>;
+
 function NewsletterFields({
   value,
   onChange,
@@ -270,8 +273,8 @@ function NewsletterFields({
   idPrefix,
   previous,
 }: {
-  value: NewsletterCreatePayload;
-  onChange: (next: NewsletterCreatePayload) => void;
+  value: NewsletterValue;
+  onChange: (next: NewsletterValue) => void;
   disabled?: boolean;
   idPrefix: string;
   previous?: { campaign: string; content: BlockContent | null };
@@ -316,11 +319,14 @@ function NewsletterFields({
             id={`${idPrefix}-list`}
             className={`${compactSelectClass} w-full`}
             value={value.list}
-            disabled={disabled}
+            disabled={disabled || value.list === 'segment'}
             onChange={(e) =>
               onChange({ ...value, list: e.target.value as NewsletterCreatePayload['list'] })
             }
           >
+            {value.list === 'segment' && (
+              <option value="segment">A segment (set on its page)</option>
+            )}
             {NEWSLETTER_LISTS.map((list) => (
               <option key={list} value={list}>
                 {list === 'newsletter' ? 'Newsletter' : 'Volunteer list'}
@@ -331,10 +337,22 @@ function NewsletterFields({
       </div>
       <details className="text-[11px] text-white/60">
         <summary className="cursor-pointer font-mono text-[10px] uppercase tracking-wide text-white/50">
-          The email ({value.content.blocks.length} blocks)
+          {value.content.format === 'plain'
+            ? 'The email (plain text)'
+            : value.content.format === 'html'
+              ? 'The email (custom HTML)'
+              : `The email (${value.content.blocks.length} blocks)`}
         </summary>
+        {value.content.format === 'html' && (
+          <iframe
+            title="The email"
+            srcDoc={value.content.html}
+            sandbox=""
+            className="mt-1 h-96 w-full rounded border border-white/10 bg-white"
+          />
+        )}
         <div className="mt-1 space-y-1 whitespace-pre-wrap">
-          {value.content.blocks.map((b, i) => (
+          {(value.content.format === 'html' ? [] : value.content.blocks).map((b, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: blocks have no ids
             <p key={i}>
               <span className="font-mono text-[10px] text-white/40">{b.type}</span>{' '}
@@ -361,7 +379,13 @@ export function NewsletterCreateEditor({
 }: EditorProps<'newsletter.create'>) {
   return (
     <div className="space-y-3">
-      <NewsletterFields value={value} onChange={onChange} disabled={disabled} idPrefix={idPrefix} />
+      <NewsletterFields
+        value={value}
+        // A new draft is only ever for a whole list.
+        onChange={(next) => onChange({ ...value, ...next, list: next.list as typeof value.list })}
+        disabled={disabled}
+        idPrefix={idPrefix}
+      />
       <span className={hintClass}>
         Approving saves a draft on the Newsletters page. It is never sent from here: an admin sends
         it from the issue&apos;s page.

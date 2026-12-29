@@ -25,6 +25,17 @@ describe('normalizePins', () => {
     ]);
   });
 
+  it('moves a pin on Newsletters or Journeys to Emails, which they became', () => {
+    expect(
+      normalizePins(
+        ['/admin/journeys', '/admin/water', '/admin/newsletters'],
+        [...VALID, '/admin/emails']
+      )
+    ).toEqual(['/admin/emails', '/admin/water']);
+    // Not for someone who can't open it.
+    expect(normalizePins(['/admin/journeys'], VALID)).toEqual([]);
+  });
+
   it('returns empty for empty input', () => {
     expect(normalizePins([], VALID)).toEqual([]);
   });

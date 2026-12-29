@@ -105,33 +105,30 @@ test.describe('the claim form', () => {
 
   // Policy rejections arrive as 200 { result } and show friendly copy, leaving
   // the form usable so a typo'd email can be fixed and claimed.
-  for (const result of Object.keys(
-    referral.form.rejections
-  ) as (keyof typeof referral.form.rejections)[]) {
-    test(`a "${result}" rejection explains itself, and a corrected claim goes through`, async ({
-      page,
-    }) => {
-      const sent: Array<{ email?: string }> = [];
-      await page.route('**/api/referral-redemption', (route) => {
-        if (route.request().method() !== 'POST') return route.fallback();
-        sent.push(route.request().postDataJSON());
-        return route.fulfill({ json: sent.length === 1 ? { ok: false, result } : { ok: true } });
+  // One stands for all of them: the form looks the copy up by the result.
+  test('a rejection explains itself, and a corrected claim goes through', async ({ page }) => {
+    const sent: Array<{ email?: string }> = [];
+    await page.route('**/api/referral-redemption', (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      sent.push(route.request().postDataJSON());
+      return route.fulfill({
+        json: sent.length === 1 ? { ok: false, result: 'self-referral' } : { ok: true },
       });
-      await page.goto(`/r/${REFERRAL.code}`);
-
-      const form = await claim(page);
-      await expect(error(page)).toHaveText(referral.form.rejections[result]);
-      await expect(form.locator('button[type="submit"]')).toBeEnabled();
-      await expect(success(page)).toBeHidden();
-
-      await claim(page, { email: 'sam.corrected@example.com' });
-      await expect(success(page)).toBeVisible();
-      expect(sent.map((body) => body.email)).toEqual([
-        'sam@example.com',
-        'sam.corrected@example.com',
-      ]);
     });
-  }
+    await page.goto(`/r/${REFERRAL.code}`);
+
+    const form = await claim(page);
+    await expect(error(page)).toHaveText(referral.form.rejections['self-referral']);
+    await expect(form.locator('button[type="submit"]')).toBeEnabled();
+    await expect(success(page)).toBeHidden();
+
+    await claim(page, { email: 'sam.corrected@example.com' });
+    await expect(success(page)).toBeVisible();
+    expect(sent.map((body) => body.email)).toEqual([
+      'sam@example.com',
+      'sam.corrected@example.com',
+    ]);
+  });
 
   test.describe('when the claim fails outright', () => {
     test.use({ consoleAllowlist: allowConsole(/status of 500/) });

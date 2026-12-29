@@ -4,7 +4,7 @@
 
 import { readFileSync } from 'node:fs';
 import type { APIRequestContext, Page } from '@playwright/test';
-import { uniqueTag } from '@pyre/e2e-utils';
+import { DESKTOP_ONLY_TAG, uniqueTag } from '@pyre/e2e-utils';
 import { ADMIN, STAFF, STAFF_2 } from './roles';
 import { expect, open, test } from './test';
 
@@ -174,21 +174,30 @@ test("nobody can change or delete someone else's entry, not even an admin", asyn
   });
 });
 
-test('the CSV export follows the filters', async ({ page, isMobile }, testInfo) => {
-  test.skip(isMobile, 'A file download; one device is enough.');
-  const filterNote = uniqueTag(testInfo, 'csv-filter');
-  const testNote = uniqueTag(testInfo, 'csv-test');
-  await logEntry(page.request, { entryType: 'filter', filterAction: 'rinsed', notes: filterNote });
-  await logEntry(page.request, { readings: { ph: 7.3 }, notes: testNote });
+test(
+  'the CSV export follows the filters',
+  { tag: DESKTOP_ONLY_TAG },
+  async ({ page }, testInfo) => {
+    const filterNote = uniqueTag(testInfo, 'csv-filter');
+    const testNote = uniqueTag(testInfo, 'csv-test');
+    await logEntry(page.request, {
+      entryType: 'filter',
+      filterAction: 'rinsed',
+      notes: filterNote,
+    });
+    await logEntry(page.request, { readings: { ph: 7.3 }, notes: testNote });
 
-  await openWaterLog(page);
-  await page.getByRole('button', { name: 'Filter', exact: true }).last().click();
-  const [download] = await Promise.all([
-    page.waitForEvent('download'),
-    page.getByRole('button', { name: 'Export CSV' }).click(),
-  ]);
-  expect(download.suggestedFilename()).toMatch(/^water-log-.*filter.*\.csv$/);
-  const csv = readFileSync(await download.path(), 'utf8');
-  expect(csv).toContain(filterNote);
-  expect(csv).not.toContain(testNote);
-});
+    await openWaterLog(page);
+    await page.getByRole('button', { name: 'Filter', exact: true }).last().click();
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: 'Export CSV' }).click(),
+    ]);
+    expect(download.suggestedFilename()).toMatch(/^water-log-.*filter.*\.csv$/);
+    const saved = testInfo.outputPath('water-log.csv');
+    await download.saveAs(saved);
+    const csv = readFileSync(saved, 'utf8');
+    expect(csv).toContain(filterNote);
+    expect(csv).not.toContain(testNote);
+  }
+);

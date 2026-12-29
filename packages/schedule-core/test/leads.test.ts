@@ -41,25 +41,35 @@ describe("missingShiftLead", () => {
 	]);
 
 	it("is fine with an empty shift (that is uncovered, not lead-less)", () => {
-		expect(missingShiftLead([], staff)).toBe(false);
+		expect(missingShiftLead({ assignments: [] }, staff)).toBe(false);
 	});
 
 	it("flags a crew with no founder or lead", () => {
-		expect(missingShiftLead([on("crew")], staff)).toBe(true);
+		expect(missingShiftLead({ assignments: [on("crew")] }, staff)).toBe(true);
 	});
 
 	it("passes once a founder or lead is on", () => {
-		expect(missingShiftLead([on("crew"), on("founder")], staff)).toBe(false);
-		expect(missingShiftLead([on("crew"), on("lead")], staff)).toBe(false);
+		expect(missingShiftLead({ assignments: [on("crew"), on("founder")] }, staff)).toBe(false);
+		expect(missingShiftLead({ assignments: [on("crew"), on("lead")] }, staff)).toBe(false);
 	});
 
 	it("ignores draft assignments — a drafted lead is not coverage yet", () => {
-		expect(missingShiftLead([on("crew"), on("lead", true)], staff)).toBe(true);
+		expect(missingShiftLead({ assignments: [on("crew"), on("lead", true)] }, staff)).toBe(true);
 		// ...and a shift whose only crew is drafts is treated as empty.
-		expect(missingShiftLead([on("crew", true)], staff)).toBe(false);
+		expect(missingShiftLead({ assignments: [on("crew", true)] }, staff)).toBe(false);
 	});
 
 	it("treats an unknown staff id as unable to lead", () => {
-		expect(missingShiftLead([on("ghost")], staff)).toBe(true);
+		expect(missingShiftLead({ assignments: [on("ghost")] }, staff)).toBe(true);
+	});
+
+	it("never flags a shift set not to need a lead", () => {
+		const crew = { assignments: [on("crew")] };
+		expect(missingShiftLead({ ...crew, needs_shift_lead: false }, staff)).toBe(
+			false,
+		);
+		expect(missingShiftLead({ ...crew, needs_shift_lead: true }, staff)).toBe(
+			true,
+		);
 	});
 });

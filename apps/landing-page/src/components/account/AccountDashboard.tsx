@@ -1,6 +1,7 @@
 // AccountDashboard component
 // Main dashboard layout for authenticated users
 
+import { useCallback, useState } from 'react';
 import { useAuth } from '@/hooks/useAuth';
 import { accountConfig } from '@/lib/account-config';
 import { AttendedSessionsList } from './AttendedSessionsList';
@@ -21,6 +22,9 @@ export function AccountDashboard() {
   const freshAuth = searchParams.get('auth') === 'success';
 
   const { isAuthenticated, user, loading, login } = useAuth({ skipCache: freshAuth });
+
+  const [referralSettled, setReferralSettled] = useState(false);
+  const onReferralSettled = useCallback(() => setReferralSettled(true), []);
 
   // Loading state
   if (loading) {
@@ -91,32 +95,32 @@ export function AccountDashboard() {
             <CreditsCard />
           </div>
         </div>
-      </MemberDataProvider>
 
-      {/* Referral section */}
-      <div id="referral" className="mt-6">
-        <ReferralCard />
-      </div>
-
-      {/* Sessions section */}
-      <div id="sessions" className="mt-8">
-        <div className="bg-[var(--pyre-black)] border border-[var(--border)] rounded-lg p-6">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="font-mono-bold text-lg uppercase tracking-wide text-[var(--pyre-creme)]">
-              {accountConfig.sessions.title}
-            </h2>
-            <a
-              href={accountConfig.sessions.getManageUrl(user.id)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-sm font-mono uppercase text-[var(--pyre-red)] hover:text-[var(--pyre-red)]/80 transition-colors"
-            >
-              {accountConfig.sessions.manageButton}
-            </a>
-          </div>
-          <SessionsList />
+        {/* Referral section */}
+        <div id="referral" className="mt-6">
+          <ReferralCard onSettled={onReferralSettled} />
         </div>
-      </div>
+
+        {/* Sessions section */}
+        <div id="sessions" className="mt-8">
+          <div className="bg-[var(--pyre-black)] border border-[var(--border)] rounded-lg p-6">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="font-mono-bold text-lg uppercase tracking-wide text-[var(--pyre-creme)]">
+                {accountConfig.sessions.title}
+              </h2>
+              <a
+                href={accountConfig.sessions.getManageUrl(user.id)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-sm font-mono uppercase text-[var(--pyre-red)] hover:text-[var(--pyre-red)]/80 transition-colors"
+              >
+                {accountConfig.sessions.manageButton}
+              </a>
+            </div>
+            <SessionsList referralSettled={referralSettled} />
+          </div>
+        </div>
+      </MemberDataProvider>
 
       {/* Session History section — self-hiding when no past sessions */}
       <AttendedSessionsList />

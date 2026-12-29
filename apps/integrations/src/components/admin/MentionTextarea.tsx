@@ -7,13 +7,28 @@
 // handler here runs only for keys that picker didn't take.
 //
 // Arrow keys move, Enter or Tab picks, Escape hides the list until the next
-// `@`. Used by every conversation field in the dashboard: message bodies and
+// `@`. Picking is not needed: a name typed out after the `@` ("@Sam Lee",
+// or a first name only one person has) becomes the mention by itself once
+// something is typed after it, or the field is left — which is how it is
+// done on a phone, where the list is awkward to reach. Used by every conversation field in the dashboard: message bodies and
 // replies, shift notes and their replies, card and goal comments, incident
 // follow-up notes.
-import { type ComponentProps, useCallback, useRef, useState } from 'react';
-import { type MentionPerson, matchMentions, mentionQuery, mentionToken } from '@/lib/mentions';
+import { type ComponentProps, useCallback, useEffect, useRef, useState } from 'react';
+import {
+  type MentionPerson,
+  matchMentions,
+  mentionQuery,
+  mentionToken,
+  resolveTypedMentions,
+} from '@/lib/mentions';
 import { LinkTextarea } from './LinkTextarea';
 import { StaffAvatar } from './StaffAvatar';
+
+/**
+ * Leaving the field hides the list this long after, not at once: on a phone
+ * the field is left by the very tap on a name in it, and that tap must land.
+ */
+const LEAVE_MS = 250;
 
 type Props = Omit<ComponentProps<typeof LinkTextarea>, 'onChange'> & {
   onChange: (value: string) => void;
@@ -53,11 +68,38 @@ export function MentionTextarea({
   const matches = query && !dismissed && !disabled ? matchMentions(people, query.query) : [];
   const selected = Math.min(active, Math.max(matches.length - 1, 0));
   const listId = id ? `${id}-mentions` : undefined;
+  const leaving = useRef<number | undefined>(undefined);
+  /** The text as it was when the field was left, before its typed names were resolved: a tap on the list works on that. */
+  const left = useRef<{ value: string; caret: number } | null>(null);
+  /** A finger or pointer is down on a name in the list: leaving the field for it does not hide the list. */
+  const picking = useRef(false);
+  useEffect(() => () => window.clearTimeout(leaving.current), []);
+
+  /** Typed names written as mentions; the caret kept where it was in the words. */
+  const resolve = (text: string, at?: number): string => {
+    const resolved = resolveTypedMentions(text, people, at);
+    if (resolved.text === text) return text;
+    if (maxLength !== undefined && resolved.text.length > maxLength) return text;
+    if (at !== undefined) {
+      setCaret(resolved.caret);
+      requestAnimationFrame(() => {
+        if (document.activeElement === input.current) {
+          input.current?.setSelectionRange(resolved.caret, resolved.caret);
+        }
+      });
+    }
+    return resolved.text;
+  };
 
   const choose = (person: MentionPerson) => {
+    window.clearTimeout(leaving.current);
+    picking.current = false;
+    const was = left.current ?? { value, caret };
+    left.current = null;
+    const query = mentionQuery(was.value, was.caret);
     if (!query) return;
     const token = mentionToken(person);
-    const next = value.slice(0, query.start) + token + value.slice(caret);
+    const next = was.value.slice(0, query.start) + token + was.value.slice(was.caret);
     if (maxLength !== undefined && next.length > maxLength) return;
     onChange(next);
     setDismissed(true);
@@ -82,10 +124,25 @@ export function MentionTextarea({
         aria-controls={matches.length && listId ? listId : undefined}
         aria-activedescendant={matches.length && listId ? `${listId}-${selected}` : undefined}
         onBlur={(event) => {
-          setDismissed(true);
+          window.clearTimeout(leaving.current);
+          // Resolved now, so a Send pressed next sends the mention.
+          const resolved = resolve(value);
+          if (resolved !== value) {
+            left.current = { value, caret };
+            onChange(resolved);
+          }
+          if (!picking.current) {
+            leaving.current = window.setTimeout(() => {
+              left.current = null;
+              setDismissed(true);
+            }, LEAVE_MS);
+          }
           onBlur?.(event);
         }}
         onFocus={(event) => {
+          window.clearTimeout(leaving.current);
+          left.current = null;
+          picking.current = false;
           setDismissed(false);
           onFocus?.(event);
         }}
@@ -94,8 +151,8 @@ export function MentionTextarea({
           onSelect?.(event);
         }}
         onChange={(next, event) => {
-          onChange(next);
           if (event) setCaret(event.target.selectionStart);
+          onChange(event ? resolve(next, event.target.selectionStart) : next);
           setActive(0);
           setDismissed(false);
         }}
@@ -137,7 +194,13 @@ export function MentionTextarea({
               type="button"
               tabIndex={-1}
               className={`flex w-full items-center gap-2.5 rounded px-3 py-2 text-left text-sm ${index === selected ? 'bg-white/15' : 'hover:bg-white/10'}`}
-              onPointerDown={(event) => event.preventDefault()}
+              onPointerDown={(event) => {
+                event.preventDefault();
+                picking.current = true;
+              }}
+              onPointerCancel={() => {
+                picking.current = false;
+              }}
               onPointerMove={() => setActive(index)}
               onClick={() => choose(person)}
             >

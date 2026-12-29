@@ -16,12 +16,13 @@ import { ErrorBanner } from '@/components/admin/ErrorBanner';
 import { buttonClass, inputClass } from '@/components/admin/ui';
 import { sendJson } from '@/lib/client/api';
 import { invalidateJson, useCachedJson } from '@/lib/client/cachedJson';
-import { optimistic, tempId } from '@/lib/client/optimistic';
+import { optimistic, rowKey, settleRow, tempId } from '@/lib/client/optimistic';
 import type { ShiftAssignmentRow, ShiftRow, StaffRow, TimeOffRow } from '@/lib/db';
 import { shortNameOf } from '@/lib/staff/name';
 import { EmergencyChip, EmergencyToggle } from './EmergencyChip';
+import { PersonFilter, staffAsPeople } from './PersonFilter';
 import { ScheduleShiftPrefs } from './ScheduleShiftPrefs';
-import { StaffMultiSelect } from './StaffMultiSelect';
+import { StaffAvatar } from './StaffAvatar';
 
 interface BoardData {
   staff: StaffRow[];
@@ -241,9 +242,7 @@ export function ScheduleTimeOff() {
         ),
       {
         reconcile: (prev, { entry }) =>
-          prev
-            ? { ...prev, timeOff: prev.timeOff.map((e) => (e.id === pendingId ? entry : e)) }
-            : prev,
+          prev ? { ...prev, timeOff: settleRow(prev.timeOff, pendingId, entry) } : prev,
         onError: setError,
       }
     );
@@ -264,14 +263,21 @@ export function ScheduleTimeOff() {
 
   const entryRow = (entry: TimeOffRow) => (
     <li
-      key={entry.id}
+      key={rowKey(entry.id)}
       className={`flex flex-wrap items-center gap-x-3 gap-y-1 rounded px-3 py-2 ${
         entry.id === editingId
           ? 'bg-[var(--pyre-red)]/10 outline outline-1 outline-[var(--pyre-red)]/40'
           : 'bg-white/5'
       }`}
     >
-      <span className="font-medium">{shortNameOf(staffById.get(entry.staff_id)) ?? '?'}</span>
+      <span className="flex items-center gap-2 font-medium">
+        <StaffAvatar
+          email={staffById.get(entry.staff_id)?.email}
+          staff={staffById.get(entry.staff_id)}
+          name={shortNameOf(staffById.get(entry.staff_id))}
+        />
+        {shortNameOf(staffById.get(entry.staff_id)) ?? '?'}
+      </span>
       <span className="font-mono text-xs text-white/60">{describeEntry(entry)}</span>
       <EmergencyChip emergency={entry.is_emergency} />
       {entry.note && <span className="font-mono text-xs text-white/40">{entry.note}</span>}
@@ -354,9 +360,7 @@ export function ScheduleTimeOff() {
           <h2 className="font-mono text-xs font-bold uppercase tracking-wide text-white/50">
             {editingId
               ? `Edit time off — ${shortNameOf(staffById.get(staffId)) ?? ''}`
-              : canManage
-                ? 'Add time off'
-                : `Add your time off — ${shortNameOf(staffById.get(selfId ?? '')) ?? 'you'}`}
+              : 'Add time off'}
           </h2>
           <div className="flex flex-wrap items-center gap-2">
             {canManage && (
@@ -505,9 +509,8 @@ export function ScheduleTimeOff() {
 
       {canManage && (
         <div className="flex items-center gap-2">
-          <span className="font-mono text-xs uppercase tracking-wide text-white/40">Viewing</span>
-          <StaffMultiSelect
-            staff={data?.staff ?? []}
+          <PersonFilter
+            people={staffAsPeople(data?.staff ?? [], data?.selfStaffId)}
             selected={staffFilter}
             onChange={setStaffFilter}
           />

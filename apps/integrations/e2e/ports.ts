@@ -1,5 +1,5 @@
 // Ports this suite serves on. The landing page's suite uses 4329/4330, and the
-// e2e Supabase stack 553xx (packages/e2e-utils src/supabase.ts).
+// e2e Supabase stack 253xx (packages/e2e-utils src/supabase.ts).
 //
 // E2E_APP_PORT / E2E_MOCK_PORT move the app and mock server, so two runs can
 // go side by side against the one Supabase stack. The stack's Auth settings

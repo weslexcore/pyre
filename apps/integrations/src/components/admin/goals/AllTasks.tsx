@@ -32,6 +32,7 @@ import { useCardDeepLink } from '../boards/useCardDeepLink';
 import { useOptimisticCardSave } from '../boards/useOptimisticCardSave';
 import { confirmAction } from '../ConfirmDialog';
 import { cardClass, inputBaseClass, selectBaseClass } from '../goalsUi';
+import { matchesOwners, PersonFilter, UNASSIGNED } from '../PersonFilter';
 
 type TasksData = AllTasksData & { owners?: Assignable[] };
 
@@ -145,7 +146,7 @@ export function AllTasks({ viewerEmail = '' }: { viewerEmail?: string }) {
   const error = actionError ?? loadError;
 
   const [groupBy, setGroupBy] = useState<GroupBy>('board');
-  const [ownerFilter, setOwnerFilter] = useState('all');
+  const [ownerFilter, setOwnerFilter] = useState<ReadonlySet<string>>(new Set());
   const [query, setQuery] = useState('');
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(readCollapsed);
   const [openCardId, setOpenCardId] = useState<string | null>(null);
@@ -174,10 +175,7 @@ export function AllTasks({ viewerEmail = '' }: { viewerEmail?: string }) {
     const terms = searchTerms(query);
     return data.cards.filter(
       (card) =>
-        (ownerFilter === 'all' ||
-          (ownerFilter === 'none'
-            ? card.assignee_emails.length === 0
-            : card.assignee_emails.includes(ownerFilter))) &&
+        matchesOwners(ownerFilter, card.assignee_emails) &&
         cardMatches(card, terms, [], data.people)
     );
   }, [data, ownerFilter, query]);
@@ -288,23 +286,12 @@ export function AllTasks({ viewerEmail = '' }: { viewerEmail?: string }) {
             </option>
           ))}
         </select>
-        <label className="sr-only" htmlFor="tasks-owner">
-          Filter by owner
-        </label>
-        <select
-          id="tasks-owner"
-          className={`${selectBaseClass} h-10 w-auto max-w-40 shrink-0`}
-          value={ownerFilter}
-          onChange={(e) => setOwnerFilter(e.target.value)}
-        >
-          <option value="all">Everyone</option>
-          <option value="none">Unassigned</option>
-          {owners.map((owner) => (
-            <option key={owner.email} value={owner.email}>
-              {owner.name}
-            </option>
-          ))}
-        </select>
+        <PersonFilter
+          people={[UNASSIGNED, ...owners.map((o) => ({ value: o.email, ...o }))]}
+          selected={ownerFilter}
+          onChange={setOwnerFilter}
+          className="h-10"
+        />
       </div>
 
       {query.trim() && filtered.length === 0 && (

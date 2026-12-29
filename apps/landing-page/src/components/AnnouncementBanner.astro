@@ -108,24 +108,23 @@ if (!bannerConfig.enabled || Astro.url.pathname.startsWith('/admin')) return;
         return;
       }
 
+      // Make room for the banner before it opens, not once it has: the whole
+      // page moves down by its height, and doing that half a second in took
+      // things out from under a tap. The content keeps its full height while
+      // the row around it is still shut, so it can be measured straight away;
+      // it is watched because the text can wrap to another line.
+      const content = inner.firstElementChild as HTMLElement;
       const updateBannerHeight = () => {
-        html.style.setProperty('--banner-height', inner.offsetHeight + 'px');
+        html.style.setProperty('--banner-height', content.offsetHeight + 'px');
       };
+      updateBannerHeight();
+      const heightObserver = new ResizeObserver(updateBannerHeight);
+      heightObserver.observe(content);
 
       // Open on next frame so the 0fr → 1fr transition runs
       requestAnimationFrame(() => {
         banner.style.gridTemplateRows = '1fr';
       });
-
-      // Once expanded, sync --banner-height for <main> padding and scroll-margin
-      const onTransitionEnd = (event: TransitionEvent) => {
-        if (event.propertyName === 'grid-template-rows') {
-          updateBannerHeight();
-        }
-      };
-      banner.addEventListener('transitionend', onTransitionEnd);
-      // Fallback if transitionend doesn't fire (e.g. reduced motion or unsupported)
-      const heightFallback = setTimeout(updateBannerHeight, 350);
 
       // Dismiss handler
       const dismissBtn = banner.querySelector('[data-banner-dismiss]') as HTMLElement;
@@ -138,6 +137,7 @@ if (!bannerConfig.enabled || Astro.url.pathname.startsWith('/admin')) return;
           // Ignore storage errors
         }
 
+        heightObserver.disconnect();
         html.style.setProperty('--banner-height', '0px');
         banner.style.gridTemplateRows = '0fr';
 
@@ -154,25 +154,9 @@ if (!bannerConfig.enabled || Astro.url.pathname.startsWith('/admin')) return;
 
       dismissBtn.addEventListener('click', handleDismiss);
 
-      // Recalculate height on resize (debounced) — banner text may wrap to a new line
-      let resizeTimeout: ReturnType<typeof setTimeout>;
-      const handleResize = () => {
-        clearTimeout(resizeTimeout);
-        resizeTimeout = setTimeout(() => {
-          if (banner.isConnected && banner.style.gridTemplateRows === '1fr') {
-            updateBannerHeight();
-          }
-        }, 150);
-      };
-
-      window.addEventListener('resize', handleResize);
-
       cleanup = () => {
-        clearTimeout(heightFallback);
-        banner.removeEventListener('transitionend', onTransitionEnd);
+        heightObserver.disconnect();
         dismissBtn.removeEventListener('click', handleDismiss);
-        window.removeEventListener('resize', handleResize);
-        clearTimeout(resizeTimeout);
       };
     }
 

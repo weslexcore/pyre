@@ -10,7 +10,7 @@ Supabase stack). Start from whichever is closer to the new app.
 
 | Export | From | Purpose |
 |---|---|---|
-| `definePyreConfig` | `@pyre/e2e-utils` | Playwright config with shared defaults: retries and `forbidOnly` in CI, trace on first retry, webServer defaults, the browser in Richmond's timezone (`America/New_York`, `en-US`), and three projects. Every test runs on `chromium` (Desktop Chrome), `mobile-chrome` (Pixel 7) and `mobile-safari` (iPhone 15 on WebKit, the engine behind every iOS browser). `setup: { testMatch }` adds a `setup` project the three depend on, e.g. to seed users and save signed-in `storageState` |
+| `definePyreConfig` | `@pyre/e2e-utils` | Playwright config with shared defaults: one retry and `forbidOnly` in CI, flaky tests failing the run, trace on first retry, webServer defaults, the browser in Richmond's timezone (`America/New_York`, `en-US`), and three projects. Every test runs on `chromium` (Desktop Chrome), `mobile-chrome` (Pixel 7) and `mobile-safari` (iPhone 15 on WebKit, the engine behind every iOS browser). `setup: { testMatch }` adds a `setup` project the three depend on, e.g. to seed users and save signed-in `storageState` |
 | `MOBILE_ONLY_TAG` | `@pyre/e2e-utils` | Tag a test or `describe` with `{ tag: MOBILE_ONLY_TAG }` to run it on the phone projects only, for behaviour that doesn't exist on desktop (the hamburger menu). Where desktop and phone differ inside one test, branch on the `isMobile` fixture |
 | `DESKTOP_ONLY_TAG` | `@pyre/e2e-utils` | Tag tests that never open a page (they use the `request` fixture for a status, redirect or body) so they run once, on `chromium`, not three times |
 | `createTest` | `@pyre/e2e-utils` | The base `test`. It seeds localStorage before page scripts run, blocks browser requests to third-party hosts, and fails a test on any page error or `console.error`. Known noise is allowed by default: Chrome's blocked-request message, and WebKit's report of same-origin loads cancelled by a navigation. The seeding is the default of the `seedLocalStorage` option: `test.use({ seedLocalStorage: {} })` turns it off for a file or block (the landing page's popup spec does), rather than racing it with an init script |
@@ -32,14 +32,26 @@ Code that runs in a plain Node process, such as the mock server and its
 fixtures, imports from `@pyre/e2e-utils/server`. That entry doesn't load
 Playwright.
 
+Which tests belong in these suites, and how to write one that never flakes:
+`docs/e2e-testing.md`.
+
+## The app under test
+
+`astroServer(port)` builds the app and serves the build with
+`scripts/serve-build.mjs`, which runs the same function bundle and static files
+Vercel gets. Set `E2E_DEV=1` for `astro dev` while writing a spec. Not covered:
+redirects and headers in `vercel.json`, which only Vercel applies.
+
 ## CI reports and flaky tests
 
-In CI the shared config also writes a JSON report (`test-results/results.json`).
+In CI a failed test runs once more, to tell a flaky test from a broken one and
+to record its trace. A flaky test fails the job too (`failOnFlakyTests`).
 `.github/workflows/e2e.yml` uploads the HTML report and `test-results/` after
-every run, pass or fail, and `scripts/report-flaky.mjs` turns the JSON report
-into a warning annotation per flaky test (failed, then passed on a retry) and a
-table in the job summary. A flaky test never fails the job, but it no longer
-goes unnoticed, and its first-retry trace is in the uploaded report.
+every run, and `scripts/report-flaky.mjs` names the flaky tests in annotations
+and the job summary, from the JSON report. The workflow then repeats the specs
+the PR changed (`scripts/stress.mjs`), keeping a trace of any
+failure. `scripts/check-specs.mjs`
+(`yarn e2e:check`) refuses fixed waits and the like.
 
 The workflow runs a suite only on PRs that touch its app or what it depends on,
 on Chromium and WebKit. The `E2E` check is required on master and covers every
@@ -57,7 +69,8 @@ suite.
   real against fixtures. Prefer this for the app's own form handlers too:
   stubbing an app's `/api/*` in the browser skips its validation, bot checks
   and upstream call, and a handler that silently drops a bot answers just like
-  a success. Check the mock's request log (`mockServerClient(url).requests()`)
+  a success. Check the mock's request log (`mockServerClient(url).requests({ path, includes })`, narrowed to
+  something only that test sends: the log holds the whole run)
   to prove the upstream call happened. The env passed to the app's webServer must also blank
   every credential (`KV_REST_API_URL: ''`, …), because variables set in the
   process take priority over `.env` files.
@@ -70,7 +83,7 @@ the developer's own `pyre` stack:
 
 - It builds a CLI workdir at `apps/supabase/.e2e/` (gitignored) from
   `apps/supabase` on every run: `config.toml` with project id `pyre-e2e`, ports
-  553xx (API on 55321, Mailpit on 55324), the app's origin for Auth redirects,
+  253xx (API on 25321, Mailpit on 25324), the app's origin for Auth redirects,
   and no Auth rate limits; plus `migrations/` and `templates/`. Nothing is
   kept in sync by hand.
 - It starts the stack if needed (Docker; studio and other unused services left
@@ -99,6 +112,12 @@ that many requests, then stand down). `override` resolves to an id; remove it
 with `removeOverride(id)` when the test ends. An unscoped override answers
 every request on that route, so keep those for specs that run alone.
 
+### A mock server left running
+
+Outside CI, Playwright reuses a server it finds on its port. The readiness URL
+names the version of the mock's code (`mockVersion`), so one started before a
+pull or an edit is not reused: the run stops and says how to stop the old one.
+
 ### Unexpected upstream requests
 
 A request no route or override answers gets a 404 and is kept in
@@ -117,24 +136,27 @@ guard as `page`. Use it rather than `browser.newContext()`.
 1. `yarn workspace @pyre/<app> add -D @playwright/test "@pyre/e2e-utils@workspace:^"`
 2. Write `apps/<app>/playwright.config.ts`:
    ```ts
-   import { definePyreConfig } from '@pyre/e2e-utils';
+   import { fileURLToPath } from 'node:url';
+   import { astroServer, definePyreConfig, mockVersion } from '@pyre/e2e-utils';
+   const MOCK_VERSION = mockVersion(fileURLToPath(new URL('./e2e/mock-server/server.ts', import.meta.url)));
    export default definePyreConfig({
      port: 4339,
      webServers: [
-       { name: 'mock upstreams', command: 'yarn tsx e2e/mock-server/server.ts', url: 'http://localhost:4340/__health' },
-       { name: '<app>', command: 'yarn dev --port 4339', url: 'http://localhost:4339', env: APP_ENV },
+       { name: 'mock upstreams', command: 'yarn tsx e2e/mock-server/server.ts', url: `http://localhost:4340/__health/${MOCK_VERSION}` },
+       { name: '<app>', command: astroServer(4339), url: 'http://localhost:4339', env: APP_ENV },
      ],
    });
    ```
    Pick ports no other suite uses. The landing page uses 4329 and 4330,
-   integrations 4339 and 4340, and the Supabase stack 553xx.
+   integrations 4339 and 4340, and the Supabase stack 253xx.
    Make the app read no `.env` file under test (Astro: `vite.envDir`, see
    `apps/integrations/astro.config.mjs`), so a variable the suite forgot can
    never fall through to a production value.
 3. Write `apps/<app>/e2e/test.ts`, exporting `test = createTest({...})` with
    the app's storage seeding and console allowlist. Specs import `test` and
    `expect` from there.
-4. Add `"test:e2e": "playwright test"` to the app's scripts, add `e2e/**` to
+4. Add `"test:e2e": "playwright test"` and `e2e:stress` (copy it from another
+   app) to the app's scripts, add `e2e/**` to
    its vitest `exclude`, and add `playwright-report/` and `test-results/` to
    its `.gitignore`.
 5. In `.github/workflows/e2e.yml`, add a paths filter named after the app's

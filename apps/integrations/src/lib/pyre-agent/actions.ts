@@ -29,10 +29,24 @@ import {
   type RepeatRule,
   repeatRuleOf,
 } from '@/lib/boards/recurrence';
+import {
+  describeChannels,
+  formatReminderAt,
+  hasPendingReminder,
+  parseReminder,
+  type ReminderSpec,
+} from '@/lib/boards/reminder';
+import { reminderAccessProblem } from '@/lib/boards/reminders';
 import { canReachGoal, loadBoardBySlug, loadCard, loadColumns } from '@/lib/boards/store';
 import { BOARD_LIMITS } from '@/lib/boards/types';
 import { parseBoardCreate, parseCardCreate, parseCardPatch } from '@/lib/boards/validate';
-import type { BoardColumnRow, BoardRow, GoalKpiRow, PyreAgentActionRow } from '@/lib/db';
+import type {
+  BoardCardRow,
+  BoardColumnRow,
+  BoardRow,
+  GoalKpiRow,
+  PyreAgentActionRow,
+} from '@/lib/db';
 import { isUuid } from '@/lib/http/json';
 import { FIELD_LABELS, formatFieldValue } from '@/lib/inventory/changes';
 import {
@@ -49,8 +63,34 @@ import {
   inventoryItemHref,
 } from '@/lib/inventory/types';
 import { OPENING_HOURS_API } from '@/lib/schedule/core-hours';
+import { type PeopleNames, personName } from '@/lib/sops/names';
+import { getPeopleNames } from '@/lib/sops/people';
 import { cardHref } from '@/lib/suggestions/types';
 import { checkSectionChange, replaySectionChange, SECTION_STEPS } from './board-sections';
+import {
+  ARRANGED_PAGES,
+  type ArrangedPage,
+  checkEmailSectionChange,
+  JOURNEYS,
+  NEWSLETTERS,
+  replayEmailSectionChange,
+  sectionSteps,
+  TEMPLATES,
+} from './email-sections';
+import {
+  checkTemplateChange,
+  checkTemplateCreate,
+  TEMPLATE_CHANGE_STEPS,
+  TEMPLATE_CREATE_STEPS,
+  templateCardHref,
+} from './email-templates';
+import {
+  checkMemoryCreate,
+  checkMemoryDelete,
+  checkMemoryUpdate,
+  MEMORY_STEPS,
+  memoryHref,
+} from './memories';
 import {
   checkOpeningHoursChange,
   checkShiftCreate,
@@ -68,6 +108,12 @@ import {
   checkRequestDecisions,
   REQUEST_STEPS,
 } from './schedule-edits';
+import {
+  checkSubscriberAction,
+  SUBSCRIBER_STEPS,
+  type SubscriberKind,
+  segmentHref,
+} from './subscribers';
 import type { ActionKind, ActionRequest, ActionView, ApplyStep } from './types';
 import { boardHref } from './workspace';
 
@@ -171,6 +217,73 @@ function dateInput(
 }
 
 /**
+ * A reminder from the agent: { in: { amount, unit } } or { at, …time on the
+ * bathhouse's clock }, optional channels and people (by name, default the
+ * person asking), null to clear it, or undefined when absent. Returns the
+ * body the card route takes and the line the person sees. `in` stays relative
+ * in the stored request, so "in an hour" counts from when it is applied.
+ */
+export async function reminderInput(
+  value: unknown,
+  { now = new Date(), boardSlug }: { now?: Date; boardSlug: string }
+): Promise<
+  | { ok: true; value: { body: Record<string, unknown> | null; line: string } | undefined }
+  | { ok: false; error: string }
+> {
+  if (value === undefined) return { ok: true, value: undefined };
+  if (value === null) return { ok: true, value: { body: null, line: 'Clear the reminder' } };
+  if (typeof value !== 'object' || Array.isArray(value)) {
+    return fail('reminder must be { in } or { at }, with optional channels and to, or null');
+  }
+  const input = value as Record<string, unknown>;
+  const body: Record<string, unknown> = {};
+  if (input.in !== undefined) body.in = input.in;
+  if (input.at !== undefined) body.at = input.at;
+  if (input.channels !== undefined) body.channels = input.channels;
+  let labels: string[] = [];
+  if (input.to !== undefined) {
+    if (!Array.isArray(input.to)) return fail('reminder.to must be a list of names');
+    // "me" is the default: whoever applies it (the person asking).
+    const isMe = (name: unknown) => ['me', 'myself'].includes(str(name).toLowerCase());
+    const others = input.to.filter((name) => !isMe(name));
+    if (others.length > 0 && others.length < input.to.length) {
+      return fail(
+        'reminder.to: to remind the person asking along with others, name them by their own name too, or leave to out to remind only them'
+      );
+    }
+    const people = await resolvePeople(others);
+    if (!people.ok) return people;
+    const problem = await reminderAccessProblem(people.emails, boardSlug);
+    if (problem) return fail(problem.error);
+    if (people.emails.length > 0) body.emails = people.emails;
+    labels = people.labels;
+  }
+  const parsed = parseReminder(body, now);
+  if (!parsed.ok) return fail(parsed.error);
+  const spec = parsed.value as ReminderSpec;
+  const offset = body.in as { amount: number; unit: string } | undefined;
+  const when = offset
+    ? `in ${offset.amount} ${offset.unit}${Number(offset.amount) === 1 ? '' : 's'} (from when it is applied; about ${formatReminderAt(spec.remind_at)})`
+    : formatReminderAt(spec.remind_at);
+  const line = `Reminder ${when}, by ${describeChannels(spec.remind_channels)}${labels.length > 0 ? `, to ${labels.join(', ')}` : ', to you'}`;
+  return { ok: true, value: { body, line } };
+}
+
+/**
+ * What a change to a card's reminder does to one still waiting. A card holds
+ * one, so a new one takes its place, and whoever is applying it should see
+ * whose that was. Null when there is none.
+ */
+export function replacedReminder(
+  card: Pick<BoardCardRow, 'remind_at' | 'reminded_at' | 'remind_emails'>,
+  people: PeopleNames
+): string | null {
+  if (!hasPendingReminder(card)) return null;
+  const who = card.remind_emails.map((email) => personName(email, people)).join(', ');
+  return `was ${formatReminderAt(card.remind_at)}, to ${who || 'nobody'}`;
+}
+
+/**
  * A repeat rule from the agent: { every, unit }, null to stop repeating, or
  * undefined when absent. The board API takes the same shape as `repeat`.
  */
@@ -246,6 +359,8 @@ async function proposeCardCreate(
   const dueDate = firstDueDate(due.value, repeat.value);
   const people = input.assignees === undefined ? null : await resolvePeople(input.assignees);
   if (people && !people.ok) return people;
+  const reminder = await reminderInput(input.reminder, { boardSlug: board.slug });
+  if (!reminder.ok) return reminder;
 
   const body: Record<string, unknown> = {
     board: board.slug,
@@ -255,6 +370,7 @@ async function proposeCardCreate(
     ...(dueDate ? { dueDate } : {}),
     ...(repeat.value ? { repeat: repeat.value } : {}),
     ...(people && people.emails.length > 0 ? { assigneeEmails: people.emails } : {}),
+    ...(reminder.value?.body ? { reminder: reminder.value.body } : {}),
   };
   const parsed = parseCardCreate(body);
   if (!parsed.ok) return fail(parsed.error);
@@ -270,6 +386,7 @@ async function proposeCardCreate(
       : board.default_assignee_emails.length > 0
         ? "On the board's default people"
         : null,
+    reminder.value?.body ? reminder.value.line : null,
     str(input.notes) ? clip(str(input.notes), 400) : null,
   ].filter((line): line is string => Boolean(line));
 
@@ -359,6 +476,19 @@ async function proposeCardUpdate(
     details.push(
       people.labels.length > 0 ? `Put it on ${people.labels.join(', ')}` : 'Unassign everyone'
     );
+  }
+  if (input.reminder !== undefined) {
+    const reminder = await reminderInput(input.reminder, { boardSlug: board.slug });
+    if (!reminder.ok) return reminder;
+    if (reminder.value && !(reminder.value.body === null && card.remind_at === null)) {
+      body.reminder = reminder.value.body;
+      const was = replacedReminder(card, await getPeopleNames(card.remind_emails));
+      details.push(
+        was
+          ? `${reminder.value.line} (${reminder.value.body === null ? '' : 'replaces the one waiting: '}${was})`
+          : reminder.value.line
+      );
+    }
   }
   if (input.waitingOn !== undefined) {
     const waiting = input.waitingOn === null ? null : str(input.waitingOn) || null;
@@ -793,7 +923,75 @@ const PROPOSERS: Record<
   'schedule_crew.change': proposeCrewChange,
   'schedule_request.decide': proposeRequestDecisions,
   'schedule_availability.change': proposeAvailabilityChange,
+  'memory.create': proposeMemoryCreate,
+  'memory.update': proposeMemoryUpdate,
+  'memory.delete': proposeMemoryDelete,
+  'newsletter_section.change': arranging('newsletter_section.change', NEWSLETTERS),
+  'journey_section.change': arranging('journey_section.change', JOURNEYS),
+  'email_template_section.change': arranging('email_template_section.change', TEMPLATES),
+  'email_template.create': async (db, access, input) => {
+    const checked = await checkTemplateCreate(db, access, input);
+    return checked.ok
+      ? { ok: true, proposal: { kind: 'email_template.create', ...checked.proposal } }
+      : checked;
+  },
+  'email_template.change': async (db, access, input) => {
+    const checked = await checkTemplateChange(db, access, input);
+    return checked.ok
+      ? { ok: true, proposal: { kind: 'email_template.change', ...checked.proposal } }
+      : checked;
+  },
+  'subscriber.add': onSubscribers('subscriber.add'),
+  'subscriber.change': onSubscribers('subscriber.change'),
+  'subscriber.unsubscribe': onSubscribers('subscriber.unsubscribe'),
+  'segment.create': onSubscribers('segment.create'),
+  'segment.change': onSubscribers('segment.change'),
+  'segment.remove': onSubscribers('segment.remove'),
 };
+
+/** Changes to the mailing list and its segments (./subscribers). */
+function onSubscribers(kind: SubscriberKind): (typeof PROPOSERS)[ActionKind] {
+  return async (db, access, input) => {
+    const checked = await checkSubscriberAction(db, access, kind, input);
+    return checked.ok ? { ok: true, proposal: { kind, ...checked.proposal } } : checked;
+  };
+}
+
+/** Something new to remember about the asker (./memories); theirs alone, so no page beyond Pyre Agent. */
+async function proposeMemoryCreate(
+  db: SupabaseClient,
+  _access: PageAccess,
+  input: Record<string, unknown>,
+  email: string
+): Promise<Checked> {
+  const checked = await checkMemoryCreate(db, email, input);
+  if (!checked.ok) return checked;
+  return { ok: true, proposal: { kind: 'memory.create', ...checked.proposal } };
+}
+
+/** One of the asker's memories, rewritten (./memories). */
+async function proposeMemoryUpdate(
+  db: SupabaseClient,
+  _access: PageAccess,
+  input: Record<string, unknown>,
+  email: string
+): Promise<Checked> {
+  const checked = await checkMemoryUpdate(db, email, input);
+  if (!checked.ok) return checked;
+  return { ok: true, proposal: { kind: 'memory.update', ...checked.proposal } };
+}
+
+/** One of the asker's memories, forgotten (./memories). */
+async function proposeMemoryDelete(
+  db: SupabaseClient,
+  _access: PageAccess,
+  input: Record<string, unknown>,
+  email: string
+): Promise<Checked> {
+  const checked = await checkMemoryDelete(db, email, input);
+  if (!checked.ok) return checked;
+  return { ok: true, proposal: { kind: 'memory.delete', ...checked.proposal } };
+}
 
 /** New sections on the boards index, renamed ones, boards moved between them (./board-sections). */
 async function proposeSectionChange(
@@ -804,6 +1002,18 @@ async function proposeSectionChange(
   const checked = await checkSectionChange(db, access, input);
   if (!checked.ok) return checked;
   return { ok: true, proposal: { kind: 'board_section.change', ...checked.proposal } };
+}
+
+/** The sections on the newsletters, journeys or templates page, and what sits where (./email-sections). */
+function arranging(kind: ActionKind, page: ArrangedPage) {
+  return async (
+    db: SupabaseClient,
+    access: PageAccess,
+    input: Record<string, unknown>
+  ): Promise<Checked> => {
+    const checked = await checkEmailSectionChange(db, page, access, input);
+    return checked.ok ? { ok: true, proposal: { kind, ...checked.proposal } } : checked;
+  };
 }
 
 /** Change who is on live shifts, their hours and duties (lib/pyre-agent/schedule-edits). */
@@ -992,6 +1202,13 @@ export const ALLOWED_STEPS: ReadonlySet<string> = new Set([
   ...CREW_STEPS,
   ...REQUEST_STEPS,
   ...AVAILABILITY_STEPS,
+  ...MEMORY_STEPS,
+  ...sectionSteps(NEWSLETTERS.shelf),
+  ...sectionSteps(JOURNEYS.shelf),
+  ...sectionSteps(TEMPLATES.shelf),
+  ...TEMPLATE_CREATE_STEPS,
+  ...TEMPLATE_CHANGE_STEPS,
+  ...Object.values(SUBSCRIBER_STEPS).flatMap((steps) => [...steps]),
 ]);
 
 /**
@@ -1004,6 +1221,11 @@ const RUN_ALL_STEPS: Partial<Record<ActionKind, ReadonlySet<string>>> = {
   'schedule_crew.change': CREW_STEPS,
   'schedule_request.decide': REQUEST_STEPS,
   'schedule_availability.change': AVAILABILITY_STEPS,
+  'email_template.change': TEMPLATE_CHANGE_STEPS,
+  'subscriber.add': SUBSCRIBER_STEPS['subscriber.add'],
+  'subscriber.change': SUBSCRIBER_STEPS['subscriber.change'],
+  'subscriber.unsubscribe': SUBSCRIBER_STEPS['subscriber.unsubscribe'],
+  'segment.change': SUBSCRIBER_STEPS['segment.change'],
 };
 
 function isQuery(value: unknown): value is Record<string, string> | undefined {
@@ -1124,6 +1346,26 @@ export async function replayAction(
     };
   }
 
+  // The newsletters, journeys and templates pages: the same, each against its own sections.
+  const arranged = ARRANGED_PAGES[row.kind];
+  if (arranged) {
+    const allowed = sectionSteps(arranged.shelf);
+    if (!request.steps.every((s) => allowed.includes(`${s.method} ${s.path}`))) {
+      return fail('This proposal is malformed and cannot be applied');
+    }
+    const outcome = await replayEmailSectionChange(db, arranged, request.steps, run);
+    if (!outcome.ok) return outcome;
+    return {
+      ok: true,
+      label: arranged.shelf.title,
+      href: arranged.shelf.page,
+      warning:
+        outcome.failed.length > 0
+          ? `These could not be applied: ${outcome.failed.join(', ')}`
+          : null,
+    };
+  }
+
   // Opening hours, new shifts, and the changes to the live schedule (crews,
   // request decisions, time off): every call runs, and the result says how
   // many did not go. Each kind may only replay its own routes.
@@ -1186,7 +1428,11 @@ export async function replayAction(
   const board = head.body.board as { slug?: string; name?: string } | undefined;
   const card = head.body.card as { id?: string; title?: string } | undefined;
   const item = head.body.item as { id?: string; name?: string } | undefined;
-  if (row.kind === 'board.create' && board?.slug) {
+  const memory = head.body.memory as { id?: string } | undefined;
+  const starter = head.body.starter as { id?: string; name?: string } | undefined;
+  if (row.kind === 'memory.create' && memory?.id) {
+    href = memoryHref(memory.id);
+  } else if (row.kind === 'board.create' && board?.slug) {
     label = board.name ?? board.slug;
     href = boardHref(board.slug);
   } else if (row.kind === 'board_card.create' && card?.id) {
@@ -1195,6 +1441,11 @@ export async function replayAction(
   } else if (row.kind === 'inventory.create' && item?.id) {
     label = item.name ?? label;
     href = inventoryItemHref(item.id);
+  } else if (row.kind === 'email_template.create' && starter?.id) {
+    label = starter.name ?? label;
+    href = templateCardHref(starter.id);
+  } else if (row.kind === 'segment.create' && typeof head.body.id === 'string') {
+    href = segmentHref(head.body.id);
   } else if (row.kind === 'inventory_order.create') {
     const order = head.body.order as
       | { id?: string; vendor?: string | null; reference?: string | null; ordered_on?: string }

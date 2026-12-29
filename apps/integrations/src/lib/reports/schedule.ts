@@ -1,4 +1,4 @@
-// When the /admin/business syncs last ran, and when they run next.
+// When the business number syncs last ran, and when they run next.
 //
 // Both daily jobs (business-report-sync, business-activity-sync) ride the
 // single hourly QStash tick and gate themselves identically: the first tick at

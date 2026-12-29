@@ -20,13 +20,16 @@ import { generateText, isStepCount, type ToolSet, tool } from 'ai';
 import { z } from 'zod';
 import { KNOWLEDGE_MODELS } from '../models';
 import { INTELLIGENCES, type Intelligence, type KnowledgeScope } from '../role';
+import { canRead } from './area-reads';
 import { findCards, getGoalsAndBoards, readBoard } from './boards';
 import { getInventory } from './inventory';
 import { getShiftNotes, getWaterLog, readIncident } from './logs';
+import { momenceInputSchema, momenceToolDescription, queryMomence } from './momence';
+import { queryStripe, stripeInputSchema, stripeToolDescription } from './stripe';
 import { getShifts } from './schedule';
 import { KNOWLEDGE_SOURCES, searchKnowledge } from './search';
 import { readSop, sopTableOfContents } from './sops';
-import { type FetchedPage, type KnownUrls, queryProblem, readWebPage, searchWeb, WEB_OFF_ERROR } from './web';
+import { type FetchedPage, type KnownUrls, queryProblem, readWebPage, searchWeb, webOffError } from './web';
 import { readPublicPdf } from './web-pdf';
 
 export const MAX_HELPERS = 5;
@@ -241,6 +244,26 @@ export function recordTools(scope: KnowledgeScope, signal: AbortSignal): ToolSet
       }),
       execute: (input) => getInventory(scope, input, signal),
     }),
+    // Admins only: a helper reads Momence the way the agent does, so a sweep
+    // of many sessions' bookings can be split between helpers.
+    ...(canRead(scope, 'momence')
+      ? {
+          query_momence: tool({
+            description: momenceToolDescription(),
+            inputSchema: momenceInputSchema,
+            execute: (input) => queryMomence(scope, input, signal),
+          }),
+        }
+      : {}),
+    ...(canRead(scope, 'stripe')
+      ? {
+          query_stripe: tool({
+            description: stripeToolDescription(),
+            inputSchema: stripeInputSchema,
+            execute: (input) => queryStripe(scope, input, signal),
+          }),
+        }
+      : {}),
   };
 }
 
@@ -305,7 +328,7 @@ export async function delegate(
       const intelligence = helperLevel(task.intelligence, ctx.ceiling);
       const about = { title: task.title, intelligence };
       if (task.where === 'web') {
-        if (!ctx.scope.web) return { ...about, error: WEB_OFF_ERROR };
+        if (!ctx.scope.web) return { ...about, error: webOffError(ctx.scope) };
         // The task is what a web helper writes its searches from.
         const problem = queryProblem(task.task);
         if (problem) return { ...about, error: problem };

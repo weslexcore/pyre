@@ -5,7 +5,7 @@
 // works while the dialog stays open.
 
 import type { Locator, Page } from '@playwright/test';
-import { DESKTOP_ONLY_TAG } from '@pyre/e2e-utils';
+import { DESKTOP_ONLY_TAG, MOBILE_ONLY_TAG } from '@pyre/e2e-utils';
 import { expect, test } from './pyre-agent-helpers';
 import { ADMIN } from './roles';
 import { open } from './test';
@@ -117,8 +117,10 @@ taskTest('the chat opens from there with the task still open', async ({ page, ta
   await expect(drawer).toBeVisible();
 });
 
-test('in a note that fills a phone’s screen it covers nothing', async ({ page, isMobile }) => {
-  test.skip(!isMobile, 'the note is a small card on desktop');
+// On desktop the note is a small card.
+test('in a note that fills a phone’s screen it covers nothing', { tag: MOBILE_ONLY_TAG }, async ({
+  page,
+}) => {
   await open(page, '/admin/water');
   await page.getByRole('button', { name: 'Add a shift note' }).click();
   const dialog = page.getByRole('dialog', { name: 'Add a shift note' });
@@ -142,25 +144,23 @@ test.describe('on desktop', { tag: DESKTOP_ONLY_TAG }, () => {
     await expect(dock).not.toHaveAttribute('data-anim');
     const home = await boxOf(dock);
 
-    // Every place it is drawn at while the drawer arrives.
+    // That it glides, rather than jumps: the browser says so when a move
+    // begins. Counting the frames in between would measure the machine.
     await dock.evaluate((el) => {
-      const seen: number[] = [];
-      (window as unknown as { seen: number[] }).seen = seen;
-      const look = () => {
-        seen.push(Math.round(el.getBoundingClientRect().x));
-        requestAnimationFrame(look);
-      };
-      look();
+      const glides: string[] = [];
+      (window as unknown as { glides: string[] }).glides = glides;
+      el.addEventListener('transitionrun', (event) => {
+        if (event.target === el) glides.push((event as TransitionEvent).propertyName);
+      });
     });
     await page.getByText('Move me aside', { exact: true }).first().click();
     const drawer = page.getByRole('dialog', { name: 'Move me aside' });
     await expect(drawer).toBeVisible();
     await expect.poll(async () => Math.round((await boxOf(dock)).x)).toBe(1280 - 512 - 16 - 420);
     await expectApart(dock, drawer);
-    const seen = await page.evaluate(() => [
-      ...new Set((window as unknown as { seen: number[] }).seen),
-    ]);
-    expect(seen.length, `it passed through ${seen}`).toBeGreaterThan(5);
+    expect(await page.evaluate(() => (window as unknown as { glides: string[] }).glides)).toContain(
+      'right'
+    );
     await expect(dock.getByLabel('Your question')).toHaveValue('half a thought');
 
     await drawer.getByRole('button', { name: 'Close', exact: true }).click();

@@ -8,7 +8,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { APP_URL } from './env';
 import { ADMIN, MANAGER, SHIFT_LEAD, STAFF, STAFF_2 } from './roles';
 import { boardUrl, expect, type SeededShift, test } from './schedule-helpers';
-import { mock, open } from './test';
+import { open } from './test';
+import { upstreamRequests } from './upstream';
 
 async function subFor(db: SupabaseClient, shiftId: string) {
   const { data, error } = await db
@@ -36,9 +37,7 @@ async function assigneeIds(db: SupabaseClient, shiftId: string): Promise<string[
 
 /** The emails the Resend mock received for this shift (its label is in the body). */
 async function emailsAbout(shift: SeededShift) {
-  const requests = await mock.requests();
-  return requests
-    .filter((r) => r.method === 'POST' && r.path === '/resend/emails')
+  return (await upstreamRequests('POST', '/resend/emails', shift.label))
     .map((r) => r.body as { to: string | string[]; subject: string; html: string })
     .filter((email) => email.html?.includes(shift.label));
 }

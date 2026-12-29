@@ -5,7 +5,7 @@
 import { allowConsole, DESKTOP_ONLY_TAG, emailLinks, mailpitClient } from '@pyre/e2e-utils';
 import { SUPABASE } from './env';
 import { APP_URL } from './ports';
-import { PASSWORD, ROSTER_ONLY, signInRole, WATER_STAFF } from './roles';
+import { PASSWORD, ROSTER_ONLY, WATER_STAFF } from './roles';
 import { expect, open, openAdminMenu, test } from './test';
 
 const mailpit = mailpitClient(SUPABASE.mailpitUrl);
@@ -39,30 +39,28 @@ test.describe('a wrong password', () => {
   });
 });
 
-test('the emailed link signs you in', async ({ page }, testInfo) => {
-  const role = signInRole(testInfo.project.name, 'link');
+test('the emailed link signs you in', async ({ page, person }) => {
   const since = new Date();
 
   await open(page, '/admin/water');
-  await page.getByLabel('Email').fill(role.email);
+  await page.getByLabel('Email').fill(person.email);
   await page.getByRole('button', { name: 'Send sign-in link' }).click();
-  await expect(page.getByText(`Sent to ${role.email}`)).toBeVisible();
+  await expect(page.getByText(`Sent to ${person.email}`)).toBeVisible();
 
-  const email = await mailpit.waitForMessage(role.email, { since });
+  const email = await mailpit.waitForMessage(person.email, { since });
   const link = emailLinks(email).find((href) => href.includes('/api/auth/callback'));
   expect(link, 'sign-in link in the email').toBeTruthy();
   await page.goto(link as string);
   await expect(page).toHaveURL(/\/admin\/water$/);
 });
 
-test('the code from the email signs you in', async ({ page }, testInfo) => {
-  const role = signInRole(testInfo.project.name, 'code');
+test('the code from the email signs you in', async ({ page, person }) => {
   const since = new Date();
 
   await open(page, '/');
-  await page.getByLabel('Email').fill(role.email);
+  await page.getByLabel('Email').fill(person.email);
   await page.getByRole('button', { name: 'Send sign-in link' }).click();
-  const email = await mailpit.waitForMessage(role.email, { since });
+  const email = await mailpit.waitForMessage(person.email, { since });
   const code = email.Text.match(/\b(\d{6})\b/)?.[1];
   expect(code, 'six-digit code in the email').toBeTruthy();
 
@@ -127,8 +125,7 @@ test('someone on the roster without dashboard access cannot sign in', {
   });
   expect(link.status()).toBe(200);
   expect(await link.json()).toEqual({ ok: true });
-  // Give a real send the time to land, then check none did.
-  await new Promise((resolve) => setTimeout(resolve, 1_500));
+  // The route answers once the send is done, so one would be there by now.
   const sent = (await mailpit.messagesTo(ROSTER_ONLY.email)).filter(
     (message) => new Date(message.Created).getTime() >= since.getTime() - 1_000
   );

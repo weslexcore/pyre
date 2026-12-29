@@ -10,10 +10,7 @@ import AdminLayout from '@/layouts/AdminLayout.astro';
 import { INVENTORY_ORDERS_HREF } from '@/lib/inventory/orders';
 ---
 
-<AdminLayout
-  title="Inventory orders"
-  subtitle="What we've ordered, and what has arrived. Mark deliveries in as they come — they're added to stock."
->
+<AdminLayout title="Orders">
   <InventoryTabs current={INVENTORY_ORDERS_HREF} />
   <InventoryOrders client:load />
 </AdminLayout>

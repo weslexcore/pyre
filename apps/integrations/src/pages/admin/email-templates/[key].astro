@@ -1,18 +1,30 @@
 ---
-// One coded email's words (lib/email/templates). Data loads through
-// /api/admin/email-templates/[key], which re-checks access on every request.
+// One template: the words of an email the app sends (by its key), or one
+// someone made (by its id). Data loads through /api/admin/email-templates/[key]
+// or /api/admin/email-starters/[id], which re-check access on every request.
+import { StarterEditor } from '@/components/admin/email-templates/StarterEditor';
 import { TemplateEditor } from '@/components/admin/email-templates/TemplateEditor';
 import AdminLayout from '@/layouts/AdminLayout.astro';
 import { isEditableTemplateKey, TEMPLATE_CATALOG } from '@/lib/email/templates/catalog';
+import { isUuid } from '@/lib/http/route';
 
 const key = Astro.params.key ?? '';
-if (!isEditableTemplateKey(key)) return Astro.redirect('/admin/email-templates');
+const builtIn = isEditableTemplateKey(key) ? key : null;
+if (!builtIn && !isUuid(key)) return Astro.redirect('/admin/email-templates');
 ---
 
-<AdminLayout
-  title={TEMPLATE_CATALOG[key].label}
-  subtitle="Edit the words of this email. Sections drawn from its data stay in code."
-  wide
->
-  <TemplateEditor client:load templateKey={key} />
-</AdminLayout>
+{
+  builtIn ? (
+    <AdminLayout
+      title={TEMPLATE_CATALOG[builtIn].label}
+      subtitle="Edit the words of this email. Sections drawn from its data stay in code."
+      wide
+    >
+      <TemplateEditor client:load templateKey={builtIn} />
+    </AdminLayout>
+  ) : (
+    <AdminLayout title="Template" wide>
+      <StarterEditor client:load starterId={key} />
+    </AdminLayout>
+  )
+}

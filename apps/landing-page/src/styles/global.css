@@ -196,6 +196,14 @@
   --sidebar-ring: var(--pyre-red);
 }
 
+/* Whichever membership, credit prices and opening hours are not on (lib/offer-phase.ts). */
+[data-offer-phase='founding'] [data-offer='standard'],
+[data-offer-phase='standard'] [data-offer='founding'],
+[data-rates-phase='old'] [data-rates='new'],
+[data-rates-phase='new'] [data-rates='old'] {
+  display: none;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

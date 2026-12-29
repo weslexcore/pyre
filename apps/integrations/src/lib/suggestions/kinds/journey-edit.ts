@@ -15,6 +15,7 @@ import {
 import { journeyHref } from '../email-kinds';
 import { PAYLOAD_PARSERS } from '../types';
 import { assertCanApply } from './email-access';
+import { withJourneyEventDetails } from './email-events';
 import type { KindHandler } from './handler';
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -42,10 +43,13 @@ export const journeyEdit: KindHandler<'journey.edit'> = {
     if (name === row.name && current && same(payload.definition, current)) {
       return { ok: false, status: 422, error: 'The edit changes nothing' };
     }
+    const definition = await withJourneyEventDetails(payload.definition);
+    if (!definition.ok) return definition;
     return {
       ok: true,
       payload: {
         ...payload,
+        definition: definition.value,
         name,
         previousName: row.name,
         previousDefinition: current,

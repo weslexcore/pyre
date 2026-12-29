@@ -107,7 +107,7 @@ export const TEMPLATE_CATALOG: Record<EditableTemplateKey, TemplateMeta> = {
     label: 'Booking confirmation',
     group: 'customers',
     description:
-      'To a guest the moment Momence reports their booking. The heading and intro differ by session type (set in lib/email/confirmation-content.ts).',
+      'To a guest the moment Momence reports their booking. The heading and intro differ by session type.',
     fields: {
       firstName: field('Guest first name'),
       sessionTitle: field('Session name'),

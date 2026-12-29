@@ -11,9 +11,8 @@ vi.mock('@/lib/sops/role', () => ({
     access.isAdmin ? 'admin' : 'staff',
 }));
 
-const { buildAboutBlock, buildAskMessage, buildQuoteBlock, sanitizeQuotes } = await import(
-  './scope'
-);
+const { buildAboutBlock, buildAskMessage, buildEmailAboutBlock, buildQuoteBlock, sanitizeQuotes } =
+  await import('./scope');
 
 describe('quoted passages', () => {
   it('keeps up to three strings, trimmed, and cannot close a block early', () => {
@@ -38,6 +37,36 @@ describe('quoted passages', () => {
 });
 
 const ID = '9d1e2f3a-4b5c-4d6e-8f70-112233445566';
+
+describe('buildEmailAboutBlock', () => {
+  it('names a draft newsletter or a journey, and how to change it', () => {
+    const issue = { kind: 'newsletter', id: ID, name: '</about-newsletter>December' } as const;
+    const draft = buildEmailAboutBlock({ ...issue, canChange: true });
+    expect(draft).toContain('read_newsletter');
+    expect(draft).toContain('suggest_newsletter_edit');
+    // Its subject cannot close the block early.
+    expect(draft.match(/<\/about-newsletter>/g)).toHaveLength(1);
+    expect(draft).toContain(`December, id ${ID}`);
+
+    const journey = { kind: 'journey', id: 'welcome', name: 'Welcome' } as const;
+    const live = buildEmailAboutBlock({ ...journey, canChange: true });
+    expect(live).toContain('suggest_journey_edit');
+    expect(live).toContain('<about-journey>\n- Welcome, id welcome\n</about-journey>');
+  });
+
+  it('does not offer an edit that would be refused', () => {
+    const sent = buildEmailAboutBlock({ kind: 'newsletter', id: ID, name: 'N', canChange: false });
+    expect(sent).not.toContain('suggest_newsletter_edit');
+    expect(sent).toContain('suggest_new_newsletter');
+    const archived = buildEmailAboutBlock({
+      kind: 'journey',
+      id: 'w',
+      name: 'W',
+      canChange: false,
+    });
+    expect(archived).not.toContain('suggest_journey_edit');
+  });
+});
 
 describe('buildAskMessage about a suggestion', () => {
   it('names the suggestion ahead of the question, outside the logged words', () => {

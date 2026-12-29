@@ -5,7 +5,7 @@
 import { DESKTOP_ONLY_TAG, uniqueTag } from '@pyre/e2e-utils';
 import { addGuest } from './guests-helpers';
 import { MANAGER, STAFF, STAFF_2 } from './roles';
-import { clickAndHydrate, expect, open, test } from './test';
+import { clickAndHydrate, expect, expectSameRowOnceSaved, holdSave, open, test } from './test';
 
 test.use({ storageState: STAFF.storageState as string });
 
@@ -69,9 +69,13 @@ test('notes on a profile; only their author can remove them', async ({
   await open(page, `/admin/guests/${guest.id}?name=${encodeURIComponent(guest.name)}`);
   const note = `Asked about memberships ${guest.lastName}`;
   await page.getByPlaceholder(/Loved the birch tonight/).fill(note);
+  const { save } = await holdSave(page, '/api/admin/guest-notes');
   await page.getByRole('button', { name: 'Add note' }).click();
-  await expect(page.getByText(note)).toBeVisible();
-  // The note shows at once; wait for it to be saved.
+  // The note shows at once; it is theirs to remove once it is saved.
+  const written = page.getByRole('listitem').filter({ hasText: note });
+  await expectSameRowOnceSaved(written, save, (row) =>
+    expect(row.getByRole('button', { name: 'Remove' })).toBeVisible()
+  );
   let saved: { id: string; author_email: string } | null = null;
   await expect
     .poll(async () => {
@@ -95,11 +99,7 @@ test('notes on a profile; only their author can remove them', async ({
   await colleague.dispose();
 
   // Its author can.
-  await page
-    .getByRole('listitem')
-    .filter({ hasText: note })
-    .getByRole('button', { name: 'Remove' })
-    .click();
+  await written.getByRole('button', { name: 'Remove' }).click();
   await page.getByRole('dialog').getByRole('button').last().click();
   await expect(page.getByText(note)).toHaveCount(0);
   await expect

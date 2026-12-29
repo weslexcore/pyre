@@ -8,6 +8,7 @@
 // numbers a note gives for it are read as what came in and went out. Active items only: a set-aside item cannot be counted
 // until someone brings it back. Read-only.
 
+import { utcToEastern } from '@pyre/schedule-core';
 import { getDb } from '../db';
 import { siteUrl } from '../knowledge/urls';
 import { scoreTerms, searchTerms } from './cards';
@@ -40,6 +41,59 @@ export function scoreItem(
     [item.category, item.location, item.vendor].filter(Boolean).join(' '),
     terms
   );
+}
+
+/** How far back a running item's changes ride along in the context. */
+export const RECENT_CHANGE_DAYS = 14;
+/** At most this many of them per item, newest first. */
+const RECENT_CHANGES_PER_ITEM = 20;
+
+interface HistoryRow {
+  item_id: string;
+  changes: { in_stock?: { from?: unknown; to?: unknown } } | null;
+  in_stock: number | string;
+  changed_at: string;
+}
+
+/**
+ * What was lately applied to each running item, newest first: the day, how
+ * much the stock moved, and what it came to. A towel log is one page
+ * photographed day after day, so the suggester needs to tell the entries
+ * already recorded from the new ones. Rows that did not move the stock (a
+ * renamed item) are left out.
+ */
+export function shapeRecentChanges(rows: readonly HistoryRow[]) {
+  const out = new Map<string, { date: string; change: number; stockAfter: number }[]>();
+  for (const row of rows) {
+    const moved = row.changes?.in_stock;
+    if (!moved) continue;
+    const change = Math.round((Number(moved.to) - Number(moved.from)) * 100) / 100;
+    if (!Number.isFinite(change) || change === 0) continue;
+    const list = out.get(row.item_id) ?? [];
+    if (list.length >= RECENT_CHANGES_PER_ITEM) continue;
+    list.push({
+      date: utcToEastern(row.changed_at).date,
+      change,
+      stockAfter: Number(row.in_stock),
+    });
+    out.set(row.item_id, list);
+  }
+  return out;
+}
+
+async function recentChangesFor(itemIds: string[]) {
+  if (itemIds.length === 0) return shapeRecentChanges([]);
+  const since = new Date(Date.now() - RECENT_CHANGE_DAYS * 86_400_000).toISOString();
+  const { data, error } = await getDb()
+    .from('inventory_history')
+    .select('item_id, changes, in_stock, changed_at')
+    .in('item_id', itemIds)
+    .gte('changed_at', since)
+    .order('changed_at', { ascending: false })
+    .limit(500);
+  // The list still reads without its history.
+  if (error) return shapeRecentChanges([]);
+  return shapeRecentChanges((data ?? []) as HistoryRow[]);
 }
 
 /** Up to this many active items, the whole list rides along in the opening context. */
@@ -79,6 +133,9 @@ export async function inventoryForContext() {
       note: `The inventory has more than ${CONTEXT_INVENTORY_LIMIT} active items; find them with find_inventory_items.`,
     };
   }
+  const recent = await recentChangesFor(
+    rows.filter((item) => item.stock_mode === 'running').map((item) => item.id)
+  );
   return {
     complete: true as const,
     items: rows.map((item) => ({
@@ -90,7 +147,9 @@ export async function inventoryForContext() {
       ...(item.reorder_at == null ? {} : { reorderAt: Number(item.reorder_at) }),
       ...(item.last_counted_at ? { lastCounted: item.last_counted_at.slice(0, 10) } : {}),
       // A running tally: what came in and what went out, not a shelf count.
-      ...(item.stock_mode === 'running' ? { running: true } : {}),
+      ...(item.stock_mode === 'running'
+        ? { running: true, recentChanges: recent.get(item.id) ?? [] }
+        : {}),
     })),
   };
 }
@@ -188,6 +247,9 @@ export async function findInventoryItems(input: { query: string; limit?: number 
   const { data: staff } = counters.length
     ? await db.from('staff').select('email, display_name').in('email', counters)
     : { data: [] };
+  const recent = await recentChangesFor(
+    ranked.filter(({ item }) => item.stock_mode === 'running').map(({ item }) => item.id)
+  );
   const names = new Map(
     ((staff ?? []) as { email: string | null; display_name: string | null }[])
       .filter((s) => s.email)
@@ -207,7 +269,9 @@ export async function findInventoryItems(input: { query: string; limit?: number 
       lastCountedBy: item.last_counted_by
         ? names.get(item.last_counted_by.toLowerCase()) || item.last_counted_by
         : null,
-      ...(item.stock_mode === 'running' ? { running: true } : {}),
+      ...(item.stock_mode === 'running'
+        ? { running: true, recentChanges: recent.get(item.id) ?? [] }
+        : {}),
       url: siteUrl(`/admin/inventory?item=${item.id}`),
     })),
     ...(ranked.length === 0

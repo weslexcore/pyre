@@ -17,6 +17,13 @@
 //                        back in the list marked `archived`; deleted ones are left out
 //                        and no longer open. Neither touches the audit log itself.
 //
+//   POST { sessionId, action } → { ok } — pin or unpin: whether the caller's own list
+//                        shows it under Pinned (public.pyre_agent_conversation_pins).
+//                        Anyone who can open a conversation can pin it, a shared
+//                        one included; nobody else's list changes. 409 past
+//                        MAX_PINNED. Pinned ones come back marked `pinned`, however
+//                        long ago they were last written in.
+//
 //   POST { sessionId, action: 'rename', title } → { title } — the owner's own name
 //                        for it, replacing whatever it was called.
 //   POST { sessionId, action: 'title' } → { title } — the conversation's written
@@ -62,6 +69,8 @@ import {
   cleanTypedTitle,
   groupConversations,
   type HistoryRow,
+  limitConversations,
+  MAX_PINNED,
   quotesFromJson,
   type RoutineRunOrigin,
   steersFromJson,
@@ -87,6 +96,7 @@ const MAX_CONVERSATIONS = 100;
 const MAX_TURNS = 200;
 const STATES = 'pyre_agent_conversation_states';
 const TITLES = 'pyre_agent_conversation_titles';
+const PINS = 'pyre_agent_conversation_pins';
 const ACTIONS: readonly ConversationAction[] = ['archive', 'unarchive', 'delete'];
 
 interface TurnRow {
@@ -126,6 +136,7 @@ export const GET: APIRoute = async ({ cookies, request }) => {
   }
 
   if (!sessionId) {
+    const pinned = await pinnedBy(db, email);
     const { data, error } = await db
       .from('knowledge_queries')
       .select('session_id, question, asked_at')
@@ -134,8 +145,13 @@ export const GET: APIRoute = async ({ cookies, request }) => {
       .limit(MAX_ROWS);
     if (error) return dbError(error);
     // Continuing sessions fold into the conversation they continue.
-    const rows = (data ?? []) as HistoryRow[];
-    const folded = await conversationMap(db, email, [...new Set(rows.map((r) => r.session_id))]);
+    const scanned = (data ?? []) as HistoryRow[];
+    const folded = await conversationMap(db, email, [...new Set(scanned.map((r) => r.session_id))]);
+    const recent = scanned.map((row) => ({
+      ...row,
+      session_id: folded.get(row.session_id) ?? row.session_id,
+    }));
+    const rows = [...recent, ...(await olderPinnedRows(db, email, pinned, recent))];
     const { data: states, error: statesError } = await db
       .from(STATES)
       .select('conversation_id, state, updated_at')
@@ -143,13 +159,14 @@ export const GET: APIRoute = async ({ cookies, request }) => {
     // The list still loads on a database that does not have the table yet.
     if (statesError) console.warn('[knowledge-history] conversation states:', statesError.message);
     // Every conversation first, so the ones deleted do not use up the limit.
-    const listed = applyConversationStates(
-      groupConversations(
-        rows.map((row) => ({ ...row, session_id: folded.get(row.session_id) ?? row.session_id })),
-        Math.max(1, rows.length)
+    const listed = limitConversations(
+      applyConversationStates(
+        groupConversations(rows, Math.max(1, rows.length)),
+        (states ?? []) as ConversationStateRow[]
       ),
-      (states ?? []) as ConversationStateRow[]
-    ).slice(0, MAX_CONVERSATIONS);
+      pinned,
+      MAX_CONVERSATIONS
+    );
     const { data: titles } =
       listed.length > 0
         ? await db
@@ -191,7 +208,7 @@ export const GET: APIRoute = async ({ cookies, request }) => {
       const people = mine.get(conversation.sessionId);
       if (people) conversation.sharedWith = people;
     }
-    const all = [...conversations, ...(await sharedWithMe(db, email))].sort(
+    const all = [...conversations, ...(await sharedWithMe(db, email, pinned))].sort(
       (a, b) => new Date(b.lastAt).getTime() - new Date(a.lastAt).getTime()
     );
     // A task's conversation says which task (lib/pyre-agent/task-conversations).
@@ -202,6 +219,7 @@ export const GET: APIRoute = async ({ cookies, request }) => {
     for (const conversation of all) {
       const task = tasks.get(conversation.sessionId);
       if (task) conversation.task = task;
+      if (pinned.has(conversation.sessionId)) conversation.pinned = true;
     }
     return json({ conversations: all });
   }
@@ -283,6 +301,46 @@ export const GET: APIRoute = async ({ cookies, request }) => {
   });
 };
 
+/** The conversations the caller pinned. */
+async function pinnedBy(
+  db: NonNullable<ReturnType<typeof getDb>>,
+  email: string
+): Promise<Set<string>> {
+  const { data, error } = await db.from(PINS).select('conversation_id').eq('user_email', email);
+  // The list still loads on a database that does not have the table yet.
+  if (error) console.warn('[knowledge-history] conversation pins:', error.message);
+  return new Set(((data ?? []) as { conversation_id: string }[]).map((row) => row.conversation_id));
+}
+
+/**
+ * The rows of `owner`'s pinned conversations that the scan of recent
+ * questions did not reach, under their conversation's id: a pinned one
+ * stays listed however old it is. A pin on somebody else's conversation
+ * finds nothing here, as the rows are the owner's only.
+ */
+async function olderPinnedRows(
+  db: NonNullable<ReturnType<typeof getDb>>,
+  owner: string,
+  pinned: Iterable<string>,
+  recent: HistoryRow[]
+): Promise<HistoryRow[]> {
+  const reached = new Set(recent.map((row) => row.session_id));
+  const missing = [...pinned].filter((id) => !reached.has(id));
+  const found = await Promise.all(
+    missing.map(async (conversationId) => {
+      const { data } = await db
+        .from('knowledge_queries')
+        .select('session_id, question, asked_at')
+        .eq('asked_by', owner)
+        .in('session_id', await sessionsOf(db, owner, conversationId))
+        .order('asked_at', { ascending: false })
+        .limit(MAX_TURNS);
+      return ((data ?? []) as HistoryRow[]).map((row) => ({ ...row, session_id: conversationId }));
+    })
+  );
+  return found.flat();
+}
+
 /** The conversations the caller shared, and with whom. */
 async function sharedByMe(
   db: NonNullable<ReturnType<typeof getDb>>,
@@ -305,7 +363,8 @@ async function sharedByMe(
 /** The conversations other people shared with the caller, each marked with its owner. */
 async function sharedWithMe(
   db: NonNullable<ReturnType<typeof getDb>>,
-  email: string
+  email: string,
+  pinned: ReadonlySet<string>
 ): Promise<ConversationSummary[]> {
   const { data: shareData } = await db
     .from(SHARES)
@@ -332,12 +391,23 @@ async function sharedWithMe(
     .in('session_id', [...conversationOfSession.keys()])
     .order('asked_at', { ascending: false })
     .limit(MAX_ROWS);
-  const rows = ((rowData ?? []) as (HistoryRow & { asked_by: string | null })[])
+  const recent = ((rowData ?? []) as (HistoryRow & { asked_by: string | null })[])
     .map((row) => ({
       ...row,
       session_id: conversationOfSession.get(row.session_id) ?? row.session_id,
     }))
     .filter((row) => row.asked_by === ownerOf.get(row.session_id));
+  const older = await Promise.all(
+    [...new Set(ownerOf.values())].map((owner) =>
+      olderPinnedRows(
+        db,
+        owner,
+        ids.filter((id) => pinned.has(id) && ownerOf.get(id) === owner),
+        recent
+      )
+    )
+  );
+  const rows = [...recent, ...older.flat()];
   const grouped = groupConversations(rows, Math.max(1, rows.length));
 
   // Named as their owner named them; gone once their owner deleted them.
@@ -376,6 +446,33 @@ export const POST: APIRoute = async ({ cookies, request }) => {
       .eq('conversation_id', access.conversationId)
       .eq('shared_with_email', email);
     if (error) return dbError(error);
+    await unpin(db, access.conversationId, email);
+    return json({ ok: true });
+  }
+  // Anyone in a conversation can pin it, in their own list.
+  if (body.action === 'pin' || body.action === 'unpin') {
+    const access = await conversationAccess(db, email, sessionId);
+    if (access.role === 'none') return json({ error: 'Conversation not found' }, 404);
+    const { conversationId, ownerEmail } = access;
+    if (body.action === 'unpin') {
+      const { error } = await unpin(db, conversationId, email);
+      if (error) return dbError(error);
+      return json({ ok: true });
+    }
+    if (!(await conversationExists(db, ownerEmail, conversationId))) {
+      return json({ error: 'Conversation not found' }, 404);
+    }
+    const pinned = await pinnedBy(db, email);
+    if (!pinned.has(conversationId) && pinned.size >= MAX_PINNED) {
+      return json({ error: `You can pin ${MAX_PINNED} conversations at most` }, 409);
+    }
+    const { error } = await db
+      .from(PINS)
+      .upsert(
+        { user_email: email, conversation_id: conversationId },
+        { onConflict: 'user_email,conversation_id', ignoreDuplicates: true }
+      );
+    if (error) return dbError(error);
     return json({ ok: true });
   }
   const sharing = body.action === 'share' || body.action === 'unshare';
@@ -385,7 +482,8 @@ export const POST: APIRoute = async ({ cookies, request }) => {
   if (!action && !naming && !renaming && !sharing) {
     return json(
       {
-        error: 'action must be archive, unarchive, delete, title, rename, share, unshare or leave',
+        error:
+          'action must be archive, unarchive, delete, pin, unpin, title, rename, share, unshare or leave',
       },
       400
     );
@@ -422,6 +520,7 @@ export const POST: APIRoute = async ({ cookies, request }) => {
         .eq('owner_email', email)
         .eq('shared_with_email', target);
       if (error) return dbError(error);
+      await unpin(db, conversationId, target);
       return json({ with: await sharedWith(db, email, conversationId) });
     }
     const holders = pageMentionCandidates((await listStaff()) ?? [], PAGE);
@@ -526,6 +625,8 @@ export const POST: APIRoute = async ({ cookies, request }) => {
     { onConflict: 'owner_email,conversation_id' }
   );
   if (error) return dbError(error);
+  // Put away is not kept at the top; a deleted one is gone for everyone in it.
+  await unpin(db, conversationId, action === 'archive' ? email : null);
   if (action === 'delete') {
     // Nothing should still be waiting to send into a conversation that is gone.
     await db
@@ -536,6 +637,42 @@ export const POST: APIRoute = async ({ cookies, request }) => {
   }
   return json({ ok: true });
 };
+
+/** Take a conversation out of one person's pinned ones, or (null) out of everyone's. */
+function unpin(
+  db: NonNullable<ReturnType<typeof getDb>>,
+  conversationId: string,
+  email: string | null
+) {
+  const pins = db.from(PINS).delete().eq('conversation_id', conversationId);
+  return email ? pins.eq('user_email', email) : pins;
+}
+
+/**
+ * Whether `owner` really has this conversation: the log or a routine run
+ * says they opened it, and they have not deleted it.
+ */
+async function conversationExists(
+  db: NonNullable<ReturnType<typeof getDb>>,
+  owner: string,
+  conversationId: string
+): Promise<boolean> {
+  const { data: state } = await db
+    .from(STATES)
+    .select('state')
+    .eq('owner_email', owner)
+    .eq('conversation_id', conversationId)
+    .eq('state', 'deleted')
+    .maybeSingle();
+  if (state) return false;
+  const { data } = await db
+    .from('knowledge_queries')
+    .select('id')
+    .eq('asked_by', owner)
+    .in('session_id', await sessionsOf(db, owner, conversationId))
+    .limit(1);
+  return (data ?? []).length > 0 || !!(await routineOrigin(db, owner, conversationId));
+}
 
 /** The routine run that opened this conversation, when it is one of the caller's. */
 async function routineOrigin(

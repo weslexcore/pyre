@@ -1,0 +1,16 @@
+---
+// The Subscribers view of Emails: the mailing list and who left it, or the
+// people in one segment (?segment=<id>, from the Segments view). The
+// /api/admin/subscribers routes re-check access on every request.
+import EmailTabs from '@/components/admin/EmailTabs.astro';
+import { SubscribersView } from '@/components/admin/subscribers/SubscribersView';
+import AdminLayout from '@/layouts/AdminLayout.astro';
+import { isUuidParam } from '@/lib/http/route';
+
+const segment = Astro.url.searchParams.get('segment');
+---
+
+<AdminLayout title="Emails" wide>
+  <EmailTabs current="/admin/subscribers" />
+  <SubscribersView client:load segmentId={isUuidParam(segment) ? segment : ''} />
+</AdminLayout>

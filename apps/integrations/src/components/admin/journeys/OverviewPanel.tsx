@@ -14,10 +14,10 @@ import {
   MAILING_LIST_TRIGGER_LISTS,
   PURCHASE_TRIGGER_KIND_LABELS,
   PURCHASE_TRIGGER_KINDS,
+  SIGNUP_SOURCES,
   TRIGGER_TYPES,
   TRIGGERS,
   type Trigger,
-  WEBSITE_SIGNUP_SOURCES,
 } from '@/lib/email/journeys/schema';
 import { Field, Section } from './Field';
 import { buttonClass, compactInputClass, compactSelectClass } from './journeyUi';
@@ -25,7 +25,7 @@ import { ActionList, ConditionList, TagListInput } from './RuleLists';
 
 const TIPS = {
   trigger:
-    'What puts someone into this journey. A booking or purchase enrolls them the moment Momence reports it; a mailing-list sign-up the moment a new address joins on the website; an audience is checked every hour against your Momence customers; "added by hand" only enrolls people you add on the People tab.',
+    'What puts someone into this journey. A booking or purchase enrolls them the moment Momence reports it; a mailing-list sign-up the moment a new address joins on the website or is added by staff; an audience is checked every hour against your Momence customers; "added by hand" only enrolls people you add on the People tab.',
   signupList:
     'Which list they joined. Volunteers join the newsletter too, so a newsletter journey also enrolls a new volunteer.',
   signupSources:
@@ -224,14 +224,14 @@ export function OverviewPanel({
                 ))}
               </select>
             </Field>
-            <Field label="Only from these forms" tip={TIPS.signupSources}>
+            <Field label="Only from these sources" tip={TIPS.signupSources}>
               <TagListInput
                 value={trigger.sources}
                 onChange={(sources) =>
                   set({ trigger: { ...trigger, sources: sources.map((s) => s.toLowerCase()) } })
                 }
-                tags={[...WEBSITE_SIGNUP_SOURCES]}
-                placeholder="Any website form"
+                tags={[...SIGNUP_SOURCES]}
+                placeholder="Any form, or added by staff"
               />
             </Field>
           </div>

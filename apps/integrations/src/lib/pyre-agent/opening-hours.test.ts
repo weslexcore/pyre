@@ -30,6 +30,7 @@ describe('checkShiftCreate', () => {
           startsAt: '09:00',
           endsAt: '12:00',
           staffNeeded: 2,
+          needsShiftLead: true,
           notes: null,
         },
       },

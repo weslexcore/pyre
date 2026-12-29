@@ -27,6 +27,7 @@ import {
 } from '@/lib/email/templates/catalog';
 import { type TemplateDoc, templateDocSchema } from '@/lib/email/templates/schema';
 import { templateDocText } from '@/lib/email/templates/text';
+import { DescriptionField } from './DescriptionField';
 
 /** BlockEditor's shape: the preheader is its "preview", the rest flattened. */
 interface Draft {
@@ -62,7 +63,9 @@ const MERGE_TIP =
 export function TemplateEditor({ templateKey }: { templateKey: EditableTemplateKey }) {
   const meta = TEMPLATE_CATALOG[templateKey];
   const url = `/api/admin/email-templates/${templateKey}`;
-  const { data, error, reload } = useCachedJson<TemplateDetailResponse>(url, { maxAgeMs: 5_000 });
+  const { data, error, reload, setData } = useCachedJson<TemplateDetailResponse>(url, {
+    maxAgeMs: 5_000,
+  });
   const [draft, setDraft] = useState<Draft | null>(null);
   const [baseRevision, setBaseRevision] = useState<number | null>(null);
   const [note, setNote] = useState('');
@@ -200,7 +203,11 @@ export function TemplateEditor({ templateKey }: { templateKey: EditableTemplateK
         }
       />
 
-      <p className="text-sm text-white/60">{meta.description}</p>
+      <DescriptionField
+        templateId={templateKey}
+        value={data.description}
+        onSaved={(description) => setData((prev) => (prev ? { ...prev, description } : prev))}
+      />
       {meta.warning && <ErrorBanner>{meta.warning}</ErrorBanner>}
       {readOnly && (
         <p className="rounded border border-white/10 bg-white/5 px-3 py-2 text-sm text-white/60">

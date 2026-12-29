@@ -5,6 +5,7 @@
 // variable, or the default), and a saved one can be reset back to that.
 
 import { type KeyboardEvent, useEffect, useState } from 'react';
+import { BusinessCosts } from '@/components/admin/BusinessCosts';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
 import { sendJson } from '@/lib/client/api';
 import { etStamp } from '@/lib/client/format';
@@ -760,10 +761,13 @@ export function SettingsPage({
   initial,
   people,
   staffChoices = {},
+  showCosts = false,
 }: {
   initial: SettingView[];
   people: PeopleNames;
   staffChoices?: StaffChoices;
+  /** Show the operating costs: for people who hold the business numbers. */
+  showCosts?: boolean;
 }) {
   const [settings, setSettings] = useState<SettingView[]>(initial);
   const [busy, setBusy] = useState<SettingKey | null>(null);
@@ -861,6 +865,8 @@ export function SettingsPage({
           </section>
         );
       })}
+
+      {showCosts && <BusinessCosts />}
 
       <section className="space-y-2">
         <h2 className="font-mono text-xs font-bold uppercase tracking-wide text-white/50">

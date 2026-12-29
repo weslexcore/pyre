@@ -224,14 +224,21 @@ describe('filterRows', () => {
   );
 
   it('filters by owner, including the goals nobody drives', () => {
-    expect(filterRows(rows, { owner: 'a@x.com', area: 'all' }).map((r) => r.goal.id)).toEqual([
-      'a',
-    ]);
-    expect(filterRows(rows, { owner: NO_OWNER, area: 'all' }).map((r) => r.goal.id)).toEqual(['b']);
+    expect(
+      filterRows(rows, { owners: new Set(['a@x.com']), area: 'all' }).map((r) => r.goal.id)
+    ).toEqual(['a']);
+    expect(filterRows(rows, { owners: new Set(['a@x.com', NO_OWNER]), area: 'all' })).toHaveLength(
+      2
+    );
+    expect(
+      filterRows(rows, { owners: new Set([NO_OWNER]), area: 'all' }).map((r) => r.goal.id)
+    ).toEqual(['b']);
   });
 
   it('filters by area and passes everything through on all', () => {
-    expect(filterRows(rows, { owner: 'all', area: 'Events' }).map((r) => r.goal.id)).toEqual(['b']);
-    expect(filterRows(rows, { owner: 'all', area: 'all' })).toHaveLength(2);
+    expect(filterRows(rows, { owners: new Set(), area: 'Events' }).map((r) => r.goal.id)).toEqual([
+      'b',
+    ]);
+    expect(filterRows(rows, { owners: new Set(), area: 'all' })).toHaveLength(2);
   });
 });

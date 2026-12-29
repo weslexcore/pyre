@@ -14,7 +14,7 @@ Staff admin dashboard (`src/pages/admin`), Momence webhooks, email journeys and 
 
 ## Rules that must not be broken
 
-- Momence is the source of truth and is never mirrored into Supabase.
+- Momence is the source of truth and is never mirrored into Supabase. One exception: the mailing list (`newsletter_subscribers`) keeps names, phone numbers and tags, refreshed from Momence (`src/lib/mailing-list/from-momence.ts`).
 - All email goes through `sendTemplate()` in `src/lib/email/send.ts`. Sends are idempotent (`email_sends.send_key`). The suppression check fails closed.
 - The words of most registry templates live in the `email_templates` table, edited at `/admin/email-templates/<key>` (`src/lib/email/templates/`). `sendTemplate()` renders the stored words and falls back to the code component when the row is missing or bad. A new prop a template should be able to say needs adding in three places: its `xxxEditable.values` (`src/emails/templates/*.tsx`), its catalog fields, and a new migration if the seeded copy should use it. `seed.test.tsx` checks they agree.
 - A Resend or PostHog failure must never make the Momence webhook return 500.
@@ -31,12 +31,12 @@ Staff admin dashboard (`src/pages/admin`), Momence webhooks, email journeys and 
 ## Testing
 
 - Unit: `yarn workspace @pyre/integrations test`.
-- E2E: `yarn test:e2e:integrations` (needs Docker running). It runs against a real local Supabase stack, separate from your dev stack: project `pyre-e2e` on ports 553xx (API 55321, Mailpit 55324), rebuilt from `apps/supabase` (config and migrations) on every run, so new migrations apply automatically.
-- `astro dev` runs on 4339 and mock upstreams (Momence, Resend) on 4340. Under `E2E=1` the app reads no `.env` file at all (`vite.envDir` in `astro.config.mjs`), so it can never reach production; every variable comes from `e2e/env.ts`.
+- E2E: `yarn test:e2e:integrations` (needs Docker running). It runs against a real local Supabase stack, separate from your dev stack: project `pyre-e2e` on ports 253xx (API 25321, Mailpit 25324), rebuilt from `apps/supabase` (config and migrations) on every run, so new migrations apply automatically.
+- The app's production build runs on 4339 (`E2E_DEV=1`: `astro dev`) and mock upstreams (Momence, Resend) on 4340. Under `E2E=1` the app reads no `.env` file at all (`vite.envDir` in `astro.config.mjs`), so it can never reach production; every variable comes from `e2e/env.ts`. An email reaches the mock (`emailsTo` in `e2e/upstream.ts`) only if its template is in `LIVE_TEMPLATES` (`e2e/partners.ts`); any other is held back, as in production.
 - `e2e/auth.setup.ts` seeds the staff roster (`e2e/roles.ts`) and signs each role in; specs pick one with `test.use({ storageState })`.
 - The run fails if the app called an upstream the mock does not route.
 - Start clean with `e2e:supabase:reset`; stop the stack with `e2e:supabase:stop`.
-- Shared config and fixtures: `packages/e2e-utils/README.md`.
+- How to write one: `docs/e2e-testing.md`. Shared config and fixtures: `packages/e2e-utils/README.md`.
 
 ## Read more
 

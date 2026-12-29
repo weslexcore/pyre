@@ -88,12 +88,86 @@ test.describe('picking up a shift', { tag: DESKTOP_ONLY_TAG }, () => {
     expect(assignments).toEqual([{ staff_id: await staffId(STAFF) }]);
   });
 
+  test('a manager says no: it is on record as a no, and nobody is put on', async ({
+    as,
+    db,
+    seedShift,
+  }) => {
+    const shift = await seedShift();
+    const asked = await (await as(STAFF)).post('/api/admin/shift-requests', {
+      data: { shiftId: shift.id },
+    });
+    expect(asked.ok(), await asked.text()).toBe(true);
+    const row = async () =>
+      (
+        await db
+          .from('shift_requests')
+          .select('id, status, decided_by, decision_note')
+          .eq('shift_id', shift.id)
+          .single()
+          .throwOnError()
+      ).data;
+    const { id } = await row();
+    const denied = await (await as(MANAGER)).patch('/api/admin/shift-requests', {
+      data: { id, action: 'deny', note: 'Already covered' },
+    });
+    expect(denied.status(), await denied.text()).toBe(200);
+    expect(await row()).toEqual({
+      id,
+      status: 'denied',
+      decided_by: MANAGER.email,
+      decision_note: 'Already covered',
+    });
+    const { data: crew } = await db
+      .from('shift_assignments')
+      .select('staff_id')
+      .eq('shift_id', shift.id)
+      .throwOnError();
+    expect(crew).toEqual([]);
+  });
+
   test('you can’t ask for a shift you’re already on', async ({ as, seedShift }) => {
     const shift = await seedShift({ staff: [STAFF] });
     const response = await (await as(STAFF)).post('/api/admin/shift-requests', {
       data: { shiftId: shift.id },
     });
     expect(response.status()).toBe(409);
+  });
+});
+
+test.describe('a drafted schedule', { tag: DESKTOP_ONLY_TAG }, () => {
+  test('approving one person puts their shift on the schedule with them', async ({
+    as,
+    db,
+    seedShift,
+  }) => {
+    const shift = await seedShift({ staff: [STAFF, STAFF_2] });
+    await db.from('shifts').update({ is_draft: true }).eq('id', shift.id).throwOnError();
+    await db
+      .from('shift_assignments')
+      .update({ is_draft: true })
+      .eq('shift_id', shift.id)
+      .throwOnError();
+    const id = shift.assignments[STAFF.email];
+    const accept = { action: 'accept-item', kind: 'assignment', id };
+    const url = '/api/admin/schedule-proposals';
+    expect((await (await as(STAFF)).post(url, { data: accept })).status()).toBe(403);
+    const accepted = await (await as(MANAGER)).post(url, { data: accept });
+    expect(accepted.ok(), await accepted.text()).toBe(true);
+
+    const { data } = await db
+      .from('shifts')
+      .select('is_draft, shift_assignments(id, is_draft)')
+      .eq('id', shift.id)
+      .single()
+      .throwOnError();
+    expect(data.is_draft).toBe(false);
+    expect(data.shift_assignments).toHaveLength(2);
+    expect(data.shift_assignments).toContainEqual({ id, is_draft: false });
+    expect(data.shift_assignments).toContainEqual({
+      id: shift.assignments[STAFF_2.email],
+      is_draft: true,
+    });
   });
 });
 

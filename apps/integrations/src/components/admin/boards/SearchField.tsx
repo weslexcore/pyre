@@ -36,7 +36,7 @@ export function SearchField({
           autoComplete="off"
           autoCorrect="off"
           spellCheck={false}
-          className={`${inputBaseClass} h-10 w-40 min-w-0 appearance-none pl-9 sm:w-56`}
+          className={`${inputBaseClass} h-10 w-40 min-w-0 max-w-full appearance-none pl-9 sm:w-56`}
           placeholder={placeholder}
           value={value}
           onChange={(e) => onChange(e.target.value)}

@@ -287,7 +287,14 @@ export interface CachedJsonOptions {
  */
 export function useCachedJson<T>(
   url: string | null,
-  options: CachedJsonOptions = {}
+  options: CachedJsonOptions & {
+    /**
+     * What a refetch must not take off the screen: given the data shown and
+     * the server's, the data to show. For rows still being saved, which the
+     * server does not know yet.
+     */
+    carry?: (shown: T, fetched: T) => T;
+  } = {}
 ): CachedJson<T> {
   const {
     maxAgeMs = DEFAULT_MAX_AGE_MS,
@@ -328,6 +335,8 @@ export function useCachedJson<T>(
   // Lets a settled response check that the island still wants this URL.
   const urlRef = useRef(url);
   urlRef.current = url;
+  const carryRef = useRef(options.carry);
+  carryRef.current = options.carry;
 
   const run = useCallback(
     async (target: string, force: boolean): Promise<void> => {
@@ -357,7 +366,8 @@ export function useCachedJson<T>(
         const body = await fetchJson<T>(target, persist ? persistMaxAgeMs : null);
         // A newer request, an unmount, or a key change superseded this one.
         if (id !== requestId.current || !mounted.current || urlRef.current !== target) return;
-        setDataState(body);
+        const carry = carryRef.current;
+        setDataState((shown) => (carry && shown !== null ? carry(shown, body) : body));
       } catch (e) {
         if (id !== requestId.current || !mounted.current || urlRef.current !== target) return;
         setError(e instanceof Error ? e.message : 'Failed to load');

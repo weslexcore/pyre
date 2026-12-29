@@ -16,8 +16,8 @@ import type {
   EnrollmentDto,
   EnrollmentsResponse,
   NotEnrolledDto,
-  StepEventDto,
 } from '@/lib/email/journeys/api-types';
+import { stepEventLabel } from '@/lib/email/journeys/reasons';
 import type { JourneyDefinition } from '@/lib/email/journeys/schema';
 import { CustomerPicker, type PickedCustomer } from './CustomerPicker';
 import {
@@ -398,18 +398,6 @@ function TurnedAway({
   );
 }
 
-const EVENT_LABELS: Record<StepEventDto['kind'], string> = {
-  enrolled: 'Entered the journey',
-  sent: 'Sent',
-  skipped: 'Skipped',
-  deferred: 'Waiting',
-  exited: 'Left the journey',
-  completed: 'Finished the journey',
-  moved: 'Moved to this step',
-  restarted: 'Run restarted',
-  'not-enrolled': 'Turned away',
-};
-
 /** Every step outcome for this run, oldest first. */
 function StepLog({
   row,
@@ -440,10 +428,7 @@ function StepLog({
                     : 'text-white/70'
               }
             >
-              {EVENT_LABELS[e.kind]}
-              {e.stepKey && e.kind !== 'exited' && e.kind !== 'completed'
-                ? ` "${stepName(e.stepKey)}"`
-                : ''}
+              {stepEventLabel(e.kind, stepName(e.stepKey))}
             </span>
             {e.detail && <span className="text-white/45">- {e.detail}</span>}
           </li>

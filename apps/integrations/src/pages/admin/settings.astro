@@ -3,7 +3,7 @@
 // in environment variables (lib/settings). Only for people granted the page,
 // and /api/admin/settings re-checks on every change. Rendered with the
 // current values so the switches are right on first paint.
-import { canViewPage, SETTINGS_TOOL } from '@/components/admin/adminTools';
+import { canViewPage, hasBusinessData, SETTINGS_TOOL } from '@/components/admin/adminTools';
 import { SettingsPage, type StaffChoices } from '@/components/admin/SettingsPage';
 import AdminLayout from '@/layouts/AdminLayout.astro';
 import { listStaff } from '@/lib/auth/access';
@@ -38,5 +38,11 @@ for (const key of SETTING_KEYS) {
   title="Settings"
   subtitle="Turn features on and off and adjust how they behave. Changes take effect within about 30 seconds, with no redeploy."
 >
-  <SettingsPage client:load initial={settings} people={people} staffChoices={staffChoices} />
+  <SettingsPage
+    client:load
+    initial={settings}
+    people={people}
+    staffChoices={staffChoices}
+    showCosts={!!access && hasBusinessData(access)}
+  />
 </AdminLayout>

@@ -539,7 +539,7 @@ export interface HostSession {
   endsAt: string;
   isDraft: boolean;
   isCancelled?: boolean;
-  /** Spots offered. Feeds occupancy on /admin/business. */
+  /** Spots offered. Feeds occupancy in the business numbers. */
   capacity?: number;
   /** Live bookings, already net of cancellations — verified against the
    * bookings list, which returns the same count once cancelled rows are

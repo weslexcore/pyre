@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { contentStrings, tokensIn } from '../journeys/merge-fields';
-import { blockSchema, emailBackgroundSchema, emailLogoSchema } from '../journeys/schema';
+import { basicBlockSchemas, emailBackgroundSchema, emailLogoSchema } from '../journeys/schema';
 import { type EditableTemplateKey, TEMPLATE_CATALOG, type TemplateMeta } from './catalog';
 import { conditionalError, conditionFields, withoutConditionTags } from './conditionals';
 
@@ -21,7 +21,7 @@ export const slotBlockSchema = z.object({
 export type SlotBlock = z.infer<typeof slotBlockSchema>;
 
 export const templateBlockSchema = z.discriminatedUnion('type', [
-  ...blockSchema.options,
+  ...basicBlockSchemas,
   slotBlockSchema,
 ]);
 

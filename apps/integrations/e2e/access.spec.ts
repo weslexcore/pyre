@@ -1,7 +1,6 @@
-// Who can open what: page grants decide the nav and the pages, and the admin
-// API checks the same grants on its own.
+// Who can open what: page grants decide the nav and the pages. The admin API
+// checks the same grants on its own (api-access.spec.ts).
 
-import { DESKTOP_ONLY_TAG } from '@pyre/e2e-utils';
 import { WATER_STAFF } from './roles';
 import { expect, open, openAdminMenu, test } from './test';
 
@@ -12,9 +11,19 @@ test.describe('staff with one page', () => {
     await open(page, '/admin/water');
     await expect(page).toHaveTitle(/Pyre Admin/);
     const menu = await openAdminMenu(page);
-    await expect(menu.getByRole('link', { name: /water/i }).first()).toBeVisible();
-    await expect(menu.getByRole('link', { name: /settings/i })).toHaveCount(0);
-    await expect(menu.getByRole('link', { name: /users/i })).toHaveCount(0);
+    // The tool they hold, and what everyone has.
+    const hrefs = await menu
+      .locator('a[href^="/admin"]')
+      .evaluateAll((links) => links.map((link) => link.getAttribute('href')));
+    expect(new Set(hrefs)).toEqual(
+      new Set([
+        '/admin',
+        '/admin/messages',
+        '/admin/notifications',
+        '/admin/account',
+        '/admin/water',
+      ])
+    );
   });
 
   test('are told a page they lack is unauthorized', async ({ page }) => {
@@ -22,18 +31,4 @@ test.describe('staff with one page', () => {
     await expect(page.getByRole('heading', { name: 'Unauthorized' })).toBeVisible();
     await expect(page.getByText(`Signed in as ${WATER_STAFF.email}`)).toBeVisible();
   });
-
-  test('can call the API behind their page, not another', { tag: DESKTOP_ONLY_TAG }, async ({
-    page,
-  }) => {
-    expect((await page.request.get('/api/admin/water-tests')).status()).toBe(200);
-    expect((await page.request.get('/api/admin/users')).status()).toBe(403);
-  });
-});
-
-test('the admin API refuses an anonymous caller', { tag: DESKTOP_ONLY_TAG }, async ({
-  request,
-}) => {
-  const response = await request.get('/api/admin/water-tests');
-  expect(response.status()).toBe(401);
 });

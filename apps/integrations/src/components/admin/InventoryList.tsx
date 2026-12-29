@@ -3,7 +3,7 @@
 // cancels. Headers sort, the toolbar searches and filters (due for a count,
 // needs re-ordering, by category). The setup columns (category, location,
 // re-order level, schedule, cost, vendor, how to order) stay hidden until
-// "Show all fields" is ticked, so the everyday view is just what to count.
+// "Show all fields" is ticked in the filter menu, so the everyday view is just what to count.
 // Usage (use per week, when it runs out) shows there too, and always in an
 // item's Analytics tab.
 //
@@ -32,12 +32,14 @@ import {
   compactInputClass,
   compactSelectClass,
   goldButtonClass,
+  iconButtonClass,
 } from '@/components/admin/ui';
 import { sendJson } from '@/lib/client/api';
 import { useCachedJson } from '@/lib/client/cachedJson';
 import { etStamp } from '@/lib/client/format';
 import { optimistic } from '@/lib/client/optimistic';
 import { INVENTORY_ORDERS_HREF } from '@/lib/inventory/orders';
+import { inventoryPrintHref } from '@/lib/inventory/print';
 import {
   COUNT_SCHEDULES,
   countEveryLabel,
@@ -60,12 +62,16 @@ import {
 } from '@/lib/inventory/rules';
 import { INVENTORY_API, type InventoryResponse, type InventoryRow } from '@/lib/inventory/types';
 import { personName } from '@/lib/sops/names';
+import { PlusIcon, PrintIcon } from './ChatIcons';
+import { CloseButton } from './CloseButton';
 import { ErrorBanner } from './ErrorBanner';
+import { FilterMenu, type FilterOption } from './FilterMenu';
+import { IconTip } from './IconTip';
 import { CategoryPicker } from './InventoryCategoryPicker';
 import { type DetailsTab, InventoryDetails } from './InventoryDetails';
 import { CountOriginLink } from './InventoryOriginLink';
-import { Chip } from './incidentUi';
 import { Modal, modalPanelClass } from './Modal';
+import { SearchToolbar } from './SearchToolbar';
 
 // The viewer's last sort, so the list opens the way they left it.
 const SORT_KEY = 'pyre-inventory-sort';
@@ -406,74 +412,97 @@ export function InventoryList() {
   const orderItem = orderId ? items.find((i) => i.id === orderId) : undefined;
   const countItem = countId ? items.find((i) => i.id === countId) : undefined;
 
-  const filters: { key: InventoryFilter; label: string }[] = [
-    { key: 'all', label: `All (${activeCount})` },
-    { key: 'due', label: `Due for a count (${dueCount})` },
-    { key: 'reorder', label: `Needs re-order (${lowCount})` },
+  const filters: FilterOption<InventoryFilter>[] = [
+    { value: 'all', label: 'All', count: activeCount },
+    { value: 'due', label: 'Due for a count', count: dueCount },
+    { value: 'reorder', label: 'Needs re-order', count: lowCount },
     // Only once something has been set aside (or while it's the filter).
     ...(activeCount < items.length || query.filter === 'inactive'
-      ? [{ key: 'inactive' as const, label: `Inactive (${items.length - activeCount})` }]
+      ? [{ value: 'inactive' as const, label: 'Inactive', count: items.length - activeCount }]
       : []),
   ];
+  const categoryLabel = query.category === UNCATEGORISED ? 'No category' : query.category;
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <input
-          type="search"
-          value={query.search}
-          onChange={(e) => setQuery((q) => ({ ...q, search: e.target.value }))}
-          placeholder="Search items, categories, locations, vendors"
-          aria-label="Search inventory"
-          className={`${compactInputClass} w-full sm:w-64`}
-        />
-        {filters.map((f) => (
-          <Chip
-            key={f.key}
-            label={f.label}
-            selected={query.filter === f.key}
-            onClick={() => setQuery((q) => ({ ...q, filter: f.key }))}
-          />
-        ))}
-        {categories.length > 0 && (
-          <select
-            value={query.category}
-            onChange={(e) => setQuery((q) => ({ ...q, category: e.target.value }))}
-            aria-label="Filter by category"
-            className={compactSelectClass}
+      <SearchToolbar
+        label="Search inventory"
+        value={query.search}
+        onChange={(search) => setQuery((q) => ({ ...q, search }))}
+        summary={
+          <p role="status">
+            {[filters.find((f) => f.value === query.filter)?.label, categoryLabel]
+              .filter(Boolean)
+              .join(', ')}
+            : {rows.length === 1 ? '1 item' : `${rows.length} items`}
+          </p>
+        }
+        filter={
+          <FilterMenu
+            options={filters}
+            value={query.filter}
+            usual="all"
+            onChange={(filter) => setQuery((q) => ({ ...q, filter }))}
+            also={categoryLabel}
           >
-            <option value="">All categories</option>
-            {categories.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-            <option value={UNCATEGORISED}>No category</option>
-          </select>
+            {categories.length > 0 && (
+              <select
+                value={query.category}
+                onChange={(e) => setQuery((q) => ({ ...q, category: e.target.value }))}
+                aria-label="Filter by category"
+                className={`${compactSelectClass} w-full`}
+              >
+                <option value="">All categories</option>
+                {categories.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+                <option value={UNCATEGORISED}>No category</option>
+              </select>
+            )}
+            <label className="flex cursor-pointer items-center gap-2 text-sm text-[var(--pyre-creme)]">
+              <input
+                type="checkbox"
+                checked={showAll}
+                onChange={(e) => {
+                  setShowAll(e.target.checked);
+                  writeShowAllPref(e.target.checked);
+                }}
+                className="h-4 w-4 accent-[var(--pyre-gold)]"
+              />
+              Show all fields
+            </label>
+          </FilterMenu>
+        }
+      >
+        {rows.length > 0 && (
+          <IconTip label="Print count sheet">
+            <a
+              href={inventoryPrintHref({ ...query, group: 'area' })}
+              target="_blank"
+              rel="noopener"
+              className={iconButtonClass}
+              aria-label="Print count sheet"
+            >
+              <PrintIcon />
+            </a>
+          </IconTip>
         )}
-        <label className="flex cursor-pointer items-center gap-2 font-mono text-xs uppercase tracking-wide text-white/60 sm:ml-auto">
-          <input
-            type="checkbox"
-            checked={showAll}
-            onChange={(e) => {
-              setShowAll(e.target.checked);
-              writeShowAllPref(e.target.checked);
-            }}
-            className="h-4 w-4 accent-[var(--pyre-gold)]"
-          />
-          Show all fields
-        </label>
         {canManage && (
-          <button
-            type="button"
-            className={goldButtonClass}
-            onClick={() => setAdding(true)}
-            disabled={adding}
-          >
-            Add item
-          </button>
+          <IconTip label="Add item">
+            <button
+              type="button"
+              className={`${iconButtonClass} !border-[var(--pyre-gold)]/40 !bg-[var(--pyre-gold)]/10 !text-[var(--pyre-gold)] hover:!border-[var(--pyre-gold)]`}
+              aria-label="Add item"
+              onClick={() => setAdding(true)}
+              disabled={adding}
+            >
+              <PlusIcon />
+            </button>
+          </IconTip>
         )}
-      </div>
+      </SearchToolbar>
 
       {saveError && <ErrorBanner>{saveError}</ErrorBanner>}
 
@@ -1057,9 +1086,7 @@ function CountDialog({
               : ' · never counted'}
           </p>
         </div>
-        <button type="button" className={buttonClass} onClick={onClose}>
-          Close
-        </button>
+        <CloseButton onClick={onClose} />
       </div>
       {item.location && (
         <div className="mb-3 rounded border border-white/15 bg-white/[0.04] p-3">
@@ -1144,9 +1171,7 @@ function OrderInstructions({
             {item.vendor && ` · ${item.vendor}`}
           </p>
         </div>
-        <button ref={closeRef} type="button" className={buttonClass} onClick={onClose}>
-          Close
-        </button>
+        <CloseButton ref={closeRef} onClick={onClose} />
       </div>
       <p className="whitespace-pre-wrap break-words text-sm text-[var(--pyre-creme)]">
         {item.how_to_order}
@@ -1171,7 +1196,7 @@ interface MenuAction {
 /**
  * A row's actions menu. Positioned `fixed` from the button so the table's
  * scroll container can't clip it; closes on a pick, a click elsewhere,
- * Escape, or a scroll.
+ * Escape, or a scroll that takes the button away from under it.
  */
 function RowMenu({ itemName, actions }: { itemName: string; actions: MenuAction[] }) {
   const id = useId();
@@ -1180,10 +1205,22 @@ function RowMenu({ itemName, actions }: { itemName: string; actions: MenuAction[
   const [at, setAt] = useState<{ top: number; right: number } | null>(null);
   const open = at !== null;
 
+  const place = () => {
+    const rect = buttonRef.current?.getBoundingClientRect();
+    return rect ? { top: rect.bottom + 4, right: window.innerWidth - rect.right } : null;
+  };
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `at` is set once per opening, and `place` reads the page
   useEffect(() => {
     if (!open) return;
     menuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
     const close = () => setAt(null);
+    // The end of a scroll from before the tap is reported after it: the
+    // button has not moved since, and the menu stays.
+    const onScroll = () => {
+      const now = place();
+      if (!now || Math.abs(now.top - at.top) > 1 || Math.abs(now.right - at.right) > 1) close();
+    };
     const onPointer = (e: globalThis.PointerEvent) => {
       const target = e.target as Node;
       if (!menuRef.current?.contains(target) && !buttonRef.current?.contains(target)) close();
@@ -1196,20 +1233,19 @@ function RowMenu({ itemName, actions }: { itemName: string; actions: MenuAction[
     };
     document.addEventListener('pointerdown', onPointer);
     document.addEventListener('keydown', onKey);
-    window.addEventListener('scroll', close, true);
+    window.addEventListener('scroll', onScroll, true);
     window.addEventListener('resize', close);
     return () => {
       document.removeEventListener('pointerdown', onPointer);
       document.removeEventListener('keydown', onKey);
-      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('scroll', onScroll, true);
       window.removeEventListener('resize', close);
     };
   }, [open]);
 
   const toggle = () => {
     if (open) return setAt(null);
-    const rect = buttonRef.current?.getBoundingClientRect();
-    if (rect) setAt({ top: rect.bottom + 4, right: window.innerWidth - rect.right });
+    setAt(place());
   };
 
   // Arrow keys move between items, as in any menu.

@@ -3,6 +3,7 @@ import type { APIRoute } from 'astro';
 import experiences from '@/lib/experiences';
 import faqs from '@/lib/faqs';
 import membership from '@/lib/membership';
+import { currentText, isCurrent } from '@/lib/offer-phase';
 import shop from '@/lib/shop';
 
 export const prerender = true;
@@ -21,6 +22,7 @@ export const GET: APIRoute = async ({ site }) => {
     .join('\n');
 
   const membershipList = membership.tiers
+    .filter(isCurrent)
     .map(
       (tier) =>
         `- ${tier.name} ($${tier.price}${tier.period}): ${tier.features.map((f) => f.text).join(', ')}`
@@ -31,7 +33,9 @@ export const GET: APIRoute = async ({ site }) => {
     .map((post) => `- [${post.data.title}](${baseUrl}/blog/${post.id}): ${post.data.description}`)
     .join('\n');
 
-  const faqList = faqs.items.map((faq) => `- ${faq.question}: ${faq.answer}`).join('\n');
+  const faqList = faqs.items
+    .map((faq) => `- ${faq.question}: ${currentText(faq.answer)}`)
+    .join('\n');
 
   const content = `# Pyre Sauna + Cold Plunge
 

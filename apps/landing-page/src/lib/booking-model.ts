@@ -8,26 +8,23 @@
 // hidden from the schedule and surfaces as a longer duration option in that
 // slot's details modal (sorted shortest to longest), so the whole visit stays a
 // single Momence checkout. Standalone full-length sessions (no entry-slot
-// counterpart) still render as their own row. Every option is gated by the
-// shared occupancy pool AND its own Momence capacity — except for own-pool
-// tags (Special Event), which pair sessions the same way but never touch the
-// floor pool: their sessions pool among themselves, capped per clock-hour at
-// the sessions' own Momence capacity, and only become pooled rows when they
-// pair with or overlap another session of the tag.
+// counterpart) still render as their own row. Overlapping sessions share
+// capacity: every option is gated by its own Momence spots AND by what is left
+// of each clock-hour it spans, where the hour's cap is the capacity its sessions
+// have in Momence. Own-pool tags (Special Event) work the same way but share
+// only among themselves, and only become pooled rows when they pair with or
+// overlap another session of the tag.
 //
 // Pure functions only — no React — so the model can be exercised directly
 // (see scripts/verify-booking-model.ts).
 
 import {
   bookedFromSpots,
-  bypassesPool,
   computeHourlyCaps,
   computeHourlyOccupancy,
   computeHourlySessionCounts,
-  maxOccupancyForLocation,
   type OccupancySession,
   overlapsAnotherSession,
-  ownPoolSpotsLeftForSlot,
   type PooledTagConfig,
   pooledConfigForTags,
   poolSpotsLeftForSlot,
@@ -65,16 +62,26 @@ function durationLabel(minutes: number): string {
   return `${minutes} min`;
 }
 
-// One own-pool tag's sessions pooled among themselves (see PooledTagConfig.ownPool).
-interface OwnPool {
+// Sessions that share capacity where they overlap: the floor pool, or one
+// own-pool tag's sessions (see PooledTagConfig.ownPool).
+interface Pool {
   occupancy: Map<string, number>;
   caps: Map<string, number>;
   sessionCounts: Map<string, number>;
 }
 
 interface Pools {
-  floor: Map<string, number>;
-  own: Map<PooledTagConfig, OwnPool>;
+  floor: Pool;
+  own: Map<PooledTagConfig, Pool>;
+}
+
+function buildPool(events: EventItem[]): Pool {
+  const sessions = events.map(toOccupancySession);
+  return {
+    occupancy: computeHourlyOccupancy(sessions),
+    caps: computeHourlyCaps(sessions),
+    sessionCounts: computeHourlySessionCounts(sessions),
+  };
 }
 
 function toOccupancySession(e: EventItem): OccupancySession {
@@ -89,18 +96,8 @@ function toOccupancySession(e: EventItem): OccupancySession {
 
 function gatedSpotsLeft(event: EventItem, config: PooledTagConfig, pools: Pools): number {
   const sessionRemaining = event.spotsRemaining ?? Number.POSITIVE_INFINITY;
-  const own = pools.own.get(config);
-  if (own) {
-    const pool = ownPoolSpotsLeftForSlot(event, own.occupancy, own.caps);
-    return Math.max(0, Math.min(pool, sessionRemaining));
-  }
-  const max = maxOccupancyForLocation(event.location);
-  if (bypassesPool(event.totalSpots, max)) {
-    // High-capacity event: limited only by its own Momence capacity.
-    return Math.max(0, sessionRemaining);
-  }
-  const pool = poolSpotsLeftForSlot(event, pools.floor, max);
-  return Math.max(0, Math.min(pool, sessionRemaining));
+  const { occupancy, caps } = pools.own.get(config) ?? pools.floor;
+  return Math.max(0, Math.min(poolSpotsLeftForSlot(event, occupancy, caps), sessionRemaining));
 }
 
 function toBookingOption(
@@ -139,38 +136,24 @@ export function buildPooledBookingModel(events: EventItem[]): PooledBookingModel
     if (config) pooled.push({ event, config });
   }
 
-  // One occupancy map across every pooled tag: occupancy is keyed by
-  // location + clock-hour, so sessions of different tags in the same space at
-  // the same time correctly count against each other.
-  const floor = computeHourlyOccupancy(
-    pooled
-      // High-capacity and own-pool events bypass the floor pool entirely —
-      // their attendees don't count against overlapping regular sessions.
-      .filter(
-        ({ event: e, config }) =>
-          !config.ownPool && !bypassesPool(e.totalSpots, maxOccupancyForLocation(e.location))
-      )
-      .map(({ event: e }) => toOccupancySession(e))
-  );
-
-  // Each own-pool tag gets its own occupancy map, capped per clock-hour by the
-  // capacity its sessions were created with.
-  const own = new Map<PooledTagConfig, OwnPool>();
-  const ownSessions = new Map<PooledTagConfig, OccupancySession[]>();
+  // One floor pool across every tag without its own: hours are keyed by
+  // location, so sessions of different tags in the same space at the same time
+  // correctly count against each other.
+  const floorEvents: EventItem[] = [];
+  const ownEvents = new Map<PooledTagConfig, EventItem[]>();
   for (const { event: e, config } of pooled) {
-    if (!config.ownPool) continue;
-    const list = ownSessions.get(config);
-    if (list) list.push(toOccupancySession(e));
-    else ownSessions.set(config, [toOccupancySession(e)]);
+    if (!config.ownPool) {
+      floorEvents.push(e);
+      continue;
+    }
+    const list = ownEvents.get(config);
+    if (list) list.push(e);
+    else ownEvents.set(config, [e]);
   }
-  for (const [config, sessions] of ownSessions) {
-    own.set(config, {
-      occupancy: computeHourlyOccupancy(sessions),
-      caps: computeHourlyCaps(sessions),
-      sessionCounts: computeHourlySessionCounts(sessions),
-    });
-  }
-  const pools: Pools = { floor, own };
+  const pools: Pools = {
+    floor: buildPool(floorEvents),
+    own: new Map([...ownEvents].map(([config, list]) => [config, buildPool(list)])),
+  };
 
   // Every full-length session at a given start (2hr, 3hr, 4hr, …) — each one
   // becomes its own duration option on the entry slot sharing that start.

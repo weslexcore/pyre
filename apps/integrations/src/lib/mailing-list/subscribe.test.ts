@@ -36,6 +36,7 @@ describe('subscribeToMailingList', () => {
       p_source: 'website_form',
       p_first_name: null,
       p_last_name: null,
+      p_phone: null,
     });
   });
 
@@ -45,10 +46,12 @@ describe('subscribeToMailingList', () => {
       list: 'volunteer',
       source: 'volunteer',
       firstName: 'Vee',
+      phone: '(757) 555-0123',
     });
     expect(rpc.mock.calls[0][1]).toMatchObject({
       p_lists: ['newsletter', 'volunteer'],
       p_first_name: 'Vee',
+      p_phone: '+17575550123',
     });
   });
 

@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useCachedJson } from '@/lib/client/cachedJson';
 import { fmtDateTime, timeAgo } from '@/lib/client/relativeTime';
+import { RefreshIcon } from './ChatIcons';
+import { IconTip } from './IconTip';
+import { iconButtonClass } from './ui';
 
 // Email monitoring dashboard island. All data comes from the admin-gated
 // /api/admin/email-stats endpoint; this component only renders it.
@@ -111,7 +114,6 @@ interface EmailStats {
   journeys: JourneyStat[];
   upcomingSteps: UpcomingStep[];
   recentEnrollments: EnrollmentRow[];
-  truncated: { sends: boolean; suppressions: boolean; enrollments: boolean };
 }
 
 const RANGES = [7, 14, 30, 90];
@@ -156,8 +158,6 @@ export function EmailDashboard() {
 
   if (!data) return null;
 
-  const anyTruncated =
-    data.truncated.sends || data.truncated.suppressions || data.truncated.enrollments;
   const totalActive = data.journeys.reduce((sum, j) => sum + j.active, 0);
   const totalOverdue = data.journeys.reduce((sum, j) => sum + j.overdue, 0);
 
@@ -186,21 +186,18 @@ export function EmailDashboard() {
             <span className="text-[var(--pyre-red)]">refresh failed — showing stale data</span>
           )}
           <span>updated {timeAgo(data.generatedAt)}</span>
-          <button
-            type="button"
-            onClick={() => void reload()}
-            className="rounded-md border border-white/20 px-3 py-1.5 font-bold uppercase tracking-wide text-[var(--pyre-creme)] transition-colors hover:border-white/40 hover:bg-white/10"
-          >
-            Refresh
-          </button>
+          <IconTip label="Refresh">
+            <button
+              type="button"
+              className={iconButtonClass}
+              aria-label="Refresh"
+              onClick={() => void reload()}
+            >
+              <RefreshIcon />
+            </button>
+          </IconTip>
         </div>
       </div>
-
-      {anyTruncated && (
-        <p className="rounded-md border border-[var(--pyre-gold)]/40 bg-[var(--pyre-gold)]/10 px-3 py-2 font-mono text-xs text-white/70">
-          Some aggregates hit their row cap for this window — narrow the range for exact numbers.
-        </p>
-      )}
 
       {/* Stat tiles */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">

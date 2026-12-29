@@ -12,6 +12,7 @@ import {
   mentionsAsNames,
   newMentions,
   pageMentionCandidates,
+  resolveTypedMentions,
 } from './mentions';
 
 const person = (id: string, overrides: Partial<RosterRow> = {}): RosterRow => ({
@@ -126,5 +127,50 @@ describe('drawing mentions', () => {
     expect(markdownWithMentions('plain', names)).toBe('plain');
     expect(mentionFromHref('#mention-a@pyre.test')).toBe('a@pyre.test');
     expect(mentionFromHref('/admin/sops/x')).toBeNull();
+  });
+});
+
+describe('typed mentions', () => {
+  const people = [
+    { email: 'sam@pyre.com', name: 'Sam Lee' },
+    { email: 'samantha@pyre.com', name: 'Samantha Cruz' },
+    { email: 'jo@pyre.com', name: 'Jo Park' },
+    { email: 'jo.b@pyre.com', name: 'Jo Bell' },
+  ];
+
+  it('writes a whole name, a unique first name or an address as the mention', () => {
+    expect(resolveTypedMentions('ask @Sam Lee about it', people).text).toBe(
+      'ask @sam@pyre.com about it'
+    );
+    expect(resolveTypedMentions('@samantha, can you?', people).text).toBe(
+      '@samantha@pyre.com, can you?'
+    );
+    expect(resolveTypedMentions('thanks @sam', people).text).toBe('thanks @sam@pyre.com');
+  });
+
+  it('leaves names it cannot be sure of, and mentions already written', () => {
+    expect(resolveTypedMentions('hi @Jo there', people).text).toBe('hi @Jo there');
+    expect(resolveTypedMentions('hi @Jo Bell', people).text).toBe('hi @jo.b@pyre.com');
+    expect(resolveTypedMentions('@sam@pyre.com ok', people).text).toBe('@sam@pyre.com ok');
+    expect(resolveTypedMentions('mail a@b.c or @nobody', people).text).toBe(
+      'mail a@b.c or @nobody'
+    );
+  });
+
+  it('while typing, waits until the name is finished', () => {
+    // Still being typed.
+    expect(resolveTypedMentions('@Samantha', people, 9).text).toBe('@Samantha');
+    // Could still become "Sam Lee".
+    expect(resolveTypedMentions('@Sam ', people, 5).text).toBe('@Sam ');
+    expect(resolveTypedMentions('@Sam L', people, 6).text).toBe('@Sam L');
+    // Done: and the caret moves with the longer text.
+    expect(resolveTypedMentions('@Sam Lee ', people, 9)).toEqual({
+      text: '@sam@pyre.com ',
+      caret: 14,
+    });
+    expect(resolveTypedMentions('@Sam can ', people, 9)).toEqual({
+      text: '@sam@pyre.com can ',
+      caret: 18,
+    });
   });
 });

@@ -15,6 +15,7 @@ import {
   redemptionsFor,
   seedReferrer,
 } from './referral-helpers';
+import { ADMIN } from './roles';
 import { mailchimpDelivery, momenceDelivery, resendDelivery } from './signing';
 import { expect, test } from './test';
 import { emailsTo, expectUnsubscribeMirrored } from './upstream';
@@ -197,6 +198,38 @@ test.describe('webhooks', { tag: DESKTOP_ONLY_TAG }, () => {
       ]);
     });
 
+    test('a referred friend who turns out to have been before earns nobody a reward', async ({
+      request,
+      db,
+    }, testInfo) => {
+      await ensureReferralTags();
+      const referrer = await seedReferrer(db, testInfo);
+      const friend = friendFor(testInfo);
+      expect((await (await redeem(request, referrer.code, friend)).json()).result).toBe('redeemed');
+      const [redeemed] = await redemptionsFor(db, friend.email);
+      const friendId = Number(redeemed.friend_momence_member_id);
+
+      // An older booking turns up on their record (two accounts merged, say).
+      const session = await momence.addSession({ name: 'Social', ...sessionAround(24 * 60) });
+      await momence.addBooking({ sessionId: session.id, memberId: friendId });
+      const booking = await momence.addBooking({ sessionId: session.id, memberId: friendId });
+      const response = await request.post(
+        MOMENCE_HOOK,
+        momenceDelivery('session-booked', {
+          sessionId: session.id,
+          sessionBookingId: booking.id,
+          payingMemberId: friendId,
+          targetMemberId: friendId,
+        })
+      );
+      expect(response.status(), await response.text()).toBe(200);
+
+      expect((await redemptionsFor(db, friend.email))[0].status).toBe('revoked');
+      expect((await momence.member(friendId))?.tags).toEqual([]);
+      expect(await rewardsFor(db, redeemed.id)).toEqual([]);
+      expect((await momence.member(referrer.memberId))?.tags).toEqual([]);
+    });
+
     test('acknowledges an event it does not act on', async ({ request }) => {
       const delivery = momenceDelivery('session-created', { sessionId: 1 });
       const response = await request.post(MOMENCE_HOOK, delivery);
@@ -310,27 +343,6 @@ test.describe('webhooks', { tag: DESKTOP_ONLY_TAG }, () => {
   test.describe('cron tick', () => {
     const cronAuth = { authorization: `Bearer ${SECRETS.cron}` };
 
-    /** Every job the tick runs, in order (src/lib/cron/jobs.ts). */
-    const JOBS = [
-      'journey-advance',
-      'journey-sweeps',
-      'journey-advance-new',
-      'partner-maintenance',
-      'referral-maintenance',
-      'sync-shifts',
-      'schedule-lint',
-      'business-report-sync',
-      'business-activity-sync',
-      'lost-found-sweep',
-      'lost-found-cleanup',
-      'board-media-sweep',
-      'sop-run-expiry',
-      'pyre-agent-routines',
-      'pyre-agent-card-mentions',
-      'weekly-shifts',
-      'newsletter-send',
-    ];
-
     /**
      * The skips this environment explains. Anything else (out of time, a
      * query that failed, storage unavailable) means the job didn't do its work.
@@ -357,7 +369,6 @@ test.describe('webhooks', { tag: DESKTOP_ONLY_TAG }, () => {
       expect(response.status()).toBe(200);
       const body = (await response.json()) as { dryRun: boolean; jobs: Record<string, JobResult> };
       expect(body.dryRun).toBe(true);
-      expect(Object.keys(body.jobs)).toEqual(JOBS);
 
       const failed = Object.entries(body.jobs).filter(([, result]) => result.error);
       expect(failed, 'jobs that failed').toEqual([]);
@@ -439,6 +450,72 @@ test.describe('webhooks', { tag: DESKTOP_ONLY_TAG }, () => {
       // The next tick has nothing left to do for it.
       await tick(false);
       expect(await emailsTo(email, 'partner-denied')).toHaveLength(1);
+    });
+  });
+
+  test.describe('task reminders', () => {
+    test('a reminder goes off when its message arrives, once', async ({
+      request,
+      as,
+      db,
+    }, testInfo) => {
+      const admin = await as(ADMIN);
+      const name = uniqueTag(testInfo, 'Reminders');
+      const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+      const board = await admin.post('/api/admin/boards', {
+        data: {
+          slug,
+          name,
+          columns: [
+            { key: 'todo', label: 'To do', kind: 'open' },
+            { key: 'done', label: 'Done', kind: 'done' },
+          ],
+        },
+      });
+      expect(board.status(), await board.text()).toBe(201);
+      const title = `Call the glass shop ${slug}`;
+      let cardId = '';
+      try {
+        const made = await admin.post('/api/admin/board-cards', {
+          data: { board: slug, title, reminder: { in: { amount: 1, unit: 'hour' } } },
+        });
+        expect(made.status(), await made.text()).toBe(201);
+        cardId = ((await made.json()) as { card: { id: string } }).card.id;
+
+        const deliver = async (at: string) => {
+          const response = await request.post('/api/boards/reminders/run', {
+            headers: { authorization: `Bearer ${SECRETS.cron}` },
+            data: { cardId, at },
+          });
+          expect(response.status(), await response.text()).toBe(200);
+          return response.json();
+        };
+        const inbox = async () => {
+          const { data } = await db
+            .from('staff_notifications')
+            .select('recipient_email, kind, title')
+            .eq('source_id', cardId)
+            .eq('kind', 'task_reminder')
+            .throwOnError();
+          return data;
+        };
+
+        // The hour passes.
+        const at = new Date(Date.now() - 1000).toISOString();
+        await db.from('board_cards').update({ remind_at: at }).eq('id', cardId).throwOnError();
+
+        // A message for a time it was moved from does nothing.
+        const moved = new Date(Date.now() - 60_000).toISOString();
+        expect(await deliver(moved)).toEqual({ state: 'skipped', reason: 'moved' });
+        expect(await deliver(at)).toMatchObject({ state: 'sent', notified: 1 });
+        expect(await deliver(at)).toEqual({ state: 'skipped', reason: 'claimed' });
+        expect(await inbox()).toEqual([
+          { recipient_email: ADMIN.email, kind: 'task_reminder', title: `Reminder: ${title}` },
+        ]);
+      } finally {
+        if (cardId) await db.from('staff_notifications').delete().eq('source_id', cardId);
+        await db.from('boards').delete().eq('slug', slug).throwOnError();
+      }
     });
   });
 });

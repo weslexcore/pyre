@@ -364,6 +364,111 @@ test.describe('drafting from the chat', () => {
   });
 });
 
+test.describe('reviewing a draft on the board', () => {
+  test.use({ storageState: SCHEDULER.storageState as string });
+
+  test('a manager approves one day and rejects another; the rest still waits', async ({
+    page,
+    db,
+    request,
+    week,
+    marker,
+    dayOf,
+    seedShift,
+    days,
+    staffId,
+  }) => {
+    const sam = await staffId(STAFF);
+    const casey = await staffId(STAFF_2);
+    const mon = await seedShift({ daysAhead: days.ahead(0) });
+    const tue = await seedShift({ daysAhead: days.ahead(1) });
+    const wed = await seedShift({ daysAhead: days.ahead(2) });
+    const drafted = (key: string, offset: number) => ({
+      key,
+      shiftDate: dayOf(offset),
+      label: `E2E shift ${marker}`,
+      startsAt: '12:00',
+      endsAt: '14:00',
+      staffNeeded: 1,
+    });
+    const proposalId = await saveDraft(request, {
+      weekStart: week,
+      agentSessionId: `${marker}-session`,
+      shifts: [drafted('mon', 0), drafted('tue', 1)],
+      assignments: [
+        { shiftId: mon.id, staffId: sam },
+        { shiftKey: 'mon', staffId: casey },
+        { shiftId: tue.id, staffId: sam },
+        { shiftKey: 'tue', staffId: casey },
+        { shiftId: wed.id, staffId: sam },
+      ],
+      dutyAssignments: [
+        { dutyKey: OFF_SHIFT_DUTY.key, date: dayOf(0), staffId: casey },
+        { dutyKey: OFF_SHIFT_DUTY.key, date: dayOf(1), staffId: casey },
+      ],
+    });
+    /** What the proposal still holds, as "table date draft|live". */
+    const left = async () => {
+      const [shifts, assignments, duties] = await Promise.all([
+        db.from('shifts').select('shift_date, is_draft').eq('proposal_id', proposalId),
+        db
+          .from('shift_assignments')
+          .select('is_draft, shifts(shift_date)')
+          .eq('proposal_id', proposalId),
+        db.from('duty_assignments').select('duty_date, is_draft').eq('proposal_id', proposalId),
+      ]);
+      const state = (r: { is_draft: boolean }) => (r.is_draft ? 'draft' : 'live');
+      const people = (assignments.data ?? []) as unknown as Array<{
+        is_draft: boolean;
+        shifts: { shift_date: string };
+      }>;
+      return [
+        ...(shifts.data ?? []).map((r) => `shift ${r.shift_date} ${state(r)}`),
+        ...people.map((r) => `person ${r.shifts.shift_date} ${state(r)}`),
+        ...(duties.data ?? []).map((r) => `duty ${r.duty_date} ${state(r)}`),
+      ].sort();
+    };
+    const mondayLive = [
+      `duty ${dayOf(0)} live`,
+      `person ${dayOf(0)} live`,
+      `person ${dayOf(0)} live`,
+      `shift ${dayOf(0)} live`,
+    ];
+    const wednesdayDraft = `person ${dayOf(2)} draft`;
+
+    await open(page, `/admin/schedule?view=week&date=${week}`);
+    const day = (offset: number) => page.locator(`section[data-date="${dayOf(offset)}"]`);
+    const approve = { name: /^Approve the draft for/ };
+    const reject = { name: /^Reject the draft for/ };
+
+    await day(0).getByRole('button', approve).click();
+    await expect(day(0).getByRole('button', approve)).toHaveCount(0);
+    await expect(day(1).getByRole('button', approve)).toBeEnabled();
+    expect(await left()).toEqual(
+      [
+        ...mondayLive,
+        `duty ${dayOf(1)} draft`,
+        `person ${dayOf(1)} draft`,
+        `person ${dayOf(1)} draft`,
+        `shift ${dayOf(1)} draft`,
+        wednesdayDraft,
+      ].sort()
+    );
+
+    await day(1).getByRole('button', reject).click();
+    await page.getByRole('button', { name: 'Reject day' }).click();
+    await expect(day(1).getByRole('button', reject)).toHaveCount(0);
+    expect(await left()).toEqual([...mondayLive, wednesdayDraft].sort());
+    // The shift that was already on the schedule stays.
+    expect(await rows(db, 'shifts', [tue.id])).toEqual([{ id: tue.id, is_draft: false }]);
+    expect(await proposalStatus(db, proposalId)).toBe('draft');
+
+    // Deciding the last day closes the draft.
+    await day(2).getByRole('button', approve).click();
+    await expect.poll(() => proposalStatus(db, proposalId)).toBe('approved');
+  });
+});
+
 test.describe('confirming parts of a draft', { tag: DESKTOP_ONLY_TAG }, () => {
   test('days and single items are confirmed or dropped exactly as proposed', async ({
     as,
@@ -1057,7 +1162,7 @@ async function clearOpeningHours(
 async function labelledShifts(db: Db, label: string, week: string) {
   const { data, error } = await db
     .from('shifts')
-    .select('id, shift_date, label, starts_at, ends_at, source')
+    .select('id, shift_date, label, starts_at, ends_at, source, needs_shift_lead')
     .eq('label', label)
     .gte('shift_date', week)
     .lte('shift_date', addDays(week, 6))
@@ -1070,6 +1175,7 @@ async function labelledShifts(db: Db, label: string, week: string) {
     starts_at: string;
     ends_at: string;
     source: string;
+    needs_shift_lead: boolean;
   }>;
 }
 
@@ -1163,7 +1269,7 @@ test.describe('opening hours and new shifts', { tag: DESKTOP_ONLY_TAG }, () => {
               changes: [
                 setDay,
                 { op: 'addEvent', date: dayOf(3), kind: 'closed', title: closure },
-                addSlot,
+                { ...addSlot, needsShiftLead: false },
               ],
               rationale: 'Late Wednesday, closed Thursday',
             },
@@ -1216,13 +1322,14 @@ test.describe('opening hours and new shifts', { tag: DESKTOP_ONLY_TAG }, () => {
       expect(events.data).toEqual([{ event_date: dayOf(3), kind: 'closed', title: closure }]);
       const slots = await db
         .from('shift_slots')
-        .select('day_of_week, label, starts_at, ends_at, starts_on, ends_on')
+        .select('day_of_week, label, starts_at, ends_at, starts_on, ends_on, needs_shift_lead')
         .eq('label', label);
       expect(slots.error).toBeNull();
       expect(slots.data).toEqual([
         {
           day_of_week: 3,
           label,
+          needs_shift_lead: false,
           starts_at: expect.stringMatching(/^15:30/),
           ends_at: expect.stringMatching(/^20:30/),
           starts_on: wednesday,
@@ -1230,9 +1337,11 @@ test.describe('opening hours and new shifts', { tag: DESKTOP_ONLY_TAG }, () => {
         },
       ]);
 
-      // Re-planned in the same request: the slot's shift is on Wednesday.
+      // Re-planned in the same request: the slot's shift is on Wednesday,
+      // and needs no shift lead either.
       expect(await labelledShifts(db, label, planned)).toEqual([
         expect.objectContaining({
+          needs_shift_lead: false,
           shift_date: wednesday,
           label,
           starts_at: expect.stringMatching(/^15:30/),

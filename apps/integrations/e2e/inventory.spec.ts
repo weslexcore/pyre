@@ -3,7 +3,7 @@
 // Each test seeds items of its own under a unique tag and searches for it.
 
 import type { Page } from '@playwright/test';
-import { DESKTOP_ONLY_TAG, uniqueTag } from '@pyre/e2e-utils';
+import { DESKTOP_ONLY_TAG, expectNoSidewaysScroll, uniqueTag } from '@pyre/e2e-utils';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { ADMIN, MANAGER, STAFF } from './roles';
 import { expect, open, test } from './test';
@@ -18,6 +18,9 @@ interface ItemInput {
   reorder_at?: number | null;
   count_every_days?: number | null;
   last_counted_at?: string | null;
+  category?: string;
+  location?: string;
+  count_instructions?: string;
 }
 
 async function seedItem(db: SupabaseClient, input: ItemInput): Promise<string> {
@@ -141,10 +144,12 @@ test('the due-for-count and re-order views, by button and by link', async ({
 
   await openFiltered(page, tag);
   await expect(row(page, fine)).toBeVisible();
-  await page.getByRole('button', { name: /^Due for a count/ }).click();
+  await page.getByRole('button', { name: 'Filter: All' }).click();
+  await page.getByRole('menuitemradio', { name: /^Due for a count/ }).click();
   await expect(row(page, due)).toBeVisible();
   await expect(row(page, fine)).toHaveCount(0);
-  await page.getByRole('button', { name: /^Needs re-order/ }).click();
+  await page.getByRole('button', { name: 'Filter: Due for a count' }).click();
+  await page.getByRole('menuitemradio', { name: /^Needs re-order/ }).click();
   await expect(row(page, low)).toBeVisible();
   await expect(row(page, due)).toHaveCount(0);
 
@@ -152,6 +157,64 @@ test('the due-for-count and re-order views, by button and by link', async ({
   await openFiltered(page, tag, '/admin/inventory?filter=reorder');
   await expect(row(page, low)).toBeVisible();
   await expect(row(page, fine)).toHaveCount(0);
+});
+
+test('the filter menu narrows by category and shows every field', async ({
+  page,
+  db,
+}, testInfo) => {
+  const tag = uniqueTag(testInfo, 'Menu');
+  const soap = `${tag} soap`;
+  const salt = `${tag} salt`;
+  await seedItem(db, { name: soap, category: `${tag} cleaning` });
+  await seedItem(db, { name: salt });
+
+  await openFiltered(page, tag);
+  await expect(row(page, salt)).toBeVisible();
+  await page.getByRole('button', { name: 'Filter: All' }).click();
+  await page.getByLabel('Filter by category').selectOption(`${tag} cleaning`);
+  await expect(row(page, salt)).toHaveCount(0);
+  await expect(row(page, soap)).toBeVisible();
+  await expect(page.getByRole('button', { name: `Filter: All, ${tag} cleaning` })).toBeVisible();
+
+  await page.getByRole('checkbox', { name: 'Show all fields' }).check();
+  await expect(page.getByRole('columnheader', { name: /^Category/ })).toBeVisible();
+  await expectNoSidewaysScroll(page);
+});
+
+test('the count sheet prints the items showing, area by area', async ({ page, db }, testInfo) => {
+  const tag = uniqueTag(testInfo, 'Sheet');
+  const cups = `${tag} cups`;
+  const mops = `${tag} mops`;
+  await seedItem(db, {
+    name: cups,
+    category: 'Bar',
+    location: `${tag} front desk`,
+    count_instructions: 'Count full sleeves only',
+  });
+  await seedItem(db, { name: mops, category: 'Cleaning', location: `${tag} storage` });
+  const other = `${uniqueTag(testInfo, 'Elsewhere')}`;
+  await seedItem(db, { name: other });
+
+  await openFiltered(page, tag);
+  await expect(row(page, cups)).toBeVisible();
+  const link = page.getByRole('link', { name: 'Print count sheet' });
+  await expect(link).toHaveAttribute('href', /search=/);
+  await open(page, (await link.getAttribute('href')) as string);
+
+  await expect(row(page, cups)).toContainText('Count full sleeves only');
+  await expect(row(page, cups)).toContainText('Bar');
+  await expect(page.getByRole('rowheader', { name: `${tag} front desk (1 item)` })).toBeVisible();
+  await expect(page.getByRole('rowheader', { name: `${tag} storage (1 item)` })).toBeVisible();
+  await expect(row(page, other)).toHaveCount(0);
+
+  await page.getByRole('link', { name: 'No groups' }).click();
+  await expect(page.getByRole('link', { name: 'No groups' })).toHaveAttribute(
+    'aria-current',
+    'true'
+  );
+  await expect(page.getByRole('rowheader')).toHaveCount(0);
+  await expect(row(page, mops)).toBeVisible();
 });
 
 test.describe('staff', { tag: DESKTOP_ONLY_TAG }, () => {
@@ -195,27 +258,24 @@ test.describe('a manager', () => {
     });
     expect(configure.status()).toBe(200);
 
+    // A page of its own, once its list has arrived: a list landing under an
+    // open menu closes it.
+    const listed = page.waitForResponse(
+      (response) => new URL(response.url()).pathname === '/api/admin/inventory'
+    );
+    await open(page, '/admin/inventory');
+    await (await listed).finished();
     await page.getByLabel('Search inventory').fill(name);
     await expect(row(page, name)).toHaveCount(1);
-    // Delete by keyboard, as the menu supports: it focuses its first item on
-    // open and closes on any scroll, and a scripted click scrolls the item
-    // into view first (on the Pixel profile that closes it). Delete is last,
-    // so ArrowUp wraps to it. Retried as a whole, up to the row going: the
-    // list revalidates behind its cached copy, and a refetch that lands after
-    // the add re-renders the row, closing a menu opened before it (and
-    // swallowing the Enter meant for Delete).
-    // Deleting asks with the browser's own confirm().
+    // By keyboard, as the menu supports. Delete is last, so ArrowUp wraps to
+    // it. Deleting asks with the browser's own confirm().
     page.on('dialog', (dialog) => void dialog.accept());
-    await expect(async () => {
-      if ((await row(page, name).count()) === 0) return;
-      if (!(await page.getByRole('menuitem', { name: 'Delete' }).isVisible())) {
-        await page.getByRole('button', { name: `Options for ${name}` }).click();
-      }
-      await page.keyboard.press('ArrowUp');
-      await expect(page.getByRole('menuitem', { name: 'Delete' })).toBeFocused({ timeout: 2_000 });
-      await page.keyboard.press('Enter');
-      await expect(row(page, name)).toHaveCount(0, { timeout: 5_000 });
-    }).toPass({ timeout: 20_000 });
+    await page.getByRole('button', { name: `Options for ${name}` }).click();
+    await expect(page.getByRole('menuitem').first()).toBeFocused();
+    await page.keyboard.press('ArrowUp');
+    await expect(page.getByRole('menuitem', { name: 'Delete' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(row(page, name)).toHaveCount(0);
     await expect
       .poll(async () => (await db.from('inventory').select('id').eq('id', id)).data)
       .toEqual([]);

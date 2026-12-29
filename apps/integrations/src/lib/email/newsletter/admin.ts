@@ -1,9 +1,18 @@
 import { utcToEastern } from '@pyre/schedule-core';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { refreshEvents } from '@/lib/email/events/source';
 import { type BlockContent, blockContentSchema } from '@/lib/email/journeys/schema';
+import { isUuidParam } from '@/lib/http/json';
 import { loadSuppressedEmails } from '../resend-sync';
-import type { AudienceCount, NewsletterDto, NewsletterList, NewsletterStatus } from './api-types';
+import type {
+  AudienceCount,
+  NewsletterAudience,
+  NewsletterDto,
+  NewsletterList,
+  NewsletterStatus,
+} from './api-types';
 import { newsletterProblems } from './content';
+import { isLiveSegment } from './segments';
 
 // The store behind /admin/newsletters: issues and the mailing list counts.
 // Only a draft can be edited or deleted; sending flips it to 'sending' and the
@@ -13,12 +22,13 @@ export const CAMPAIGN_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 export const NEWSLETTER_LISTS: readonly NewsletterList[] = ['newsletter', 'volunteer'];
 
 const COLUMNS =
-  'id, campaign, list, content, status, send_after, sent_count, suppressed_count, failed_count, last_error, started_at, finished_at, created_by, created_at, updated_at';
+  'id, campaign, list, segment_id, content, status, send_after, sent_count, suppressed_count, failed_count, last_error, started_at, finished_at, section_id, sort_order, created_by, created_at, updated_at';
 
 interface Row {
   id: string;
   campaign: string;
-  list: NewsletterList;
+  list: NewsletterAudience;
+  segment_id: string | null;
   content: unknown;
   status: NewsletterStatus;
   send_after: string | null;
@@ -28,6 +38,8 @@ interface Row {
   last_error: string | null;
   started_at: string | null;
   finished_at: string | null;
+  section_id: string | null;
+  sort_order: number;
   created_by: string | null;
   created_at: string;
   updated_at: string;
@@ -39,6 +51,7 @@ function toDto(row: Row): NewsletterDto {
     id: row.id,
     campaign: row.campaign,
     list: row.list,
+    segmentId: row.segment_id,
     content: parsed.success ? parsed.data : defaultContent(),
     status: row.status,
     sendAfter: row.send_after,
@@ -48,6 +61,8 @@ function toDto(row: Row): NewsletterDto {
     lastError: row.last_error,
     startedAt: row.started_at,
     finishedAt: row.finished_at,
+    sectionId: row.section_id,
+    sortOrder: row.sort_order,
     createdBy: row.created_by,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -91,7 +106,7 @@ export function defaultContent(now: Date = new Date()): BlockContent {
     blocks: [
       { type: 'heading', text: 'Hi {{firstName|there}},' },
       { type: 'paragraph', text: '' },
-      { type: 'signoff', text: 'Wes + Julien' },
+      { type: 'paragraph', text: 'Wes + Julien' },
     ],
   };
 }
@@ -159,16 +174,22 @@ export async function createIssue(db: SupabaseClient, actor: string): Promise<St
 export interface DraftInput {
   campaign?: unknown;
   list?: unknown;
+  segmentId?: unknown;
   content?: unknown;
+}
+
+/** What a save changes. The list and the segment change together, or not at all. */
+export interface DraftChange {
+  campaign?: string;
+  audience?: { list: NewsletterList; segmentId: null } | { list: 'segment'; segmentId: string };
+  content?: BlockContent;
 }
 
 /** Checks a draft's fields; the content only has to be well formed, not ready to send. */
 export function parseDraft(
   input: DraftInput
-):
-  | { ok: true; draft: { campaign?: string; list?: NewsletterList; content?: BlockContent } }
-  | { ok: false; error: string } {
-  const draft: { campaign?: string; list?: NewsletterList; content?: BlockContent } = {};
+): { ok: true; draft: DraftChange } | { ok: false; error: string } {
+  const draft: DraftChange = {};
   if (input.campaign !== undefined) {
     const campaign = typeof input.campaign === 'string' ? input.campaign.trim() : '';
     if (!CAMPAIGN_RE.test(campaign)) {
@@ -180,11 +201,14 @@ export function parseDraft(
     }
     draft.campaign = campaign;
   }
-  if (input.list !== undefined) {
+  if (input.list === 'segment') {
+    if (!isUuidParam(input.segmentId)) return { ok: false, error: 'Unknown segment' };
+    draft.audience = { list: 'segment', segmentId: input.segmentId };
+  } else if (input.list !== undefined) {
     if (!NEWSLETTER_LISTS.includes(input.list as NewsletterList)) {
       return { ok: false, error: 'Unknown list' };
     }
-    draft.list = input.list as NewsletterList;
+    draft.audience = { list: input.list as NewsletterList, segmentId: null };
   }
   if (input.content !== undefined) {
     const parsed = blockContentSchema.safeParse(input.content);
@@ -200,11 +224,17 @@ export function parseDraft(
 export async function saveDraft(
   db: SupabaseClient,
   id: string,
-  draft: { campaign?: string; list?: NewsletterList; content?: BlockContent }
+  { audience, ...fields }: DraftChange
 ): Promise<StoreResult> {
+  if (audience?.segmentId && !(await isLiveSegment(db, audience.segmentId))) {
+    return { ok: false, status: 400, error: 'That segment was removed. Choose who this goes to.' };
+  }
   const { data, error } = await db
     .from('newsletters')
-    .update(draft)
+    .update({
+      ...fields,
+      ...(audience && { list: audience.list, segment_id: audience.segmentId }),
+    })
     .eq('id', id)
     .eq('status', 'draft')
     .select(COLUMNS)
@@ -238,7 +268,8 @@ export async function deleteDraft(db: SupabaseClient, id: string): Promise<Store
 
 /**
  * Approves a draft for sending: now, or from `sendAfter`. Refuses content
- * the send would refuse, so problems show up here and not an hour later.
+ * the send would refuse, so problems show up here and not an hour later: an
+ * event that will have started by `sendAfter` included.
  */
 export async function approveSend(
   db: SupabaseClient,
@@ -248,7 +279,13 @@ export async function approveSend(
   const issue = await getIssue(db, id);
   if (!issue) return { ok: false, status: 404, error: 'This newsletter no longer exists.' };
   if (issue.status !== 'draft') return notDraft(db, id);
-  const problems = newsletterProblems(issue.content);
+  const events = await refreshEvents(issue.content, {
+    at: sendAfter ? new Date(sendAfter) : new Date(),
+  });
+  const problems = [
+    ...newsletterProblems(events.content),
+    ...events.problems.map((p) => p.message),
+  ];
   if (problems.length > 0) return { ok: false, status: 400, error: problems.join(' ') };
 
   const { data, error } = await db

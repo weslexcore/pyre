@@ -2,7 +2,7 @@
 // asked (/admin/ask), the access the assistant had on their behalf, the
 // tools it called, and the answer. Rows are written by pyre-agents itself
 // (public.knowledge_queries); this route only reads them, newest first,
-// with an optional asker filter and a before-cursor for paging. Each row says
+// with an optional filter on who asked (`asker`, once per person) and a before-cursor for paging. Each row says
 // which model answered and what it cost, and the first page brings the models
 // side by side over the last month.
 
@@ -115,7 +115,10 @@ export const GET: APIRoute = async ({ cookies, request }) => {
     ? Math.min(Math.max(limitParam, 1), MAX_LIMIT)
     : DEFAULT_LIMIT;
   const before = url.searchParams.get('before');
-  const asker = (url.searchParams.get('asker') ?? '').trim().toLowerCase();
+  const asked = url.searchParams
+    .getAll('asker')
+    .map((email) => email.trim().toLowerCase())
+    .filter(Boolean);
 
   let query = db
     .from('knowledge_queries')
@@ -125,7 +128,7 @@ export const GET: APIRoute = async ({ cookies, request }) => {
     .order('asked_at', { ascending: false })
     .limit(limit + 1);
   if (before && !Number.isNaN(Date.parse(before))) query = query.lt('asked_at', before);
-  if (asker) query = query.eq('asked_by', asker);
+  if (asked.length > 0) query = query.in('asked_by', asked);
 
   const { data, error } = await query;
   if (error) return dbError(error);

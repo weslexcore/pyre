@@ -4,28 +4,23 @@
 // choice decides whether a change made from an artifact's page asks first.
 // Only their own row, and only with the Pyre Agent page.
 //
-//   GET                         → { preferences, kinds }: their choices, and
+//   GET                         → { preferences, kinds, tools }: their choices,
 //                                 the kinds of change their pages let the
-//                                 agent propose for them, in order
+//                                 agent propose for them, in order, and the
+//                                 groups of tools a chat's options menu can
+//                                 switch off (lib/pyre-agent/chat-capabilities)
 //   PUT { autoApprove, alwaysAsk } → { preferences }
 
 import type { APIRoute } from 'astro';
-import { canViewPage, hasScheduleManage } from '@/components/admin/adminTools';
 import { requirePage } from '@/lib/auth/admin';
-import { canViewBoardsTool } from '@/lib/boards/access';
 import { getDb } from '@/lib/db';
 import { normalizeEmail } from '@/lib/email/address';
 import { beginMutation, json } from '@/lib/http/route';
-import { INVENTORY_HREF } from '@/lib/inventory/types';
+import { knowledgeScopeFor } from '@/lib/knowledge/scope';
+import { CHAT_TOOL_GROUPS, toolGroupsOf } from '@/lib/pyre-agent/chat-capabilities';
+import { proposableKinds } from '@/lib/pyre-agent/kinds';
 import { loadPreferences, parsePreferences, savePreferences } from '@/lib/pyre-agent/preferences';
-import {
-  type ActionKind,
-  BOARD_ACTION_KINDS,
-  INVENTORY_ACTION_KINDS,
-  PYRE_AGENT_HREF,
-  SCHEDULE_ACTION_KINDS,
-  SCHEDULE_SELF_ACTION_KINDS,
-} from '@/lib/pyre-agent/types';
+import { PYRE_AGENT_HREF } from '@/lib/pyre-agent/types';
 
 export const prerender = false;
 
@@ -36,13 +31,11 @@ export const GET: APIRoute = async ({ cookies }) => {
   if (!db) return json({ error: 'Storage unavailable' }, 503);
   const email = normalizeEmail(gate.user.email);
   const { access } = gate;
-  const kinds: ActionKind[] = [
-    ...(canViewBoardsTool(access) ? BOARD_ACTION_KINDS : []),
-    ...(canViewPage(access, INVENTORY_HREF) ? INVENTORY_ACTION_KINDS : []),
-    ...(canViewPage(access, '/admin/schedule') ? SCHEDULE_SELF_ACTION_KINDS : []),
-    ...(hasScheduleManage(access) ? SCHEDULE_ACTION_KINDS : []),
-  ];
-  return json({ preferences: await loadPreferences(db, email), kinds });
+  const kinds = proposableKinds(access);
+  // The groups of tools a chat's options menu may switch off: those they hold.
+  const held = toolGroupsOf(await knowledgeScopeFor(gate));
+  const tools = held.filter((group) => CHAT_TOOL_GROUPS.includes(group));
+  return json({ preferences: await loadPreferences(db, email), kinds, tools });
 };
 
 export const PUT: APIRoute = async ({ cookies, request }) => {

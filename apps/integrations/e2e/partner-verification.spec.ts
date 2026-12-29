@@ -142,9 +142,7 @@ test.describe('partner verification', { tag: DESKTOP_ONLY_TAG }, () => {
       phoneNumber: '8045550142',
       tags: [PARTNER.tagName],
     });
-    const created = (await upstreamRequests('POST', MEMBERS)).filter((r) =>
-      JSON.stringify(r.body).includes(customer.email)
-    );
+    const created = await upstreamRequests('POST', MEMBERS, customer.email);
     expect(created).toEqual([]);
   });
 
@@ -163,9 +161,7 @@ test.describe('partner verification', { tag: DESKTOP_ONLY_TAG }, () => {
     expect(denied).toMatchObject({ status: 'denied', momence_member_id: null });
     expect(await emailsTo(customer.email, 'partner-denied')).toHaveLength(1);
     // Momence was never asked to create or tag anyone for them.
-    const created = (await upstreamRequests('POST', MEMBERS)).filter((r) =>
-      JSON.stringify(r.body).includes(customer.email)
-    );
+    const created = await upstreamRequests('POST', MEMBERS, customer.email);
     expect(created).toEqual([]);
 
     // Confirming after a denial changes nothing.

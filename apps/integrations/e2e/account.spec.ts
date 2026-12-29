@@ -1,35 +1,26 @@
 // /admin/account: someone changes their own name, then their own login email
 // with a code sent to the new address, and keeps what was theirs.
 
-import { mailpitClient, supabaseAdmin, uniqueEmail } from '@pyre/e2e-utils';
+import { mailpitClient, uniqueEmail } from '@pyre/e2e-utils';
 import { SUPABASE } from './env';
-import { PASSWORD, signInRole } from './roles';
+import { PASSWORD } from './roles';
 import { expect, open, test } from './test';
 
 const mailpit = mailpitClient(SUPABASE.mailpitUrl);
 
-test('changing your own name and email', async ({ page }, testInfo) => {
-  const db = supabaseAdmin(SUPABASE);
-  const role = signInRole(testInfo.project.name, 'account');
+test('changing your own name and email', async ({ page, db, person }, testInfo) => {
   const next = uniqueEmail(testInfo, 'moved');
-  const { data: before } = await db
-    .from('staff')
-    .select('id, user_id')
-    .eq('email', role.email)
-    .single();
-  const staffId = before?.id as string;
-
   // Something recorded under the old email, last touched a while ago.
   const { data: note, error: noteError } = await db
     .from('shift_notes')
-    .insert({ note_date: '2026-01-05', body: 'Left by me', author_email: role.email })
+    .insert({ note_date: '2026-01-05', body: 'Left by me', author_email: person.email })
     .select('id, updated_at')
     .single();
   expect(noteError).toBeNull();
 
   try {
     const signIn = await page.request.post('/api/auth/password', {
-      data: { email: role.email, password: PASSWORD },
+      data: { email: person.email, password: PASSWORD },
     });
     expect(signIn.status()).toBe(200);
     await open(page, '/admin/account');
@@ -41,7 +32,7 @@ test('changing your own name and email', async ({ page }, testInfo) => {
     const { data: renamed } = await db
       .from('staff')
       .select('first_name, last_name, display_name')
-      .eq('id', staffId)
+      .eq('id', person.id)
       .single();
     expect(renamed).toEqual({
       first_name: 'Mary Ann',
@@ -58,15 +49,15 @@ test('changing your own name and email', async ({ page }, testInfo) => {
     expect(code, 'six-digit code in the email').toBeTruthy();
 
     // Nothing has moved yet.
-    const { data: pending } = await db.from('staff').select('email').eq('id', staffId).single();
-    expect(pending?.email).toBe(role.email);
+    const { data: pending } = await db.from('staff').select('email').eq('id', person.id).single();
+    expect(pending?.email).toBe(person.email);
 
     await page.getByLabel('Six-digit code').fill(code);
     await page.getByRole('button', { name: 'Confirm email' }).click();
     await expect(page.getByRole('button', { name: 'Change email' })).toBeVisible();
     await expect(page.getByRole('main').getByText(next).first()).toBeVisible();
 
-    const { data: moved } = await db.from('staff').select('email').eq('id', staffId).single();
+    const { data: moved } = await db.from('staff').select('email').eq('id', person.id).single();
     expect(moved?.email).toBe(next);
     const { data: kept } = await db
       .from('shift_notes')
@@ -81,16 +72,10 @@ test('changing your own name and email', async ({ page }, testInfo) => {
     });
     expect(again.status()).toBe(200);
     const old = await page.request.post('/api/auth/password', {
-      data: { email: role.email, password: PASSWORD },
+      data: { email: person.email, password: PASSWORD },
     });
     expect(old.status()).toBe(400);
   } finally {
-    // Put the shared role back for a retry or the next run.
     await db.from('shift_notes').delete().eq('id', note?.id);
-    await db.auth.admin.updateUserById(before?.user_id as string, {
-      email: role.email,
-      email_confirm: true,
-    });
-    await db.from('staff').update({ email: role.email }).eq('id', staffId);
   }
 });

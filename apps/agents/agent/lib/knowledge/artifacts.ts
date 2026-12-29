@@ -14,7 +14,7 @@
 // against what it will really get.
 
 import type { KnowledgeScope } from '../role';
-import { callPyre, type ProposalKind } from './boards';
+import { callPyre, type MemoryKind, type ProposalKind } from './boards';
 
 /**
  * The reads a page may make, each with the tool that makes the same read in
@@ -24,7 +24,7 @@ import { callPyre, type ProposalKind } from './boards';
  */
 export const ARTIFACT_SOURCES: Record<string, string> = {
   business_overview:
-    'revenue, labor and operating costs, profit, attendance, occupancy, members; input { group: day | week | month, start, end } (the Business page; default the last eight weeks by week)',
+    'get_business_numbers (revenue, labor and operating costs, profit, attendance, occupancy, members by day, week or month)',
   goals: 'get_goals_and_boards',
   board: 'read_board',
   cards: 'find_cards',
@@ -53,11 +53,14 @@ export const ARTIFACT_SOURCES: Record<string, string> = {
   newsletters: 'get_newsletters',
   newsletter: 'read_newsletter',
   email_templates: 'get_email_templates',
+  segments: 'get_segments (each segment with how many it holds, and the list by status; the people themselves have no source)',
   messages: 'get_messages',
   message: 'read_message',
   shifts:
     'every confirmed shift in a window with its crew (names, duties, hours), open spots, who is on call, hours per person, open sub requests; input { from, to, limit } (the Schedule page; like get_shifts with who: "everyone", without the "my" fields)',
   staff: 'the roster: names, who leads shifts, who is active (the Schedule page)',
+  stripe:
+    'query_stripe (admins only); input { summary: { from, to, groupBy } } for totals in dollars, or { path, query, from, to, pages, fields, expand } for single payments, payouts and so on in cents (divide by 100). A viewer who is not an admin gets summary only: a path read rejects for them, so keep each path read in its own part of the page with its message, and build a page meant for sharing on summary alone. Answers are kept for five minutes, asOf says when they were read: pass every: 300 to live, and show asOf. Work out from and to in the script (today in America/New_York), so the page moves with the calendar; show incomplete and testMode when they come back',
   shift_notes: 'get_shift_notes; input { from, to, limit }; author is a name',
   water_log: 'get_water_log; input { tub, days, limit }',
   incidents:
@@ -70,8 +73,10 @@ export const ARTIFACT_SOURCES: Record<string, string> = {
  * takes the same input. The integrations app replays them through the
  * dashboard's routes as the person LOOKING at the page, under their own
  * grants, confirmed by them unless their auto-approve covers the kind.
+ * Not memories: what Pyre Agent remembers is changed from the chat or the
+ * settings page only.
  */
-export const ARTIFACT_WRITES: Record<ProposalKind, string> = {
+export const ARTIFACT_WRITES: Record<Exclude<ProposalKind, MemoryKind>, string> = {
   'board_card.create': 'propose_card',
   'board_card.update': 'propose_card_update',
   'board_card.comment': 'propose_comment',
@@ -89,6 +94,17 @@ export const ARTIFACT_WRITES: Record<ProposalKind, string> = {
   'schedule_crew.change': 'propose_shift_crew',
   'schedule_request.decide': 'propose_request_decisions',
   'schedule_availability.change': 'propose_availability',
+  'newsletter_section.change': 'propose_newsletter_sections',
+  'journey_section.change': 'propose_journey_sections',
+  'email_template_section.change': 'propose_template_sections',
+  'email_template.create': 'propose_new_template',
+  'email_template.change': 'propose_template_change',
+  'subscriber.add': 'propose_new_subscribers',
+  'subscriber.change': 'propose_subscriber_change',
+  'subscriber.unsubscribe': 'propose_unsubscribe',
+  'segment.create': 'propose_new_segment',
+  'segment.change': 'propose_segment_change',
+  'segment.remove': 'propose_segment_removal',
 };
 
 const WRITE_LIST = Object.entries(ARTIFACT_WRITES)
@@ -103,7 +119,7 @@ const SOURCE_LIST = Object.entries(ARTIFACT_SOURCES)
 export const ARTIFACT_AUTHORING = [
   'html is the body of the page: markup, <style> and <script> inline, no <html> or <head>. It runs in a sandboxed frame with no network at all: no fetch, no outside scripts, stylesheets, fonts or images (inline SVG and data: images work). Everything it shows it carries or reads through pyre.read.',
   'The frame already has the dashboard look (dark background, cream text, gold accent; CSS variables --pyre-gold, --pyre-sage, --pyre-red, --pyre-blue, --muted, --line) and these classes: .grid (responsive tiles), .card, .stat with .label .value .delta inside, .up .down .gold .muted, .pill, .row, .doc (a readable column for documents), td.num. Write for a phone and a desk: no fixed widths.',
-  'window.pyre: read(source, input) returns a promise of the data and rejects with a plain message when the read is refused (show that message where the data would go); live(fn, { every: seconds }) runs fn now, again on that interval (60 by default, 15 at least) and when the viewer presses Refresh: put every read and its rendering inside it; chart(elementOrSelector, { type: "bar" | "line", labels, series: [{ name, values }], format: "number" | "currency" | "percent" }); format.number, format.currency, format.percent, format.date.',
+  'window.pyre: read(source, input) returns a promise of the data and rejects with a plain message when the read is refused (show that message where the data would go); live(fn, { every: seconds }) runs fn now, again on that interval (60 by default, 15 at least) and when the viewer presses Refresh: put every read and its rendering inside it; chart(elementOrSelector, { type: "bar" | "line", labels, series: [{ name, values }], format: "number" | "currency" | "money" | "percent" }); format.number, format.currency (whole dollars), format.money (dollars and cents), format.percent, format.date.',
   `Sources for pyre.read, each returning what the named tool returns for the same input: ${SOURCE_LIST}.`,
   'Reads are made with the access of the person you are building it for (its owner), whoever looks at it later: everyone they share it with sees everything it shows. A page may read only the sources its own text names, so write each source name out as a plain string in the script, never built from parts. Read data live where it can change, so the page is current each time it is opened; what has no source (the web, a file they attached) is written into the page as of today, with the date on the page.',
   'Markdown: a document is easiest written as markdown. Put it in <script type="text/markdown">...</script> anywhere in html and it is drawn in place: headings (# to ####), paragraphs, bold, italic, strikethrough, inline code and fenced code, links, quotes, tables, bullet and numbered lists (nest with two spaces), and task lists. Start its lines at the left margin, and never write </script> inside it. A task list ("- [ ] Order towels", "- [x] Book the plumber") draws real checkboxes: the owner ticks them on the page and each tick is saved into the artifact itself as [x], for everyone it is shared with (who see the boxes but cannot tick them) and for you: read_artifact shows what is ticked, and update_artifact edits can add, reword, tick or clear tasks. Use it for checklists, plans with steps, agendas and trackers. Markup and markdown mix: several markdown blocks can sit between cards and charts. pyre.markdown(elementOrSelector, text) draws markdown a script built (from a read, say); checkboxes drawn that way are not saved.',

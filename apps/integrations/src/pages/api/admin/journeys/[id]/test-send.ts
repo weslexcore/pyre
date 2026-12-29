@@ -54,7 +54,7 @@ export const POST: APIRoute = async ({ cookies, params, request }) => {
     from: import.meta.env.RESEND_FROM ?? 'Pyre <hello@pyresauna.com>',
     to,
     subject,
-    html: rendered.html,
+    ...(rendered.plain ? { text: rendered.text ?? '' } : { html: rendered.html }),
     tags: [
       { name: 'template', value: 'journey' },
       { name: 'kind', value: 'test' },

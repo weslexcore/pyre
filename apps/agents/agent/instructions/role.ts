@@ -5,6 +5,7 @@
 
 import { utcToEastern } from '@pyre/schedule-core';
 import { defineDynamic, defineInstructions } from 'eve/instructions';
+import { loadMemories, memoriesBlock } from '../lib/knowledge/memories';
 import { knowledgeInstructionsFor } from '../lib/prompts/knowledge';
 import { schedulerInstructionsWith } from '../lib/prompts/scheduler';
 import { suggesterInstructionsFor } from '../lib/prompts/suggester';
@@ -15,11 +16,18 @@ async function instructionsFor(auth: Parameters<typeof resolveRole>[0]) {
   const { role } = resolveRole(auth);
   // The knowledge prompt carries today's date (Eastern) for schedule
   // questions; it is re-resolved each turn, so a conversation that crosses
-  // midnight picks up the new day.
+  // midnight picks up the new day. It also carries what the agent remembers
+  // about the person asking this turn (lib/knowledge/memories), read fresh so
+  // a memory they edited or a proposal they applied counts from the next message.
   if (role === 'knowledge') {
     const { scope } = resolveRole(auth);
+    const memories = memoriesBlock(await loadMemories(scope.email));
     return defineInstructions({
-      markdown: knowledgeInstructionsFor(utcToEastern(new Date().toISOString()).date, scope),
+      markdown: knowledgeInstructionsFor(
+        utcToEastern(new Date().toISOString()).date,
+        scope,
+        memories
+      ),
     });
   }
   // The suggester resolves relative dates in a note ("before Saturday")

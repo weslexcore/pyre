@@ -4,11 +4,22 @@
 // overwritten. Approving never sends it.
 
 import { getIssue, saveDraft } from '@/lib/email/newsletter/admin';
+import type { NewsletterAudience, NewsletterDto } from '@/lib/email/newsletter/api-types';
 import { newsletterProblems } from '@/lib/email/newsletter/content';
-import { newsletterHref } from '../email-kinds';
+import { type NewsletterEditPayload, newsletterHref } from '../email-kinds';
 import { PAYLOAD_PARSERS } from '../types';
 import { assertCanApply } from './email-access';
+import { withEventDetails } from './email-events';
 import type { KindHandler } from './handler';
+
+/**
+ * The list the edit leaves the draft on. A segment is only ever chosen on the
+ * draft's own page: an edit that names a list for a draft going to a segment
+ * must not send it to everyone.
+ */
+function listAfter(issue: NewsletterDto, payload: NewsletterEditPayload): NewsletterAudience {
+  return issue.list === 'segment' || payload.list === 'segment' ? issue.list : payload.list;
+}
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -38,17 +49,22 @@ export const newsletterEdit: KindHandler<'newsletter.edit'> = {
       p.includes('is not a merge field')
     );
     if (unknown.length > 0) return { ok: false, status: 422, error: unknown.join(' ') };
+    const list = listAfter(issue, payload);
     if (
       payload.campaign === issue.campaign &&
-      payload.list === issue.list &&
+      list === issue.list &&
       same(payload.content, issue.content)
     ) {
       return { ok: false, status: 422, error: 'The edit changes nothing' };
     }
+    const content = await withEventDetails(payload.content);
+    if (!content.ok) return content;
     return {
       ok: true,
       payload: {
         ...payload,
+        content: content.value,
+        list,
         baseUpdatedAt: base,
         previousCampaign: issue.campaign,
         previousList: issue.list,
@@ -68,10 +84,11 @@ export const newsletterEdit: KindHandler<'newsletter.edit'> = {
       label: payload.content.subject || payload.campaign,
       href: newsletterHref(issue.id),
     };
+    const list = listAfter(issue, payload);
     // A retry after a crash finds the content the first attempt saved.
     if (
       issue.campaign === payload.campaign &&
-      issue.list === payload.list &&
+      issue.list === list &&
       same(issue.content, payload.content)
     ) {
       return result;
@@ -81,7 +98,7 @@ export const newsletterEdit: KindHandler<'newsletter.edit'> = {
     }
     const saved = await saveDraft(db, issue.id, {
       campaign: payload.campaign,
-      list: payload.list,
+      ...(list !== 'segment' && { audience: { list, segmentId: null } }),
       content: payload.content,
     });
     if (!saved.ok) throw new Error(saved.error);

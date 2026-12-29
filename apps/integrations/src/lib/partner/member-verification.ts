@@ -157,7 +157,7 @@ export async function requestMemberVerification(params: {
 
 /**
  * The member's current recurring membership, or null. "Member" means what
- * /admin/business counts (lib/momence/memberships.ts): an unfrozen recurring
+ * the business numbers count (lib/momence/memberships.ts): an unfrozen recurring
  * membership, not the intro offer and not a credit pack. With several, one
  * with no end date wins, else the latest end.
  */

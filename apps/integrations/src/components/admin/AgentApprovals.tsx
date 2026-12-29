@@ -9,25 +9,10 @@
 import { useEffect, useState } from 'react';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
 import { sendJson } from '@/lib/client/api';
-import {
-  ACTION_KIND_DESCRIPTIONS,
-  ACTION_KIND_LABELS,
-  type ActionKind,
-  type AgentPreferences,
-  BOARD_ACTION_KINDS,
-  INVENTORY_ACTION_KINDS,
-} from '@/lib/pyre-agent/types';
+import type { ActionKind, AgentPreferences } from '@/lib/pyre-agent/types';
+import { ActionKindList } from './ActionKindList';
 
 const API = '/api/admin/agent-preferences';
-
-const GROUPS: { label: string; has: (kind: ActionKind) => boolean }[] = [
-  { label: 'Boards', has: (kind) => BOARD_ACTION_KINDS.includes(kind) },
-  { label: 'Inventory', has: (kind) => INVENTORY_ACTION_KINDS.includes(kind) },
-  {
-    label: 'Schedule',
-    has: (kind) => !BOARD_ACTION_KINDS.includes(kind) && !INVENTORY_ACTION_KINDS.includes(kind),
-  },
-];
 
 export function AgentApprovals() {
   const [prefs, setPrefs] = useState<AgentPreferences | null>(null);
@@ -91,7 +76,8 @@ export function AgentApprovals() {
         Pyre Agent proposes changes and waits for you to press Apply. With auto-approve on, it
         applies them as soon as it proposes them, as you, with the same rules and notifications as
         pressing Apply. That includes scheduled requests and cards assigned to it. Changes made from
-        an artifact follow the same choice: the ones that always ask are confirmed first.
+        an artifact follow the same choice: the ones that always ask are confirmed first. One chat
+        can set its own from the + menu beside the message box: ask first, or auto-approve.
       </p>
       {error && (
         <div className="mt-3">
@@ -131,41 +117,11 @@ export function AgentApprovals() {
                   ? 'These wait for Apply even with auto-approve on.'
                   : 'With auto-approve off, everything waits for Apply. These will keep asking once you turn it on.'}
               </p>
-              <div className="mt-3 space-y-4">
-                {GROUPS.map((group) => {
-                  const mine = kinds.filter(group.has);
-                  if (mine.length === 0) return null;
-                  return (
-                    <div key={group.label}>
-                      <h3 className="font-mono text-[10px] uppercase tracking-wide text-white/40">
-                        {group.label}
-                      </h3>
-                      <ul className="mt-1.5 grid gap-1.5 sm:grid-cols-2">
-                        {mine.map((kind) => (
-                          <li key={kind}>
-                            <label className="flex cursor-pointer items-start gap-2.5 rounded px-1.5 py-1 hover:bg-white/5">
-                              <input
-                                type="checkbox"
-                                checked={prefs.alwaysAsk.includes(kind)}
-                                onChange={(event) => toggleKind(kind, event.target.checked)}
-                                className="mt-0.5 size-4 shrink-0 accent-[var(--pyre-gold)]"
-                              />
-                              <span className="min-w-0">
-                                <span className="block text-sm text-[var(--pyre-creme)]">
-                                  {ACTION_KIND_LABELS[kind]}
-                                </span>
-                                <span className="block text-xs text-white/50">
-                                  {ACTION_KIND_DESCRIPTIONS[kind]}
-                                </span>
-                              </span>
-                            </label>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  );
-                })}
-              </div>
+              <ActionKindList
+                kinds={kinds}
+                checked={(kind) => prefs.alwaysAsk.includes(kind)}
+                onToggle={toggleKind}
+              />
             </fieldset>
           )}
           <p className="mt-3 h-4 text-xs text-white/40" aria-live="polite">

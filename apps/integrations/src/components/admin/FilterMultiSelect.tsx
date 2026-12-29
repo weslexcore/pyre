@@ -1,6 +1,7 @@
 // A dropdown that looks like the plain <select> filters beside it but lets
 // several options be ticked at once. The button names the filter ("Status")
 // while nothing is picked; an empty selection means no filtering at all.
+// Where it picks something else (who a reminder is for), `ariaLabel` says what.
 
 import { type ReactNode, useCallback, useRef, useState } from 'react';
 import { useDismiss } from '@/lib/client/useDismiss';
@@ -11,6 +12,10 @@ const EDGE_MARGIN = 8;
 export interface FilterOption<T extends string> {
   value: T;
   label: string;
+  /** Drawn before the label in the list, such as a person's photo. */
+  icon?: ReactNode;
+  /** Shown as it is, but not to be changed. */
+  disabled?: boolean;
 }
 
 export function FilterMultiSelect<T extends string>({
@@ -22,7 +27,9 @@ export function FilterMultiSelect<T extends string>({
   buttonClassName,
   renderLabel,
   title,
+  ariaLabel = `Filter by ${placeholder.toLowerCase()}`,
   clearLabel = 'Clear',
+  emptyLabel = 'Nothing to pick yet.',
   panelClassName = 'min-w-[180px]',
 }: {
   placeholder: string;
@@ -36,7 +43,12 @@ export function FilterMultiSelect<T extends string>({
   /** Replaces the default "Status: Open" button text (and its chevron). */
   renderLabel?: (picked: readonly FilterOption<T>[]) => ReactNode;
   title?: string;
-  clearLabel?: string;
+  /** What the button is, for a screen reader, when it is not a filter. */
+  ariaLabel?: string;
+  /** Null for a list that cannot be emptied. */
+  clearLabel?: string | null;
+  /** Said in the list when there is nothing to pick. */
+  emptyLabel?: string;
   panelClassName?: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -49,8 +61,10 @@ export function FilterMultiSelect<T extends string>({
   // the viewport and scroll the whole page sideways — nudge it back inside.
   // A ref callback (rather than a layout effect, which React warns about in the
   // server render Astro does for this island) runs on commit, before paint, so
-  // the panel is never seen in the wrong place.
-  const positionPanel = useCallback((panel: HTMLDivElement | null) => {
+  // the panel is never seen in the wrong place. Deliberately not memoised, so
+  // it runs again on every render: a pick changes the button's width, which can
+  // move it to another line with the panel open.
+  const positionPanel = (panel: HTMLDivElement | null) => {
     if (!panel || !rootRef.current) return;
     panel.style.transform = '';
     const viewport = document.documentElement.clientWidth;
@@ -58,7 +72,7 @@ export function FilterMultiSelect<T extends string>({
     const rightmost = Math.max(EDGE_MARGIN, viewport - EDGE_MARGIN - panel.offsetWidth);
     const offset = Math.min(Math.max(left, EDGE_MARGIN), rightmost) - left;
     if (offset !== 0) panel.style.transform = `translateX(${offset}px)`;
-  }, []);
+  };
 
   const picked = options.filter((o) => selected.has(o.value));
   const label =
@@ -76,7 +90,7 @@ export function FilterMultiSelect<T extends string>({
   };
 
   return (
-    <div ref={rootRef} className="relative">
+    <div ref={rootRef} className="relative min-w-0">
       <button
         type="button"
         className={
@@ -85,7 +99,7 @@ export function FilterMultiSelect<T extends string>({
         }
         aria-haspopup="true"
         aria-expanded={open}
-        aria-label={`Filter by ${placeholder.toLowerCase()}`}
+        aria-label={ariaLabel}
         title={title}
         onClick={() => setOpen(!open)}
       >
@@ -105,6 +119,9 @@ export function FilterMultiSelect<T extends string>({
           ref={positionPanel}
           className={`absolute left-0 top-full z-20 mt-1 max-h-[60vh] ${panelClassName} max-w-[calc(100vw-1rem)] space-y-1 overflow-y-auto overscroll-contain rounded border border-white/15 bg-[var(--pyre-black)] p-2 shadow-lg`}
         >
+          {options.length === 0 && (
+            <p className="px-1.5 py-1 font-mono text-xs text-white/50">{emptyLabel}</p>
+          )}
           {options.map((o) => (
             <label
               key={o.value}
@@ -114,12 +131,14 @@ export function FilterMultiSelect<T extends string>({
                 type="checkbox"
                 className="h-3.5 w-3.5 accent-[var(--pyre-red)]"
                 checked={selected.has(o.value)}
+                disabled={o.disabled}
                 onChange={() => toggle(o.value)}
               />
+              {o.icon}
               {o.label}
             </label>
           ))}
-          {picked.length > 0 && (
+          {clearLabel !== null && picked.length > 0 && (
             <button
               type="button"
               className="mt-1 w-full rounded border border-white/10 px-2 py-1 font-mono text-[10px] uppercase tracking-wide text-white/50 hover:text-white"

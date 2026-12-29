@@ -76,7 +76,7 @@ export async function upstreamRequests(
   path: string,
   where: (body: Record<string, unknown>) => boolean = () => true
 ): Promise<RecordedRequest[]> {
-  return (await mock.requests()).filter(
-    (request) => request.path === path && where((request.body ?? {}) as Record<string, unknown>)
+  return (await mock.requests({ path })).filter((request) =>
+    where((request.body ?? {}) as Record<string, unknown>)
   );
 }

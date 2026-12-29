@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { EMAIL_HTML_MAX, htmlProblem } from '@/lib/email/custom-html';
 
 // The journey definition: everything about a journey an admin can change from
 // /admin/journeys, stored as one jsonb document on the journeys row and
@@ -149,8 +150,11 @@ export const MAILING_LIST_TRIGGER_LIST_LABELS: Record<MailingListTriggerList, st
   volunteer: 'Volunteer list',
 };
 
-/** The sign-up sources the website forms send, offered as suggestions in the editor. */
-export const WEBSITE_SIGNUP_SOURCES = [
+/** The source of someone staff put on the list by hand (/admin/subscribers). */
+export const ADDED_BY_STAFF = 'added_by_staff';
+
+/** What the website forms send, and staff's own, offered as suggestions in the editor. */
+export const SIGNUP_SOURCES = [
   'website_form',
   'promo_popup',
   'volunteer',
@@ -160,6 +164,7 @@ export const WEBSITE_SIGNUP_SOURCES = [
   'bft',
   'embody',
   'humble-haven',
+  ADDED_BY_STAFF,
 ] as const;
 
 const SIGNUP_SOURCE_RE = /^[a-z0-9_-]{1,60}$/;
@@ -169,12 +174,13 @@ const SIGNUP_SOURCE_RE = /^[a-z0-9_-]{1,60}$/;
 const IMPORT_SOURCE_RE = /(^|[-_])import(ed)?([-_]|$)/;
 
 /**
- * Whether a sign-up came through one of the website's forms. Every Momence
- * customer is added to the newsletter (source momence), and old lists were
- * imported (mailchimp, *-import): neither is someone choosing to join, so
- * neither ever starts a journey, whatever the trigger lists.
+ * Whether joining the list this way can start a journey: through one of the
+ * website's forms, or added by staff. Every Momence customer is added to the
+ * newsletter (source momence), and old lists were imported (mailchimp,
+ * *-import): neither is someone choosing to join, so neither ever starts one,
+ * whatever the trigger lists.
  */
-export function isWebsiteSignupSource(source: string): boolean {
+export function isSignupSource(source: string): boolean {
   const s = source.toLowerCase();
   return (
     SIGNUP_SOURCE_RE.test(s) &&
@@ -214,7 +220,7 @@ export const triggerSchema = z.discriminatedUnion('type', [
     type: z.literal('mailing-list-joined'),
     /** The list they joined (a volunteer joins the newsletter too). */
     list: z.enum(MAILING_LIST_TRIGGER_LISTS).default('newsletter'),
-    /** Only sign-ups from these sources enroll; empty means any website form. */
+    /** Only sign-ups from these sources enroll; empty means any of them. */
     sources: z
       .array(
         z
@@ -245,7 +251,7 @@ export const TRIGGERS: Record<TriggerType, { label: string; description: string 
   'mailing-list-joined': {
     label: 'Joins the mailing list',
     description:
-      'Enrolls the moment someone signs up on the website with an address new to the list. Most are not Momence customers yet: Momence conditions read as "no" for them, and tag actions wait until they are.',
+      'Enrolls the moment someone signs up on the website, or staff add them on the Subscribers page, with an address new to the list. Most are not Momence customers yet: Momence conditions read as "no" for them, and tag actions wait until they are.',
   },
   sweep: {
     label: 'Matches an audience',
@@ -368,10 +374,11 @@ export type TextAlign = (typeof TEXT_ALIGNS)[number];
 /** How a heading or text block lines up; unset is left. */
 const textAlignSchema = z.enum(TEXT_ALIGNS).optional();
 
-export const blockSchema = z.discriminatedUnion('type', [
+/** The blocks every email can use, the coded ones (lib/email/templates) included. */
+export const basicBlockSchemas = [
   z.object({ type: z.literal('heading'), text: z.string().max(200), align: textAlignSchema }),
   /** Markdown (GFM): headings, lists, quotes, bold/italic, links, images. */
-  z.object({ type: z.literal('paragraph'), text: z.string().max(5000), align: textAlignSchema }),
+  z.object({ type: z.literal('paragraph'), text: z.string().max(20_000), align: textAlignSchema }),
   z.object({ type: z.literal('list'), items: z.array(z.string().max(500)).max(20) }),
   z.object({
     type: z.literal('button'),
@@ -395,8 +402,84 @@ export const blockSchema = z.discriminatedUnion('type', [
     alt: z.string().max(200),
     href: z.string().max(1000).optional(),
   }),
+  // Retired: the editor no longer adds these, but saved emails still hold them.
   z.object({ type: z.literal('signoff'), text: z.string().max(200) }),
-]);
+] as const;
+
+/**
+ * A Momence event's details as an email last saw them (lib/email/events). Kept
+ * with the block so an email still reads right when Momence can't be reached,
+ * and so every batch of one newsletter says the same thing.
+ */
+export const eventDetailsSchema = z.object({
+  /** The event these are for; details left over from another event are ignored. */
+  id: z.number().int().positive(),
+  title: z.string().max(300),
+  /** Plain text, as written in Momence. */
+  description: z.string().max(10_000),
+  /** ISO start time. */
+  startsAt: z.string().max(40),
+  /** As a guest reads them, in the bathhouse's time: "Saturday, January 10", "6:00 PM – 8:00 PM EST". */
+  date: z.string().max(80),
+  time: z.string().max(80),
+  /**
+   * An event booked in slots is several rows in Momence. These cover all of
+   * its slots that day: "4:00 PM – 8:00 PM EST", "4 hours".
+   */
+  hours: z.string().max(300).optional(),
+  duration: z.string().max(80).optional(),
+  /** Found by tag: its other days, "Also Friday, January 9, 4:00 PM – 8:00 PM EST". */
+  moreDates: z.string().max(1000).optional(),
+  location: z.string().max(300),
+  /** The event's page on pyresauna.com. */
+  url: z.string().max(1000),
+  imageUrl: z.string().max(1000).regex(EMAIL_IMAGE_URL_RE).optional(),
+});
+
+export type EventDetails = z.infer<typeof eventDetailsSchema>;
+
+/** The most events one block can bring in by tag. */
+export const MAX_TAGGED_EVENTS = 10;
+
+/**
+ * A Momence event, or the next few with a tag: for each, its picture, title, details and a button to its page. The
+ * words hold {{eventTitle}} and the other event fields (EVENT_FIELDS in
+ * ./merge-fields), so the block says whatever Momence says until someone
+ * rewrites it.
+ */
+export const eventBlockSchema = z.object({
+  type: z.literal('event'),
+  /** The Momence event's id; null until one is picked (a template can leave it open). */
+  eventId: z.number().int().positive().nullable().default(null),
+  /**
+   * Instead of one event, the next `limit` upcoming ones with any of these
+   * Momence tags, looked up each time the email goes out. One that runs at
+   * several times counts once, at its soonest. The block is left out
+   * when there are none. Null for a block that features the event picked above.
+   */
+  tags: z.array(z.string().trim().min(1).max(100)).max(20).nullable().default(null),
+  limit: z.number().int().min(1).max(MAX_TAGGED_EVENTS).default(3),
+  /** Show the event's picture, when it has one. */
+  image: z.boolean().default(true),
+  /** Empty leaves the title out. */
+  title: z.string().max(200).default('{{eventTitle}}'),
+  /** Markdown. */
+  text: z
+    .string()
+    .max(5000)
+    .default('**{{eventDate}}**\n{{eventHours}}\n{{eventMoreDates}}\n\n{{eventDescription}}'),
+  /** Empty leaves the button out. It opens the event's page. */
+  buttonLabel: z.string().max(80).default('Book now'),
+  buttonColor: z.enum(BUTTON_COLOR_KEYS).default('red'),
+  /** Filled in by the server or the editor's picker, never written by hand. */
+  event: eventDetailsSchema.optional(),
+  /** The same for `tags`: the events found when the email was last looked at. */
+  events: z.array(eventDetailsSchema).max(MAX_TAGGED_EVENTS).optional(),
+});
+
+export type EventBlock = z.infer<typeof eventBlockSchema>;
+
+export const blockSchema = z.discriminatedUnion('type', [...basicBlockSchemas, eventBlockSchema]);
 
 export type EmailBlock = z.infer<typeof blockSchema>;
 /** A block before defaults are filled in (older saved buttons have no color/style). */
@@ -405,6 +488,20 @@ export type EmailBlockType = EmailBlock['type'];
 
 export const blockContentSchema = z.object({
   type: z.literal('blocks'),
+  /**
+   * Unset is a designed email, drawn from its blocks. 'plain' sends their words
+   * alone, as typed, with no layout and no HTML (lib/email/plain-text). 'html'
+   * sends `html` instead of the blocks (lib/email/custom-html).
+   */
+  format: z.enum(['plain', 'html']).optional(),
+  html: z
+    .string()
+    .max(EMAIL_HTML_MAX, 'The HTML is too long: inboxes cut off anything over about 100 KB.')
+    .superRefine((html, ctx) => {
+      const problem = htmlProblem(html);
+      if (problem) ctx.addIssue({ code: 'custom', message: problem });
+    })
+    .optional(),
   subject: z.string().trim().min(1, 'The email needs a subject line.').max(200),
   /** Inbox preview line. */
   preview: z.string().max(200).default(''),

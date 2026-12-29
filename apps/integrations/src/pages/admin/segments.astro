@@ -1,0 +1,12 @@
+---
+// The Segments view of Emails: parts of the mailing list to send a newsletter
+// to. The /api/admin/subscribers routes re-check access on every request.
+import EmailTabs from '@/components/admin/EmailTabs.astro';
+import { SegmentsView } from '@/components/admin/subscribers/SegmentsView';
+import AdminLayout from '@/layouts/AdminLayout.astro';
+---
+
+<AdminLayout title="Emails" wide>
+  <EmailTabs current="/admin/segments" />
+  <SegmentsView client:load />
+</AdminLayout>

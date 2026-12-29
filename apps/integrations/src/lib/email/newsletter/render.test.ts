@@ -51,26 +51,22 @@ describe('newsletterProblems', () => {
     expect(problems.join(' ')).toMatch(/needs a fallback/);
   });
 
-  it('keeps fields out of link and image addresses', () => {
-    const problems = newsletterProblems(
-      content({
-        blocks: [
-          {
-            type: 'button',
-            label: 'Go',
-            url: 'https://pyresauna.com/?n={{firstName|x}}',
-            color: 'red',
-            style: 'filled',
-            fullWidth: false,
-          },
-        ],
-      })
-    );
-    expect(problems).toHaveLength(1);
-    expect(problems[0]).toContain("can't go in");
+  it('takes the name anywhere in an address but its start', () => {
+    const button = (url: string) =>
+      newsletterProblems(
+        content({
+          blocks: [
+            { type: 'button', label: 'Go', url, color: 'red', style: 'filled', fullWidth: false },
+          ],
+        })
+      ).join(' ');
+    expect(button('https://pyresauna.com/?n={{firstName|x}}')).toBe('');
+    expect(button('{{firstName|x}}')).toContain("can't be the start of");
+    expect(button('https://{{firstName|x}}')).toContain("can't be the start of");
+    expect(button('https://pyresauna.com/?n={{firstName}}')).toContain('needs a fallback');
   });
 
-  it('keeps fields out of addresses written in Markdown text', () => {
+  it('takes the name in addresses written in Markdown text', () => {
     const texts = [
       'Hi {{firstName|there}}, [see you](https://pyresauna.com/?n={{firstName|x}}).',
       '![photo](https://example.com/{{firstName|x}}.jpg)',
@@ -85,12 +81,11 @@ describe('newsletterProblems', () => {
         { type: 'list' as const, items: [text] },
       ]) {
         const problems = newsletterProblems(content({ blocks: [block] }));
-        expect(problems.join(' '), `${block.type}: ${text}`).toContain("can't go in");
+        expect(problems, `${block.type}: ${text}`).toEqual([]);
       }
     }
-    // A field written with spaces is the same field: it must not cut the
-    // address short and slip past. Nor may a space earlier in an address in
-    // angle brackets.
+    // A field written with spaces is the same field, and an address in angle
+    // brackets may hold a space before it.
     const spaced = [
       '[Book](<https://pyresauna.com/events?name={{ firstName|friend }}>)',
       '[Book](<https://pyresauna.com/events?name={{firstName|my friend}}>)',
@@ -104,8 +99,13 @@ describe('newsletterProblems', () => {
     ];
     for (const text of spaced) {
       const problems = newsletterProblems(content({ blocks: [{ type: 'paragraph', text }] }));
-      expect(problems.join(' '), text).toContain("can't go in");
+      expect(problems, text).toEqual([]);
     }
+    expect(
+      newsletterProblems(
+        content({ blocks: [{ type: 'paragraph', text: '[Book]({{firstName|x}})' }] })
+      ).join(' ')
+    ).toContain("can't be the start of");
     // The name in a link's text is fine.
     expect(
       newsletterProblems(
@@ -194,21 +194,41 @@ describe('renderNewsletter', () => {
     ).rejects.toBeInstanceOf(NewsletterContentError);
   });
 
-  it('never renders a name placeholder into a link, whatever the Markdown check made of it', async () => {
-    const text = '[Book](<https://pyresauna.com/events?name={{ firstName|friend }}>)';
-    const blocks: BlockContent['blocks'] = [{ type: 'paragraph', text }];
-    await expect(
-      renderNewsletter(content({ blocks }), 'newsletter-2026-12')
-    ).rejects.toBeInstanceOf(NewsletterContentError);
+  it('encodes the name, or its fallback, in every kind of address', async () => {
+    const link = 'https://pyresauna.com/events?name={{ firstName|my friend }}';
+    const issue = await renderNewsletter(
+      content({
+        blocks: [
+          { type: 'paragraph', text: `[Book](<${link}>) or ${link}` },
+          {
+            type: 'button',
+            label: 'Go',
+            url: link,
+            color: 'red',
+            style: 'filled',
+            fullWidth: false,
+          },
+          { type: 'image', src: 'https://x.test/{{firstName|x}}.png', alt: 'A card', href: link },
+        ],
+      }),
+      'newsletter-2026-12'
+    );
+    const unsubscribeUrl = 'https://pyre.example/u';
+    const named = personalize(issue, { firstName: "Zoë & D'Arcy", unsubscribeUrl });
+    const name = 'Zo%C3%AB%20%26%20D%27Arcy';
+    // URL parsing may write the space as + when it adds the campaign.
+    const inQuery = /name=Zo%C3%AB(?:%20|\+)%26(?:%20|\+)D%27Arcy&amp;utm_source/g;
+    expect(named.html.match(inQuery)?.length).toBeGreaterThanOrEqual(4);
+    expect(named.html).toContain(`src="https://x.test/${name}.png"`);
+    const unnamed = personalize(issue, { unsubscribeUrl });
+    expect(unnamed.html).toMatch(/name=my(?:%20|\+)friend&amp;utm_source/);
+    for (const { html, text } of [named, unnamed]) {
+      expect(html + text).not.toMatch(/PYRENAME/i);
+      expect(html + text).not.toMatch(/utm_content=[^"&]*pyrename/i);
+    }
+  });
 
-    // The renderer itself is the second check. The preview renders problem
-    // content as written, which shows what the send would have put in the
-    // link: an encoded placeholder no name is ever filled into.
-    const preview = await renderNewsletter(content({ blocks }), 'newsletter-2026-12', {
-      allowProblems: true,
-    });
-    expect(preview.html).toMatch(/href="[^"]*%7B%7B%7Bfirst_name/);
-    expect(hasPlaceholderInAddress(preview.html)).toBe(true);
+  it('never sends a name placeholder it could not encode in a link', async () => {
     expect(hasPlaceholderInAddress('<a href="https://x.test/?n={{{first_name|x}}}">x</a>')).toBe(
       true
     );

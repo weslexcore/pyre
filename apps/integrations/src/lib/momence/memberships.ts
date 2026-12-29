@@ -1,4 +1,4 @@
-// What counts as a membership on /admin/business.
+// What counts as a membership in the business numbers.
 //
 // Momence's `with-active-membership` filter is broader than the name suggests:
 // it matches anyone holding any active bought-membership, and Momence files

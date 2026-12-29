@@ -13,6 +13,7 @@ export function NewsletterEmail({
   background,
   logo,
   blocks,
+  fills,
   campaign,
   unsubscribeUrl,
 }: NewsletterEmailProps) {
@@ -24,7 +25,7 @@ export function NewsletterEmail({
       unsubscribeUrl={unsubscribeUrl}
       utmSource="newsletter"
     >
-      <EmailBlocks blocks={blocks} campaign={campaign} utmSource="newsletter" />
+      <EmailBlocks blocks={blocks} fills={fills} campaign={campaign} utmSource="newsletter" />
     </EmailLayout>
   );
 }
@@ -42,7 +43,7 @@ NewsletterEmail.PreviewProps = {
     },
     { type: 'button', label: 'See the schedule', url: 'https://pyresauna.com/events' },
     { type: 'divider' },
-    { type: 'signoff', text: 'Wes + Julien' },
+    { type: 'paragraph', text: 'Wes + Julien' },
   ],
   unsubscribeUrl: 'https://pyre-integrations.vercel.app/api/unsubscribe?token=preview',
 } satisfies NewsletterEmailProps;

@@ -9,6 +9,7 @@ import { EMAIL_TEMPLATES } from '@/emails/registry';
 import { getEmailGate } from '@/lib/email/dev-mode';
 import type { TemplateDetailResponse } from '@/lib/email/templates/api-types';
 import { canEditTemplate, isEditableTemplateKey } from '@/lib/email/templates/catalog';
+import { loadDescription } from '@/lib/email/templates/list';
 import {
   getTemplateRow,
   listTemplateRevisions,
@@ -27,10 +28,11 @@ export const GET: APIRoute = async ({ cookies, params }) => {
   const key = params.key ?? '';
   if (!isEditableTemplateKey(key)) return json({ error: 'No such email template' }, 404);
   try {
-    const [row, revisions, gate] = await Promise.all([
+    const [row, revisions, gate, description] = await Promise.all([
       getTemplateRow(key),
       listTemplateRevisions(key),
       getEmailGate(),
+      loadDescription(ready.db, key),
     ]);
     const parsed = row ? toTemplateRecord(row) : { record: null, error: null };
     const editable = EMAIL_TEMPLATES[key].editable as unknown as {
@@ -38,6 +40,7 @@ export const GET: APIRoute = async ({ cookies, params }) => {
     };
     const body: TemplateDetailResponse = {
       key,
+      description,
       doc: parsed.record?.doc ?? null,
       docError: parsed.error,
       revision: row?.revision ?? 0,

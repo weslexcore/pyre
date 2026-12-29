@@ -5,7 +5,7 @@
 // while the table holds no admin row (or Supabase is unreachable), so a fresh
 // deployment can never lock every admin out.
 
-import { ADMIN_TOOLS } from '@/components/admin/adminTools';
+import { ADMIN_TOOLS, BUSINESS_DATA } from '@/components/admin/adminTools';
 import { cachedQuery } from '@/lib/cached-query';
 import { canUseDashboard } from '@/lib/sops/levels';
 import { getDb, type StaffRow } from '../db';
@@ -25,7 +25,7 @@ const ENV_STAFF_PAGES = ['/admin/schedule', '/admin/water'];
 
 // The bootstrap ADMIN_EMAILS fallback opens every page: it exists so the first
 // admin can reach /admin/users and set the real grants.
-const ENV_ADMIN_PAGES = ADMIN_TOOLS.map((tool) => tool.href);
+const ENV_ADMIN_PAGES = [...ADMIN_TOOLS.map((tool) => tool.href), BUSINESS_DATA];
 
 // The roster is tiny (a dozen rows), so cache the whole table briefly rather
 // than querying per request. Mutations in /api/admin/users invalidate it. A

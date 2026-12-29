@@ -3,7 +3,7 @@
 // to what it was when the server refuses.
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from './api';
-import { isTempId, optimistic, tempId } from './optimistic';
+import { isTempId, optimistic, rowKey, settleRow, tempId } from './optimistic';
 
 interface Row {
   id: string;
@@ -86,5 +86,55 @@ describe('optimistic', () => {
     expect(a).not.toBe(b);
     expect(isTempId(a)).toBe(true);
     expect(isTempId('5f1c…')).toBe(false);
+  });
+});
+
+describe('settleRow and rowKey', () => {
+  const keys = (rows: Row[]) => rows.map((row) => rowKey(row.id));
+
+  it('puts the saved row where the pending one was, under the same key', () => {
+    const pending = tempId();
+    const before = [
+      { id: 's1-a', title: 'one' },
+      { id: pending, title: 'new' },
+      { id: 's1-b', title: 'two' },
+    ];
+    const after = settleRow(before, pending, { id: 's1-real', title: 'New' });
+    expect(after.map((row) => row.id)).toEqual(['s1-a', 's1-real', 's1-b']);
+    expect(after[1].title).toBe('New');
+    expect(keys(after)).toEqual(keys(before));
+    // A refetch brings the row back as a new object: the key goes by its id.
+    expect(rowKey('s1-real')).toBe(pending);
+  });
+
+  it('gives every row a key of its own when several are added', () => {
+    const [a, b] = [tempId(), tempId()];
+    let rows: Row[] = [
+      { id: a, title: 'a' },
+      { id: b, title: 'b' },
+    ];
+    rows = settleRow(rows, b, { id: 's2-b', title: 'b' });
+    rows = settleRow(rows, a, { id: 's2-a', title: 'a' });
+    expect(keys(rows)).toEqual([a, b]);
+  });
+
+  it('leaves a row that a refetch already brought, and its key, alone', () => {
+    const rows = [{ id: 's3-real', title: 'new' }];
+    expect(settleRow(rows, tempId(), rows[0])).toEqual(rows);
+    expect(rowKey('s3-real')).toBe('s3-real');
+  });
+
+  it('shows the row once when the saved one arrived beside the pending one', () => {
+    const pending = tempId();
+    const saved = { id: 's4-real', title: 'new' };
+    const rows = settleRow([saved, { id: pending, title: 'new' }], pending, saved);
+    expect(rows).toEqual([saved]);
+    expect(keys(rows)).toEqual([pending]);
+  });
+
+  it('replaces a row edited under its own id without changing its key', () => {
+    const rows = settleRow([{ id: 's5', title: 'one' }], 's5', { id: 's5', title: 'two' });
+    expect(rows).toEqual([{ id: 's5', title: 'two' }]);
+    expect(rowKey('s5')).toBe('s5');
   });
 });

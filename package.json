@@ -16,7 +16,9 @@
     "check": "turbo run check",
     "check:fix": "turbo run check:fix",
     "type-check": "turbo run type-check",
+    "test": "turbo run test",
     "test:e2e": "turbo run test:e2e",
+    "e2e:check": "node packages/e2e-utils/scripts/check-specs.mjs",
     "test:e2e:landing": "yarn workspace @pyre/landing-page test:e2e",
     "test:e2e:integrations": "yarn workspace @pyre/integrations test:e2e"
   },
@@ -27,7 +29,8 @@
   "resolutions": {
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "yaml@2.7.1": "^2.8.3"
+    "yaml@2.7.1": "^2.8.3",
+    "undici@8.9.0": "8.12.4"
   },
   "license": "Apache-2.0"
 }

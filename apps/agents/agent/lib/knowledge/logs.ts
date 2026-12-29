@@ -4,7 +4,7 @@
 // reads return the narrative only — never the people fields.
 
 import { getDb } from '../db';
-import type { KnowledgeScope } from '../role';
+import { type KnowledgeScope, switchedOffError } from '../role';
 import {
   incidentUrl,
   SHIFT_NOTES_URL_PATH,
@@ -59,6 +59,7 @@ export async function getWaterLog(scope: KnowledgeScope, input: WaterLogInput) {
     return {
       available: false as const,
       error:
+        switchedOffError(scope, 'water') ??
         'This staff member does not hold the Cold Tub Water Log page, so the water log is not available to them.',
     };
   }
@@ -161,7 +162,9 @@ export async function getShiftNotes(scope: KnowledgeScope, input: ShiftNotesInpu
   if (!scope.shiftNotes) {
     return {
       available: false as const,
-      error: 'This staff member does not hold the Shift Notes page, so shift notes are not available to them.',
+      error:
+        switchedOffError(scope, 'shift_notes') ??
+        'This staff member does not hold the Shift Notes page, so shift notes are not available to them.',
     };
   }
   const limit = Math.min(Math.max(input.limit ?? 20, 1), 100);
@@ -186,6 +189,7 @@ export async function getShiftNotes(scope: KnowledgeScope, input: ShiftNotesInpu
   if (error) throw new Error(error.message);
 
   const rows = (data ?? []) as ShiftNoteRow[];
+  const files = await noteAttachments(rows.map((row) => row.id));
   return {
     available: true as const,
     scope: scope.shiftNotes,
@@ -199,8 +203,35 @@ export async function getShiftNotes(scope: KnowledgeScope, input: ShiftNotesInpu
       author: row.author_email,
       status: row.status,
       body: row.body,
+      ...(files.has(row.id) ? { attachments: files.get(row.id) } : {}),
     })),
   };
+}
+
+/** A file on a shift note, as the agent is told of it: look_at_media opens it. */
+export interface NoteAttachment {
+  mediaId: string;
+  kind: string;
+  fileName: string;
+}
+
+/** The photos, videos and documents on these notes, in upload order, by note id. */
+export async function noteAttachments(noteIds: string[]): Promise<Map<string, NoteAttachment[]>> {
+  const out = new Map<string, NoteAttachment[]>();
+  if (noteIds.length === 0) return out;
+  const { data, error } = await getDb()
+    .from('shift_note_attachments')
+    .select('id, note_id, kind, file_name, created_at')
+    .in('note_id', noteIds)
+    .order('created_at', { ascending: true });
+  // The notes still read without their files.
+  if (error) return out;
+  for (const row of (data ?? []) as { id: string; note_id: string; kind: string; file_name: string }[]) {
+    const list = out.get(row.note_id) ?? [];
+    list.push({ mediaId: row.id, kind: row.kind, fileName: row.file_name });
+    out.set(row.note_id, list);
+  }
+  return out;
 }
 
 interface IncidentRow {
@@ -240,6 +271,7 @@ export async function readIncident(scope: KnowledgeScope, reference: string) {
     return {
       available: false as const,
       error:
+        switchedOffError(scope, 'incidents') ??
         'This staff member does not hold the Incident Reports page, so incident reports are not available to them.',
     };
   }

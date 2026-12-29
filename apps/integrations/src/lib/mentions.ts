@@ -115,6 +115,86 @@ export function matchMentions<P extends MentionPerson>(
     .slice(0, limit);
 }
 
+/** An `@email` token at the start of a string. */
+const TOKEN_AT_START = new RegExp(`^@${EMAIL}(?=$|[\\s.,!?;:)\\]}])`, 'i');
+/** What may end a typed name. */
+const NAME_END = /^(?:$|[\s.,!?;:)\]}])/;
+
+/** The person a typed `@…` names, and how much of the text after the `@` names them. */
+function typedPerson(
+  rest: string,
+  people: readonly MentionPerson[]
+): { person: MentionPerson; length: number } | null {
+  const lower = rest.toLowerCase();
+  // A whole name or address, the longest that fits.
+  let best: { person: MentionPerson; length: number } | null = null;
+  for (const person of people) {
+    for (const key of [person.name, person.email]) {
+      const k = key.trim().toLowerCase();
+      if (!k || !lower.startsWith(k) || !NAME_END.test(rest.slice(k.length))) continue;
+      if (!best || k.length > best.length) best = { person, length: k.length };
+    }
+  }
+  if (best) return best;
+  // Or a first name, or an address's first part, that only one person has.
+  const word = /^[\p{L}\p{N}'’_-]+/u.exec(rest)?.[0];
+  if (!word || !NAME_END.test(rest.slice(word.length))) return null;
+  const w = word.toLowerCase();
+  const named = people.filter(
+    (person) =>
+      person.name.trim().split(/\s+/)[0]?.toLowerCase() === w ||
+      person.email.split('@')[0]?.toLowerCase() === w
+  );
+  return named.length === 1 ? { person: named[0] as MentionPerson, length: word.length } : null;
+}
+
+/**
+ * Names typed after an `@` without picking from the list ("@Sam", "@Sam
+ * Lee", "@sam@pyre.com") written as the mentions they mean, `@<email>`.
+ * With a `caret` (while typing), a name is left alone until something has
+ * been typed after it, and while what is typed could still be the start of
+ * somebody's whole name ("@Sam " on the way to "@Sam Lee"). Without one (the
+ * field is left), every name that can be is resolved. Unknown or ambiguous
+ * names stay as typed.
+ */
+export function resolveTypedMentions(
+  text: string,
+  people: readonly MentionPerson[],
+  caret?: number
+): { text: string; caret: number } {
+  let at = caret ?? text.length;
+  if (!people.length || !text.includes('@')) return { text, caret: at };
+  let out = text;
+  let i = out.indexOf('@');
+  while (i !== -1) {
+    const before = i === 0 ? '' : (out[i - 1] as string);
+    const rest = out.slice(i + 1);
+    if ((i === 0 || /[\s([{]/.test(before)) && !TOKEN_AT_START.test(out.slice(i))) {
+      const found = typedPerson(rest, people);
+      const end = found ? i + 1 + found.length : -1;
+      const typing =
+        caret !== undefined &&
+        found !== null &&
+        (end >= at ||
+          (i < at &&
+            people.some((person) => {
+              const name = person.name.trim().toLowerCase();
+              const sofar = out.slice(i + 1, at).toLowerCase();
+              return name.length > found.length && name.startsWith(sofar);
+            })));
+      if (found && !typing) {
+        const token = `@${found.person.email}`;
+        out = out.slice(0, i) + token + out.slice(end);
+        if (at >= end) at += token.length - (end - i);
+        i = out.indexOf('@', i + token.length);
+        continue;
+      }
+    }
+    i = out.indexOf('@', i + 1);
+  }
+  return { text: out, caret: at };
+}
+
 /** What picking a person writes into the text, with the space that ends the token. */
 export function mentionToken(person: MentionPerson): string {
   return `@${person.email} `;

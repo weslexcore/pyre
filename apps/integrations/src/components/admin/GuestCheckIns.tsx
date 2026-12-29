@@ -541,7 +541,13 @@ export function GuestCheckIns() {
           disabled={floor.refreshing}
           onClick={() => void reload()}
         >
-          {floor.refreshing ? 'Refreshing…' : 'Refresh'}
+          {/* Both labels hold their place. The floor refreshes on its own, and
+              on a phone the longer one wrapped this row and moved every guest
+              below it, out from under a tap. */}
+          <span className="grid *:[grid-area:1/1]">
+            <span className={floor.refreshing ? 'invisible' : ''}>Refresh</span>
+            <span className={floor.refreshing ? '' : 'invisible'}>Refreshing…</span>
+          </span>
         </button>
         {floor.data && (
           <span className="font-mono text-xs text-white/35">Updated {timeAgo(floor.data.now)}</span>

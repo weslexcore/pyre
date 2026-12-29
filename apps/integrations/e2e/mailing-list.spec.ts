@@ -72,6 +72,26 @@ test.describe('mailing-list sign-up', { tag: DESKTOP_ONLY_TAG }, () => {
     expect(data?.[0]?.source).toBe('volunteer');
   });
 
+  test('a sign-up without a phone number keeps the one on file', async ({
+    request,
+    db,
+  }, testInfo) => {
+    const email = uniqueEmail(testInfo, 'with-phone');
+    await db
+      .rpc('newsletter_subscribe', {
+        p_email: email,
+        p_lists: ['newsletter'],
+        p_source: 'momence',
+        p_phone: '+17575550123',
+      })
+      .throwOnError();
+    expect(
+      (await subscribe(request, { email, list: 'newsletter', source: 'website_form' })).status()
+    ).toBe(200);
+    const { data } = await db.from('newsletter_subscribers').select('phone').eq('email', email);
+    expect(data).toEqual([{ phone: '+17575550123' }]);
+  });
+
   test('an address that opted out stays suppressed', async ({ request, db }, testInfo) => {
     const email = uniqueEmail(testInfo, 'opted-out');
     await db

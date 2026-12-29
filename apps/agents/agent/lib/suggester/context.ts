@@ -6,6 +6,7 @@
 
 import { utcToEastern } from '@pyre/schedule-core';
 import { getDb } from '../db';
+import { noteAttachments } from '../knowledge/logs';
 import { siteUrl } from '../knowledge/urls';
 import type { SuggestTarget } from '../role';
 import { inventoryForContext, openOrdersForContext } from './inventory';
@@ -191,6 +192,7 @@ export async function getSuggestionContext(source: Source) {
     ...replyRows.map((r) => r.author_email ?? ''),
   ]);
   const author = staff.get(note.author_email.trim().toLowerCase())?.display_name ?? null;
+  const attachments = (await noteAttachments([note.id])).get(note.id) ?? [];
 
   const boardRows = (boards.data ?? []) as {
     id: string;
@@ -219,6 +221,17 @@ export async function getSuggestionContext(source: Source) {
       status: note.status,
       text: note.body,
       url: siteUrl(`/admin/shift-notes#note-${note.id}`),
+      // The photos, video and documents the author attached. You cannot see
+      // them here: open each with look_at_attachment before deciding.
+      ...(attachments.length > 0
+        ? {
+            attachments: attachments.map((file) => ({
+              attachmentId: file.mediaId,
+              kind: file.kind,
+              fileName: file.fileName,
+            })),
+          }
+        : {}),
       // The conversation under the note, oldest first. Read it with the note:
       // a reply can answer what the note asked, or correct what it said.
       replies: shapeReplies(replyRows, staff),

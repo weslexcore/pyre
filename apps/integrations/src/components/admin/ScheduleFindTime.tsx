@@ -23,11 +23,12 @@ import {
   weekStartOf,
 } from '@pyre/schedule-core';
 import { useMemo, useState } from 'react';
-import { buttonClass, compactInputClass } from '@/components/admin/ui';
+import { buttonClass, compactInputClass, iconButtonClass } from '@/components/admin/ui';
 import { invalidateJson, useCachedJson } from '@/lib/client/cachedJson';
 import { shortNameOf } from '@/lib/staff/name';
 import type { ScheduleBoardPayload } from '@/pages/api/admin/schedule-board';
-import { StaffMultiSelect } from './StaffMultiSelect';
+import { CloseIcon } from './ChatIcons';
+import { PersonFilter, staffAsPeople } from './PersonFilter';
 
 /** Longest range one scan will cover — plenty of horizon, still instant. */
 const MAX_RANGE_DAYS = 120;
@@ -368,13 +369,20 @@ export function ScheduleFindTime() {
           {day.weekLoadHours.toFixed(1)}h scheduled that week
         </span>
         {data?.canManage && (
+          // One button either way, so the keyboard's focus stays on it.
           <button
             type="button"
-            className={`${buttonClass} ml-auto border-[var(--pyre-sage)]/50 text-[var(--pyre-sage)]`}
+            aria-label={openDate === day.date ? 'Close' : undefined}
+            title={openDate === day.date ? 'Close' : undefined}
+            className={
+              openDate === day.date
+                ? `${iconButtonClass} ml-auto`
+                : `${buttonClass} ml-auto border-[var(--pyre-sage)]/50 text-[var(--pyre-sage)]`
+            }
             disabled={busy}
             onClick={() => (openDate === day.date ? setOpenDate(null) : openCreate(day.date))}
           >
-            {openDate === day.date ? 'Close' : 'Create shift'}
+            {openDate === day.date ? <CloseIcon /> : 'Create shift'}
           </button>
         )}
       </div>
@@ -460,7 +468,11 @@ export function ScheduleFindTime() {
     <div className="space-y-4">
       <div className="rounded border border-white/10 bg-white/[0.03] p-4">
         <div className="flex flex-wrap items-center gap-2">
-          <StaffMultiSelect staff={data?.staff ?? []} selected={selected} onChange={setSelected} />
+          <PersonFilter
+            people={staffAsPeople(data?.staff ?? [], data?.selfStaffId)}
+            selected={selected}
+            onChange={setSelected}
+          />
           <label className="flex items-center gap-1.5 font-mono text-xs text-white/50">
             from
             <input

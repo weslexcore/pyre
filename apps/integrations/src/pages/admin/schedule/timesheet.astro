@@ -2,21 +2,12 @@
 // Timesheet: per-person hours by pay period (or week) (the sheet's "Total Hours"), with CSV export.
 // The manage side and schedule:timesheet see everyone; employees see only
 // their own hours. Shift preferences moved to the Availability tab.
-import { hasScheduleManage, hasScheduleTimesheet } from '@/components/admin/adminTools';
 import { ScheduleHours } from '@/components/admin/ScheduleHours';
 import ScheduleTabs from '@/components/admin/ScheduleTabs.astro';
 import AdminLayout from '@/layouts/AdminLayout.astro';
-
-const access = Astro.locals.adminAccess ?? null;
-const seesEveryone = !!access && (hasScheduleManage(access) || hasScheduleTimesheet(access));
 ---
 
-<AdminLayout
-  title="Timesheet"
-  subtitle={seesEveryone
-    ? 'Scheduled hours per person by bi-weekly pay period. ✦ = founder.'
-    : 'Your scheduled hours by bi-weekly pay period.'}
->
+<AdminLayout title="Timesheet">
   <ScheduleTabs current="/admin/schedule/timesheet" />
   <ScheduleHours client:load />
 </AdminLayout>

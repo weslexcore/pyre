@@ -1,5 +1,5 @@
 // Daily amortization of admin-entered operating costs (business_costs table)
-// for /api/admin/business-overview — the same role lib/schedule/labor.ts
+// for lib/business/overview — the same role lib/schedule/labor.ts
 // plays for labor: one number per ET day, so the API can re-bucket into
 // day/week/month at read time and price arbitrary ranges.
 //

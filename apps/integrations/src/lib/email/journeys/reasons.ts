@@ -1,3 +1,4 @@
+import type { StepEventDto } from './api-types';
 import { CONDITIONS, type ConditionType } from './schema';
 
 // The engine's reason codes (journey_step_events.detail, exit_reason, step
@@ -69,4 +70,23 @@ export function describeReason(code: string | null): string {
   const deferred = code.match(/^(not-yet-due|frequency-cap):(.+)$/);
   if (deferred) return FIXED[deferred[1]];
   return code.replace(/-/g, ' ');
+}
+
+const EVENT_LABELS: Record<StepEventDto['kind'], string> = {
+  enrolled: 'Entered the journey',
+  sent: 'Sent',
+  skipped: 'Skipped',
+  deferred: 'Waiting',
+  exited: 'Left the journey',
+  completed: 'Finished the journey',
+  moved: 'Moved to this step',
+  restarted: 'Run restarted',
+  'not-enrolled': 'Turned away',
+};
+
+/** What happened at a step, and which: `Sent "Welcome"`. */
+export function stepEventLabel(kind: StepEventDto['kind'], step: string | null): string {
+  // Leaving and finishing are about the whole journey.
+  const named = step && kind !== 'exited' && kind !== 'completed';
+  return named ? `${EVENT_LABELS[kind]} "${step}"` : EVENT_LABELS[kind];
 }

@@ -1,7 +1,8 @@
 // Aggregated email-system stats for the admin dashboard (/admin).
 // Reads the three durable stores the email engine writes — email_sends,
 // email_suppressions, journey_enrollments — via the service-role client, so
-// the route itself must stay behind requirePage. Read-only.
+// the route itself must stay behind requirePage. Read-only. Postgres does the
+// counting (email_performance_counts): a request returns at most 1000 rows.
 
 import type { APIRoute } from 'astro';
 import { requirePage } from '@/lib/auth/admin';
@@ -14,11 +15,6 @@ const MIN_DAYS = 7;
 const MAX_DAYS = 90;
 const DEFAULT_DAYS = 14;
 
-// Caps keep the payload bounded; `truncated` flags in the response say when a
-// window was too big to aggregate fully (fine for a studio-sized list).
-const MAX_SEND_ROWS = 10_000;
-const MAX_ENROLLMENT_ROWS = 20_000;
-const MAX_SUPPRESSION_ROWS = 20_000;
 const RECENT_LIMIT = 25;
 
 type SendStatus = 'sent' | 'skipped' | 'suppressed' | 'failed';
@@ -28,6 +24,26 @@ interface StatusCounts {
   failed: number;
   suppressed: number;
   skipped: number;
+}
+
+/** What email_performance_counts returns. */
+interface PerformanceCounts {
+  sends: {
+    day: string;
+    template: string;
+    status: string;
+    kind: string;
+    journey_id: string | null;
+    sends: number;
+  }[];
+  suppressions: { reason: string; total: number; recent: number }[];
+  enrollments: {
+    journey_id: string;
+    status: 'active' | 'completed' | 'exited';
+    people: number;
+    overdue: number;
+    next_due_at: string | null;
+  }[];
 }
 
 function emptyCounts(): StatusCounts {
@@ -57,21 +73,14 @@ export const GET: APIRoute = async ({ cookies, url }) => {
   const nowIso = new Date(now).toISOString();
 
   const [
-    sendsRes,
+    countsRes,
     recentIssuesRes,
     recentSendsRes,
-    suppressionsRes,
     recentSuppressionsRes,
-    enrollmentsRes,
     upcomingRes,
     recentEnrollmentsRes,
   ] = await Promise.all([
-    db
-      .from('email_sends')
-      .select('sent_at, status, kind, template, journey_id')
-      .gte('sent_at', cutoffIso)
-      .order('sent_at', { ascending: false })
-      .limit(MAX_SEND_ROWS),
+    db.rpc('email_performance_counts', { p_since: cutoffIso }),
     db
       .from('email_sends')
       .select('id, email, template, kind, journey_id, step_id, campaign, status, error, sent_at')
@@ -85,15 +94,9 @@ export const GET: APIRoute = async ({ cookies, url }) => {
       .limit(RECENT_LIMIT),
     db
       .from('email_suppressions')
-      .select('reason, created_at')
-      .order('created_at', { ascending: false })
-      .limit(MAX_SUPPRESSION_ROWS),
-    db
-      .from('email_suppressions')
       .select('email, reason, source, created_at')
       .order('created_at', { ascending: false })
       .limit(10),
-    db.from('journey_enrollments').select('journey_id, status, next_at').limit(MAX_ENROLLMENT_ROWS),
     db
       .from('journey_enrollments')
       .select('id, journey_id, email, current_step_key, next_at')
@@ -109,12 +112,10 @@ export const GET: APIRoute = async ({ cookies, url }) => {
   ]);
 
   const firstError =
-    sendsRes.error ??
+    countsRes.error ??
     recentIssuesRes.error ??
     recentSendsRes.error ??
-    suppressionsRes.error ??
     recentSuppressionsRes.error ??
-    enrollmentsRes.error ??
     upcomingRes.error ??
     recentEnrollmentsRes.error;
 
@@ -123,9 +124,7 @@ export const GET: APIRoute = async ({ cookies, url }) => {
     return json({ error: 'Query failed' }, 500);
   }
 
-  const sends = sendsRes.data ?? [];
-  const suppressions = suppressionsRes.data ?? [];
-  const enrollments = enrollmentsRes.data ?? [];
+  const { sends, suppressions, enrollments } = countsRes.data as PerformanceCounts;
 
   // --- Sends: totals, daily series (zero-filled), per-template breakdown ---
 
@@ -142,17 +141,17 @@ export const GET: APIRoute = async ({ cookies, url }) => {
     // A newsletter copy is 'pending' for the moment between its claim and
     // Resend's answer: not an outcome yet, so not counted.
     if (!(status in totals)) continue;
-    totals[status] += 1;
+    totals[status] += row.sends;
 
-    const day = byDay.get(dayKey(row.sent_at));
-    if (day) day[status] += 1;
+    const day = byDay.get(row.day);
+    if (day) day[status] += row.sends;
 
     let template = byTemplate.get(row.template);
     if (!template) {
       template = { ...emptyCounts(), kind: row.kind, journeyId: row.journey_id };
       byTemplate.set(row.template, template);
     }
-    template[status] += 1;
+    template[status] += row.sends;
   }
 
   const attempted = totals.sent + totals.failed;
@@ -169,12 +168,10 @@ export const GET: APIRoute = async ({ cookies, url }) => {
   const byReason: Record<string, number> = {};
   const newByReason: Record<string, number> = {};
   let newInWindow = 0;
-  for (const row of suppressions) {
-    byReason[row.reason] = (byReason[row.reason] ?? 0) + 1;
-    if (row.created_at >= cutoffIso) {
-      newInWindow += 1;
-      newByReason[row.reason] = (newByReason[row.reason] ?? 0) + 1;
-    }
+  for (const { reason, total, recent } of suppressions) {
+    byReason[reason] = total;
+    if (recent > 0) newByReason[reason] = recent;
+    newInWindow += recent;
   }
 
   // --- Journeys: enrollment state per journey, seeded from the registry so
@@ -208,11 +205,9 @@ export const GET: APIRoute = async ({ cookies, url }) => {
       stats = { active: 0, completed: 0, exited: 0, overdue: 0, nextDueAt: null };
       journeyStats.set(row.journey_id, stats);
     }
-    stats[row.status as 'active' | 'completed' | 'exited'] += 1;
-    if (row.status === 'active' && row.next_at) {
-      if (row.next_at < nowIso) stats.overdue += 1;
-      if (!stats.nextDueAt || row.next_at < stats.nextDueAt) stats.nextDueAt = row.next_at;
-    }
+    stats[row.status] += row.people;
+    stats.overdue += row.overdue;
+    if (row.next_due_at) stats.nextDueAt = row.next_due_at;
   }
 
   const registry = new Map(registered.map((j) => [j.id, j]));
@@ -237,7 +232,7 @@ export const GET: APIRoute = async ({ cookies, url }) => {
     recentIssues: recentIssuesRes.data ?? [],
     recentSends: recentSendsRes.data ?? [],
     suppressions: {
-      total: suppressions.length,
+      total: suppressions.reduce((sum, row) => sum + row.total, 0),
       byReason,
       newInWindow,
       newByReason,
@@ -246,11 +241,6 @@ export const GET: APIRoute = async ({ cookies, url }) => {
     journeys,
     upcomingSteps: upcomingRes.data ?? [],
     recentEnrollments: recentEnrollmentsRes.data ?? [],
-    truncated: {
-      sends: sends.length >= MAX_SEND_ROWS,
-      suppressions: suppressions.length >= MAX_SUPPRESSION_ROWS,
-      enrollments: enrollments.length >= MAX_ENROLLMENT_ROWS,
-    },
   };
 
   return json(body);

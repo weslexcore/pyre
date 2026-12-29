@@ -52,6 +52,10 @@ export function parseShiftFields(body: Record<string, unknown>): Record<string, 
     }
     fields.staff_needed = n;
   }
+  if (body.needsShiftLead !== undefined) {
+    if (typeof body.needsShiftLead !== 'boolean') return 'needsShiftLead must be true or false';
+    fields.needs_shift_lead = body.needsShiftLead;
+  }
   if (body.notes !== undefined) {
     if (body.notes !== null && typeof body.notes !== 'string') return 'notes must be a string';
     fields.notes = typeof body.notes === 'string' ? body.notes.trim().slice(0, 500) || null : null;

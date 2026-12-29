@@ -1,4 +1,6 @@
-import { allowConsole } from '@pyre/e2e-utils';
+import { readdirSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { allowConsole, DESKTOP_ONLY_TAG } from '@pyre/e2e-utils';
 import { expect, test } from './test';
 
 const visibleCards = (page: import('@playwright/test').Page) =>
@@ -48,6 +50,25 @@ test('a post renders', async ({ page }) => {
   await expect(page).toHaveURL(new RegExp(`/blog/${slug}$`));
   await expect(page.locator('h1').first()).toBeVisible();
   await expect(page.locator('article, main').first()).toContainText(/\w{20,}|\w+ \w+ \w+/);
+});
+
+test('every published post opens, and no draft can be read', {
+  tag: DESKTOP_ONLY_TAG,
+}, async ({ request }) => {
+  const folder = fileURLToPath(new URL('../src/content/blog/', import.meta.url));
+  const listed = await (await request.get('/blog')).text();
+  const feed = await (await request.get('/api/blog-posts.json')).text();
+  for (const file of readdirSync(folder)) {
+    const slug = file.replace(/\.mdx?$/, '');
+    const [, frontmatter] = readFileSync(folder + file, 'utf8').split(/^---$/m);
+    const date = /^date: *['"]?([\d-]+)/m.exec(frontmatter)?.[1] ?? '';
+    const published = !/^draft: *true/m.test(frontmatter) && new Date(date) <= new Date();
+
+    const post = await request.get(`/blog/${slug}`, { maxRedirects: 0 });
+    expect(post.status(), slug).toBe(published ? 200 : 302);
+    expect(listed.includes(`data-slug="${slug}"`), `${slug} on the blog`).toBe(published);
+    expect(feed.includes(slug), `${slug} in the feed`).toBe(published);
+  }
 });
 
 test.describe('not found', () => {

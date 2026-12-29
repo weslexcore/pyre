@@ -5,14 +5,16 @@ import type { RecordedRequest } from '@pyre/e2e-utils';
 import { MAILCHIMP, mailchimpHash } from './mock-server/mailchimp';
 import { expect, mock } from './test';
 
-/** Requests the mock received that match `method` and `path`. */
-export async function upstreamRequests(
+/**
+ * Requests the mock received that match `method` and `path`. Every test's are
+ * in one log, so say what only this test's have in them: its email or a tag.
+ */
+export function upstreamRequests(
   method: string,
-  path: string | RegExp
+  path: string | RegExp,
+  includes?: string
 ): Promise<RecordedRequest[]> {
-  return (await mock.requests()).filter(
-    (r) => r.method === method && (typeof path === 'string' ? r.path === path : path.test(r.path))
-  );
+  return mock.requests({ method, path, includes });
 }
 
 export interface SentEmail {
@@ -25,7 +27,7 @@ export interface SentEmail {
 
 /** Emails the Resend mock accepted for `to`, optionally only one template's. */
 export async function emailsTo(to: string, template?: string): Promise<SentEmail[]> {
-  return (await upstreamRequests('POST', '/resend/emails'))
+  return (await upstreamRequests('POST', '/resend/emails', to))
     .map((r) => r.body as SentEmail)
     .filter(
       (email) =>

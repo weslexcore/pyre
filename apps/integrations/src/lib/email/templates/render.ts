@@ -1,6 +1,7 @@
 import { render } from '@react-email/components';
 import { createElement, type ReactElement, type ReactNode } from 'react';
 import { EMAIL_TEMPLATES } from '@/emails/registry';
+import { renderText } from '@/emails/render-text';
 import { TemplateEmail } from '@/emails/templates/TemplateEmail';
 import type { EmailPropsByTemplate, EmailTemplateKey } from '@/emails/types';
 import { fillContent } from '../journeys/merge-fields';
@@ -145,6 +146,7 @@ function fromCode<K extends EmailTemplateKey>(template: K, props: Props<K>): Com
     subject: entry.subject(props),
     react: createElement(entry.Component as (p: Props<K>) => ReactNode, props) as ReactElement,
     ...(typeof plainText === 'string' && { plainText }),
+    ...entry.customHtml?.(props),
     source: 'code',
   };
 }
@@ -175,10 +177,7 @@ export async function composeEmail<K extends EmailTemplateKey>(
   }
   try {
     const built = buildTemplateEmail(template, props as Props<typeof template>, record.doc);
-    const [html, text] = await Promise.all([
-      render(built.element),
-      render(built.element, { plainText: true }),
-    ]);
+    const [html, text] = await Promise.all([render(built.element), renderText(built.element)]);
     return {
       subject: built.subject || fromCode(template, props).subject,
       react: built.element,

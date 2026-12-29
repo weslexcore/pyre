@@ -31,7 +31,7 @@ export const inputClass =
 export const compactInputClass =
   'px-3 py-1.5 rounded bg-white/5 border border-white/10 text-sm text-[var(--pyre-creme)] placeholder-white/30 focus:outline-none focus:border-white/30';
 
-/** The xs input the business and insights tables use for figures. */
+/** The xs input the business tables use for figures. */
 export const tinyInputClass =
   'px-3 py-1.5 rounded bg-white/5 border border-white/10 text-xs text-[var(--pyre-creme)] focus:outline-none focus:border-white/30';
 

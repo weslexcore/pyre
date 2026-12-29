@@ -44,6 +44,7 @@ export const POST: APIRoute = async ({ cookies, params, request }) => {
       subject: rendered.subject,
       html: rendered.html,
       missing: rendered.missing,
+      eventProblems: rendered.eventProblems,
       values: rendered.values as Record<string, string>,
     };
     return json(response);

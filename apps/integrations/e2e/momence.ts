@@ -19,6 +19,8 @@ export interface MemberInput {
   lastName: string;
   email: string;
   phoneNumber?: string;
+  /** Names of tags on them, each added with addTag first. */
+  tags?: string[];
   /** Momence's visit counters; all zero (a brand-new customer) unless set. */
   visits?: { total?: number; totalVisits?: number; openAreaVisits?: number };
 }

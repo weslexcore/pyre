@@ -76,6 +76,8 @@ export interface EveSessionView {
   role: EveRole;
   state: EveState;
   scope: Record<string, unknown> | null;
+  /** The knowledge scope the latest message carried, as pyre-agents answers it. */
+  lastScope: Record<string, unknown> | null;
   routineRunId: string | null;
   /** The task-comment mention the session was opened for (x-pyre-card-mention). */
   cardMentionId: string | null;
@@ -106,6 +108,11 @@ interface Session extends Omit<EveSessionView, 'holding'> {
   events: EveEvent[];
   turns: ScriptTurn[];
   turnCount: number;
+  /**
+   * A knowledge turn is being played, held or not. Its stream stays open
+   * until the session is waiting again, as eve's does while a turn runs.
+   */
+  writing: boolean;
   /** The held turn, and how to end it. */
   held: { turnId: string; end: (how: HoldEnd) => void } | null;
   /** Streams waiting for the next event. */
@@ -160,6 +167,16 @@ function authorized(request: MockRequest): boolean {
 
 const unauthorized: MockResponse = { status: 401, json: { code: 'unauthorized' } };
 
+/** A message as text: a plain string, or its text parts, with each file part named as `[file count.png image/png]`. */
+function messageText(message: unknown): string {
+  if (!Array.isArray(message)) return String(message ?? '');
+  return (message as { type: string; text?: string; filename?: string; mediaType?: string }[])
+    .map((part) =>
+      part.type === 'file' ? `[file ${part.filename} ${part.mediaType}]` : (part.text ?? '')
+    )
+    .join('\n');
+}
+
 /** The question inside a knowledge message's <staff-question> block, as the audit hook records it. */
 function questionOf(message: string): string {
   const match = /<staff-question>\n?([\s\S]*?)\n?<\/staff-question>/.exec(message);
@@ -202,6 +219,9 @@ async function runTool(session: Session, call: ScriptCall): Promise<unknown> {
       sessionId: session.id,
       op,
       input,
+      ...(op === 'propose'
+        ? { approval: session.lastScope?.approval, routineRunId: session.lastScope?.routineRunId }
+        : {}),
     });
     return status >= 400
       ? { error: typeof body.error === 'string' ? body.error : `Request failed (HTTP ${status})` }
@@ -243,6 +263,21 @@ async function runTool(session: Session, call: ScriptCall): Promise<unknown> {
       if ('error' in result) return result;
       return { ...result, note: 'Proposed, not applied.' };
     }
+    case 'propose_memory': {
+      const result = await pyre('propose', { ...call.input, kind: 'memory.create' });
+      if ('error' in result) return result;
+      return { ...result, note: 'Proposed.' };
+    }
+    case 'propose_new_template': {
+      const result = await pyre('propose', { ...call.input, kind: 'email_template.create' });
+      if ('error' in result) return result;
+      return { ...result, note: 'Proposed, not applied.' };
+    }
+    case 'propose_new_segment': {
+      const result = await pyre('propose', { ...call.input, kind: 'segment.create' });
+      if ('error' in result) return result;
+      return { ...result, note: 'Proposed, not applied.' };
+    }
     case 'propose_shift_crew':
     case 'propose_request_decisions':
     case 'propose_availability': {
@@ -281,6 +316,14 @@ async function runTool(session: Session, call: ScriptCall): Promise<unknown> {
     }
     case 'read_artifact_data':
       return pyre('artifact_data', call.input);
+    case 'suggest_journey_edit':
+    case 'suggest_newsletter_edit': {
+      const kind = call.tool === 'suggest_journey_edit' ? 'journey.edit' : 'newsletter.edit';
+      const { rationale, ...payload } = call.input;
+      const result = await pyre('suggest', { kind, payload, rationale });
+      if ('error' in result) return result;
+      return { ...result, note: 'Suggested, not applied.' };
+    }
     case 'revise_suggestion': {
       const result = await pyre('revise_suggestion', call.input);
       if ('error' in result) return result;
@@ -411,20 +454,23 @@ async function runKnowledgeTurn(
   // sleep: under load it can finish the run before its conversation exists.
 }
 
+function parseScope(raw: string | undefined | null): Record<string, unknown> | null {
+  try {
+    return JSON.parse(raw ?? 'null') as Record<string, unknown> | null;
+  } catch {
+    return null;
+  }
+}
+
 function sessionIdOf(path: string): string {
   return decodeURIComponent(path.slice(SESSION_BASE.length + 1).split('/')[0] ?? '');
 }
 
 async function openSession(request: MockRequest): Promise<MockResponse> {
   if (!authorized(request)) return unauthorized;
-  const message = String((request.body as { message?: unknown })?.message ?? '');
+  const message = messageText((request.body as { message?: unknown })?.message);
   const role = (header(request, 'x-pyre-agent') ?? 'scheduler') as EveRole;
-  let scope: Record<string, unknown> | null = null;
-  try {
-    scope = JSON.parse(header(request, 'x-pyre-knowledge-scope') ?? 'null');
-  } catch {
-    scope = null;
-  }
+  const scope = parseScope(header(request, 'x-pyre-knowledge-scope'));
   const id = `e2e-eve-${role}-${Date.now().toString(36)}-${++sequence}`;
   const script = role === 'knowledge' ? scripts.find((s) => message.includes(s.match)) : undefined;
   const session: Session = {
@@ -432,6 +478,7 @@ async function openSession(request: MockRequest): Promise<MockResponse> {
     role,
     state: 'waiting',
     scope,
+    lastScope: scope,
     routineRunId: header(request, 'x-pyre-routine-run') ?? null,
     cardMentionId: header(request, 'x-pyre-card-mention') ?? null,
     intelligence: header(request, 'x-pyre-intelligence') ?? null,
@@ -444,6 +491,7 @@ async function openSession(request: MockRequest): Promise<MockResponse> {
     events: [],
     turns: script?.turns ?? [],
     turnCount: 0,
+    writing: false,
     held: null,
     waiters: [],
   };
@@ -468,7 +516,10 @@ async function startKnowledgeTurn(session: Session, message: string): Promise<vo
   const holding = new Promise<void>((resolve) => {
     held = resolve;
   });
-  const run = runKnowledgeTurn(session, message, held);
+  session.writing = true;
+  const run = runKnowledgeTurn(session, message, held).finally(() => {
+    session.writing = false;
+  });
   run.catch((error) => console.error('[mock eve] turn failed', error));
   await Promise.race([run, holding]);
 }
@@ -480,7 +531,7 @@ async function followUp(request: MockRequest): Promise<MockResponse> {
     return { status: 409, json: { code: 'session_not_active' } };
   }
   const body = (request.body ?? {}) as { message?: unknown; turnPolicy?: unknown };
-  const message = String(body.message ?? '');
+  const message = messageText(body.message);
   // Steer: the message joins the held turn (same turnId) and it finishes.
   if (body.turnPolicy === 'steer' && session.held) {
     const { turnId, end } = session.held;
@@ -494,6 +545,7 @@ async function followUp(request: MockRequest): Promise<MockResponse> {
   // As pyre-agents reads it: the mention is the message's, not the session's.
   session.cardMentionId = header(request, 'x-pyre-card-mention') ?? null;
   session.intelligence = header(request, 'x-pyre-intelligence') ?? null;
+  session.lastScope = parseScope(header(request, 'x-pyre-knowledge-scope')) ?? session.lastScope;
   if (session.role === 'knowledge') {
     await startKnowledgeTurn(session, message);
   } else {
@@ -553,8 +605,11 @@ function stream(request: MockRequest): MockResponse {
   const session = sessions.get(sessionIdOf(request.path));
   if (!session) return { status: 404, json: { code: 'session_not_found' } };
   const start = Number.parseInt(request.query.get('startIndex') ?? '0', 10);
-  if (session.held) {
-    // Mid-answer: the newest event (a text delta) already reads as running.
+  // Mid-turn, held or between its answer and session.waiting (the turn's
+  // audit write): a closed stream there would end on a made-up event, and the
+  // app would read the session as gone and start a new one.
+  if (session.held || session.writing) {
+    // Mid-answer: the newest event already reads as running.
     const tailIndex = String(session.events.length - 1);
     if (start < 0) {
       return {
@@ -587,6 +642,7 @@ function view(session: Session): EveSessionView {
     role,
     state,
     scope,
+    lastScope,
     routineRunId,
     cardMentionId,
     intelligence,
@@ -602,6 +658,7 @@ function view(session: Session): EveSessionView {
     role,
     state,
     scope,
+    lastScope,
     routineRunId,
     cardMentionId,
     intelligence,

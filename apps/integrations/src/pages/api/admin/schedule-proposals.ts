@@ -1,6 +1,8 @@
 // Review actions for agent draft proposals, from the schedule board:
 //   approve      — accept the whole batch (draft rows go live)
 //   discard      — reject the whole batch (draft rows deleted)
+//   approve-day / discard-day { proposalId, date } — the same for one day of
+//                  the batch: its draft shifts, assignments and off-shift duties
 //   accept-item  — one draft shift/assignment/off-shift duty goes live
 //   reject-item  — one draft shift/assignment/off-shift duty is deleted
 //   dismiss-on-call { proposalId, shiftIds } — drop the draft's on-call
@@ -28,10 +30,13 @@ import {
 } from '@/lib/schedule/change-log';
 import {
   acceptDraftRow,
+  decideDraftDay,
+  dropOnCallSuggestions,
   resolveProposalIfDone,
   settleOnCallForWeek,
 } from '@/lib/schedule/draft-accept';
 import { loadDutyCatalog } from '@/lib/schedule/duties';
+import { DATE_RE } from '@/lib/schedule/validate';
 
 export const prerender = false;
 
@@ -143,6 +148,60 @@ export const POST: APIRoute = async ({ cookies, request }) => {
       });
     }
 
+    return json({ ok: true });
+  }
+
+  if (action === 'approve-day' || action === 'discard-day') {
+    const { proposalId, date } = body;
+    if (typeof proposalId !== 'string' || !proposalId) {
+      return json({ error: 'proposalId is required' }, 400);
+    }
+    if (typeof date !== 'string' || !DATE_RE.test(date)) {
+      return json({ error: 'date must be YYYY-MM-DD' }, 400);
+    }
+    const { data: proposal, error: fetchError } = await db
+      .from('schedule_proposals')
+      .select('id, status')
+      .eq('id', proposalId)
+      .maybeSingle();
+    if (fetchError) return dbError(fetchError);
+    if (!proposal) return json({ error: 'Proposal not found' }, 404);
+    if (proposal.status !== 'draft') return json({ error: 'Proposal is not open' }, 409);
+
+    const approve = action === 'approve-day';
+    const actor = actorFromGate(gate);
+    const decided = await decideDraftDay(db, { proposalId, date, approve, actor });
+    if ('error' in decided) return dbError(decided.error);
+    if (decided.count === 0) {
+      return json({ error: 'Nothing left to review on that day' }, 409);
+    }
+
+    await logScheduleChange(db, {
+      actor,
+      entityType: 'proposal',
+      entityId: proposalId,
+      action: approve ? 'approve' : 'discard',
+      summary: `${approve ? 'Approved' : 'Discarded'} the draft for ${date}`,
+      details: { date, items: decided.count },
+    });
+
+    // Each person now on a live shift hears, as when they're accepted one by one.
+    if (approve) {
+      const shiftById = new Map(decided.shifts.map((s) => [s.id, s]));
+      for (const a of decided.assignments) {
+        const shift = shiftById.get(a.shift_id);
+        if (!shift) continue;
+        await notifyAssignmentChange(db, {
+          change: 'added',
+          shift: { ...shift, is_draft: false },
+          staffId: a.staff_id,
+          assignment: { starts_at: a.starts_at, ends_at: a.ends_at },
+          actorEmail: actor.email,
+        });
+      }
+    }
+
+    await resolveProposalIfDone(db, proposalId);
     return json({ ok: true });
   }
 
@@ -281,31 +340,13 @@ export const POST: APIRoute = async ({ cookies, request }) => {
     }
     const { data: proposal, error: fetchError } = await db
       .from('schedule_proposals')
-      .select('id, status, summary')
+      .select('id, status')
       .eq('id', proposalId)
       .maybeSingle();
     if (fetchError) return dbError(fetchError);
     if (!proposal) return json({ error: 'Proposal not found' }, 404);
     if (proposal.status !== 'draft') return json({ error: 'That draft is no longer open' }, 409);
-    const summary = (proposal.summary ?? {}) as Record<string, unknown>;
-    const onCall = Array.isArray(summary.onCall) ? summary.onCall : [];
-    const drop = new Set(shiftIds as string[]);
-    const { error } = await db
-      .from('schedule_proposals')
-      .update({
-        summary: {
-          ...summary,
-          onCall: onCall.filter(
-            (r) =>
-              !(
-                r &&
-                typeof r === 'object' &&
-                drop.has(String((r as { shiftId?: unknown }).shiftId))
-              )
-          ),
-        },
-      })
-      .eq('id', proposalId);
+    const error = await dropOnCallSuggestions(db, proposalId, shiftIds as string[]);
     if (error) return dbError(error);
     return json({ ok: true });
   }

@@ -1,5 +1,7 @@
 // TypeScript interfaces for Pyre design system components
 
+import type { OfferCopy, OfferPhase, RatesPhase } from './offer-phase';
+
 export interface ServiceCardProps {
   title: string;
   description: string;
@@ -353,7 +355,7 @@ export interface LocationContent {
   instagram: string;
   instagramUrl: string;
   mapsUrl?: string;
-  hours: DayHours[];
+  hours: Record<RatesPhase, DayHours[]>;
   tagline?: string;
 }
 
@@ -363,7 +365,7 @@ export interface LocationContent {
 
 export interface FAQItem {
   question: string;
-  answer: string;
+  answer: OfferCopy;
 }
 
 export interface FAQContent {
@@ -391,6 +393,8 @@ export interface DropSession {
 
 export interface MembershipTier {
   id: string;
+  /** The phase of the founding offer this tier is sold in. */
+  offer: OfferPhase;
   name: string;
   price: number;
   /** Normal (non-founding) monthly rate, shown struck through where applicable */
@@ -406,7 +410,7 @@ export interface MembershipTier {
 export interface MembershipContent {
   title: string;
   subtitle?: string;
-  note?: string;
+  note?: OfferCopy;
   tiers: MembershipTier[];
   dropIn?: {
     title: string;

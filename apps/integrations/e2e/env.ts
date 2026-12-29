@@ -45,6 +45,8 @@ const BLANK = Object.fromEntries(
     'MOMENCE_HOST_ID',
     'MOMENCE_API_TOKEN',
     'MOMENCE_INTRO_OFFER_MEMBERSHIP_IDS',
+    'STRIPE_REPORTING_KEY',
+    'STRIPE_API_BASE',
     'MAILCHIMP_API_KEY',
     'MAILCHIMP_AUDIENCE_ID',
     'MAILCHIMP_API_BASE',
@@ -134,6 +136,10 @@ export const APP_ENV: Record<string, string> = {
   MAILCHIMP_API_BASE: `${MOCK_URL}/mailchimp/3.0`,
   MAILCHIMP_API_KEY: 'e2e-key-us1',
   MAILCHIMP_AUDIENCE_ID: 'e2e-audience',
+
+  // Stripe -> mock server (mock-server/stripe.ts). No key: a spec saves one
+  // on Pyre Agent settings.
+  STRIPE_API_BASE: `${MOCK_URL}/stripe`,
 
   // pyre-agents -> the mock Eve app (mock-server/eve.ts), which calls back
   // through /api/agent/* with the agent API secret.

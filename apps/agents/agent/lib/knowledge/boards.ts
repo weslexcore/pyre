@@ -9,7 +9,7 @@
 // board. The inventory tools (./inventory) share the same call.
 
 import { postAgentApi } from '../api';
-import type { KnowledgeScope } from '../role';
+import { groupOfRead, type KnowledgeScope, switchedOffError, type ToolGroup } from '../role';
 
 export type ProposalKind =
   | 'board.create'
@@ -28,7 +28,29 @@ export type ProposalKind =
   | 'schedule_shift.create'
   | 'schedule_crew.change'
   | 'schedule_request.decide'
-  | 'schedule_availability.change';
+  | 'schedule_availability.change'
+  | 'newsletter_section.change'
+  | 'journey_section.change'
+  | 'email_template_section.change'
+  | 'email_template.create'
+  | 'email_template.change'
+  | 'subscriber.add'
+  | 'subscriber.change'
+  | 'subscriber.unsubscribe'
+  | 'segment.create'
+  | 'segment.change'
+  | 'segment.remove'
+  | MemoryKind;
+
+/** What the agent remembers about the person (./memories). */
+export type MemoryKind = 'memory.create' | 'memory.update' | 'memory.delete';
+
+/** The memory kinds: the person's own, so Pyre Agent itself is all they need. */
+export const MEMORY_KINDS: readonly ProposalKind[] = [
+  'memory.create',
+  'memory.update',
+  'memory.delete',
+];
 
 export type PyreOp =
   | 'goals'
@@ -70,6 +92,16 @@ export const SCHEDULE_READ_OPS: readonly PyreOp[] = [
   'schedule_changes',
 ];
 
+/** The email pages it can arrange or change, by the read that says the person holds each. */
+const EMAIL_AREAS = {
+  newsletters: 'Newsletters',
+  journeys: 'Journeys',
+  email_templates: 'Email Templates',
+  subscribers: 'Subscribers',
+} as const;
+type EmailArea = keyof typeof EMAIL_AREAS;
+const isEmailArea = (area: string): area is EmailArea => area in EMAIL_AREAS;
+
 /**
  * Which page an op or proposal needs the person to hold. Messages,
  * suggestions and email need none beyond Pyre Agent itself: everyone reads
@@ -80,7 +112,7 @@ export const SCHEDULE_READ_OPS: readonly PyreOp[] = [
 export function areaOf(
   op: PyreOp,
   kind?: ProposalKind
-): 'boards' | 'inventory' | 'schedule' | 'schedule_read' | 'schedule_changes' | 'any' {
+): 'boards' | 'inventory' | 'schedule' | 'schedule_read' | 'schedule_changes' | EmailArea | 'any' {
   if (op === 'messages' || op === 'message' || op === 'suggest' || op === 'email' || op === 'push') {
     return 'any';
   }
@@ -90,8 +122,13 @@ export function areaOf(
   // Artifacts are the person's own pages; each read one makes is checked by
   // the integrations app against the page that read needs.
   if (op.startsWith('artifact')) return 'any';
-  // Their own routines: nothing beyond Pyre Agent itself.
+  // Their own routines and memories: nothing beyond Pyre Agent itself.
   if (op === 'routines') return 'any';
+  if (op === 'propose' && kind && MEMORY_KINDS.includes(kind)) return 'any';
+  if (kind === 'newsletter_section.change') return 'newsletters';
+  if (kind === 'journey_section.change') return 'journeys';
+  if (kind?.startsWith('email_template')) return 'email_templates';
+  if (kind?.startsWith('subscriber.') || kind?.startsWith('segment.')) return 'subscribers';
   if (op === 'schedule_changes') return 'schedule_changes';
   if (SCHEDULE_READ_OPS.includes(op)) return 'schedule_read';
   // Deciding requests and entering time off or preferences need only the
@@ -117,6 +154,30 @@ export function areaOf(
   return 'boards';
 }
 
+/** The group an artifact's source reads from, or null for one that is always available. */
+function groupOfSource(source: unknown): ToolGroup | null {
+  if (typeof source !== 'string') return null;
+  if (source === 'goals' || source === 'board' || source === 'cards') return 'boards';
+  if (source.startsWith('inventory')) return 'inventory';
+  if (source === 'shift_notes' || source === 'incidents') return source;
+  if (source === 'water_log') return 'water';
+  if (source === 'shifts' || source === 'staff') return 'schedule';
+  return groupOfRead(source) ?? (source.startsWith('schedule_') ? 'schedule' : null);
+}
+
+/** The group of tools a call belongs to, or null for one that is always available. */
+function groupOf(
+  op: PyreOp,
+  area: ReturnType<typeof areaOf>,
+  input: Record<string, unknown>
+): ToolGroup | null {
+  if (op === 'email' || op === 'push') return 'send';
+  if (op === 'artifact_data') return groupOfSource(input.source);
+  if (area === 'any') return null;
+  if (isEmailArea(area)) return 'emails';
+  return area === 'boards' || area === 'inventory' ? area : 'schedule';
+}
+
 /**
  * One call to /api/agent/pyre as the person. Refused here, before the
  * network, when the scope says they do not hold the page the op reads; the
@@ -131,8 +192,15 @@ export async function callPyre(
   signal?: AbortSignal
 ): Promise<Record<string, unknown>> {
   const area = areaOf(op, input.kind as ProposalKind | undefined);
+  const off = switchedOffError(scope, groupOf(op, area, input));
+  if (off) return { error: off };
   if (area === 'boards' && !scope.boards) {
     return { error: 'This person has no boards, so there are no goals or tasks to show them.' };
+  }
+  if (isEmailArea(area) && !scope.reads.includes(area)) {
+    return {
+      error: `This person does not hold the ${EMAIL_AREAS[area]} page, so they cannot change it.`,
+    };
   }
   if (area === 'inventory' && !scope.inventory) {
     return { error: 'This person does not hold the Inventory page, so the list is not available.' };
@@ -161,6 +229,14 @@ export async function callPyre(
     sessionId,
     op,
     input,
+    // The chat's approval mode: the route decides with it whether a proposal applies at once.
+    // In a routine's run, which run: the kinds chosen for the routine apply too.
+    ...(op === 'propose'
+      ? {
+          approval: scope.approval,
+          ...(scope.routineRunId ? { routineRunId: scope.routineRunId } : {}),
+        }
+      : {}),
   }, signal);
   if (status >= 400) {
     return { error: typeof body.error === 'string' ? body.error : `Request failed (HTTP ${status})` };
@@ -208,7 +284,7 @@ export async function propose(
 export function proposalNote(result: Record<string, unknown>): string {
   const proposal = (result.proposal ?? {}) as { status?: unknown; error?: unknown };
   if (result.autoApprove === true && proposal.status === 'applied') {
-    return 'Applied: this person has auto-approve on for this kind of change, so it is done, not waiting for them. Say what you changed in the past tense, and link resultHref when there is one.';
+    return 'Applied: this person lets this kind of change through without asking, so it is done, not waiting for them. Say what you changed in the past tense, and link resultHref when there is one.';
   }
   if (result.autoApprove === true) {
     return `Auto-approve tried to apply it and it was refused: ${String(proposal.error ?? 'no reason given')}. It waits in the chat with Apply and Dismiss; say why, and fix and propose again if you can.`;

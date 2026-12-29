@@ -24,7 +24,13 @@
 // removes the login. Best effort: a failure never blocks the staff row.
 
 import type { APIRoute } from 'astro';
-import { ADMIN_TOOLS, CAPABILITIES_BY_PAGE, USERS_HREF } from '@/components/admin/adminTools';
+import {
+  ADMIN_TOOLS,
+  BUSINESS_DATA,
+  CAPABILITIES_BY_PAGE,
+  EMAIL_VIEW_GRANTS,
+  USERS_HREF,
+} from '@/components/admin/adminTools';
 import { getEnvAllowlist, invalidateAccessCache, listStaff } from '@/lib/auth/access';
 import { requirePage } from '@/lib/auth/admin';
 import { removeAuthUser, syncAuthUser } from '@/lib/auth/users';
@@ -32,6 +38,7 @@ import { boardGrantKey, boardSlugFromGrant, isBoardGrantKey } from '@/lib/boards
 import { getDb, redactCalendarToken, type StaffRow, type StaffStipendRow } from '@/lib/db';
 import { dbError, gateMutation, json, sessionEmail } from '@/lib/http/route';
 import { findMemberByEmail } from '@/lib/momence/host-api';
+import { accessChangeProblem, removalProblem } from '@/lib/staff/access-guards';
 import { joinName, parseName } from '@/lib/staff/name';
 
 export const prerender = false;
@@ -46,8 +53,17 @@ const MANAGE_IMPLIED_PAGE: Record<string, string> = Object.fromEntries(
 
 const GRANTABLE_PAGES = new Set([
   ...ADMIN_TOOLS.map((t) => t.href),
+  // One view of Emails, without the rest of it.
+  ...EMAIL_VIEW_GRANTS.map((view) => view.href),
   ...Object.keys(MANAGE_IMPLIED_PAGE),
+  // Offered under Pyre Agent, but opens no page: holding it alone must not
+  // open Pyre Agent, so it is not one of the capabilities above.
+  BUSINESS_DATA,
 ]);
+
+// Grants for pages that are gone. A row may still hold one, and the form sends
+// a row's grants back whole, so these are dropped on save rather than refused.
+const RETIRED_GRANTS = new Set(['schedule:insights']);
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -80,7 +96,7 @@ function parsePages(value: unknown, boardSlugs: Set<string>): string[] | Respons
   if (!Array.isArray(value) || value.some((p) => typeof p !== 'string')) {
     return json({ error: 'pages must be an array of page hrefs' }, 400);
   }
-  const pages = [...new Set(value as string[])];
+  const pages = [...new Set(value as string[])].filter((p) => !RETIRED_GRANTS.has(p));
   const unknown = pages.filter(
     (p) => !GRANTABLE_PAGES.has(p) && !(isBoardGrantKey(p) && boardSlugs.has(boardSlugFromGrant(p)))
   );
@@ -100,21 +116,6 @@ async function gateAdmin(
 ): Promise<{ email: string } | Response> {
   const gate = await gateMutation(cookies, request, USERS_HREF);
   return gate instanceof Response ? gate : { email: sessionEmail(gate) };
-}
-
-/** True when `row` is the only admin row in the table. */
-function isLastAdmin(rows: StaffRow[], row: StaffRow): boolean {
-  return row.is_admin && rows.filter((r) => r.is_admin).length === 1;
-}
-
-/** Whether `row` can open People: a login email and the page grant. */
-function holdsPeople(row: StaffRow): boolean {
-  return !!row.email && row.pages.includes(USERS_HREF);
-}
-
-/** True when `row` is the only one left who can open People. */
-function isLastPeopleHolder(rows: StaffRow[], row: StaffRow): boolean {
-  return holdsPeople(row) && rows.filter(holdsPeople).length === 1;
 }
 
 /**
@@ -312,24 +313,16 @@ export const PATCH: APIRoute = async ({ cookies, request }) => {
 
   if (body.isAdmin !== undefined) {
     const isAdmin = body.isAdmin === true;
-    if (!isAdmin && isSelf) {
-      return json({ error: 'You cannot remove your own admin access' }, 400);
-    }
-    if (!isAdmin && isLastAdmin(rows, row)) {
-      return json({ error: 'Cannot demote the last admin' }, 400);
-    }
+    const problem = accessChangeProblem(rows, row, isSelf, { isAdmin });
+    if (problem) return json({ error: problem }, 400);
     fields.is_admin = isAdmin;
   }
 
   if (body.pages !== undefined) {
     const pages = parsePages(body.pages, await liveBoardSlugs(db));
     if (pages instanceof Response) return pages;
-    if (row.pages.includes(USERS_HREF) && !pages.includes(USERS_HREF)) {
-      if (isSelf) return json({ error: 'You cannot remove your own access to People' }, 400);
-      if (isLastPeopleHolder(rows, row)) {
-        return json({ error: 'Someone else needs People access first' }, 400);
-      }
-    }
+    const problem = accessChangeProblem(rows, row, isSelf, { pages });
+    if (problem) return json({ error: problem }, 400);
     fields.pages = pages;
   }
 
@@ -346,10 +339,8 @@ export const PATCH: APIRoute = async ({ cookies, request }) => {
     const email = body.email === null ? null : String(body.email).trim().toLowerCase() || null;
     if (email && !EMAIL_RE.test(email)) return json({ error: 'Invalid email' }, 400);
     if (email !== row.email) {
-      if (isSelf) return json({ error: 'You cannot change your own login email' }, 400);
-      if (!email && isLastPeopleHolder(rows, row)) {
-        return json({ error: 'Someone else needs People access first' }, 400);
-      }
+      const problem = accessChangeProblem(rows, row, isSelf, { email });
+      if (problem) return json({ error: problem }, 400);
       fields.email = email;
       if (email) {
         const member = await lookupMember(email);
@@ -420,13 +411,8 @@ export const DELETE: APIRoute = async ({ cookies, request, url }) => {
   const row = rows.find((r) => r.id === id);
   if (!row) return json({ error: 'No such person' }, 404);
 
-  if (row.email && row.email === gate.email) {
-    return json({ error: 'You cannot remove your own access' }, 400);
-  }
-  if (isLastAdmin(rows, row)) return json({ error: 'Cannot remove the last admin' }, 400);
-  if (isLastPeopleHolder(rows, row)) {
-    return json({ error: 'Someone else needs People access first' }, 400);
-  }
+  const problem = removalProblem(rows, row, !!row.email && row.email === gate.email);
+  if (problem) return json({ error: problem }, 400);
 
   // Their login goes with them, whether the row is deleted or only stripped
   // of access below (the FK nulls staff.user_id either way).

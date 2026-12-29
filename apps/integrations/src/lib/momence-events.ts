@@ -27,11 +27,17 @@ export const TIME_ZONE = 'America/New_York';
 export interface MomenceEvent {
   id: number;
   title: string;
+  /** Plain text. */
+  description?: string | null;
+  /** "private" for a private booking; it has no public page to send anyone to. */
+  type?: string;
   tags?: string[];
   dateTime: string; // ISO 8601
   duration: number; // minutes
   location?: string;
+  /** The event's banner. */
   image1?: string | null;
+  /** The host's profile photo, not a second banner. */
   image2?: string | null;
   isCancelled?: boolean;
   isDeleted?: boolean;
@@ -183,7 +189,7 @@ function formatTimeRange(isoDate: string, durationMinutes: number): string {
  * calendar. resolveSession() below keeps its swallow-and-fall-back contract
  * through the private wrapper.
  */
-export async function fetchMomenceEvents(): Promise<MomenceEvent[]> {
+export async function fetchMomenceEvents(signal?: AbortSignal): Promise<MomenceEvent[]> {
   const hostId = import.meta.env.MOMENCE_HOST_ID;
   const apiToken = import.meta.env.MOMENCE_API_TOKEN;
 
@@ -192,7 +198,7 @@ export async function fetchMomenceEvents(): Promise<MomenceEvent[]> {
   }
 
   const url = `${MOMENCE_API_V1}/Events?hostId=${hostId}&token=${apiToken}`;
-  const response = await fetch(url, { headers: { Accept: 'application/json' } });
+  const response = await fetch(url, { headers: { Accept: 'application/json' }, signal });
 
   if (!response.ok) {
     throw new Error(`Momence Events API returned ${response.status}`);

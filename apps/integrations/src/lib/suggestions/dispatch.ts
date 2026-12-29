@@ -34,8 +34,14 @@ export type SuggestDispatchOutcome =
   | { via: 'inline' }
   | { via: 'none'; reason: string };
 
-/** Publish the job, or run it here when QStash is not configured. Never throws. */
-export async function dispatchSuggestion(job: SuggestJob): Promise<SuggestDispatchOutcome> {
+/**
+ * Publish the job, or run it here when QStash is not configured. Never throws.
+ * `delaySeconds` has QStash hold it first; the inline fallback starts at once.
+ */
+export async function dispatchSuggestion(
+  job: SuggestJob,
+  options: { delaySeconds?: number } = {}
+): Promise<SuggestDispatchOutcome> {
   try {
     const queue = await workerQueue();
     if (queue) {
@@ -43,6 +49,7 @@ export async function dispatchSuggestion(job: SuggestJob): Promise<SuggestDispat
         url: suggestRunUrl(),
         body: job,
         retries: SUGGEST_RETRIES,
+        ...(options.delaySeconds ? { delay: options.delaySeconds } : {}),
         flowControl: { key: 'suggest', parallelism: SUGGEST_PARALLELISM },
         headers: queue.headers,
       });

@@ -55,10 +55,15 @@ export interface JourneyEmailProps extends MarketingEmailBaseProps {
   /** 'pyre' (or unset) for Pyre's logo, 'none' for no logo, or an uploaded image's address. */
   logo?: string;
   blocks: EmailBlockInput[];
+  /** Event details held out of the blocks' Markdown (lib/email/events/fill). */
+  fills?: readonly string[];
   /** utm_campaign for tracked links — the journey's campaign, else its id. */
   campaign: string;
   /** The step's key, prefixed onto each link's utm_content. */
   stepKey?: string;
+  /** 'plain' (emails/plain.ts) and 'html' (emails/custom-html.ts) never go through this template. */
+  format?: 'plain' | 'html';
+  html?: string;
 }
 
 /**
@@ -73,6 +78,8 @@ export interface NewsletterEmailProps {
   /** 'pyre' (or unset) for Pyre's logo, 'none' for no logo, or an uploaded image's address. */
   logo?: string;
   blocks: EmailBlockInput[];
+  /** Event details held out of the blocks' Markdown (lib/email/events/fill). */
+  fills?: readonly string[];
   /** utm_campaign for tracked links: the newsletter campaign's slug. */
   campaign: string;
   unsubscribeUrl: string;
@@ -204,6 +211,25 @@ export interface PyreAgentEmailProps {
   routineTitle?: string;
   /** The dashboard's Pyre Agent page. */
   agentUrl: string;
+}
+
+// Task reminder — transactional, internal: a reminder set on a card came due
+// and email was one of its channels (lib/boards/reminders).
+
+export interface TaskReminderProps {
+  /** The card's title: what to do. */
+  title: string;
+  boardName: string;
+  /** When the reminder was set for, on the bathhouse's clock: "Tue, Dec 22, 9:00 AM". */
+  whenLabel: string;
+  /** Who set it, when that was somebody other than the recipient. */
+  setByName?: string;
+  /** The card's due date, formatted, when it has one. */
+  dueLabel?: string;
+  /** The start of the card's notes, plain text. */
+  notesExcerpt?: string;
+  /** The card on the dashboard. */
+  cardUrl: string;
 }
 
 // Staff scheduling sub requests (all transactional — no unsubscribeUrl).
@@ -528,6 +554,7 @@ export interface EmailPropsByTemplate {
   'admin-message': AdminMessageEmailProps;
   'pyre-agent-email': PyreAgentEmailProps;
   'pyre-agent-reply': PyreAgentReplyProps;
+  'task-reminder': TaskReminderProps;
   'sub-request-notice': SubRequestNoticeProps;
   'sub-open-notice': SubOpenNoticeProps;
   'sub-claimed-notice': SubClaimedNoticeProps;

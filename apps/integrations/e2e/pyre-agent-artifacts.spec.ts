@@ -8,7 +8,7 @@
 // tool calls carried out through the app's real /api/agent/pyre. So what
 // page a model would write is not tested here; what the app does with one is.
 
-import type { Browser, Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { allowConsole } from '@pyre/e2e-utils';
 import { ask, eve, expect, openChat, pyreOp, test } from './pyre-agent-helpers';
 import { ADMIN, EMAIL_EDITOR, SCHEDULER } from './roles';
@@ -24,7 +24,7 @@ const pageOf = (scope: Page | ReturnType<Page['locator']>) =>
 
 const cardOf = (page: Page, title: string) => page.getByRole('article', { name: title });
 
-/** A dashboard that reads the timesheet and the shifts (live), asks for the Business page, and tries the network. */
+/** A dashboard that reads the timesheet and the shifts (live), asks for the business numbers, and tries the network. */
 function dashboard(marker: string): string {
   return `
 <h1>Hours ${marker}</h1>
@@ -53,15 +53,6 @@ function dashboard(marker: string): string {
 </script>`;
 }
 
-async function viewerPage(browser: Browser, baseURL: string | undefined): Promise<Page> {
-  const context = await browser.newContext({
-    // Holds Pyre Agent, but neither the Schedule nor the Business page.
-    storageState: EMAIL_EDITOR.storageState as string,
-    baseURL,
-  });
-  return context.newPage();
-}
-
 test.describe('artifacts', () => {
   test.use({ storageState: SCHEDULER.storageState as string });
   // The browser saying it refused the page's fetch and its navigation is the
@@ -72,8 +63,7 @@ test.describe('artifacts', () => {
 
   test('drawn in the chat with live data, kept, shared, and opened beside a page', async ({
     page,
-    browser,
-    baseURL,
+    pageAs,
     marker,
   }) => {
     const title = `Hours ${marker}`;
@@ -105,7 +95,7 @@ test.describe('artifacts', () => {
     // A read its owner holds the page for comes back; one they do not is refused.
     await expect(drawn.getByText('timesheet read')).toBeVisible({ timeout: 20_000 });
     await expect(drawn.getByText('shifts read')).toBeVisible();
-    await expect(drawn.getByText(/^refused: .*Business page/)).toBeVisible();
+    await expect(drawn.getByText(/^refused: .*business numbers/)).toBeVisible();
     // The frame has no network of its own.
     await expect(drawn.getByText('no network')).toBeVisible();
     expect(escaped).toEqual([]);
@@ -114,7 +104,8 @@ test.describe('artifacts', () => {
     const href = await card.getByRole('link', { name: 'Full page' }).getAttribute('href');
     const id = href?.split('/').pop() ?? '';
     expect(id).toMatch(/^[0-9a-f-]{36}$/);
-    const viewer = await viewerPage(browser, baseURL);
+    // Holds Pyre Agent, but neither the Schedule nor the business numbers.
+    const viewer = await pageAs(EMAIL_EDITOR);
     expect((await viewer.request.get(`${API}?id=${id}`)).status()).toBe(404);
 
     // Keep it, and share it with everyone on Pyre Agent.
@@ -126,7 +117,7 @@ test.describe('artifacts', () => {
 
     // The other person finds it in their library and opens it beside the list.
     await open(viewer, '/admin/ask/artifacts');
-    const row = viewer.getByRole('listitem').filter({ hasText: title });
+    const row = viewer.getByRole('article', { name: title });
     await expect(row).toContainText(`Shared by ${SCHEDULER.displayName}`);
     await row.getByRole('button', { name: 'Open' }).click();
     const peek = viewer.getByRole('dialog', { name: title });
@@ -196,7 +187,8 @@ test.describe('artifacts', () => {
       await expect(beside.getByRole('heading', { name: title })).toBeVisible();
       await expect(pageOf(beside).getByText('beside the page')).toBeVisible();
       await expect(peek).toHaveCount(0);
-      await ask(page, `Anything else ${marker}`, `Still talking ${marker}.`);      await expect(pageOf(beside).getByText('beside the page')).toBeVisible();
+      await ask(page, `Anything else ${marker}`, `Still talking ${marker}.`);
+      await expect(pageOf(beside).getByText('beside the page')).toBeVisible();
       await beside.getByRole('button', { name: 'Close artifact' }).click();
       await expect(beside).toHaveCount(0);
     } else {
@@ -230,8 +222,7 @@ test.describe('artifacts', () => {
 
   test('a change reaches an artifact that is open, on its page and in the side panel', async ({
     page,
-    browser,
-    baseURL,
+    pageAs,
     request,
     marker,
   }) => {
@@ -262,9 +253,8 @@ test.describe('artifacts', () => {
     // The side panel, over the library.
     await open(page, '/admin/ask/artifacts');
     await page
-      .getByRole('listitem')
-      .filter({ hasText: title })
-      .getByRole('button', { name: 'Open' })
+      .getByRole('article', { name: title })
+      .getByRole('button', { name: 'Open', exact: true })
       .click();
     const peek = page.getByRole('dialog', { name: title });
     await expect(pageOf(peek).getByText('changed once')).toBeVisible();
@@ -274,7 +264,8 @@ test.describe('artifacts', () => {
     // Someone it is shared with, looking at it on its page.
     const shared = await page.request.post(API, { data: { id, action: 'share_staff', on: true } });
     expect(shared.status()).toBe(200);
-    const viewer = await viewerPage(browser, baseURL);
+    // Holds Pyre Agent, but neither the Schedule nor the business numbers.
+    const viewer = await pageAs(EMAIL_EDITOR);
     await open(viewer, `/admin/ask/artifacts/${id}`);
     await expect(pageOf(viewer).getByText('changed twice')).toBeVisible();
     await change('changed twice', 'changed for everyone');
@@ -357,8 +348,7 @@ test.describe('artifacts', () => {
   test('a markdown checklist: its owner ticks a task, and the tick is saved into the page', async ({
     page,
     request,
-    browser,
-    baseURL,
+    pageAs,
     marker,
   }) => {
     const made = await pyreOp(request, SCHEDULER.email, 'artifact_create', {
@@ -397,7 +387,8 @@ test.describe('artifacts', () => {
       data: { action: 'share_staff', id, on: true },
     });
     expect(shared.ok()).toBe(true);
-    const viewer = await viewerPage(browser, baseURL);
+    // Holds Pyre Agent, but neither the Schedule nor the business numbers.
+    const viewer = await pageAs(EMAIL_EDITOR);
     await open(viewer, `/admin/ask/artifacts/${id}`);
     const theirs = pageOf(viewer).getByRole('checkbox', { name: 'Order towels' });
     await expect(theirs).toBeChecked();
@@ -424,8 +415,8 @@ test.describe('artifacts', () => {
 
     await open(page, '/admin/ask/artifacts');
     const section = (name: string) => page.getByRole('region', { name });
-    const row = (scope: ReturnType<typeof section>, name: string) =>
-      scope.getByRole('listitem').filter({ hasText: `${name} ${marker}` });
+    const row = (scope: Page | ReturnType<typeof section>, name: string) =>
+      scope.getByRole('article', { name: `${name} ${marker}` });
     const unsaved = section('Not kept yet');
     for (const name of ['Keep me', 'Archive me', 'Delete me']) {
       await expect(row(unsaved, name).getByTestId('artifact-expiry')).toHaveText(
@@ -435,9 +426,9 @@ test.describe('artifacts', () => {
 
     // Keep: it moves to the kept ones and no longer expires.
     await row(unsaved, 'Keep me').getByRole('button', { name: 'Keep' }).click();
-    await expect(row(section('Yours'), 'Keep me')).toBeVisible();
-    await expect(row(section('Yours'), 'Keep me').getByTestId('artifact-expiry')).toHaveCount(0);
     await expect(row(unsaved, 'Keep me')).toHaveCount(0);
+    await expect(row(page, 'Keep me')).toBeVisible();
+    await expect(row(page, 'Keep me').getByTestId('artifact-expiry')).toHaveCount(0);
 
     // Archive: put away, without an expiry, and it comes back.
     await row(unsaved, 'Archive me').getByRole('button', { name: 'Archive' }).click();
@@ -448,12 +439,87 @@ test.describe('artifacts', () => {
     await expect(row(unsaved, 'Archive me')).toBeVisible();
 
     // Delete: gone.
-    page.once('dialog', (dialog) => void dialog.accept());
     await row(unsaved, 'Delete me').getByRole('button', { name: 'Delete' }).click();
+    await page.getByRole('button', { name: 'Delete artifact' }).click();
     await expect(row(unsaved, 'Delete me')).toHaveCount(0);
     await page.reload();
     await expect(page.getByText(`Delete me ${marker}`)).toHaveCount(0);
-    await expect(row(section('Yours'), 'Keep me')).toBeVisible();
+    await expect(row(page, 'Keep me')).toBeVisible();
+  });
+
+  test('the library is searched, filtered and filed in sections, each person their own', async ({
+    page,
+    pageAs,
+    request,
+    db,
+    marker,
+  }) => {
+    const make = async (name: string, kind: string) => {
+      const made = await pyreOp(request, SCHEDULER.email, 'artifact_create', {
+        title: `${name} ${marker}`,
+        kind,
+        html: '<p>x</p>',
+        save: true,
+      });
+      expect(made.status, JSON.stringify(made.body)).toBe(200);
+      return (made.body.artifact as { id: string }).id;
+    };
+    const shared = await make('Hours', 'dashboard');
+    const hidden = await make('Plan', 'document');
+    const on = await page.request.post(API, {
+      data: { id: shared, action: 'share_staff', on: true },
+    });
+    expect(on.ok(), await on.text()).toBe(true);
+    const name = `Numbers ${marker}`;
+    const viewer = await pageAs(EMAIL_EDITOR);
+    try {
+      await open(page, '/admin/ask/artifacts');
+      const row = (title: string) => page.getByRole('article', { name: `${title} ${marker}` });
+      await page.getByLabel('Search artifacts').fill(`hours ${marker}`);
+      await expect(row('Plan')).toHaveCount(0);
+      await expect(row('Hours')).toBeVisible();
+      await page.getByLabel('Search artifacts').fill(marker);
+      await page.getByRole('button', { name: /^Filter/ }).click();
+      await page.getByRole('menuitemradio', { name: /^Documents/ }).click();
+      await expect(row('Hours')).toHaveCount(0);
+      await expect(row('Plan')).toBeVisible();
+
+      // Someone it is shared with files it, in a section of theirs.
+      const made = await viewer.request.post('/api/admin/agent-artifact-sections', {
+        data: { name },
+      });
+      expect(made.ok(), await made.text()).toBe(true);
+      const { section } = (await made.json()) as { section: { id: string } };
+      const filed = await viewer.request.put('/api/admin/agent-artifact-order', {
+        data: { sectionId: section.id, artifactIds: [shared, hidden] },
+      });
+      expect(filed.ok(), await filed.text()).toBe(true);
+      // The one they may not open was not filed.
+      const { data: places } = await db
+        .from('pyre_agent_artifact_places')
+        .select('id, owner_email')
+        .in('id', [shared, hidden])
+        .throwOnError();
+      expect(places).toEqual([{ id: shared, owner_email: EMAIL_EDITOR.email }]);
+      await open(viewer, '/admin/ask/artifacts');
+      const theirs = viewer.locator('section').filter({
+        has: viewer.getByRole('heading', { name, exact: true }),
+      });
+      await expect(theirs.getByRole('article', { name: `Hours ${marker}` })).toBeVisible();
+
+      // Its owner's page has no such section, and cannot file into it.
+      await open(page, '/admin/ask/artifacts');
+      await expect(row('Hours')).toBeVisible();
+      await expect(page.getByRole('heading', { name, exact: true })).toHaveCount(0);
+      const into = await page.request.put('/api/admin/agent-artifact-order', {
+        data: { sectionId: section.id, artifactIds: [shared] },
+      });
+      expect(into.status()).toBe(404);
+    } finally {
+      await viewer.context().close();
+      await db.from('pyre_agent_artifact_sections').delete().eq('name', name);
+      await db.from('pyre_agent_artifacts').delete().in('id', [shared, hidden]);
+    }
   });
 
   test('every floor source answers for someone who holds its page', async ({ request }) => {

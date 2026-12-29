@@ -1,14 +1,12 @@
 ---
-// Email monitoring dashboard (moved here from /admin when that became the tool
-// directory). The /api/admin/* routes it calls re-check the session on every
-// request — the AdminLayout gate is UX; the API gate is the security boundary.
+// The Performance view of Emails: what was sent and what became of it. The
+// /api/admin/email-stats route re-checks access on every request.
 import { EmailDashboard } from '@/components/admin/EmailDashboard';
+import EmailTabs from '@/components/admin/EmailTabs.astro';
 import AdminLayout from '@/layouts/AdminLayout.astro';
 ---
 
-<AdminLayout
-  title="Email Performance"
-  subtitle="Sends, errors, deliverability, and journeys — Pyre integrations service."
->
+<AdminLayout title="Emails" wide>
+  <EmailTabs current="/admin/email" />
   <EmailDashboard client:load />
 </AdminLayout>

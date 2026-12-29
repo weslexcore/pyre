@@ -1,0 +1,78 @@
+---
+// Printable count sheet: /admin/inventory/print takes the list's filters
+// (lib/inventory/print) and lays the items out as a table to count on paper.
+// It is not an AdminLayout page, so it repeats the layout's page gate
+// itself; the middleware has already validated the session.
+import { canViewPath } from '@/components/admin/adminTools';
+import { InventoryPrint } from '@/components/admin/InventoryPrint';
+import PrintLayout from '@/layouts/PrintLayout.astro';
+import { etStampWithYear } from '@/lib/client/format';
+import { getDb } from '@/lib/db';
+import {
+  inventoryPrintHref,
+  PRINT_GROUP_LABELS,
+  PRINT_GROUPS,
+  type PrintSection,
+  parsePrintQuery,
+  printSections,
+} from '@/lib/inventory/print';
+import { numericRow } from '@/lib/inventory/rules';
+import { INVENTORY_HREF, type InventoryRow } from '@/lib/inventory/types';
+
+Astro.response.headers.set('Cache-Control', 'private, no-store');
+
+const user = Astro.locals.adminUser ?? null;
+const access = Astro.locals.adminAccess ?? null;
+const allowed = !!user && !!access && canViewPath(access, INVENTORY_HREF);
+const query = parsePrintQuery(Astro.url.searchParams);
+const now = new Date();
+
+let sections: PrintSection[] = [];
+let error: string | null = null;
+
+const db = getDb();
+if (!allowed) {
+  Astro.response.status = 403;
+} else if (!db) {
+  error = 'Storage unavailable';
+  Astro.response.status = 503;
+} else {
+  const { data, error: dbError } = await db.from('inventory').select('*').order('name');
+  if (dbError) {
+    error = dbError.message;
+    Astro.response.status = 500;
+  } else {
+    sections = printSections(((data ?? []) as InventoryRow[]).map(numericRow), query, now);
+  }
+}
+
+const count = sections.reduce((sum, s) => sum + s.items.length, 0);
+---
+
+<PrintLayout
+  title="Inventory count"
+  back={{ href: INVENTORY_HREF, label: 'Inventory' }}
+  allowed={allowed}
+  error={error}
+  count={count}
+  noun={['item', 'items']}
+>
+  <nav slot="controls" aria-label="Group by" class="flex flex-wrap items-center gap-1.5">
+    <span class="text-black/60">Group by</span>
+    {PRINT_GROUPS.map((group) => (
+      <a
+        href={inventoryPrintHref({ ...query, group })}
+        aria-current={query.group === group ? 'true' : undefined}
+        class:list={[
+          'rounded border px-2 py-1',
+          query.group === group
+            ? 'border-black bg-black text-white'
+            : 'border-black/20 text-black/70 hover:border-black',
+        ]}
+      >
+        {PRINT_GROUP_LABELS[group]}
+      </a>
+    ))}
+  </nav>
+  <InventoryPrint sections={sections} printedOn={etStampWithYear(now.toISOString())} />
+</PrintLayout>

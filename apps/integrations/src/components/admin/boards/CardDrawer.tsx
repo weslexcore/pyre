@@ -22,6 +22,7 @@ import { BOARD_LIMITS, isFinishedKind } from '@/lib/boards/types';
 import type { BoardCardRow, BoardColumnRow, BoardFieldRow, BoardFieldValue } from '@/lib/db';
 import { type PeopleNames, personName } from '@/lib/sops/names';
 import { ConfirmDialog } from '../ConfirmDialog';
+import { slideDrawerAway } from '../drawerMotion';
 import { ActivityFeed } from '../goals/ActivityFeed';
 import { labelClass, textareaClass } from '../goalsUi';
 import { FieldRow } from '../guestUi';
@@ -29,7 +30,7 @@ import { LinkTextarea } from '../LinkTextarea';
 import { SopMarkdown } from '../SopMarkdown';
 import { useSheetSwipe } from '../useSheetSwipe';
 import { CardLinkField } from './CardLinkField';
-import { AssigneePicker, DuePicker, InlineTitle, StatusPicker } from './CardMeta';
+import { AssigneePicker, DuePicker, InlineTitle, ReminderPicker, StatusPicker } from './CardMeta';
 import { ChecklistField } from './ChecklistField';
 import { FilesField } from './FilesField';
 import { useCardAutosave } from './useCardAutosave';
@@ -41,6 +42,8 @@ export interface CardDrawerProps {
   people: PeopleNames;
   /** Everyone who can own a card, by email. */
   owners: { email: string; name: string }[];
+  /** Everyone its reminder can be for: who can open the board. */
+  remindable?: { email: string; name: string }[];
   /** Linked cards by id, for the link fields' chips. */
   links?: Map<string, LinkSummary>;
   /** A card was picked in a link field; the board keeps its summary for the row. */
@@ -64,6 +67,7 @@ export function CardDrawer({
   fields,
   people,
   owners,
+  remindable = [],
   links,
   board,
   onLinkPicked,
@@ -118,25 +122,7 @@ export function CardDrawer({
     try {
       if (!(await autosave.flush())) return false;
       setClosing(true);
-      // Reverse the actual entry animation, including its current position if
-      // closed mid-entry. Reduced motion has no animation, so closes immediately.
-      const animation = panelRef.current
-        ?.getAnimations()
-        .find(
-          (animation) =>
-            animation instanceof CSSAnimation &&
-            animation.animationName.startsWith('card-drawer-open-')
-        );
-      if (animation) {
-        animation.reverse();
-        const duration = animation.effect?.getComputedTiming().duration;
-        if (typeof duration === 'number' && duration > 0) {
-          // A full exit takes 300ms; reversing mid-entry covers less distance.
-          animation.updatePlaybackRate(-duration / 300);
-        }
-        // A breakpoint or reduced-motion change can cancel the animation.
-        await animation.finished.catch(() => undefined);
-      }
+      await slideDrawerAway(panelRef.current);
       onClose();
       return true;
     } finally {
@@ -301,6 +287,13 @@ export function CardDrawer({
               setRepeat(next);
               autosave.schedule({ repeat: next }, delay);
             }}
+          />
+          <ReminderPicker
+            card={card}
+            people={people}
+            remindable={remindable}
+            viewerEmail={viewerEmail}
+            onChange={(next) => autosave.schedule({ reminder: next }, 0)}
           />
         </div>
 

@@ -20,6 +20,7 @@ export const CATEGORY_TAGS = [
   'Guided',
   'Social',
   SPECIAL_EVENT_TAG,
+  'Community Day',
   'Yoga',
   'Breathwork',
   'Qigong',

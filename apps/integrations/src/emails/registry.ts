@@ -1,6 +1,8 @@
 import type { ComponentType } from 'react';
 import { ConfirmationEmail, confirmationEditable } from './components/ConfirmationEmail';
+import { customHtmlEmail } from './custom-html';
 import type { EditableTemplate } from './editable';
+import { plainEmail } from './plain';
 import { AdminMessage } from './templates/AdminMessage';
 import { HoursChangeDecision, hoursChangeDecisionEditable } from './templates/HoursChangeDecision';
 import { IncidentReported, incidentReportedEditable } from './templates/IncidentReported';
@@ -46,6 +48,7 @@ import {
   subSwapAcceptedNoticeEditable,
 } from './templates/SubSwapAcceptedNotice';
 import { SubSwapOfferNotice, subSwapOfferNoticeEditable } from './templates/SubSwapOfferNotice';
+import { TaskReminder } from './templates/TaskReminder';
 import { WeeklyShifts, weeklyShiftsEditable } from './templates/WeeklyShifts';
 import type { EmailPropsByTemplate, EmailTemplateKey } from './types';
 
@@ -64,6 +67,8 @@ interface TemplateEntry<K extends EmailTemplateKey> {
    * when it returns words, they go out as the only part (no HTML, no layout).
    */
   plainText?: (props: EmailPropsByTemplate[K]) => string | null;
+  /** The whole email, for a send whose author wrote its HTML: sent in place of the Component. */
+  customHtml?: (props: EmailPropsByTemplate[K]) => { html: string; text: string } | null;
 }
 
 type Registry = { [K in EmailTemplateKey]: TemplateEntry<K> };
@@ -86,6 +91,8 @@ export const EMAIL_TEMPLATES: Registry = {
   journey: {
     subject: (p) => p.subject,
     Component: JourneyEmail,
+    plainText: (p) => (p.format === 'plain' ? plainEmail(p) : null),
+    customHtml: (p) => (p.format === 'html' ? customHtmlEmail({ ...p, html: p.html ?? '' }) : null),
   },
   // The monthly newsletter. Registered so its live switch shows on
   // /admin/email-templates; the newsletter send job (lib/email/newsletter)
@@ -148,6 +155,11 @@ export const EMAIL_TEMPLATES: Registry = {
   'pyre-agent-reply': {
     subject: (p) => p.subject,
     Component: PyreAgentReply,
+  },
+  // A reminder set on a card came due (lib/boards/reminders); the card's title says what.
+  'task-reminder': {
+    subject: (p) => `Reminder: ${p.title}`,
+    Component: TaskReminder,
   },
   'sub-request-notice': {
     subject: (p) =>

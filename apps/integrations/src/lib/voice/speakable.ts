@@ -21,7 +21,7 @@ const REST_ON_SCREEN = 'The rest is on screen.';
 
 /** Markdown as plain sentences. */
 export function toSpeech(markdown: string): string {
-  // The Sources list at the end is shown as chips, never said.
+  // The Sources list, and links to what was just done, are shown as chips, never said.
   const { body } = splitSources(markdown);
   return (
     body
@@ -29,6 +29,9 @@ export function toSpeech(markdown: string): string {
       .replace(/```[\s\S]*?(```|$)/g, ' ')
       .replace(/^\s*\|.*\|\s*$/gm, ' ')
       .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+      // A link that only says where to go ("Open task", "View it") is a
+      // button on screen, not words to hear.
+      .replace(/\[\s*(?:open|view|go to)\b[^\]]*\]\([^)]*\)/gi, ' ')
       // A link is its words; a bare address is not worth reading out.
       .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
       .replace(/https?:\/\/\S+/g, ' ')

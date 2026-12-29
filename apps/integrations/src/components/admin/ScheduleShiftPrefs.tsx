@@ -34,15 +34,12 @@ const draftFor = (s: StaffRow): PrefsDraft => ({
 });
 
 /**
- * The inputs, in reading order; keys match the PATCH body. `help` speaks to
- * the person editing their own week; `note` is the short version under each
- * column heading on the manager's table.
+ * The inputs, in reading order; keys match the PATCH body. `note` goes under
+ * each column heading on the manager's table.
  */
 const FIELDS: Array<{
   key: Exclude<keyof PrefsDraft, 'schedulingNotes'>;
   title: string;
-  unit: string;
-  help: string;
   note: string;
   label: string;
   min: number;
@@ -52,8 +49,6 @@ const FIELDS: Array<{
   // {
   //   key: 'targetHours',
   //   title: 'Weekly hours',
-  //   unit: 'hrs',
-  //   help: 'How many hours a week you would like to work.',
   //   note: 'hours they want',
   //   label: 'target hours per week',
   //   min: 0,
@@ -63,8 +58,6 @@ const FIELDS: Array<{
   {
     key: 'minShifts',
     title: 'Fewest shifts',
-    unit: 'shifts',
-    help: 'The fewest shifts a week you need. We fill these first.',
     note: 'filled first',
     label: 'minimum shifts per week',
     min: 0,
@@ -74,8 +67,6 @@ const FIELDS: Array<{
   {
     key: 'preferredShifts',
     title: 'Ideal shifts',
-    unit: 'shifts',
-    help: 'How many shifts a week you would like. We aim for this.',
     note: 'what we aim for',
     label: 'preferred shifts per week',
     min: 1,
@@ -85,8 +76,6 @@ const FIELDS: Array<{
   {
     key: 'maxShifts',
     title: 'Most shifts',
-    unit: 'shifts',
-    help: 'The most shifts a week you will take. We never go past this without your approval.',
     note: 'never exceeded',
     label: 'maximum shifts per week',
     min: 1,
@@ -98,8 +87,6 @@ const FIELDS: Array<{
 const EXPLAINER =
   'When scheduling we will try to hit your preferred number of shifts and not go past the maximum. Leave any of them blank for no preference.';
 
-const NOTES_HELP =
-  'Anything else about when you like to work, in your own words. We will follow it where we can.';
 const NOTES_PLACEHOLDER =
   'e.g. 1-2 mornings a month. No mornings unless you are stuck. Weekends are best.';
 
@@ -292,11 +279,10 @@ export function ScheduleShiftPrefs({
       <section className="space-y-3 rounded border border-white/10 bg-white/[0.03] px-4 py-3">
         <div className="flex items-center gap-3">
           <h2 className="font-mono text-xs font-bold uppercase tracking-wide text-white/40">
-            Your week
+            Shift preferences
           </h2>
           <span className="ml-auto">{statusLine(person.id)}</span>
         </div>
-        <p className="font-mono text-xs text-white/40">{EXPLAINER}</p>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {FIELDS.map((field) => (
             <div key={field.key} className="space-y-1.5 rounded border border-white/10 px-3 py-2">
@@ -304,13 +290,9 @@ export function ScheduleShiftPrefs({
                 htmlFor={`own-pref-${field.key}`}
                 className="block font-mono text-xs text-[var(--pyre-creme)]"
               >
-                {field.title}
+                {field.title} a week
               </label>
-              <div className="flex items-center gap-1.5 font-mono text-xs text-white/50">
-                {input(person, field, draft, setDraft, `own-pref-${field.key}`)}
-                {field.unit}
-              </div>
-              <p className="text-xs text-white/40">{field.help}</p>
+              {input(person, field, draft, setDraft, `own-pref-${field.key}`)}
             </div>
           ))}
         </div>
@@ -322,7 +304,6 @@ export function ScheduleShiftPrefs({
             Other preferences
           </label>
           {notesInput(person, draft, setDraft, 'block w-full', 'own-pref-notes')}
-          <p className="text-xs text-white/40">{NOTES_HELP}</p>
         </div>
       </section>
     );

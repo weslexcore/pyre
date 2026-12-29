@@ -145,16 +145,6 @@ export function ArtifactFrame({
       const message = parseArtifactMessage(event.data);
       if (!message) return;
       switch (message.type) {
-        case 'pyre:shell-ready':
-          // Every time, not only the first: a frame moved in the document
-          // (the docked chat rides along between pages) loads its shell again.
-          drawn.current = htmlRef.current;
-          post({
-            type: 'pyre:render',
-            doc: artifactDocument(htmlRef.current, canEditRef.current),
-          });
-          setShellReady(true);
-          break;
         case 'pyre:height':
           setHeight(message.height);
           break;
@@ -308,6 +298,19 @@ export function ArtifactFrame({
     return () => window.removeEventListener('message', onMessage);
   }, []);
 
+  /**
+   * The shell has loaded, so it is listening: hand it the page. Every load,
+   * not only the first: a frame moved in the document (the docked chat rides
+   * along between pages) loads its shell again. The load event, and not a
+   * message from the shell: a message sent before the listener above was in
+   * place was lost on a busy page, and the artifact stayed blank.
+   */
+  const drawShell = () => {
+    drawn.current = htmlRef.current;
+    post({ type: 'pyre:render', doc: artifactDocument(htmlRef.current, canEditRef.current) });
+    setShellReady(true);
+  };
+
   // The page changed under an open frame: hand the shell the new one.
   useEffect(() => {
     if (!shellReady || drawn.current === html) return;
@@ -330,6 +333,7 @@ export function ArtifactFrame({
       <iframe
         ref={frameRef}
         src={ARTIFACT_SHELL_URL}
+        onLoad={drawShell}
         title={title}
         data-testid="artifact-frame"
         className={`block w-full rounded-md border-0 bg-[var(--pyre-black)] ${fill ? 'min-h-0 flex-1' : ''}`}

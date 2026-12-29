@@ -13,6 +13,7 @@ const template = {
   subject: '{{{first_name|Friend}}}, December',
   html: '<p>Hi {{{first_name|there}}}</p><a href="{{{UNSUBSCRIBE_URL}}}">Unsubscribe</a>',
   text: 'Hi {{{first_name|there}}}\nUnsubscribe: {{{UNSUBSCRIBE_URL}}}',
+  plain: false,
 };
 
 describe('buildBatch', () => {

@@ -5,6 +5,7 @@
 
 import { DESKTOP_ONLY_TAG, uniqueEmail } from '@pyre/e2e-utils';
 import { SECRETS } from './env';
+import { holdTurn } from './take-turns';
 import { expect, test } from './test';
 import { type SentEmail, upstreamRequests } from './upstream';
 
@@ -23,7 +24,7 @@ const content = {
 
 /** Copies of one issue the Resend mock got for `email` (refused attempts included). */
 async function batchedTo(email: string, campaign: string): Promise<BatchEmail[]> {
-  return (await upstreamRequests('POST', '/resend/emails/batch'))
+  return (await upstreamRequests('POST', '/resend/emails/batch', campaign))
     .flatMap((r) => r.body as BatchEmail[])
     .filter(
       (e) =>
@@ -34,6 +35,21 @@ async function batchedTo(email: string, campaign: string): Promise<BatchEmail[]>
 
 test.describe.configure({ mode: 'serial' });
 test.describe('newsletter send', { tag: DESKTOP_ONLY_TAG }, () => {
+  let release: (() => Promise<void>) | undefined;
+  test.beforeEach(async () => {
+    release = await holdTurn('newsletter send');
+  });
+  test.afterEach(async ({ db }) => {
+    // Every newsletter goes to everyone on the list, so a big list left behind
+    // slows each one sent after it, and more with every repeat.
+    try {
+      await db.from('newsletter_subscribers').delete().like('email', 'bulk-%').throwOnError();
+    } finally {
+      await release?.();
+      release = undefined;
+    }
+  });
+
   test('sends each person their own copy, skips the suppressed, and never twice', async ({
     request,
     db,
@@ -198,7 +214,7 @@ test.describe('newsletter send', { tag: DESKTOP_ONLY_TAG }, () => {
 
     // Everyone has exactly one copy: count every batch request of this issue
     // but the one that failed (another spec's issue reaches the marker too).
-    const batches = (await upstreamRequests('POST', '/resend/emails/batch')).map((r) =>
+    const batches = (await upstreamRequests('POST', '/resend/emails/batch', campaign)).map((r) =>
       (r.body as BatchEmail[]).filter((e) =>
         e.tags?.some((t) => t.name === 'campaign' && t.value === campaign)
       )

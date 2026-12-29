@@ -6,7 +6,6 @@
 // page grant reaches this path through AdminLayout's prefix rule; the API,
 // /api/admin/agent-routines, checks it on every request).
 import { AgentRoutines } from '@/components/admin/AgentRoutines';
-import { BackLink } from '@/components/admin/BackLink';
 import AdminLayout from '@/layouts/AdminLayout.astro';
 ---
 
@@ -14,8 +13,5 @@ import AdminLayout from '@/layouts/AdminLayout.astro';
   title="Routines"
   subtitle="Requests Pyre Agent runs for you on a schedule — each answer lands in your conversations and the bell tells you when it is ready"
 >
-  <div class="mb-4">
-    <BackLink href="/admin/ask">Pyre Agent</BackLink>
-  </div>
   <AgentRoutines client:load />
 </AdminLayout>

@@ -60,6 +60,11 @@ function byName(rows: StaffRow[]): Assignable[] {
 export interface ViewerExtras {
   people: PeopleNames;
   owners: Assignable[];
+  /**
+   * Who a card's reminder can be for: people who can open the board, of
+   * those this viewer may see (everyone for `owners`, else who is named here).
+   */
+  remindable: Assignable[];
   /** Reshape the board, edit its goal, define its KPIs, call it met. */
   canManage: boolean;
   /** Measure the goal's KPIs and comment on its trail. */
@@ -77,7 +82,10 @@ export interface ViewerExtras {
  * reshape the board at all.
  */
 export async function boardViewerExtras(
-  cards: Pick<BoardCardRow, 'assignee_emails' | 'created_by' | 'completed_by' | 'properties'>[],
+  cards: Pick<
+    BoardCardRow,
+    'assignee_emails' | 'created_by' | 'completed_by' | 'properties' | 'remind_emails'
+  >[],
   access: PageAccess,
   slug: string,
   linkSummaries: LinkSummary[] = [],
@@ -92,7 +100,13 @@ export async function boardViewerExtras(
 ): Promise<ViewerExtras> {
   const canManage = canManageBoards(access);
   const people = await getPeopleNames([
-    ...cards.flatMap((card) => [...card.assignee_emails, card.created_by, card.completed_by ?? '']),
+    ...cards.flatMap((card) => [
+      ...card.assignee_emails,
+      card.created_by,
+      card.completed_by ?? '',
+      // Who its reminder is for, so the drawer can say.
+      ...card.remind_emails,
+    ]),
     // The board's own defaults, so its settings name them.
     ...(viewer.defaultAssignees ?? []),
     // Whoever ticked an item on a checklist, so the row says a name.
@@ -100,9 +114,11 @@ export async function boardViewerExtras(
     viewer.email,
   ]);
   const owners = canManage ? await listAssignable() : [];
+  const watchers = await listBoardWatchers(slug);
   return {
     people,
     owners,
+    remindable: canManage ? watchers : watchers.filter((who) => who.email in people),
     canManage,
     canWorkGoal: canWorkGoal(access, slug),
     today: todayEastern(),

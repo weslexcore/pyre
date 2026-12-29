@@ -21,7 +21,7 @@ import {
 } from '@/components/admin/ui';
 import { ApiError, sendJson } from '@/lib/client/api';
 import { useCachedJson } from '@/lib/client/cachedJson';
-import { isTempId, optimistic, tempId } from '@/lib/client/optimistic';
+import { isTempId, optimistic, rowKey, settleRow, tempId } from '@/lib/client/optimistic';
 import type { ColdPlungeRow } from '@/lib/db';
 import { CHART_GALLONS, PRODUCTS, shockDoses } from '@/lib/water/charts';
 import { formatGallons, PLUNGE_LIMITS } from '@/lib/water/plunges';
@@ -125,7 +125,7 @@ export function ColdPlungesManager() {
           name,
           gallons: newPlunge.gallons,
         }),
-      (list, { plunge }) => list.map((p) => (p.id === pending ? plunge : p))
+      (list, { plunge }) => settleRow(list, pending, plunge)
     );
     // A refused add hands the form back what was typed.
     if (!ok) setNewPlunge({ name, gallons: newPlunge.gallons });
@@ -214,7 +214,7 @@ export function ColdPlungesManager() {
 
     if (editing) {
       return (
-        <li key={plunge.id} className={cardClass}>
+        <li key={rowKey(plunge.id)} className={cardClass}>
           <div className="grid gap-3 sm:grid-cols-[1fr_8rem_10rem]">
             <label>
               <span className={labelClass}>Name</span>
@@ -273,7 +273,7 @@ export function ColdPlungesManager() {
     }
 
     return (
-      <li key={plunge.id} className={`${cardClass} flex flex-wrap items-center gap-3`}>
+      <li key={rowKey(plunge.id)} className={`${cardClass} flex flex-wrap items-center gap-3`}>
         <div className="min-w-0 flex-1">
           <div className="font-primary-semibold">{plunge.name}</div>
           <div className="font-mono text-xs text-white/40">

@@ -21,7 +21,7 @@ import {
   weekStartOf,
 } from '@pyre/schedule-core';
 import { getDb } from '../db';
-import type { KnowledgeScope } from '../role';
+import { type KnowledgeScope, switchedOffError } from '../role';
 import { scheduleUrl } from './urls';
 
 /** How many days a window covers when the caller gives one edge or none. */
@@ -212,6 +212,7 @@ export async function getShifts(scope: KnowledgeScope, input: ShiftsInput) {
     return {
       available: false as const,
       error:
+        switchedOffError(scope, 'schedule') ??
         'This staff member does not hold the Schedule page, so the staff schedule is not available to them.',
     };
   }

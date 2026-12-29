@@ -7,6 +7,6 @@ import AdminLayout from '@/layouts/AdminLayout.astro';
 const id = Astro.params.id ?? '';
 ---
 
-<AdminLayout title="Newsletter" subtitle="Write it, check it, send it." wide>
+<AdminLayout title="Newsletter" wide>
   <NewsletterEditor client:load newsletterId={id} />
 </AdminLayout>

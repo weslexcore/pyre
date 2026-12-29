@@ -25,6 +25,7 @@ import type { CheckItems } from '@/lib/sops/optimistic';
 import { type SopPresence, sopTopic } from '@/lib/sops/realtime';
 import { backLinkClass } from './BackLink';
 import { ChecklistConfirmDialog, ChecklistView } from './ChecklistView';
+import { CloseButton } from './CloseButton';
 import { cascadeLinked } from './linkedCascade';
 import { SopMarkdown } from './SopMarkdown';
 import { isLiveRun, useSopRun } from './useSopRun';
@@ -264,14 +265,7 @@ export function SopPeekModal({
         >
           Open full page
         </a>
-        <button
-          ref={closeRef}
-          type="button"
-          onClick={onClose}
-          className="shrink-0 rounded border border-white/20 px-3 py-1.5 font-mono text-xs uppercase tracking-wide text-white/60 transition-colors hover:border-white/40 hover:text-white"
-        >
-          Close
-        </button>
+        <CloseButton ref={closeRef} onClick={onClose} />
       </div>
       <div ref={bodyRef} className="overflow-y-auto p-5">
         {doc === null ? (

@@ -57,6 +57,8 @@ export interface ConversationSummary {
   turnCount: number;
   /** Set when its owner archived it: listed under Archived, not in the main list. */
   archived?: boolean;
+  /** Set when the caller pinned it: listed under Pinned, above the rest. */
+  pinned?: boolean;
   /** On the caller's own conversation: the people they shared it with. */
   sharedWith?: string[];
   /** On a conversation somebody shared with the caller: its owner's email. */
@@ -83,6 +85,9 @@ export interface ConversationStateRow {
   updated_at: string;
 }
 
+/** The most conversations one person can keep pinned. */
+export const MAX_PINNED = 25;
+
 /** What the history's archive and delete controls ask the route to do. */
 export type ConversationAction = 'archive' | 'unarchive' | 'delete';
 
@@ -106,6 +111,19 @@ export function applyConversationStates(
     listed.push(archived ? { ...conversation, archived: true } : conversation);
   }
   return listed;
+}
+
+/**
+ * The most conversations the list shows, newest activity first — except
+ * that a pinned one is never the one left out.
+ */
+export function limitConversations(
+  conversations: ConversationSummary[],
+  pinned: ReadonlySet<string>,
+  limit: number
+): ConversationSummary[] {
+  let room = limit;
+  return conversations.filter((c) => pinned.has(c.sessionId) || room-- > 0);
 }
 
 /** One question and its answer, as the log recorded them. */

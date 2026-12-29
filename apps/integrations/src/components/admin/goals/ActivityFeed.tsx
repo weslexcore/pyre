@@ -17,7 +17,7 @@ import { BOARD_LIVE_EVENT } from '@/lib/boards/realtime';
 import { BOARD_LIMITS } from '@/lib/boards/types';
 import { sendJson } from '@/lib/client/api';
 import { useCachedJson } from '@/lib/client/cachedJson';
-import { isTempId, optimistic, tempId } from '@/lib/client/optimistic';
+import { isTempId, optimistic, rowKey, settleRow, tempId } from '@/lib/client/optimistic';
 import type { BoardColumnRow, BoardEventRow } from '@/lib/db';
 import { describeEvent, timeAgo } from '@/lib/goals/history';
 import { type MentionPerson, namesOf } from '@/lib/mentions';
@@ -90,7 +90,21 @@ export function ActivityFeed({
 
   // Cached across drawers and navigations: reopening a card paints its
   // discussion at once and revalidates behind it.
-  const feed = useCachedJson<EventsResponse>(query ? `/api/admin/board-events?${query}` : null);
+  const feed = useCachedJson<EventsResponse>(query ? `/api/admin/board-events?${query}` : null, {
+    // Comments still on their way stay put when a live change is read.
+    carry: (shown, fetched) => ({
+      ...fetched,
+      events: [
+        ...(fetched.events ?? []),
+        ...(shown.events ?? []).filter(
+          (entry) =>
+            isTempId(entry.id) &&
+            entry.card_id === (cardId ?? null) &&
+            entry.goal_id === (goalId ?? null)
+        ),
+      ],
+    }),
+  });
   // The island this feed sits in listens on the board's channel and raises
   // this event on a change; a comment left from another screen shows up here.
   const { reload: reloadFeed } = feed;
@@ -164,9 +178,7 @@ export function ActivityFeed({
       {
         reconcile: (current, posted) => ({
           ...current,
-          events: (current?.events ?? []).map((entry) =>
-            entry.id === pendingId ? posted.event : entry
-          ),
+          events: settleRow(current?.events ?? [], pendingId, posted.event),
           attachments: [...(current?.attachments ?? []), ...(posted.attachments ?? [])],
           ...(posted.pyreAgent?.started
             ? { pyreAgent: { handle: current?.pyreAgent?.handle ?? null, working: true } }
@@ -357,7 +369,7 @@ export function EventEntries({
       {[...visible].reverse().map((entry) => (
         // A comment still on its way to the server sits dimmed until it lands.
         <li
-          key={entry.id}
+          key={rowKey(entry.id)}
           className={`flex gap-2 text-sm ${isTempId(entry.id) ? 'opacity-60' : ''}`}
         >
           <time

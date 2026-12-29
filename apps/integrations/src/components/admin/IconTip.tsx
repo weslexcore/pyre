@@ -18,11 +18,14 @@ const EDGE = 8;
 export function IconTip({
   label,
   className = '',
+  off = false,
   children,
 }: {
   label: string;
   /** Layout the button would otherwise carry in its row (ml-auto). */
   className?: string;
+  /** Not while what the button opens is open under it. */
+  off?: boolean;
   children: ReactNode;
 }) {
   const anchorRef = useRef<HTMLSpanElement>(null);
@@ -70,6 +73,7 @@ export function IconTip({
     >
       {children}
       {open &&
+        !off &&
         createPortal(
           <span
             ref={tipRef}

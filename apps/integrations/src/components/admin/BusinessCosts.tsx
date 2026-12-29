@@ -1,11 +1,11 @@
-// Operating-costs manager rendered at the bottom of the business overview
-// (/admin/business, admin-only): the place admins record what the building
-// actually costs to run. Lists every definition from business_costs with a
-// human reading of its shape, and offers a small form (with one-click presets
-// for the costs we know we have — rent, laundry, firewood, Momence fees) to
-// add, edit, or remove entries. Every mutation invalidates the overview cache
-// and pokes the parent island so the profit numbers above repaint.
+// Operating-costs manager, a section of Settings for people who hold the
+// business numbers: the place to record what the building actually costs to
+// run. Lists every definition from business_costs with a human reading of its
+// shape, and offers a small form (with one-click presets for the costs we know
+// we have — rent, laundry, firewood, Momence fees) to add, edit, or remove
+// entries. They feed the profit Pyre Agent reports (lib/business/overview).
 
+import { utcToEastern } from '@pyre/schedule-core';
 import { useState } from 'react';
 import { confirmAction } from '@/components/admin/ConfirmDialog';
 import { ErrorBanner } from '@/components/admin/ErrorBanner';
@@ -186,7 +186,8 @@ function toFormState(cost: BusinessCostRow, today: string): FormState {
   };
 }
 
-export function BusinessCosts({ today, onChanged }: { today: string; onChanged: () => void }) {
+export function BusinessCosts() {
+  const [today] = useState(() => utcToEastern(new Date().toISOString()).date);
   const { data, error, loading, reload } = useCachedJson<BusinessCostsPayload>(COSTS_URL);
 
   const [open, setOpen] = useState(false);
@@ -213,9 +214,7 @@ export function BusinessCosts({ today, onChanged }: { today: string; onChanged: 
 
   const afterMutation = async () => {
     invalidateJson(COSTS_URL);
-    invalidateJson('/api/admin/business-overview');
     await reload();
-    onChanged();
   };
 
   const save = async () => {
@@ -267,9 +266,9 @@ export function BusinessCosts({ today, onChanged }: { today: string; onChanged: 
         Operating costs
       </h2>
       <p className="font-mono text-xs text-white/40">
-        Everything here feeds the profit math above: subscriptions are spread across their period,
-        purchases land on their day, rent accrues per open hour up to its monthly cap, and fees take
-        their cut of each day's revenue.
+        These count toward the profit Pyre Agent reports: subscriptions are spread across their
+        period, purchases land on their day, rent accrues per open hour up to its monthly cap, and
+        fees take their cut of each day's revenue.
       </p>
 
       {error && <ErrorBanner mono>{error}</ErrorBanner>}

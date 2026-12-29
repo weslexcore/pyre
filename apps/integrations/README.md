@@ -13,9 +13,9 @@ routes driven by two kinds of input:
   member audiences, and advances email journeys.
 
 For step-by-step walkthroughs of how events move through the system, see
-**[docs/event-flows.md](docs/event-flows.md)**. For where every number on the
-`/admin/business` dashboard comes from, see
-**[docs/business-overview-metrics.md](docs/business-overview-metrics.md)**.
+**[docs/event-flows.md](docs/event-flows.md)**. For where every business
+number Pyre Agent reports (revenue, costs, profit, attendance) comes from, see
+**[docs/business-metrics.md](docs/business-metrics.md)**.
 
 ## System overview
 
@@ -86,7 +86,11 @@ Key design decisions:
 
 - **Momence is never mirrored.** Journeys and sweeps read member state live from the
   Momence Host API at decision time. The only durable state we keep is *our own*:
-  enrollments, the send log, and suppressions.
+  enrollments, the send log, suppressions, and the mailing list. The list keeps
+  each customer's name, phone number and tags from Momence (segments go by the tags):
+  they arrive with the member webhook, and the daily `mailing-list-momence` job
+  refreshes the numbers and the tags. A name or number an admin edited on the
+  Subscribers page is kept over Momence's (`edited_fields`).
 - **All email flows through one function.** `sendTemplate()`
   ([src/lib/email/send.ts](src/lib/email/send.ts)) applies the dev-mode whitelist,
   the marketing suppression check, send-key dedupe, unsubscribe headers, and
@@ -153,10 +157,15 @@ Monitoring.
 | `/admin/water` | Operations | Cold tub water log — test results, chemical doses, dosing recommendations |
 | `/admin/schedule-lint` | Operations | The checks run against the Momence schedule: switch built-in rules off or tune them, add opening-hours / required-tag / expected-capacity / duration-variants rules, preview what they catch, mark a finding resolved so it stops being emailed, run the email by hand |
 | `/admin/guests` | Operations | Guest profiles — staff-facing preferences and notes per Momence member, beside their live Momence account; `/admin/guests/sessions` shows who is booked into each session |
-| `/admin/email-templates` | Marketing | Every registered template rendered with editable props |
+| `/admin/emails` | Marketing | Opens on the first of its views the person holds. A grant of `/admin/emails` opens them all; each can also be granted alone, except Segments, which comes with Subscribers |
+| `/admin/newsletters` | Emails | Newsletters: write, file into sections, schedule and send |
+| `/admin/journeys` | Emails | The automatic email series: file into sections, steps, audiences, on and off |
+| `/admin/email-templates` | Emails | Templates: a card for every email the app sends (preview, words, live or gated, test sends) and every template people made to start a newsletter or journey email from, each with a description staff can change, filed into sections; and the whitelist |
+| `/admin/subscribers` | Emails | Who is on the mailing list, when they were last emailed, who left and how, as a table to sort and search, and people added by hand. A row opens the person's profile, with every email they were sent and what became of it; the emails themselves (from Resend for 30 days, newsletters for good), their way through each journey, step by step, and a history of their details, tags and opt-outs; admins can edit names and phone numbers there. Phone numbers and tags are kept on the list, from Momence; staff add tags of their own beside those, which stay on the list and never go to Momence |
+| `/admin/segments` | Emails | Parts of the mailing list to send a newsletter to, by rules (sign-up source, Momence tags, dates, clicks) and people added by hand |
+| `/admin/email` | Emails | Performance: sends, errors, deliverability, journeys |
 | `/admin/utm-assist` | Marketing | Tracked-link builder: UTM links, QR codes, short links, shared campaigns |
 | `/admin/campaigns` | Marketing | Campaign performance (short-link clicks + PostHog attribution) |
-| `/admin/email` | Monitoring | Email performance — sends, errors, deliverability, journeys |
 | `/admin/webhooks` | Monitoring | Webhook execution log + health stats |
 
 The UTM/webhook/campaign tools were ported from the landing-page admin and read
@@ -324,6 +333,70 @@ Templates are React Email components registered in
 [src/emails/registry.ts](src/emails/registry.ts) (template key → subject builder +
 component). The Resend tags attached at send time come back on Resend webhook
 events, which lets PostHog attribute opens/clicks to a specific journey step.
+
+### Formats
+
+A newsletter, a journey email and a template made to start one share one content shape
+(`blockContentSchema` in [schema.ts](src/lib/email/journeys/schema.ts)). Its `format`
+says how it goes out:
+
+- **unset:** designed, drawn from its blocks in the Pyre layout.
+- **`plain`:** the blocks' words exactly as typed, sent as text with no HTML part
+  ([src/emails/plain.ts](src/emails/plain.ts)). With no HTML, Resend can't count clicks, so
+  only the `utm_` tags on its links show what it brought in.
+- **`html`:** the author's own HTML, in `html`, in place of the blocks
+  ([src/emails/custom-html.ts](src/emails/custom-html.ts)). Scripts, forms and frames are
+  refused when it is saved. An event picked under it is kept as an event block that is
+  never drawn and only fills its `{{event...}}` fields.
+
+The postal address and unsubscribe link are added to all three. The emails the app sends
+by itself (`email_templates`) are always designed.
+
+### Event blocks
+
+A newsletter, a journey email or a template can hold event blocks
+([src/lib/email/events](src/lib/email/events)): pick a Momence event and the block draws
+its picture, title, date, description and a button to its page. The block's words are
+`{{eventTitle}}`, `{{eventDescription}}` and so on (`EVENT_FIELDS` in
+[merge-fields.ts](src/lib/email/journeys/merge-fields.ts)); outside a block those fields
+mean the email's first event, so a subject can say `{{eventTitle}}` too. The "Insert
+variable" menu is the same above every input, from the `label`, `help` and `example` in
+`EVENT_FIELDS`. Fields work in link and image addresses too, URL-encoded, anywhere after
+the start of the address (`inAddress`); only `{{eventLink}}` and `{{eventImage}}` can be
+the start.
+
+A block can go by Momence tag instead of naming one event: it repeats for the next few
+upcoming events with any of its tags (1 to 10, 3 unless changed), looked up at each send,
+showing one with several slots or days once (`{{eventHours}}` and `{{eventDuration}}` cover
+all its slots that day, `{{eventMoreDates}}` lists its other days; slots are matched by title) and
+skipping events the email already features. When there are none the block is left out and
+the email still sends. That suits journeys and templates, which outlive any one event.
+
+The event's details are saved with the block and brought up to date from Momence for
+every preview and send. If Momence can't be read, the saved ones are used.
+
+- **Newsletter:** an event that was cancelled, unpublished or will have started by the
+  send time stops it, at approval and again as it starts. The details are fixed when the
+  first copies go out, so everyone gets the same email.
+- **Journey:** the block is left out and the rest of the email still sends. An event field
+  outside the block then needs a fallback, or the step is skipped like any missing field.
+
+### Newsletter campaigns
+
+An issue's links carry its campaign slug, and the campaign by that slug is made for it
+([src/lib/email/newsletter/campaign.ts](src/lib/email/newsletter/campaign.ts)): when the
+issue is sent or scheduled, never for a draft, so no campaign is left with nothing
+attached. One that already exists is used as it is. A failure here never stops an issue.
+
+### Newsletter segments
+
+A newsletter goes to the whole list, the volunteer list, or a segment
+([src/lib/email/newsletter/segments.ts](src/lib/email/newsletter/segments.ts)): everyone
+on the list who matches all of its rules, plus people added by hand. Who that is gets
+worked out in the database when it is asked for, so a segment keeps itself up to date.
+Suppressed people are skipped at send time, as for any newsletter. A segment's rules
+and people can't change while a newsletter is scheduled or sending to it, and it can't
+be deleted while a draft is addressed to it.
 
 ### Journeys
 

@@ -5,14 +5,17 @@
 // (lib/pyre-agent/artifacts artifactRole), and an artifact they may not open
 // reads as not there.
 //
-//   GET                → { mine, unsaved, archived, shared }: the ones they kept,
-//                        the ones not kept yet (with when each expires), the
-//                        ones they archived, and the ones shared with them
+//   GET                → { mine, unsaved, archived, shared, sections, places }:
+//                        the ones they kept, the ones not kept yet (with when
+//                        each expires), the ones they archived, the ones shared
+//                        with them, and their own sections with what sits in
+//                        each (agent-artifact-sections, agent-artifact-order)
 //   GET ?id=…          → { artifact } with its page
 //   POST { action: 'read', id, source, input? }
 //                      → { data } | 4xx { error }: one read for the artifact's
 //                        script, made with its owner's access whoever is
-//                        looking, and only from a source the page names
+//                        looking, and only from a source the page names;
+//                        Stripe's single payments only for an admin looking
 //                        (lib/pyre-agent/artifact-data)
 //   POST { action: 'write', id, kind, input, confirmed? }
 //                      → { confirm: { kind, label, summary, details } } when the
@@ -54,6 +57,7 @@ import {
   isArtifactSource,
   runArtifactRead,
 } from '@/lib/pyre-agent/artifact-data';
+import { loadArtifactShelf } from '@/lib/pyre-agent/artifact-places';
 import { ARTIFACT_MAX_SHARED_WITH, toggleArtifactTask } from '@/lib/pyre-agent/artifact-types';
 import {
   ARTIFACT_SHARES,
@@ -74,9 +78,14 @@ import {
   appliesWithoutAsking,
   INVENTORY_ACTION_KINDS,
   isActionKind,
+  JOURNEY_ACTION_KINDS,
+  MEMORY_ACTION_KINDS,
+  NEWSLETTER_ACTION_KINDS,
   PYRE_AGENT_HREF,
   SCHEDULE_ACTION_KINDS,
   SCHEDULE_SELF_ACTION_KINDS,
+  SUBSCRIBER_ACTION_KINDS,
+  TEMPLATE_ACTION_KINDS,
 } from '@/lib/pyre-agent/types';
 import { getPeopleNames } from '@/lib/sops/people';
 import { runAsCaller } from './agent-actions';
@@ -87,6 +96,8 @@ const NOT_FOUND = 'Artifact not found';
 
 /** Why the person looking may not make this kind of change at all; null when the page they need is theirs. */
 function writeRefusal(access: PageAccess, kind: ActionKind): string | null {
+  // Memories are about the person looking, and changed from the chat or settings only.
+  if (MEMORY_ACTION_KINDS.includes(kind)) return 'A page cannot change what Pyre Agent remembers';
   if (INVENTORY_ACTION_KINDS.includes(kind)) {
     return canViewPage(access, INVENTORY_HREF) ? null : 'You do not hold the Inventory page';
   }
@@ -95,6 +106,24 @@ function writeRefusal(access: PageAccess, kind: ActionKind): string | null {
   }
   if (SCHEDULE_SELF_ACTION_KINDS.includes(kind)) {
     return canViewPage(access, '/admin/schedule') ? null : 'You do not hold the Schedule page';
+  }
+  if (NEWSLETTER_ACTION_KINDS.includes(kind)) {
+    return canViewPage(access, '/admin/newsletters')
+      ? null
+      : 'You do not hold the Newsletters page';
+  }
+  if (JOURNEY_ACTION_KINDS.includes(kind)) {
+    return canViewPage(access, '/admin/journeys') ? null : 'You do not hold the Journeys page';
+  }
+  if (TEMPLATE_ACTION_KINDS.includes(kind)) {
+    return canViewPage(access, '/admin/email-templates')
+      ? null
+      : 'You do not hold the Email Templates page';
+  }
+  if (SUBSCRIBER_ACTION_KINDS.includes(kind)) {
+    return canViewPage(access, '/admin/subscribers')
+      ? null
+      : 'You do not hold the Subscribers page';
   }
   return canViewBoardsTool(access) ? null : 'You have no boards';
 }
@@ -129,13 +158,17 @@ export const GET: APIRoute = async ({ cookies, url }) => {
     return json({ artifact: artifactView(found.row, found.role, names, sharedWith) });
   }
 
-  const { mine, unsaved, archived, shared } = await listArtifacts(db, email);
+  const [{ mine, unsaved, archived, shared }, shelf] = await Promise.all([
+    listArtifacts(db, email),
+    loadArtifactShelf(db, email),
+  ]);
   const names = await getPeopleNames([...new Set(shared.map((row) => row.owner_email))]);
   return json({
     mine: mine.map((row) => artifactSummary(row, 'owner', names)),
     unsaved: unsaved.map((row) => artifactSummary(row, 'owner', names)),
     archived: archived.map((row) => artifactSummary(row, 'owner', names)),
     shared: shared.map((row) => artifactSummary(row, 'viewer', names)),
+    ...shelf,
   });
 };
 
@@ -165,7 +198,13 @@ export const POST: APIRoute = async (context) => {
       body.input && typeof body.input === 'object' && !Array.isArray(body.input)
         ? (body.input as Record<string, unknown>)
         : {};
-    const result = await runArtifactRead(db, { email: owner, access }, body.source, input);
+    const result = await runArtifactRead(
+      db,
+      { email: owner, access },
+      body.source,
+      input,
+      gate.access
+    );
     if (result.status >= 400) {
       return json(
         { error: typeof result.body.error === 'string' ? result.body.error : 'The read failed' },

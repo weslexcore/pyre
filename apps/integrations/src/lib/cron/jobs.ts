@@ -83,7 +83,7 @@ export const CRON_JOBS: CronJob[] = [
   },
   {
     // Daily (first tick at/after 6am ET): pull the Momence total-sales report
-    // into Supabase for /admin/business. Runs after sync-shifts so the
+    // into Supabase for the business numbers. Runs after sync-shifts so the
     // dashboard's labor join sees fresh shifts.
     name: 'business-report-sync',
     run: async (ctx) => {
@@ -92,7 +92,7 @@ export const CRON_JOBS: CronJob[] = [
     },
   },
   {
-    // Daily companion to business-report-sync: the /admin/business metrics
+    // Daily companion to business-report-sync: the business numbers
     // with no report behind them (attendance, no-shows, occupancy, member
     // counts), swept a week at a time out of the host endpoints. Resumes on
     // later ticks when the shared budget runs out mid-sweep.
@@ -101,6 +101,11 @@ export const CRON_JOBS: CronJob[] = [
       const summary = await (await import('@/lib/reports/activity')).runActivityMetricsSync(ctx);
       return summary as unknown as Record<string, unknown>;
     },
+  },
+  {
+    // Once a day: everyone's phone number and tags in Momence, onto the mailing list.
+    name: 'mailing-list-momence',
+    run: async (ctx) => (await import('@/lib/mailing-list/from-momence')).refreshFromMomence(ctx),
   },
   {
     // Flags lost-and-found items nobody claimed in 30 days as due for
@@ -146,6 +151,13 @@ export const CRON_JOBS: CronJob[] = [
     // settles runs the agent never reported back on. Hour granularity, Eastern.
     name: 'pyre-agent-routines',
     run: async (ctx) => (await import('@/lib/pyre-agent/routines')).runDueRoutines(ctx),
+  },
+  {
+    // Card reminders that are due and have not gone off: the backstop for
+    // the QStash message each one is scheduled with (lib/boards/reminders),
+    // which normally sends it on the minute. Claimed per card, so never twice.
+    name: 'board-reminders',
+    run: async (ctx) => (await import('@/lib/boards/reminders')).deliverDueReminders(ctx),
   },
   {
     // Task comments that named Pyre Agent and never got its report back:
