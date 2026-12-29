@@ -8,8 +8,8 @@ import { markdownComponents } from './AdminMessage';
 // An internal email Pyre Agent wrote for a staff member (the send_email tool):
 // a shift-note digest, a re-order list, a heads-up to the team. Only ever
 // sent to people on the staff roster (lib/pyre-agent/email.ts), with
-// Reply-To set to the person it is from, so a reply reaches them rather than
-// the no-reply sender. The body is markdown, drawn the same way an admin
+// Reply-To set to the conversation it was sent from, the person it is from, or
+// both (lib/pyre-agent/email.ts). The body is markdown, drawn the same way an admin
 // message is.
 
 const muted = { ...text, color: COLORS.creme, opacity: 0.7, fontSize: '14px', lineHeight: '22px' };
@@ -19,6 +19,7 @@ export function PyreAgentEmail({
   subject,
   bodyMd,
   routineTitle,
+  replyReaches = 'sender',
   agentUrl,
 }: PyreAgentEmailProps) {
   return (
@@ -32,7 +33,13 @@ export function PyreAgentEmail({
       <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
         {bodyMd}
       </ReactMarkdown>
-      <Text style={muted}>Written by Pyre Agent. Reply to this email to reach {senderName}.</Text>
+      <Text style={muted}>
+        {replyReaches === 'sender'
+          ? `Written by Pyre Agent. Reply to this email to reach ${senderName}.`
+          : replyReaches === 'both'
+            ? `Written by Pyre Agent. Reply to this email to reach Pyre Agent and ${senderName}.`
+            : 'Written by Pyre Agent. Reply to this email to carry on the conversation.'}
+      </Text>
       <Button style={button} href={agentUrl}>
         Open Pyre Agent
       </Button>

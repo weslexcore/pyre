@@ -1,5 +1,6 @@
 // Which Pyre Agent conversations are email threads: the ones someone opened by
-// writing to the agent's own address (lib/pyre-agent/inbound-email). Server-only.
+// writing to the agent's own address (lib/pyre-agent/inbound-email). A chat the
+// agent sent an email from has a thread too, but is still a chat. Server-only.
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { EmailLink } from '@/lib/knowledge/history';
@@ -14,6 +15,7 @@ export async function emailLinksFor(
   const { data, error } = await db
     .from('pyre_agent_email_threads')
     .select('conversation_id, subject')
+    .eq('started_by', 'email')
     .in('conversation_id', ids);
   // The history still loads on a database that does not have the table yet.
   if (error) console.warn('[email-conversations] email threads:', error.message);

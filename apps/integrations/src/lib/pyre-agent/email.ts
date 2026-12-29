@@ -10,7 +10,9 @@
 //
 // Each email goes through sendTemplate (the dev-mode gate, the send log), as
 // the 'pyre-agent-email' template, from the agent's own address when it has
-// one (lib/pyre-agent/mailbox), with Reply-To set to the person it is from.
+// one (lib/pyre-agent/mailbox). A reply goes back to the conversation or
+// routine run that sent it, for everyone who can use Pyre Agent, and to the
+// person it is from as well; to that person alone for anyone who cannot.
 // An email asked for in plain text (`plain`) skips the branded layout: the
 // body goes out as the only part, text alone, with nothing added around
 // it — same template key, so the same gate, log and limits apply. The send_key is derived from the session and the email's content, so
@@ -24,9 +26,12 @@ import { createHash } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { normalizeEmail } from '@/lib/email/address';
 import { sendToEach } from '@/lib/email/send-each';
+import { conversationAccess } from '@/lib/knowledge/sharing';
+import { pageMentionCandidates } from '@/lib/mentions';
 import { absolutizeLinks } from '@/lib/notifications/messages';
 import { nameFor, type RosterRow } from '@/lib/notifications/recipients';
-import { agentMailbox } from './mailbox';
+import { threadForSentEmail } from './inbound-email';
+import { agentMailbox, threadAddress } from './mailbox';
 import { PYRE_AGENT_HREF } from './types';
 
 export const TEMPLATE = 'pyre-agent-email';
@@ -260,17 +265,43 @@ export async function sendAgentEmail(
     ...(routineTitle ? { routineTitle } : {}),
     agentUrl: `${origin}${PYRE_AGENT_HREF}`,
   };
-  // From the agent's own address when it has one (AGENT_EMAIL_ADDRESS);
-  // replies still go to the person it wrote for.
+  // From the agent's own address when it has one (AGENT_EMAIL_ADDRESS).
   const mailbox = agentMailbox();
+  const sender = normalizeEmail(senderEmail);
+  const holders = new Set(pageMentionCandidates(roster, PYRE_AGENT_HREF).map((p) => p.email));
+  const answering = recipients.filter((to) => holders.has(to));
+  let thread: string | null = null;
+  if (mailbox && answering.length > 0) {
+    const { conversationId, ownerEmail, role } = await conversationAccess(db, sender, sessionId);
+    const stored =
+      role === 'none'
+        ? null
+        : await threadForSentEmail(db, {
+            key: `${sendKeyPrefix(sessionId)}${digest}`,
+            conversationId,
+            sessionId,
+            ownerEmail,
+            subject: email.subject,
+            bodyMd: email.bodyMd,
+            recipients: answering,
+          });
+    if (stored) thread = threadAddress(mailbox, stored.token);
+  }
+  /** Where this person's reply goes. */
+  const replyTo = (to: string): string | string[] => {
+    if (!thread || !holders.has(to)) return sender;
+    return to === sender ? thread : [thread, sender];
+  };
+  const replyReaches = (to: string) =>
+    !thread || !holders.has(to) ? 'sender' : to === sender ? 'agent' : 'both';
   const results = await sendToEach(
     recipients,
     (to) => ({
       template: TEMPLATE,
-      props,
+      props: { ...props, replyReaches: replyReaches(to) },
       kind: 'transactional' as const,
       ...(mailbox ? { from: mailbox.from } : {}),
-      replyTo: normalizeEmail(senderEmail),
+      replyTo: replyTo(to),
       sendKey: `${sendKeyPrefix(sessionId)}${digest}:${to}`,
       campaign: 'pyre-agent',
     }),

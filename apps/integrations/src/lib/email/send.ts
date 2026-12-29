@@ -23,10 +23,10 @@ export interface SendTemplateArgs<K extends EmailTemplateKey> {
    */
   cc?: string | string[];
   /**
-   * Where a reply goes instead of the from address (e.g. the staff member a
-   * Pyre Agent email was written for). Not gated: it never receives this send.
+   * Where a reply goes instead of the from address (e.g. the conversation a
+   * Pyre Agent email came from, and the person it was written for). Not gated: it never receives this send.
    */
-  replyTo?: string;
+  replyTo?: string | string[];
   /**
    * The From address for this send instead of RESEND_FROM (e.g. Pyre Agent's
    * own mailbox, AGENT_EMAIL_ADDRESS). Must be on a domain verified for

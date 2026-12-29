@@ -30,6 +30,7 @@ vi.mock('@/lib/email/send', () => ({
 vi.mock('@/lib/knowledge/conversation', () => ({
   conversationTurns: async () => [],
   linkSession: async () => {},
+  sessionsOf: async (_db: unknown, _email: string, id: string) => [id],
 }));
 vi.mock('@/lib/knowledge/scope', () => ({
   EMAIL_BODY_MAX: 4000,

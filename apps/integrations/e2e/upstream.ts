@@ -18,6 +18,7 @@ export function upstreamRequests(
 }
 
 export interface SentEmail {
+  from?: string;
   to: string | string[];
   cc?: string | string[];
   subject: string;

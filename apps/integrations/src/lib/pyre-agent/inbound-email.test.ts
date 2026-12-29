@@ -119,6 +119,23 @@ describe('buildEmailMessage', () => {
     expect(mixed).toContain('leave out what is only for staff');
   });
 
+  it('says which of its own emails a reply answers, with its words when they are not above', () => {
+    const live = buildEmailMessage({
+      subject: 'Re: Digest',
+      body: 'y',
+      followUp: true,
+      answers: { subject: 'Digest' },
+    });
+    expect(live).toContain('answers the email "Digest" that you sent');
+    expect(live).not.toContain('<email-you-sent>');
+    const fresh = buildEmailMessage({
+      subject: 'Re: Digest',
+      body: 'y',
+      answers: { subject: 'Digest', body: 'The tub was cold.' },
+    });
+    expect(fresh).toContain('<email-you-sent>\nThe tub was cold.\n</email-you-sent>');
+  });
+
   it('says a reply continues the thread', () => {
     expect(buildEmailMessage({ subject: 'x', body: 'y', followUp: true })).toContain(
       'replied in the email thread'

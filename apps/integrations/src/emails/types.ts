@@ -209,6 +209,8 @@ export interface PyreAgentEmailProps {
   plain?: boolean;
   /** The saved routine that wrote it, when a routine run sent it. */
   routineTitle?: string;
+  /** Who a reply goes to: the person it is from (the default), Pyre Agent, or both. */
+  replyReaches?: 'sender' | 'agent' | 'both';
   /** The dashboard's Pyre Agent page. */
   agentUrl: string;
 }

@@ -6,8 +6,8 @@
 import { DESKTOP_ONLY_TAG, uniqueTag } from '@pyre/e2e-utils';
 import { APP_ENV, SECRETS } from './env';
 import { MOCK_URL } from './ports';
-import { eve, openChat } from './pyre-agent-helpers';
-import { type Role, SCHEDULE_VIEWER, SCHEDULER } from './roles';
+import { ask, eve, openChat, pyreOp } from './pyre-agent-helpers';
+import { type Role, SCHEDULE_VIEWER, SCHEDULER, STAFF } from './roles';
 import { resendDelivery } from './signing';
 import { expect, test } from './test';
 import { emailsTo } from './upstream';
@@ -243,6 +243,101 @@ test.describe('emailing Pyre Agent', { tag: DESKTOP_ONLY_TAG }, () => {
       const [toColleague] = await replyTo(SCHEDULE_VIEWER);
       expect(toColleague?.html).toContain(second);
       expect(toColleague?.cc).toEqual([SCHEDULER.email, vendor]);
+    } finally {
+      await db.from('pyre_agent_inbound_emails').delete().like('resend_email_id', `${tag}-%`);
+      await db.from('pyre_agent_email_threads').delete().like('subject', `%${tag}`);
+    }
+  });
+
+  test('a reply to an email a chat sent comes back into that chat', async ({
+    request,
+    db,
+    page,
+  }, testInfo) => {
+    const tag = uniqueTag(testInfo, 'sent').replace(/ /g, '-');
+    const subject = `Digest ${tag}`;
+    const body = `The tub was cold (${tag}).`;
+    await eve.script(tag, [
+      { answer: `Sent it (${tag} one).` },
+      { answer: `It was 38 degrees (${tag} two).` },
+      { answer: `Fixed on Tuesday (${tag} three).` },
+    ]);
+    const sentTo = async (person: Role) =>
+      (await emailsTo(person.email, 'pyre-agent-email')).filter((e) => e.subject === subject);
+    const reply = async (n: number, to: string, text: string, sender: Role) => {
+      const delivery = await incoming(`${tag}-${n}`, to, `Re: ${subject}`, text, [PASS], [], {
+        sender,
+      });
+      expect((await request.post('/api/webhooks/resend-inbound', delivery)).status()).toBe(200);
+      let session = '';
+      await expect
+        .poll(async () => {
+          const { data } = await db
+            .from('pyre_agent_inbound_emails')
+            .select('session_id')
+            .eq('resend_email_id', `${tag}-${n}`)
+            .single();
+          session = data?.session_id ?? '';
+          return session;
+        })
+        .toBeTruthy();
+      return session;
+    };
+
+    try {
+      await openChat(page);
+      await ask(page, `Email a digest ${tag}`, `Sent it (${tag} one).`);
+      const chat = await eve.knowledgeSession(tag);
+      const input = { to: [SCHEDULER.email, SCHEDULE_VIEWER.email, STAFF.email], subject };
+      const result = await pyreOp(
+        request,
+        SCHEDULER.email,
+        'email',
+        { ...input, bodyMd: body },
+        chat.id
+      );
+      expect(result.status, JSON.stringify(result.body)).toBe(200);
+
+      const [mine] = await sentTo(SCHEDULER);
+      const [theirs] = await sentTo(SCHEDULE_VIEWER);
+      const thread = [mine?.reply_to].flat()[0] ?? '';
+      expect(mine?.from).toContain(AGENT);
+      expect(thread).toMatch(/^agent\+[a-z0-9]+@agent\.e2e\.test$/);
+      // A colleague's reply reaches the agent and the person it was sent for.
+      expect(theirs?.reply_to).toEqual([thread, SCHEDULER.email]);
+      // Someone without Pyre Agent has only the person to reply to.
+      const [other] = await sentTo(STAFF);
+      expect([other?.reply_to].flat()).toEqual([SCHEDULER.email]);
+
+      const answered = await reply(1, thread, 'How cold?', SCHEDULE_VIEWER);
+      expect(answered).toBe(chat.id);
+      const second = (await eve.session(chat.id)).messages[1];
+      expect(second).toContain(`<sent-by>${SCHEDULE_VIEWER.email}</sent-by>`);
+      expect(second).toContain(`answers the email "${subject}"`);
+      await expect
+        .poll(async () => {
+          const { data } = await db
+            .from('pyre_agent_conversation_shares')
+            .select('shared_with_email')
+            .eq('conversation_id', chat.id);
+          return data;
+        })
+        .toEqual([{ shared_with_email: SCHEDULE_VIEWER.email }]);
+      expect(await eve.reportEmail(chat.id)).toEqual({ ok: true, closed: true });
+
+      // Its session has ended: the same conversation goes on, with the email in it.
+      await eve.setState(chat.id, 'gone');
+      const next = await reply(2, thread, 'When was it fixed?', SCHEDULER);
+      expect(next).not.toBe(chat.id);
+      const opening = (await eve.session(next)).messages[0];
+      expect(opening).toContain(`<email-you-sent>\n${body}`);
+      expect(opening).toContain('How cold?');
+      const { data: link } = await db
+        .from('pyre_agent_session_links')
+        .select('conversation_id')
+        .eq('session_id', next)
+        .single();
+      expect(link?.conversation_id).toBe(chat.id);
     } finally {
       await db.from('pyre_agent_inbound_emails').delete().like('resend_email_id', `${tag}-%`);
       await db.from('pyre_agent_email_threads').delete().like('subject', `%${tag}`);
