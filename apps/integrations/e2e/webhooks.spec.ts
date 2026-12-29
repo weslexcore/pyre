@@ -230,6 +230,45 @@ test.describe('webhooks', { tag: DESKTOP_ONLY_TAG }, () => {
       expect((await momence.member(referrer.memberId))?.tags).toEqual([]);
     });
 
+    test('a new customer joins the mailing list, once', async ({ request, db }, testInfo) => {
+      const tag = uniqueTag(testInfo, 'Tag');
+      await momence.addTag(tag);
+      const guest = {
+        firstName: 'Nell',
+        lastName: uniqueTag(testInfo, 'Guest'),
+        email: uniqueEmail(testInfo, 'new-customer'),
+      };
+      const { id } = await momence.addMember({
+        ...guest,
+        phoneNumber: '+18045550142',
+        tags: [tag],
+      });
+      const delivery = momenceDelivery('member-assigned', { memberId: String(id), ...guest });
+      const listed = async () => {
+        const { data, error } = await db
+          .from('newsletter_subscribers')
+          .select('first_name, last_name, phone, source, lists, momence_tags')
+          .eq('email', guest.email);
+        expect(error).toBeNull();
+        return data;
+      };
+      const row = {
+        first_name: guest.firstName,
+        last_name: guest.lastName,
+        phone: '+18045550142',
+        source: 'momence',
+        lists: ['newsletter'],
+        // Kept in lower case, so segments match them in any.
+        momence_tags: [tag.toLowerCase()],
+      };
+
+      expect((await request.post(MOMENCE_HOOK, delivery)).status()).toBe(200);
+      expect(await listed()).toEqual([row]);
+      // Momence retries the same delivery: nothing changes.
+      expect((await request.post(MOMENCE_HOOK, delivery)).status()).toBe(200);
+      expect(await listed()).toEqual([row]);
+    });
+
     test('acknowledges an event it does not act on', async ({ request }) => {
       const delivery = momenceDelivery('session-created', { sessionId: 1 });
       const response = await request.post(MOMENCE_HOOK, delivery);
@@ -270,7 +309,6 @@ test.describe('webhooks', { tag: DESKTOP_ONLY_TAG }, () => {
         .eq('email', email);
       expect(error).toBeNull();
       expect(data).toEqual([{ reason: 'unsubscribe', source: 'mailchimp-webhook' }]);
-      // Both senders are told (Mailchimp, where it came from, harmlessly so).
       await expectUnsubscribeMirrored(email);
     });
 

@@ -9,15 +9,6 @@ export interface MomenceMemberPayload {
   lastName: string;
 }
 
-export interface MomenceAddressPayload {
-  memberAddressId: string;
-  memberId: string;
-  address: string;
-  zipcode: string;
-  city: string;
-  country: string;
-}
-
 /** Fired when an async report run (POST /host/reports) finishes. */
 /**
  * `session-created` / `session-updated`. Momence sends the session's shape
@@ -61,9 +52,6 @@ export interface MomencePaymentTransactionPayload {
 export type MomenceEventType =
   | 'member-assigned'
   | 'member-updated'
-  | 'member-address-created'
-  | 'member-address-updated'
-  | 'member-address-deleted'
   | 'session-booked'
   | 'session-booking-cancelled'
   | 'session-booking-checked-in'

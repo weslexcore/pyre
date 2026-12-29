@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Momence → Mailchimp backfill script
-# Paginates through all Momence members and syncs them to Mailchimp.
+# Momence → mailing list backfill script
+# Paginates through all Momence members and adds them to the mailing list.
 #
 # Usage:
 #   ./scripts/momence-backfill.sh
@@ -23,7 +23,7 @@ OFFSET=0
 TOTAL_SYNCED=0
 TOTAL_FAILED=0
 
-echo "Starting Momence → Mailchimp backfill..."
+echo "Starting Momence → mailing list backfill..."
 echo "Endpoint: $BACKFILL_URL"
 echo ""
 

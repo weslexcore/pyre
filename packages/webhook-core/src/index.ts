@@ -74,14 +74,3 @@ export {
 } from './shortlinks';
 export { type TraceStep, WebhookTracer } from './tracer';
 export { createWebhookLogger, type WebhookLogger } from './logger';
-export {
-  listTags,
-  type MailchimpTag,
-  setSubscriberStatus,
-  setSubscriberTags,
-  type SubscriberAddress,
-  type SubscriberTag,
-  updateSubscriberAddress,
-  upsertSubscriber,
-  type UpsertSubscriberParams,
-} from './mailchimp';
