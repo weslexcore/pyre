@@ -335,13 +335,13 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@astrojs/sitemap@npm:3.7.4":
-  version: 3.7.4
-  resolution: "@astrojs/sitemap@npm:3.7.4"
+"@astrojs/sitemap@npm:3.7.8":
+  version: 3.7.8
+  resolution: "@astrojs/sitemap@npm:3.7.8"
   dependencies:
-    sitemap: "npm:^9.0.0"
-    zod: "npm:^4.3.6"
-  checksum: 10c0/6aff00b6963f00a44e14db1cf26c4682702b43417c145d8d7a6871508ecbf80ba8db689b92acb9ab3b3ca9a14f1a1576b57c54d5c70e9e0e7acf477851329d29
+    sitemap: "npm:^10.0.0"
+    zod: "npm:^4.6.7"
+  checksum: 10c0/67d1f22008982b275d884c10e9014d9a0e01db5bdda3d00a4fb8f20eb640d4c3a72f0e70787717e3282c742a044d46ea555680900fd2b34ff396ffeaadf57f5c
   languageName: node
   linkType: hard
 
@@ -2517,10 +2517,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@paper-design/shaders@npm:^0.0.82":
-  version: 0.0.82
-  resolution: "@paper-design/shaders@npm:0.0.82"
-  checksum: 10c0/2af4145ab90878b620d50e42c45baef7093ca9604275a3c6f805166409715e85c9fd991d4a78e9d84e4f0fff8ce94868fdad1ebc97a0d4180ff4023232545fd3
+"@paper-design/shaders@npm:^0.0.84":
+  version: 0.0.84
+  resolution: "@paper-design/shaders@npm:0.0.84"
+  checksum: 10c0/8132b25e7e320f592ca02a4a2ad14fcacac197339893bb630f9508580fce7942411e21d75caaceb053616d3462fc79a50ec66bf19e73a604096a3ace1ec13bea
   languageName: node
   linkType: hard
 
@@ -2557,10 +2557,10 @@ __metadata:
   dependencies:
     "@storybook/addon-a11y": "npm:^10.6.0"
     "@storybook/react-vite": "npm:^10.6.0"
-    "@types/react": "npm:^19.3.0"
+    "@types/react": "npm:^19.3.4"
     "@types/react-dom": "npm:^19.3.0"
     esbuild: "npm:^0.28.2"
-    react: "npm:^19.3.0"
+    react: "npm:^19.3.1"
     react-dom: "npm:^19.3.1"
     storybook: "npm:^10.6.2"
     typescript: "npm:^7.0.2"
@@ -2607,17 +2607,17 @@ __metadata:
     "@supabase/supabase-js": "npm:^2.110.8"
     "@tailwindcss/vite": "npm:^4.3.5"
     "@types/node": "npm:^22.20.1"
-    "@types/react": "npm:^19.3.0"
+    "@types/react": "npm:^19.3.4"
     "@types/react-dom": "npm:^19.3.0"
     "@types/web-push": "npm:^3.6.4"
-    "@upstash/qstash": "npm:^2.11.3"
+    "@upstash/qstash": "npm:^2.13.0"
     "@vercel/functions": "npm:^3.4.3"
     ai: "npm:7.0.105"
     astro: "npm:^7.4.7"
     fast-check: "npm:^4.11.0"
     posthog-node: "npm:^5.46.0"
     qr-code-styling: "npm:^1.9.2"
-    react: "npm:^19.3.0"
+    react: "npm:^19.3.1"
     react-dom: "npm:^19.3.1"
     react-email: "npm:^6.11.20"
     react-markdown: "npm:^10.1.0"
@@ -2625,7 +2625,7 @@ __metadata:
     resend: "npm:^6.18.0"
     sharp: "npm:^0.35.6"
     tailwindcss: "npm:^4.3.5"
-    tsx: "npm:^4.23.15"
+    tsx: "npm:^4.23.16"
     typescript: "npm:^6.0.3"
     vitest: "npm:^4.1.11"
     web-push: "npm:^3.6.7"
@@ -2652,30 +2652,30 @@ __metadata:
     "@astrojs/check": "npm:^0.9.12"
     "@astrojs/mdx": "npm:^8.0.2"
     "@astrojs/react": "npm:^7.0.0"
-    "@astrojs/sitemap": "npm:3.7.4"
+    "@astrojs/sitemap": "npm:3.7.8"
     "@astrojs/vercel": "npm:^11.0.22"
     "@biomejs/biome": "npm:^2.5.5"
-    "@paper-design/shaders": "npm:^0.0.82"
+    "@paper-design/shaders": "npm:^0.0.84"
     "@playwright/test": "npm:^1.65.1"
     "@pyre/e2e-utils": "workspace:^"
     "@pyre/webhook-core": "workspace:^"
     "@tailwindcss/vite": "npm:^4.3.5"
     "@types/node": "npm:^22.20.1"
-    "@types/react": "npm:^19.3.0"
+    "@types/react": "npm:^19.3.4"
     "@types/react-dom": "npm:^19.3.0"
-    "@upstash/redis": "npm:^1.38.0"
+    "@upstash/redis": "npm:^1.41.1"
     "@vercel/functions": "npm:^3.4.3"
     astro: "npm:^7.4.7"
     baseline-browser-mapping: "npm:^2.11.0"
     chart.js: "npm:^4.5.1"
     fast-check: "npm:^4.11.0"
     fuse.js: "npm:^7.5.0"
-    react: "npm:^19.3.0"
+    react: "npm:^19.3.1"
     react-dom: "npm:^19.3.1"
     sharp: "npm:^0.35.5"
     tailwindcss: "npm:^4.3.5"
-    tsx: "npm:^4.23.15"
-    tw-animate-css: "npm:^1.4.0"
+    tsx: "npm:^4.23.16"
+    tw-animate-css: "npm:^1.5.0"
     typescript: "npm:^6.0.3"
     vite: "npm:^8.3.3"
     vitest: "npm:^4.1.11"
@@ -2729,7 +2729,7 @@ __metadata:
     playwright: "npm:^1.65.1"
     qrcode: "npm:^1.5.4"
     tailwindcss: "npm:^4.3.5"
-    tsx: "npm:^4.23.15"
+    tsx: "npm:^4.23.16"
     typescript: "npm:^7.0.2"
     vite: "npm:^8.3.3"
   languageName: unknown
@@ -2748,7 +2748,7 @@ __metadata:
   resolution: "@pyre/webhook-core@workspace:packages/webhook-core"
   dependencies:
     "@types/node": "npm:^22.20.1"
-    "@upstash/redis": "npm:^1.38.0"
+    "@upstash/redis": "npm:^1.41.1"
     typescript: "npm:^7.0.2"
   languageName: unknown
   linkType: soft
@@ -4228,6 +4228,15 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@types/node@npm:^22.0.0 || ^24.0.0 || ^26.0.0":
+  version: 26.6.12
+  resolution: "@types/node@npm:26.6.12"
+  dependencies:
+    undici-types: "npm:~8.9.0"
+  checksum: 10c0/b14bf7f9c70115e5fb5d908e59546ec1573a3f04b3df49d49f35e1f439871361e52f585c7e4cb1c4d49e4246aa06f6909bce2570b63803eee13ccfa555786d31
+  languageName: node
+  linkType: hard
+
 "@types/node@npm:^22.20.1":
   version: 22.20.1
   resolution: "@types/node@npm:22.20.1"
@@ -4243,15 +4252,6 @@ __metadata:
   dependencies:
     undici-types: "npm:~7.18.0"
   checksum: 10c0/a5bc08f49b9581dcdca90e02cd77197a3c799840807664942e5cd5161a553d4d2ae8064f7e3294410d748d7d098b5c1848be7fa50c06f29c4193ab16be4e59eb
-  languageName: node
-  linkType: hard
-
-"@types/node@npm:^24.9.2":
-  version: 24.12.4
-  resolution: "@types/node@npm:24.12.4"
-  dependencies:
-    undici-types: "npm:~7.16.0"
-  checksum: 10c0/d2c36b78b6050d8677769fa05a32243061675e81ddc2bb43955d91a671af3465506ef2731a24c0c9ab42b6b679bd5c1513de45bbe9ea278c2c07ee63b564b61b
   languageName: node
   linkType: hard
 
@@ -4273,12 +4273,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@types/react@npm:^19.3.0":
-  version: 19.3.0
-  resolution: "@types/react@npm:19.3.0"
+"@types/react@npm:^19.3.4":
+  version: 19.3.4
+  resolution: "@types/react@npm:19.3.4"
   dependencies:
     csstype: "npm:^3.2.2"
-  checksum: 10c0/fbcabf303f935ca9f36ed2dcf81751cf84744098c5a683c8a62a0fa7edd31714b48d5c46b12fd0014f7f2dfe4d9ec6de428a850748eec719a70294e51029551b
+  checksum: 10c0/e064123fbae0fc1440a97737f1a54f344aae2d324f53822845c55fb2f11b5adfd55a93125200c70febbd14ee3018baf308c9c417e3a2c7179cfe9aad47a8173c
   languageName: node
   linkType: hard
 
@@ -4477,23 +4477,23 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@upstash/qstash@npm:^2.11.3":
-  version: 2.11.3
-  resolution: "@upstash/qstash@npm:2.11.3"
+"@upstash/qstash@npm:^2.13.0":
+  version: 2.13.0
+  resolution: "@upstash/qstash@npm:2.13.0"
   dependencies:
-    crypto-js: "npm:>=4.2.0"
     jose: "npm:^5.2.3"
     neverthrow: "npm:^7.0.1"
-  checksum: 10c0/ba7f463772e8654705e466478cc3717bd04dd52eeead304a4e37ea728c55ee0bae1785095a5f9e646e333f1a03140174d8450a694192de828627260f2ef9cc2c
+    uncrypto: "npm:^0.1.3"
+  checksum: 10c0/1a9a84923598499dee03b7cb242131a52e77b082c397f5967f61188ee14338618e319ac7c6edb499c73abf5fefcf108c24f956d25aa995a7fc1ab5b16b10e45a
   languageName: node
   linkType: hard
 
-"@upstash/redis@npm:^1.38.0":
-  version: 1.38.0
-  resolution: "@upstash/redis@npm:1.38.0"
+"@upstash/redis@npm:^1.41.1":
+  version: 1.41.1
+  resolution: "@upstash/redis@npm:1.41.1"
   dependencies:
     uncrypto: "npm:^0.1.3"
-  checksum: 10c0/02ebad2f2cfe089b6ede9ab818e679840a2006e56ad440c36fdf11f04ce23b024e14cc11dd812816de9ad6dea83c5cfabe3a9f2d81f7aa8e8f464746baf586f3
+  checksum: 10c0/52756f15da32ac153552303601d8eea7a6da6169ff8ddd78b954cf8ea5c66e2f996b67fc5025c3332e39959b622c768ee5399ac7012dc1a996e6a868d88e692f
   languageName: node
   linkType: hard
 
@@ -5067,13 +5067,6 @@ __metadata:
     normalize-path: "npm:^3.0.0"
     picomatch: "npm:^2.0.4"
   checksum: 10c0/57b06ae984bc32a0d22592c87384cd88fe4511b1dd7581497831c56d41939c8a001b28e7b853e1450f2bf61992dfcaa8ae2d0d161a0a90c4fb631ef07098fbac
-  languageName: node
-  linkType: hard
-
-"arg@npm:^5.0.0":
-  version: 5.0.2
-  resolution: "arg@npm:5.0.2"
-  checksum: 10c0/ccaf86f4e05d342af6666c569f844bec426595c567d32a8289715087825c2ca7edd8a3d204e4d2fb2aa4602e09a57d0c13ea8c9eea75aac3dbb4af5514e6800e
   languageName: node
   linkType: hard
 
@@ -5655,13 +5648,6 @@ __metadata:
     srvx:
       optional: true
   checksum: 10c0/28d95429d666e2b925ccdc1c2f01ad23de21b7a8772cf063281127b9eea4a1b80c459f8404957d7231609750ff81ed6a6514e9c393a3130f35919e7a98a854ce
-  languageName: node
-  linkType: hard
-
-"crypto-js@npm:>=4.2.0":
-  version: 4.2.0
-  resolution: "crypto-js@npm:4.2.0"
-  checksum: 10c0/8fbdf9d56f47aea0794ab87b0eb9833baf80b01a7c5c1b0edc7faf25f662fb69ab18dc2199e2afcac54670ff0cd9607a9045a3f7a80336cccd18d77a55b9fdf0
   languageName: node
   linkType: hard
 
@@ -8978,7 +8964,7 @@ __metadata:
     ai: "npm:7.0.105"
     eve: "npm:0.66.3"
     typescript: "npm:^7.0.2"
-    undici: "npm:8.12.4"
+    undici: "npm:8.14.1"
     unpdf: "npm:^2.2.3"
     vitest: "npm:^4.1.11"
     zod: "npm:^4.6.7"
@@ -9049,13 +9035,13 @@ __metadata:
   linkType: hard
 
 "react-dom@npm:^19.0.0":
-  version: 19.3.0
-  resolution: "react-dom@npm:19.3.0"
+  version: 19.3.1
+  resolution: "react-dom@npm:19.3.1"
   dependencies:
     scheduler: "npm:^0.28.0"
   peerDependencies:
-    react: ^19.3.0
-  checksum: 10c0/c513044b724dd6bfe9500a9682d60973e7f8a48cffba00b6b16d3e910e27dcc459bf71bf0a5c33d7d62a3843ca30de1bd1e2098058aa4ed71f618a24b6061da5
+    react: ^19.3.1
+  checksum: 10c0/382700916313b2ebc46acee80642f300bb8601eac6a9e7fefade5b8b30e66b05bf3aaa56a3c964589fcd578d27b486e847470c2697d879264e766661ff49fac7
   languageName: node
   linkType: hard
 
@@ -9803,17 +9789,16 @@ __metadata:
   languageName: node
   linkType: hard
 
-"sitemap@npm:^9.0.0":
-  version: 9.0.1
-  resolution: "sitemap@npm:9.0.1"
+"sitemap@npm:^10.0.0":
+  version: 10.0.0
+  resolution: "sitemap@npm:10.0.0"
   dependencies:
-    "@types/node": "npm:^24.9.2"
+    "@types/node": "npm:^22.0.0 || ^24.0.0 || ^26.0.0"
     "@types/sax": "npm:^1.2.1"
-    arg: "npm:^5.0.0"
     sax: "npm:^1.4.1"
   bin:
-    sitemap: dist/esm/cli.js
-  checksum: 10c0/dddd3c9f30fd09655fa2c1bd9bb182ed860717b3ba681fdc1ac66ad25b5f399dafdd8b87d5ba4ee914ea14e7b11841aadc3af61e4a45242a14f28194efe12416
+    sitemap: dist/cli.js
+  checksum: 10c0/9f9e5b5aa83a381c151ad6b02f043ee748c2368e0a7591d559bc6d9283b26b0745c405a814b640a0e077c617e62019f89fd8d68fce5d16163ade4fe5a1ab27b6
   languageName: node
   linkType: hard
 
@@ -10326,9 +10311,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"tsx@npm:^4.23.15":
-  version: 4.23.15
-  resolution: "tsx@npm:4.23.15"
+"tsx@npm:^4.23.16":
+  version: 4.23.16
+  resolution: "tsx@npm:4.23.16"
   dependencies:
     esbuild: "npm:~0.28.0"
     fsevents: "npm:~2.3.3"
@@ -10337,7 +10322,7 @@ __metadata:
       optional: true
   bin:
     tsx: dist/cli.mjs
-  checksum: 10c0/3c5fc53e578da87d3a63565286b1ecbb0e01b9bb646daec1957294ef890d14f22cc67bb4b09b5daffab0e7ce0217b1e7645393feb0f524b1ddf26ae9595d7e75
+  checksum: 10c0/6ed1322e3ddcf7bbed66c8a70ae80fb7408a70611ac2b92211b6de0e23fc1c4baed1c82af5aac8b88541faa0a4961bd51c6b57582d6dac65e9c40cfe5a8fdfad
   languageName: node
   linkType: hard
 
@@ -10370,10 +10355,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"tw-animate-css@npm:^1.4.0":
-  version: 1.4.0
-  resolution: "tw-animate-css@npm:1.4.0"
-  checksum: 10c0/6cfbc19ccc73883ec80ef1f9147f43e736cb01ee99c8172968b37eb81b720523d30e38b1a96aef92db3c586d864204db5510b51744ddacbbf0ad8e3c7fb56ec7
+"tw-animate-css@npm:^1.5.0":
+  version: 1.5.0
+  resolution: "tw-animate-css@npm:1.5.0"
+  checksum: 10c0/27803c835730182d8827d232c8b139af28aa8bcdcfb03c1ac7417ae38e84512568735714979d2da7c5a0ae963d1ccb60688df1f7c81a4b6588131e824a07b98d
   languageName: node
   linkType: hard
 
@@ -10606,13 +10591,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"undici-types@npm:~7.16.0":
-  version: 7.16.0
-  resolution: "undici-types@npm:7.16.0"
-  checksum: 10c0/3033e2f2b5c9f1504bdc5934646cb54e37ecaca0f9249c983f7b1fc2e87c6d18399ebb05dc7fd5419e02b2e915f734d872a65da2e3eeed1813951c427d33cc9a
-  languageName: node
-  linkType: hard
-
 "undici-types@npm:~7.18.0":
   version: 7.18.2
   resolution: "undici-types@npm:7.18.2"
@@ -10627,6 +10605,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"undici-types@npm:~8.9.0":
+  version: 8.9.0
+  resolution: "undici-types@npm:8.9.0"
+  checksum: 10c0/51c712c20c087368f62c6fc0f2bc49fa76bfe5dec28ff01584bb677ff29b0622569783c02d43e151143808c48c0503f804093bd2c491b10f2a830138034cb451
+  languageName: node
+  linkType: hard
+
 "undici@npm:8.12.4":
   version: 8.12.4
   resolution: "undici@npm:8.12.4"
@@ -10634,17 +10619,17 @@ __metadata:
   languageName: node
   linkType: hard
 
+"undici@npm:8.14.1, undici@npm:^8.0.0, undici@npm:^8.4.1":
+  version: 8.14.1
+  resolution: "undici@npm:8.14.1"
+  checksum: 10c0/ce604ad22d8387b49a97d4e264f7ced1ec8468129baed6da7a9787ee5c90738726d6f14cfc70b983e23c4911df9c6b2f5b4a321ee85520598c0f755e01692d76
+  languageName: node
+  linkType: hard
+
 "undici@npm:^7.29.0":
   version: 7.30.5
   resolution: "undici@npm:7.30.5"
   checksum: 10c0/3000e8484da4425ebd5bdef83f9af3c6a0aef8e42186ffb61adaae4cb64040a3806c838c8d36f320e65d825865c0d33d150778265f451f5000a729481787662c
-  languageName: node
-  linkType: hard
-
-"undici@npm:^8.0.0, undici@npm:^8.4.1":
-  version: 8.14.1
-  resolution: "undici@npm:8.14.1"
-  checksum: 10c0/ce604ad22d8387b49a97d4e264f7ced1ec8468129baed6da7a9787ee5c90738726d6f14cfc70b983e23c4911df9c6b2f5b4a321ee85520598c0f755e01692d76
   languageName: node
   linkType: hard
 
@@ -11573,7 +11558,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"zod@npm:^4.3.6, zod@npm:^4.6.5, zod@npm:^4.6.6, zod@npm:^4.6.7":
+"zod@npm:^4.6.5, zod@npm:^4.6.6, zod@npm:^4.6.7":
   version: 4.6.7
   resolution: "zod@npm:4.6.7"
   checksum: 10c0/4ce2eb14034317b7254e347ca37b5ad591cf8333147030cf05b9b5d31692d45073f7f2747aa50cf8c6b29012194d2b22978cecc89969cf34a0d18e89d0ee7d7b
