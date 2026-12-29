@@ -75,8 +75,8 @@ describe('delegate', () => {
 
   it('keeps the other reports, and what was spent, when one fails', async () => {
     const run: RunHelper = async ({ prompt }, onUsage) => {
-      onUsage({ costUsd: 0.25, inputTokens: 10 });
-      onUsage({ costUsd: 0.5, inputTokens: 5, outputTokens: 2 });
+      onUsage({ costUsd: 0.25, inputTokens: 10, cacheWriteTokens: 8 });
+      onUsage({ costUsd: 0.5, inputTokens: 5, outputTokens: 2, cacheReadTokens: 4 });
       if (prompt.includes('break')) throw new Error('no route');
       return 'Found it.';
     };
@@ -92,6 +92,8 @@ describe('delegate', () => {
       costUsd: 0.75,
       inputTokens: 15,
       outputTokens: 2,
+      cacheReadTokens: 4,
+      cacheWriteTokens: 8,
     });
   });
 

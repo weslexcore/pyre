@@ -30,6 +30,7 @@ vi.mock('@/lib/email/send', () => ({
 vi.mock('@/lib/knowledge/conversation', () => ({
   conversationTurns: async () => [],
   linkSession: async () => {},
+  sessionsOf: async (_db: unknown, _email: string, id: string) => [id],
 }));
 vi.mock('@/lib/knowledge/scope', () => ({
   EMAIL_BODY_MAX: 4000,
@@ -282,6 +283,37 @@ describe('processInboundEmail', () => {
     await processInboundEmail(db, mailbox, 'one-more');
     expect(tables[INBOUND_TABLE].at(-1)).toMatchObject({ reason: 'rate-limited' });
     expect(sent).toHaveLength(1);
+  });
+});
+
+describe('a reply to everyone on the email', () => {
+  beforeEach(() => {
+    const receive = state.receive;
+    state.receive = async () => {
+      const result = (await receive()) as { data: Row };
+      return {
+        ...result,
+        data: { ...result.data, to: [mailbox.address, FROM], cc: ['Vendor <v@towels.test>'] },
+      };
+    };
+  });
+
+  it('copies them on the answer', async () => {
+    await processInboundEmail(db, mailbox, 'run-1');
+    tables.knowledge_queries = [
+      { session_id: 'session-1', turn_id: 'turn-1', answer: 'You have 38.' },
+    ];
+    await finishEmailRun(db, 'run-1', { ok: true }, 'session-1', 'turn-1');
+    expect(sent).toMatchObject([{ to: FROM, cc: ['v@towels.test'] }]);
+    // Not on the team, so the conversation is not shared with them.
+    expect(tables.pyre_agent_conversation_shares ?? []).toEqual([]);
+  });
+
+  it('tells only the sender when there is no answer', async () => {
+    await processInboundEmail(db, mailbox, 'run-1');
+    await finishEmailRun(db, 'run-1', { ok: false, error: 'x' }, 'session-1');
+    expect(bodies()).toEqual([expect.stringContaining('could not finish an answer')]);
+    expect(sent[0]).not.toHaveProperty('cc');
   });
 });
 

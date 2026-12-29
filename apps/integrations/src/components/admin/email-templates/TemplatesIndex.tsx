@@ -319,34 +319,32 @@ function TemplateCard({
   onDelete: () => void;
 }) {
   return (
-    <div className="flex items-center gap-1">
-      {handle}
-      <div
-        className={`${cardClass} relative flex min-h-16 min-w-0 flex-1 items-center justify-between gap-3 focus-within:border-white/30 hover:border-white/30`}
-      >
-        <div className="min-w-0">
-          {/* The name is the button; its ::after covers the card, under the actions. */}
+    <article
+      className={`${cardClass} relative flex flex-col gap-3 focus-within:border-white/30 hover:border-white/30 sm:flex-row sm:items-center`}
+    >
+      <div className="relative z-10 self-start empty:hidden sm:self-center">{handle}</div>
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-2">
+          {/* The name is the button; its ::after covers the card, under the handle and the actions. */}
           <button
             type="button"
-            className="max-w-full break-words text-left font-medium after:absolute after:inset-0"
+            className="min-w-0 max-w-full break-words text-left text-base font-semibold text-[var(--pyre-creme)] after:absolute after:inset-0 hover:underline"
             aria-haspopup="dialog"
             onClick={onOpen}
           >
             {template.name}
           </button>
-          {template.description && (
-            <p className="mt-0.5 line-clamp-2 break-words text-sm text-white/55">
-              {template.description}
-            </p>
-          )}
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
           <StatusBadge template={template} />
-          <div className="relative z-10 flex items-center gap-2 empty:hidden">
-            <TemplateActions template={template} onDelete={onDelete} />
-          </div>
         </div>
+        {template.description && (
+          <p className="mt-1 line-clamp-2 break-words text-xs text-white/50">
+            {template.description}
+          </p>
+        )}
       </div>
-    </div>
+      <div className="relative z-10 flex items-center gap-2 self-start empty:hidden sm:self-center">
+        <TemplateActions template={template} onDelete={onDelete} />
+      </div>
+    </article>
   );
 }

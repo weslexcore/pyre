@@ -33,9 +33,12 @@ export const INTELLIGENCE_HEADER = 'x-pyre-intelligence';
 export const INTELLIGENCES = ['low', 'medium', 'high'] as const;
 export type Intelligence = (typeof INTELLIGENCES)[number];
 
-/** A level from a header or attribute; high when it is not one. */
+/** What answers when nobody chose: Sonnet. The integrations app has the same default. */
+export const DEFAULT_INTELLIGENCE: Intelligence = 'medium';
+
+/** A level from a header or attribute; the default when it is not one. */
 export function parseIntelligence(raw: unknown): Intelligence {
-  return INTELLIGENCES.find((intelligence) => intelligence === raw) ?? 'high';
+  return INTELLIGENCES.find((intelligence) => intelligence === raw) ?? DEFAULT_INTELLIGENCE;
 }
 
 /** The record types a suggester session can be about (the integrations app's sources). */
@@ -407,7 +410,7 @@ export function emailRunOf(auth: SessionAuth | undefined): string | null {
 /**
  * The level this turn is answered at. Read from the message being answered,
  * like the scope: each message carries its sender's choice, and one that
- * carries none (a task comment) is answered at high.
+ * carries none (a task comment) is answered at the default.
  */
 export function intelligenceOf(auth: SessionAuth | undefined): Intelligence {
   const current = auth?.current ?? null;

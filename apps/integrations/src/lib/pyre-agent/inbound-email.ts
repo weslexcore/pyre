@@ -8,8 +8,19 @@
 //
 // An email thread is one conversation (public.pyre_agent_email_threads). Its
 // token rides in the agent's Reply-To (agent+<token>@…), so a reply continues
-// it. Only the thread's owner can continue it; anyone else on the thread who
-// writes in starts a conversation of their own.
+// it.
+//
+// The answer goes to everyone on the thread (reply all), and the ones who hold
+// the Pyre Agent page have the conversation shared with them. They can carry it
+// on from their own email, each answered with their own access, as in any
+// shared conversation. An email the agent sends from a chat or a routine run
+// (./email) has a thread as well: a reply from anyone it was sent to continues
+// that conversation. Nobody is given the conversation by such a thread: whether
+// they can see it was the person's choice when it was sent, so the agent is
+// told when a reader has only the emails. Anyone else on the team who writes in to the thread
+// starts a conversation of their own; people outside it are never answered.
+// What is not an answer (busy, no access, could not finish) goes to the sender
+// alone.
 //
 // Email is easy to forge, so nothing reaches the agent until:
 //   1. it is to the agent's address and is not automated (auto-replies,
@@ -21,6 +32,9 @@
 //   4. that person has sent fewer than MAX_PER_HOUR emails in the last hour.
 // A rejected email is logged with its reason and gets no answer, so nobody
 // can use the address to send mail at someone else (backscatter).
+//
+// What it came with goes too: images, PDFs and text files, as in the chat
+// (lib/pyre-agent/email-files). A file the agent cannot take is named to it.
 //
 // Each email is a row in public.pyre_agent_inbound_emails, claimed by
 // Resend's email id, so a redelivered webhook starts nothing twice. The hourly
@@ -37,7 +51,9 @@ import type { CronJobContext } from '@/lib/cron/jobs';
 import { getResend } from '@/lib/email/resend';
 import { sendTemplate } from '@/lib/email/send';
 import { buildCarryOver } from '@/lib/knowledge/carry';
-import { conversationTurns, linkSession } from '@/lib/knowledge/conversation';
+import { conversationTurns, linkSession, sessionsOf } from '@/lib/knowledge/conversation';
+import { storeChatFiles } from '@/lib/knowledge/file-store';
+import { withFileParts } from '@/lib/knowledge/files';
 import {
   buildEmailMessage,
   EMAIL_BODY_MAX,
@@ -45,9 +61,19 @@ import {
   knowledgeHeaders,
   knowledgeScopeForAccess,
 } from '@/lib/knowledge/scope';
+import {
+  buildEmailOnlySenderBlock,
+  buildSenderBlock,
+  conversationAccess,
+  sharedWith,
+  shareWith,
+} from '@/lib/knowledge/sharing';
+import { pageMentionCandidates } from '@/lib/mentions';
 import { absolutizeLinks } from '@/lib/notifications/messages';
+import { nameFor } from '@/lib/notifications/recipients';
 import { appOrigin } from '@/lib/origins';
 import { readEveSessionTail, sendEveFollowUp, startEveSession } from '@/lib/schedule/eve-session';
+import { emailFiles } from './email-files';
 import {
   type AgentMailbox,
   agentMailbox,
@@ -61,6 +87,7 @@ import {
   messageIdOf,
   newThreadToken,
   parseRawHeaders,
+  replyAllTo,
   replySubject,
   stripQuotedReply,
   threadAddress,
@@ -81,7 +108,7 @@ const DROPPED_MS = 10 * 60 * 1000;
 /** After this the tick stops trying: an answer this late is no use. */
 const GIVE_UP_MS = 24 * 60 * 60 * 1000;
 /** Time the tick needs left to process another email, and to send another reply. */
-const PROCESS_BUDGET_MS = 25_000;
+const PROCESS_BUDGET_MS = 30_000;
 const SEND_BUDGET_MS = 5_000;
 const RAW_TIMEOUT_MS = 10_000;
 /** Bytes of the raw message read for its headers; the body is fetched as text and HTML. */
@@ -106,6 +133,8 @@ export interface InboundEmailRow {
   reply_due_at: string | null;
   /** What to reply, when it is not the agent's answer. */
   reply_md: string | null;
+  /** Everyone else on the email, who the agent's answer is copied to. */
+  cc_addresses: string[] | null;
   reply_resend_id: string | null;
   error: string | null;
   received_at: string;
@@ -121,6 +150,12 @@ export interface EmailThreadRow {
   conversation_id: string | null;
   session_id: string | null;
   message_ids: string[];
+  /** 'agent' when an email the agent sent started it (./email), else 'email'. */
+  started_by?: 'email' | 'agent';
+  /** Who the agent sent that email to: they may answer into the conversation. */
+  invited_emails?: string[];
+  /** What that email said. */
+  sent_md?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -270,7 +305,7 @@ export function emailBody(email: {
 async function loadThread(
   db: SupabaseClient,
   row: Pick<InboundEmailRow, 'thread_id' | 'thread_token'>,
-  owner: string
+  sender: string
 ): Promise<EmailThreadRow | null> {
   // An earlier try at this email may have started its thread already.
   const [column, value] = row.thread_id
@@ -280,18 +315,80 @@ async function loadThread(
   const { data, error } = await db.from(THREADS_TABLE).select('*').eq(column, value).maybeSingle();
   if (error) throw new Error(`Could not read the email thread: ${error.message}`);
   const thread = data as EmailThreadRow | null;
-  // Someone else on the thread writing in starts their own conversation.
-  return thread && thread.owner_email === owner ? thread : null;
+  if (!thread || thread.owner_email === sender) return thread;
+  // Someone the conversation is shared with, or the agent wrote to from it,
+  // carries it on; anyone else starts their own.
+  if (!thread.conversation_id) return null;
+  if (thread.invited_emails?.includes(sender)) return thread;
+  const { role } = await conversationAccess(db, sender, thread.conversation_id);
+  return role === 'collaborator' ? thread : null;
+}
+
+/**
+ * A thread for an email the agent sends from a conversation, so a reply comes
+ * back to it. One per email: a replayed send finds the one it made. Null when
+ * it could not be stored; the email then goes out without it.
+ */
+export async function threadForSentEmail(
+  db: SupabaseClient,
+  sent: {
+    /** The email's identity: the same for a replay of the same send. */
+    key: string;
+    conversationId: string;
+    sessionId: string;
+    ownerEmail: string;
+    subject: string;
+    bodyMd: string;
+    recipients: string[];
+  }
+): Promise<{ token: string } | null> {
+  const existing = async () => {
+    const { data } = await db
+      .from(THREADS_TABLE)
+      .select('token')
+      .eq('sent_key', sent.key)
+      .maybeSingle();
+    return data as { token: string } | null;
+  };
+  const made = await existing();
+  if (made) return made;
+  const { data, error } = await db
+    .from(THREADS_TABLE)
+    .insert({
+      token: newThreadToken(),
+      owner_email: sent.ownerEmail,
+      subject: sent.subject,
+      conversation_id: sent.conversationId,
+      session_id: sent.sessionId,
+      started_by: 'agent',
+      invited_emails: sent.recipients,
+      sent_key: sent.key,
+      sent_md: sent.bodyMd,
+    })
+    .select('token')
+    .single();
+  if (error?.code === '23505') return existing();
+  if (error) {
+    console.warn('[agent-email] could not store the thread of a sent email:', error.message);
+    return null;
+  }
+  return data as { token: string };
 }
 
 async function createThread(
   db: SupabaseClient,
   owner: string,
-  subject: string
+  subject: string,
+  messageIds: string[] = []
 ): Promise<EmailThreadRow> {
   const { data, error } = await db
     .from(THREADS_TABLE)
-    .insert({ token: newThreadToken(), owner_email: owner, subject: subject.slice(0, 300) })
+    .insert({
+      token: newThreadToken(),
+      owner_email: owner,
+      subject: subject.slice(0, 300),
+      message_ids: messageIds,
+    })
     .select('*')
     .single();
   if (error) throw new Error(`Could not start the email thread: ${error.message}`);
@@ -302,15 +399,25 @@ async function createThread(
  * Open the thread's conversation for this email, or continue it: the same
  * session while it is open, a new one carrying what was said when it has
  * ended. 'busy' when the thread's last email is still being answered.
+ *
+ * The log files a session under whoever opens it. So when someone the
+ * conversation is shared with writes after its session has ended, the new
+ * one is a conversation and a thread of their own, shared back with its owner.
  */
 async function openConversation(
   db: SupabaseClient,
   runId: string,
   thread: EmailThreadRow,
   asker: string,
-  context: Omit<EmailMessageContext, 'followUp' | 'earlier'>,
+  context: Omit<
+    EmailMessageContext,
+    'followUp' | 'earlier' | 'senderBlock' | 'answers' | 'emailOnly'
+  >,
   scope: Awaited<ReturnType<typeof knowledgeScopeForAccess>>
-): Promise<{ ok: true; sessionId: string } | { ok: false; error: string; busy?: boolean }> {
+): Promise<
+  | { ok: true; sessionId: string; thread: EmailThreadRow }
+  | { ok: false; error: string; busy?: boolean }
+> {
   const config = agentsEveConfig(knowledgeHeaders(scope, undefined, undefined, runId));
   if (!config)
     return {
@@ -318,41 +425,90 @@ async function openConversation(
       error: 'Pyre Agent is not configured (AGENTS_BASE_URL / EVE_CHANNEL_SECRET)',
     };
 
+  const messageFor = (
+    more: Pick<
+      EmailMessageContext,
+      'followUp' | 'earlier' | 'senderBlock' | 'answers' | 'emailOnly'
+    > = {}
+  ) => withFileParts(buildEmailMessage({ ...context, ...more }), context.files ?? []);
+
+  const guest = thread.owner_email !== asker;
+  const agentEmail =
+    thread.started_by === 'agent' ? { subject: thread.subject, body: thread.sent_md ?? '' } : null;
   if (thread.session_id) {
-    const tail = await readEveSessionTail(config, thread.session_id);
+    // Its latest session: the conversation may have gone on in the dashboard.
+    const conversationId = thread.conversation_id ?? thread.session_id;
+    const canSee = new Set([
+      thread.owner_email,
+      ...(await sharedWith(db, thread.owner_email, conversationId)),
+    ]);
+    const emailOnly =
+      agentEmail !== null &&
+      [asker, ...(context.copied ?? []).map((p) => p.address)].some((email) => !canSee.has(email));
+    const current =
+      (await sessionsOf(db, thread.owner_email, conversationId)).at(-1) ?? thread.session_id;
+    const tail = await readEveSessionTail(config, current);
     if (tail.state === 'running')
       return { ok: false, busy: true, error: 'The thread was mid-turn' };
     if (tail.state === 'waiting') {
       const sent = await sendEveFollowUp(
         config,
-        thread.session_id,
-        buildEmailMessage({ ...context, followUp: true })
+        current,
+        messageFor({
+          followUp: true,
+          ...(agentEmail ? { answers: { subject: agentEmail.subject } } : {}),
+          ...(emailOnly ? { emailOnly } : {}),
+          ...(guest
+            ? {
+                senderBlock: canSee.has(asker)
+                  ? buildSenderBlock(asker)
+                  : buildEmailOnlySenderBlock(asker),
+              }
+            : {}),
+        })
       );
-      if (sent.ok) return { ok: true, sessionId: thread.session_id };
+      if (sent.ok) return { ok: true, sessionId: current, thread };
       if (sent.reason === 'running')
         return { ok: false, busy: true, error: 'The thread was mid-turn' };
       if (sent.reason === 'error') return { ok: false, error: sent.detail };
     }
     // Its session has ended: a new one is handed the conversation so far.
-    const conversationId = thread.conversation_id ?? thread.session_id;
-    const carried = buildCarryOver(await conversationTurns(db, asker, conversationId));
+    // For someone who was only emailed, that is the email they answer and no more:
+    // the new conversation is theirs to open.
+    const carried = canSee.has(asker)
+      ? buildCarryOver(await conversationTurns(db, thread.owner_email, conversationId))
+      : null;
+    let continued = thread;
+    if (guest) {
+      // Before the session: a quick answer already needs the thread to reply from.
+      continued = await createThread(db, asker, thread.subject, thread.message_ids);
+      await update(db, runId, { thread_id: continued.id });
+    }
     const sessionId = await startEveSession(
       config,
-      buildEmailMessage({ ...context, ...(carried ? { earlier: carried.block } : {}) })
+      messageFor({
+        ...(carried ? { earlier: carried.block } : {}),
+        ...(agentEmail ? { answers: agentEmail } : {}),
+        ...(emailOnly ? { emailOnly } : {}),
+      })
     );
     if (!sessionId) return { ok: false, error: 'The agent did not return a session' };
-    await linkSession(db, {
-      sessionId,
-      conversationId,
-      email: asker,
-      carriedTurns: carried?.count ?? 0,
-    });
-    return { ok: true, sessionId };
+    if (guest) {
+      await shareWith(db, { conversationId: sessionId, ownerEmail: asker }, [thread.owner_email]);
+    } else {
+      await linkSession(db, {
+        sessionId,
+        conversationId,
+        email: asker,
+        carriedTurns: carried?.count ?? 0,
+      });
+    }
+    return { ok: true, sessionId, thread: continued };
   }
 
-  const sessionId = await startEveSession(config, buildEmailMessage(context));
+  const sessionId = await startEveSession(config, messageFor());
   if (!sessionId) return { ok: false, error: 'The agent did not return a session' };
-  return { ok: true, sessionId };
+  return { ok: true, sessionId, thread };
 }
 
 const BUSY_REPLY =
@@ -387,7 +543,10 @@ export async function processInboundEmail(
 
     const resend = getResend();
     if (!resend) throw new Error('RESEND_API_KEY is not configured');
-    const { data: email, error } = await resend.emails.receiving.get(row.resend_email_id);
+    const { data: email, error } = await resend.emails.receiving.get(row.resend_email_id, {
+      // Images in the body stay references to their attachments (./email-files).
+      html_format: 'cid',
+    });
     if (error || !email) {
       throw new Error(`Could not fetch the email from Resend: ${error?.message ?? 'not found'}`);
     }
@@ -452,13 +611,21 @@ export async function processInboundEmail(
       return;
     }
 
+    // Everyone else on it hears the answer too. Kept on its own: without it
+    // the answer still goes to the sender.
+    const copied = replyAllTo(mailbox, from, [...(email.to ?? []), ...(email.cc ?? [])]);
+    if (copied.length > 0) await update(db, runId, { cc_addresses: copied });
+    const team = new Set(roster.filter((p) => p.active).map((p) => p.email));
+
     const scope = await knowledgeScopeForAccess(from, access);
+    const { files, unopened } = await emailFiles(resend, row.resend_email_id, email);
     const context = {
       subject: row.subject || email.subject || '',
       body: emailBody(email),
-      attachments: (email.attachments ?? [])
-        .filter((a) => a.content_disposition !== 'inline')
-        .map((a) => a.filename ?? 'unnamed'),
+      // Images and PDFs are kept, so the conversation can show them.
+      files: await storeChatFiles(db, files),
+      unopened,
+      copied: copied.map((address) => ({ address, staff: team.has(address) })),
     };
     // Claimed from 'received', so the webhook and the tick cannot both start it.
     const { data: claimed } = await db
@@ -487,14 +654,25 @@ export async function processInboundEmail(
       .update({ session_id: conversation.sessionId })
       .eq('id', runId)
       .is('session_id', null);
+    const conversationId = conversation.thread.conversation_id ?? conversation.sessionId;
     await db
       .from(THREADS_TABLE)
       .update({
         session_id: conversation.sessionId,
-        conversation_id: thread.conversation_id ?? conversation.sessionId,
+        conversation_id: conversationId,
         updated_at: new Date().toISOString(),
       })
-      .eq('id', thread.id);
+      .eq('id', conversation.thread.id);
+    // Whoever writes in to somebody else's conversation is in it from then on.
+    const onTeam = [from, ...copied].filter((address) => team.has(address));
+    if (conversation.thread.started_by !== 'agent' && onTeam.length > 0) {
+      const holders = new Set(pageMentionCandidates(roster, PYRE_AGENT_HREF).map((p) => p.email));
+      await shareWith(
+        db,
+        { conversationId, ownerEmail: conversation.thread.owner_email },
+        onTeam.filter((address) => holders.has(address))
+      );
+    }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     console.error(`[agent-email] processing ${runId} failed:`, message);
@@ -525,9 +703,9 @@ async function replyWith(
 
 /**
  * Email the agent's words back to the person who wrote in, threaded under
- * their email. The reply stops being owed once it is sent or never can be;
- * after any other failure the tick sends it again (the send key keeps that
- * from mailing anyone twice).
+ * their email, and an answer to everyone else on it. The reply stops being
+ * owed once it is sent or never can be; after any other failure the tick
+ * sends it again (the send key keeps that from mailing anyone twice).
  */
 async function sendReply(
   db: SupabaseClient,
@@ -535,22 +713,34 @@ async function sendReply(
   row: Pick<InboundEmailRow, 'id' | 'asker_email' | 'subject' | 'message_id' | 'session_id'>,
   thread: EmailThreadRow | null,
   bodyMd: string,
-  pendingNote?: string
+  answer: { pendingNote?: string; sharedNote?: string; cc?: string[] | null } = {}
 ): Promise<void> {
+  const { pendingNote, sharedNote, cc } = answer;
   if (!row.asker_email) return;
   const origin = appOrigin();
   const sessionId = row.session_id ?? thread?.session_id;
+  const conversationUrl = sessionId
+    ? `${origin}${PYRE_AGENT_HREF}?c=${encodeURIComponent(sessionId)}`
+    : `${origin}${PYRE_AGENT_HREF}`;
   try {
+    // Someone who was only emailed from the conversation cannot open it.
+    const mayOpen =
+      thread?.started_by !== 'agent' ||
+      thread.owner_email === row.asker_email ||
+      (thread.conversation_id !== null &&
+        (await sharedWith(db, thread.owner_email, thread.conversation_id)).includes(
+          row.asker_email
+        ));
     const result = await sendTemplate({
       to: row.asker_email,
+      ...(cc?.length ? { cc } : {}),
       template: REPLY_TEMPLATE,
       props: {
         subject: replySubject(row.subject || (thread?.subject ?? '')),
         bodyMd: absolutizeLinks(bodyMd, origin),
         ...(pendingNote ? { pendingNote } : {}),
-        conversationUrl: sessionId
-          ? `${origin}${PYRE_AGENT_HREF}?c=${encodeURIComponent(sessionId)}`
-          : `${origin}${PYRE_AGENT_HREF}`,
+        ...(sharedNote ? { sharedNote } : {}),
+        ...(mayOpen ? { conversationUrl } : {}),
       },
       kind: 'transactional',
       from: mailbox.from,
@@ -639,6 +829,25 @@ export async function finishEmailRun(
   return true;
 }
 
+/**
+ * The warning on an answer in a shared conversation: being on the email, or
+ * replying to it, let these people read everything in it.
+ */
+async function sharedNoteFor(
+  db: SupabaseClient,
+  thread: EmailThreadRow | null
+): Promise<string | undefined> {
+  if (!thread?.conversation_id) return undefined;
+  const people = await sharedWith(db, thread.owner_email, thread.conversation_id);
+  if (people.length === 0) return undefined;
+  const roster = (await listStaff()) ?? [];
+  const names = [thread.owner_email, ...people].map((email) => nameFor(roster, email));
+  return (
+    `This conversation is shared: ${names.join(', ')} can read all of it in Pyre Agent, ` +
+    'including anything said before they joined.'
+  );
+}
+
 /** Send the reply a closed run owes: what was noted on it, else the agent's answer. */
 async function deliverReply(
   db: SupabaseClient,
@@ -667,10 +876,15 @@ async function deliverReply(
       .gte('created_at', run.started_at);
     const n = count ?? 0;
     if (n > 0) {
-      pendingNote = `${n} proposed ${n === 1 ? 'change is' : 'changes are'} waiting for you to apply in Pyre Agent.`;
+      pendingNote = `${n} proposed ${n === 1 ? 'change is' : 'changes are'} waiting to be applied in Pyre Agent.`;
     }
   }
-  await sendReply(db, mailbox, run, thread, answer || FAILED_REPLY, pendingNote);
+  if (!answer) return sendReply(db, mailbox, run, thread, FAILED_REPLY);
+  await sendReply(db, mailbox, run, thread, answer, {
+    pendingNote,
+    sharedNote: await sharedNoteFor(db, thread),
+    cc: run.cc_addresses,
+  });
 }
 
 /**

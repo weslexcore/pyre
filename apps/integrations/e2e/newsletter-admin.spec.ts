@@ -356,7 +356,7 @@ test.describe('a scheduled newsletter', { tag: DESKTOP_ONLY_TAG }, () => {
     try {
       await open(page, '/admin/newsletters');
       const row = page.getByRole('link', { name: subject });
-      await expect(row).toContainText(when);
+      await expect(page.getByRole('article').filter({ has: row })).toContainText(when);
 
       const show = async (status: string) => {
         await page.getByRole('button', { name: /^Filter: / }).click();

@@ -1,10 +1,4 @@
-import {
-  createWebhookLogger,
-  setSubscriberTags,
-  updateSubscriberAddress,
-  upsertSubscriber,
-  type WebhookTracer,
-} from '@pyre/webhook-core';
+import { createWebhookLogger, type WebhookTracer } from '@pyre/webhook-core';
 import { inferBookingAttribution } from '@/lib/analytics/booking-attribution';
 import { trackBookingEvent } from '@/lib/analytics/track-booking';
 import { getDb } from '@/lib/db';
@@ -18,7 +12,6 @@ import { handleReferralBooking, handleReferralCancellation } from '@/lib/referra
 import { dispatchTrigger } from '@/lib/triggers/dispatch';
 import { instrumentWebhook, type TracedAPIRoute } from '@/lib/webhooks/instrument';
 import {
-  type MomenceAddressPayload,
   type MomenceCheckInPayload,
   type MomenceEventType,
   type MomenceMemberPayload,
@@ -33,11 +26,6 @@ export const prerender = false;
 const log = createWebhookLogger('Momence');
 
 const MEMBER_EVENTS: MomenceEventType[] = ['member-assigned', 'member-updated'];
-const ADDRESS_EVENTS: MomenceEventType[] = [
-  'member-address-created',
-  'member-address-updated',
-  'member-address-deleted',
-];
 const BOOKING_EVENTS: MomenceEventType[] = ['session-booked', 'session-booking-cancelled'];
 
 interface MomenceBookingPayload {
@@ -143,8 +131,13 @@ async function handleBookingEvent(
   await handleReferralCancellation(payload.sessionBookingId);
 }
 
+/**
+ * Every customer gets the newsletter: a new or changed one goes on the mailing
+ * list, with their phone number and tags. This is the only thing that adds
+ * them, so a failure throws and Momence's retry gets another go; the write is
+ * idempotent, and never lifts an opt-out.
+ */
 async function handleMemberEvent(
-  event: MomenceEventType,
   payload: MomenceMemberPayload,
   tracer: WebhookTracer
 ): Promise<void> {
@@ -154,32 +147,6 @@ async function handleMemberEvent(
     memberId,
   });
 
-  await tracer.span(
-    'Upsert Mailchimp subscriber',
-    () =>
-      upsertSubscriber({
-        email,
-        firstName,
-        lastName,
-        phone: member.phone,
-        birthday: member.birthday,
-      }),
-    { email }
-  );
-
-  const tags = member.tags.map((name) => ({ name, status: 'active' as const }));
-  if (event === 'member-assigned') {
-    tags.push({ name: 'Active Guest', status: 'active' });
-  }
-  if (tags.length > 0) {
-    await tracer.span('Set Mailchimp tags', () => setSubscriberTags(email, tags), {
-      email,
-      tags: tags.map((t) => t.name),
-    });
-  }
-
-  // Every customer gets the newsletter, as they did on Mailchimp. Best-effort
-  // so a database blip never 500s the webhook (Mailchimp already synced).
   const joined = await tracer.span(
     'Add to mailing list',
     () =>
@@ -195,41 +162,7 @@ async function handleMemberEvent(
     { email }
   );
   if (joined.outcome === 'unavailable') {
-    log.warn(`Could not add ${email} to the mailing list: ${joined.reason}`);
-  }
-}
-
-async function handleAddressEvent(
-  event: MomenceEventType,
-  payload: MomenceAddressPayload,
-  tracer: WebhookTracer
-): Promise<void> {
-  const member = await tracer.span(
-    'Fetch Momence member',
-    () => fetchMomenceMember(payload.memberId),
-    { memberId: payload.memberId }
-  );
-
-  if (event === 'member-address-deleted') {
-    await tracer.span(
-      'Clear Mailchimp address',
-      () => updateSubscriberAddress(member.email, null),
-      {
-        email: member.email,
-      }
-    );
-  } else {
-    await tracer.span(
-      'Update Mailchimp address',
-      () =>
-        updateSubscriberAddress(member.email, {
-          addr1: payload.address,
-          city: payload.city,
-          zip: payload.zipcode,
-          country: payload.country,
-        }),
-      { email: member.email, address: payload.address }
-    );
+    throw new Error(`Could not add ${email} to the mailing list: ${joined.reason}`);
   }
 }
 
@@ -316,9 +249,7 @@ const handler: TracedAPIRoute = async ({ request }, tracer) => {
     log.info(`Received event: ${event}`, { requestId, timestamp, payload });
 
     if (MEMBER_EVENTS.includes(event as MomenceEventType)) {
-      await handleMemberEvent(event as MomenceEventType, payload as MomenceMemberPayload, tracer);
-    } else if (ADDRESS_EVENTS.includes(event as MomenceEventType)) {
-      await handleAddressEvent(event as MomenceEventType, payload as MomenceAddressPayload, tracer);
+      await handleMemberEvent(payload as MomenceMemberPayload, tracer);
     } else if (BOOKING_EVENTS.includes(event as MomenceEventType)) {
       await handleBookingEvent(event as MomenceEventType, payload as MomenceBookingPayload, tracer);
     } else if (event === 'session-booking-checked-in') {

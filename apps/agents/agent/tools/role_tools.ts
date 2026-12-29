@@ -2396,7 +2396,7 @@ export default defineDynamic({
         }),
         send_email: defineTool({
           description:
-            'Send an internal email now, from Pyre Agent on behalf of this person (replies go to them): a digest of shift notes, a re-order list from the inventory, a heads-up to the team. Only people on the staff roster can receive it — "me" (this person), "admins", "shift leads", "everyone", or a person by full display name (a first name works when only one person has it); any other recipient refuses the whole email, and the error lists the roster. Gather and check everything first, then send once, with the finished content: the body is markdown, links to dashboard pages may be relative (/admin/inventory). By default it goes out in the branded Pyre layout; set plain: true when the person asks for plain text, no template or no formatting, and the body is then sent exactly as written, as text alone, so write it without markdown. In a live conversation, send only when the person asked for an email and has seen the recipients, subject and body, or told you exactly what to send; in a routine run, send when the routine asks for an email. The result names who it reached and who it did not, and why.',
+            'Send an internal email now, from Pyre Agent on behalf of this person (a reply comes back into this conversation; a colleague sees only the email unless shareChat gives them the conversation): a digest of shift notes, a re-order list from the inventory, a heads-up to the team. Only people on the staff roster can receive it — "me" (this person), "admins", "shift leads", "everyone", or a person by full display name (a first name works when only one person has it); any other recipient refuses the whole email, and the error lists the roster. Gather and check everything first, then send once, with the finished content: the body is markdown, links to dashboard pages may be relative (/admin/inventory). It is sent as plain text with a link back to this conversation: links are written out and a table becomes one line per row, so keep the formatting light. In a live conversation, send only when the person asked for an email and has seen the recipients, subject and body, or told you exactly what to send; in a routine run, send when the routine asks for an email. The result names who it reached and who it did not, and why.',
           inputSchema: z.object({
             to: z
               .array(z.string().min(1).max(120))
@@ -2408,11 +2408,11 @@ export default defineDynamic({
               .string()
               .min(1)
               .max(20000)
-              .describe('The email body in markdown: short paragraphs, bullets or a table, links to the dashboard pages it draws on. With plain: true, plain text instead: no markdown syntax, links as bare paths or URLs.'),
-            plain: z
+              .describe('The email body in markdown: short paragraphs, bullets or a table, links to the dashboard pages it draws on.'),
+            shareChat: z
               .boolean()
               .optional()
-              .describe('true = a plain-text email with no branded template: the body alone, exactly as written. Only when asked for; default is the branded layout.'),
+              .describe('true = also give the recipients this whole conversation, everything said in it, to read and write in. Only when the person chose that; default is the email alone, which they can still reply to.'),
           }),
           execute(input, ctx) {
             return sendEmail(scopeOf(ctx), ctx.session?.id ?? null, routineRunOf(ctx.session?.auth), input);

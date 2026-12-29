@@ -221,36 +221,44 @@ function IssueRow({
 }) {
   const status = statusLabel(issue);
   const scheduled = scheduledFor(issue);
+  const name = issue.content.subject || issue.campaign;
   return (
-    <div className="flex items-center gap-1">
-      {handle}
-      <a
-        href={`/admin/newsletters/${issue.id}`}
-        className={`${cardClass} flex min-w-0 flex-1 flex-wrap items-center justify-between gap-3 hover:border-white/30`}
-      >
-        <div className="min-w-0">
-          <p className="truncate font-medium">{issue.content.subject}</p>
-          <p className="font-mono text-xs text-white/45">
-            {issue.campaign}
-            {segment && ` · to ${segment}`}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-3 text-xs text-white/55">
-          {scheduled ? (
-            <span>Scheduled to send {scheduled}</span>
-          ) : (
-            issue.status !== 'draft' && <span>{issue.sentCount} sent</span>
-          )}
-          {issue.finishedAt && <span>{fmtWhen(issue.finishedAt)}</span>}
+    <article
+      className={`${cardClass} relative flex flex-col gap-3 focus-within:border-white/30 hover:border-white/30 sm:flex-row sm:items-center`}
+    >
+      <div className="relative z-10 self-start empty:hidden sm:self-center">{handle}</div>
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-2">
+          {/* The link's ::after covers the card, under the handle and the actions. */}
+          <a
+            href={`/admin/newsletters/${issue.id}`}
+            className="min-w-0 break-words text-base font-semibold text-[var(--pyre-creme)] after:absolute after:inset-0 hover:underline"
+          >
+            {name}
+          </a>
           <span className={badgeClass(status.tone)}>{status.text}</span>
         </div>
-      </a>
-      <ChatAboutEmail
-        about={{ newsletterId: issue.id }}
-        label={`Newsletter: ${issue.content.subject || issue.campaign}`}
-        name={issue.content.subject || issue.campaign}
-        canChange={issue.status === 'draft'}
-      />
-    </div>
+        <p className="mt-1 break-words font-mono text-xs text-white/50">
+          {issue.campaign}
+          {segment && ` · to ${segment}`}
+        </p>
+      </div>
+      <div className="flex flex-wrap items-center gap-3 text-xs text-white/55 empty:hidden">
+        {scheduled ? (
+          <span>Scheduled to send {scheduled}</span>
+        ) : (
+          issue.status !== 'draft' && <span>{issue.sentCount} sent</span>
+        )}
+        {issue.finishedAt && <span>{fmtWhen(issue.finishedAt)}</span>}
+      </div>
+      <div className="relative z-10 flex items-center gap-2 self-start empty:hidden sm:self-center">
+        <ChatAboutEmail
+          about={{ newsletterId: issue.id }}
+          label={`Newsletter: ${name}`}
+          name={name}
+          canChange={issue.status === 'draft'}
+        />
+      </div>
+    </article>
   );
 }

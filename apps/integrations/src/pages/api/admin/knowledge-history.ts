@@ -81,6 +81,7 @@ import { generateConversationTitle, TITLE_MODEL } from '@/lib/knowledge/title';
 import { trailFromJson } from '@/lib/knowledge/trail';
 import { pageMentionCandidates } from '@/lib/mentions';
 import { describeCadence } from '@/lib/pyre-agent/cadence';
+import { emailLinksFor } from '@/lib/pyre-agent/email-conversations';
 import { cadenceOf, type RoutineRow, type RoutineRunRow } from '@/lib/pyre-agent/routines';
 import { taskLinksFor } from '@/lib/pyre-agent/task-conversations';
 
@@ -212,13 +213,14 @@ export const GET: APIRoute = async ({ cookies, request }) => {
       (a, b) => new Date(b.lastAt).getTime() - new Date(a.lastAt).getTime()
     );
     // A task's conversation says which task (lib/pyre-agent/task-conversations).
-    const tasks = await taskLinksFor(
-      db,
-      all.map((conversation) => conversation.sessionId)
-    );
+    // An email thread's says so (lib/pyre-agent/email-conversations).
+    const ids = all.map((conversation) => conversation.sessionId);
+    const [tasks, emails] = await Promise.all([taskLinksFor(db, ids), emailLinksFor(db, ids)]);
     for (const conversation of all) {
       const task = tasks.get(conversation.sessionId);
       if (task) conversation.task = task;
+      const thread = emails.get(conversation.sessionId);
+      if (thread) conversation.email = thread;
       if (pinned.has(conversation.sessionId)) conversation.pinned = true;
     }
     return json({ conversations: all });
@@ -291,6 +293,8 @@ export const GET: APIRoute = async ({ cookies, request }) => {
     routine,
     // The task it belongs to, when comments on one named the agent into it.
     task: (await taskLinksFor(db, [conversationId])).get(conversationId) ?? null,
+    // The email thread it is, when it was opened by emailing the agent.
+    email: (await emailLinksFor(db, [conversationId])).get(conversationId) ?? null,
     // Who is in it: nobody else, unless its owner shared it.
     sharing: {
       role: access.role,

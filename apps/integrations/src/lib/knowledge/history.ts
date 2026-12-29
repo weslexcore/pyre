@@ -39,6 +39,12 @@ export interface TaskLink {
   href: string;
 }
 
+/** The email thread a conversation is, when it was opened by emailing the agent. */
+export interface EmailLink {
+  /** The subject it was started with; may be empty. */
+  subject: string;
+}
+
 /** One conversation in the sidebar list. */
 export interface ConversationSummary {
   sessionId: string;
@@ -65,6 +71,8 @@ export interface ConversationSummary {
   sharedBy?: string;
   /** Set when it is a task's conversation (lib/pyre-agent/task-conversations). */
   task?: TaskLink;
+  /** Set when it is an email thread (lib/pyre-agent/email-conversations). */
+  email?: EmailLink;
 }
 
 /** Who is in a conversation, as the route that opens it reports. */

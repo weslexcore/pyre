@@ -1,10 +1,9 @@
-import { setSubscriberStatus } from '@pyre/webhook-core';
 import { getDb } from '@/lib/db';
 import { markResendContactUnsubscribed } from './audience';
 
 // The single source of truth for marketing suppression is the Supabase
-// email_suppressions table. Resend and Mailchimp are downstream mirrors
-// (propagated here, best-effort); Momence opt-outs arrive as an upstream input.
+// email_suppressions table. Resend is a downstream mirror (propagated here,
+// best-effort); Momence opt-outs arrive as an upstream input.
 // sendTemplate() consults isSuppressed() before every marketing send.
 
 export type SuppressionReason = 'unsubscribe' | 'complaint' | 'bounce' | 'momence' | 'manual';
@@ -39,27 +38,25 @@ export async function isSuppressed(email: string): Promise<boolean> {
   return (await lookupSuppression(email)) ?? true;
 }
 
-export type SuppressionMirror = 'resend' | 'mailchimp';
-
 export interface SuppressInput {
   email: string;
   reason: SuppressionReason;
   source: string;
   /**
-   * A mirror the suppression came from, and so must not be written back to.
+   * Set when the suppression came from Resend, and so must not be written back.
    * The Resend contact.updated webhook passes 'resend': writing the unsubscribe
    * back onto the contact fires another contact.updated, which is a loop.
    */
-  from?: SuppressionMirror;
+  from?: 'resend';
 }
 
 /** Postgres unique_violation. */
 const UNIQUE_VIOLATION = '23505';
 
 // Record a suppression and mirror it outward. Insert is idempotent (unique
-// email, first reason wins); propagation failures are logged, not thrown — the
+// email, first reason wins); a propagation failure is not thrown — the
 // authoritative record is already saved, and nothing we send reads the
-// mirrors (the newsletter send and journeys both check this table).
+// mirror (the newsletter send and journeys both check this table).
 //
 // Only a NEW suppression is mirrored. Marking a contact unsubscribed in Resend
 // fires a contact.updated webhook, which lands back here; mirroring again on
@@ -88,12 +85,7 @@ export async function suppressEmail({ email, reason, source, from }: SuppressInp
 
   console.info(`[Suppression] ${normalized} suppressed (${reason} via ${source})`);
 
-  await Promise.allSettled([
-    from === 'resend' ? Promise.resolve() : markResendContactUnsubscribed(normalized),
-    from === 'mailchimp'
-      ? Promise.resolve()
-      : setSubscriberStatus(normalized, 'unsubscribed').catch((err) => {
-          console.warn(`[Suppression] Mailchimp mirror failed for ${normalized}:`, err);
-        }),
-  ]);
+  if (from !== 'resend') {
+    await Promise.allSettled([markResendContactUnsubscribed(normalized)]);
+  }
 }

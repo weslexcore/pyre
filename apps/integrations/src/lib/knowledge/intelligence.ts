@@ -7,8 +7,8 @@
 export const INTELLIGENCES = ['low', 'medium', 'high'] as const;
 export type Intelligence = (typeof INTELLIGENCES)[number];
 
-/** What answers when nobody chose: the most capable model. pyre-agents has the same default. */
-export const DEFAULT_INTELLIGENCE: Intelligence = 'high';
+/** What answers when nobody chose: Sonnet. pyre-agents has the same default. */
+export const DEFAULT_INTELLIGENCE: Intelligence = 'medium';
 
 /** Request header naming the level; pyre-agents reads the same name. */
 export const INTELLIGENCE_HEADER = 'x-pyre-intelligence';

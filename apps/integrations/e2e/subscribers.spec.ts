@@ -172,7 +172,8 @@ test.describe('subscribers', { tag: DESKTOP_ONLY_TAG }, () => {
     expect([...new Set(recipients)].sort()).toEqual([matching, ticked].sort());
 
     await open(page, '/admin/newsletters');
-    await expect(page.getByRole('link', { name: subject })).toContainText(`to ${name}`);
+    const row = page.getByRole('link', { name: subject });
+    await expect(page.getByRole('article').filter({ has: row })).toContainText(`to ${name}`);
   });
 
   test('someone is unsubscribed on request', async ({ page, db }, testInfo) => {

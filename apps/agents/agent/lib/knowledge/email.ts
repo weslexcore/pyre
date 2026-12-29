@@ -5,8 +5,8 @@
 // resolves every recipient against the active staff roster and refuses the
 // whole email if any is not on it, so nothing reaches outside the team. That
 // side also dedupes a replayed call (one email per session and content) and
-// caps how many emails a session may send. `plain` sends the body alone as a
-// plain-text email, with no branded template around it.
+// caps how many emails a session may send. It goes out as
+// plain text, with a link back to the conversation for whoever can open it.
 //
 // The routine run id comes from the session's auth (lib/role routineRunOf),
 // never from the model, so an email is only ever labelled with the routine
@@ -19,8 +19,8 @@ export interface SendEmailInput {
   to: string[];
   subject: string;
   bodyMd: string;
-  /** Plain text with no branded template: the body goes out as written. */
-  plain?: boolean;
+  /** Give the recipients the conversation too, not only the email. */
+  shareChat?: boolean;
 }
 
 export async function sendEmail(
@@ -35,7 +35,7 @@ export async function sendEmail(
       dryRun: true,
       subject: input.subject,
       wouldSendTo: input.to,
-      ...(input.plain ? { plain: true } : {}),
+      ...(input.shareChat ? { shareChat: true } : {}),
       note: 'Dry run: nothing was sent.',
     };
   }
@@ -43,7 +43,7 @@ export async function sendEmail(
     to: input.to,
     subject: input.subject,
     bodyMd: input.bodyMd,
-    ...(input.plain ? { plain: true } : {}),
+    ...(input.shareChat ? { shareChat: true } : {}),
     ...(routineRunId ? { routineRunId } : {}),
   });
 }

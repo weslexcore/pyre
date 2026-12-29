@@ -70,6 +70,7 @@ import type {
   ConversationSharing,
   ConversationSummary,
   ConversationTurn,
+  EmailLink,
   RoutineRunOrigin,
   TaskLink,
 } from '@/lib/knowledge/history';
@@ -240,6 +241,8 @@ interface ConversationPayload {
   routine: RoutineRunOrigin | null;
   /** Set when it is a task's conversation (lib/pyre-agent/task-conversations). */
   task?: TaskLink | null;
+  /** Set when it is an email thread (lib/pyre-agent/email-conversations). */
+  email?: EmailLink | null;
   /** Who is in it (lib/knowledge/sharing). */
   sharing?: ConversationSharing;
 }
@@ -831,6 +834,8 @@ export function SopAsk({
   const [routine, setRoutine] = useState<RoutineRunOrigin | null>(null);
   /** The task the conversation on screen belongs to, if it is one's. */
   const [task, setTask] = useState<TaskLink | null>(null);
+  /** The email thread the conversation on screen is, if it is one. */
+  const [emailThread, setEmailThread] = useState<EmailLink | null>(null);
   const [routineRequestOpen, setRoutineRequestOpen] = useState(false);
   /** The suggestion the next message is about ("Chat about this" on its card). */
   const [about, setAbout] = useState<ChatSeed | null>(null);
@@ -1464,6 +1469,7 @@ export function SopAsk({
           }));
           setRoutine(null);
           setTask(null);
+          setEmailThread(null);
         }
         if (prior && body.fresh) {
           patchTurn(id, body.carried ? { continued: true } : { fresh: true });
@@ -1916,6 +1922,7 @@ export function SopAsk({
     setSuggestions(NO_SUGGESTIONS);
     setRoutine(null);
     setTask(null);
+    setEmailThread(null);
     setSharing(null);
     setNotice(null);
     setQuestion('');
@@ -2031,6 +2038,7 @@ export function SopAsk({
           reattach = { turnId, current: { id: live, token, nextIndex: null } };
           setRoutine(null);
           setTask(null);
+          setEmailThread(null);
           setSharing(null);
         } else {
           if (!res.ok) throw new Error(await readError(res));
@@ -2046,6 +2054,7 @@ export function SopAsk({
           pause = lastTurn?.stopped ? 'stopped' : lastTurn?.status === 'error' ? 'failed' : null;
           setRoutine(body.routine ?? null);
           setTask(body.task ?? null);
+          setEmailThread(body.email ?? null);
           setSharing(body.sharing ?? null);
           setRoutineRequestOpen(false);
           const opening = stored?.pending ?? body.routine?.prompt ?? body.routine?.title;
@@ -2683,6 +2692,7 @@ export function SopAsk({
               <ConversationMarks
                 routine={!!(activeConversation?.routine ?? routine)}
                 task={activeConversation?.task ?? task}
+                email={activeConversation?.email ?? emailThread}
                 sharedBy={activeConversation?.sharedBy}
                 sharedWith={activeConversation?.sharedWith}
               />
@@ -2721,6 +2731,9 @@ export function SopAsk({
           {toolbarEnd && <div className="flex shrink-0 items-center gap-2">{toolbarEnd}</div>}
         </div>
 
+        {/* Everything in the conversation wraps inside it: a web address or any
+            other unbroken run of text breaks where it must. Tables keep whole
+            words, and scroll sideways on their own when they are too wide. */}
         <div
           ref={scrollRef}
           onScroll={onScroll}
@@ -2728,7 +2741,7 @@ export function SopAsk({
           onAnimationEnd={(event) => {
             if (event.target === event.currentTarget) setSwapping(false);
           }}
-          className={`ask-conversation min-h-0 flex-1 overflow-y-auto px-3 py-4 motion-safe:transition-opacity motion-safe:duration-150 ${
+          className={`ask-conversation min-h-0 flex-1 overflow-y-auto wrap-anywhere [&_table]:wrap-break-word px-3 py-4 motion-safe:transition-opacity motion-safe:duration-150 ${
             openingSessionId !== null && !settling ? 'motion-safe:opacity-0' : ''
           } ${docked ? '' : 'sm:px-5'}`}
         >
@@ -3059,7 +3072,7 @@ export function SopAsk({
                           }}
                         />
                       ) : (
-                        <p className="flex-1 whitespace-pre-wrap text-sm leading-6 text-white/75">
+                        <p className="min-w-0 flex-1 whitespace-pre-wrap wrap-anywhere text-sm leading-6 text-white/75">
                           {message.text}
                         </p>
                       )}

@@ -92,10 +92,47 @@ export async function sharedWith(
 }
 
 /**
+ * Share a conversation with these people, as far as there is room for them.
+ * The caller has checked that they hold the Pyre Agent page. Best-effort.
+ */
+export async function shareWith(
+  db: SupabaseClient,
+  conversation: { conversationId: string; ownerEmail: string },
+  emails: readonly string[]
+): Promise<void> {
+  const { conversationId, ownerEmail } = conversation;
+  const wanted = [...new Set(emails)].filter((email) => email !== ownerEmail);
+  if (wanted.length === 0) return;
+  const have = await sharedWith(db, ownerEmail, conversationId);
+  const added = wanted
+    .filter((email) => !have.includes(email))
+    .slice(0, Math.max(0, MAX_SHARED_WITH - have.length));
+  if (added.length === 0) return;
+  const { error } = await db.from(SHARES).upsert(
+    added.map((email) => ({
+      conversation_id: conversationId,
+      owner_email: ownerEmail,
+      shared_with_email: email,
+    })),
+    { onConflict: 'conversation_id,shared_with_email', ignoreDuplicates: true }
+  );
+  if (error) console.warn('[pyre-agent] could not share the conversation:', error.message);
+}
+
+/**
  * The lines that tell the assistant a question in a shared conversation came
  * from someone other than its owner. Outside <staff-question>, like the
  * quotes; the <sent-by> line is what the audit hook records.
  */
+export function buildEmailOnlySenderBlock(email: string): string {
+  return (
+    'This message is from a colleague you emailed from this conversation, not from the person who ' +
+    'started it. They were not given the conversation: they have seen only the emails.\n' +
+    `<sent-by>${email.replace(/[<>\s]/g, '')}</sent-by>`
+  );
+}
+
+/** The same for someone the conversation is shared with. */
 export function buildSenderBlock(email: string): string {
   return (
     "This message is from a colleague the conversation's owner shared it with, not from the " +

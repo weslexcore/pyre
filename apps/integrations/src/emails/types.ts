@@ -192,8 +192,10 @@ export interface PyreAgentReplyProps {
   bodyMd: string;
   /** What the answer proposed that is waiting to be applied, when anything is. */
   pendingNote?: string;
-  /** The conversation on the dashboard's Pyre Agent page. */
-  conversationUrl: string;
+  /** Who on the team can read the whole conversation, when it is shared. */
+  sharedNote?: string;
+  /** The conversation on the dashboard's Pyre Agent page; left out for someone who cannot open it. */
+  conversationUrl?: string;
 }
 
 export interface PyreAgentEmailProps {
@@ -202,15 +204,14 @@ export interface PyreAgentEmailProps {
   subject: string;
   /** The body, markdown, with relative links already made absolute. */
   bodyMd: string;
-  /**
-   * Send the body alone as a plain-text email: no branded layout, no HTML,
-   * nothing added around the words. The body is then plain text, not markdown.
-   */
-  plain?: boolean;
   /** The saved routine that wrote it, when a routine run sent it. */
   routineTitle?: string;
-  /** The dashboard's Pyre Agent page. */
-  agentUrl: string;
+  /** Who a reply goes to: the person it is from (the default), Pyre Agent, or both. */
+  replyReaches?: 'sender' | 'agent' | 'both';
+  /** A colleague who was given the conversation too. */
+  chatShared?: boolean;
+  /** The conversation it was sent from; left out for someone who cannot open it. */
+  conversationUrl?: string;
 }
 
 // Task reminder — transactional, internal: a reminder set on a card came due

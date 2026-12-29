@@ -6,7 +6,6 @@
 //   /momence/api/v2/*   Momence v2 host API, including its OAuth token, with
 //                       members, sessions, bookings and tags specs add at
 //                       runtime (momence-world.ts, driven by e2e/momence.ts)
-//   /mailchimp/3.0/*    Mailchimp's audience members (mailchimp.ts)
 //   /site/*             the landing site's events and blog feeds
 //   /resend/*           Resend: records every email; specs read them back
 //                       through mockServerClient(MOCK_URL).requests()
@@ -30,7 +29,6 @@ import { fileURLToPath } from 'node:url';
 import { type MockRequest, type MockResponse, runMockServer } from '@pyre/e2e-utils/server';
 import { MOCK_PORT } from '../ports';
 import { eveRoutes } from './eve';
-import { mailchimpRoutes } from './mailchimp';
 import { momenceEvents } from './momence-fixtures';
 import { ACCESS_TOKEN, momenceWorld } from './momence-world';
 import { stripeRoutes } from './stripe';
@@ -104,8 +102,13 @@ function failOnceMarker(batch: unknown[]): string | undefined {
   }
   return undefined;
 }
+/** A received email's attachment as a spec gives it: Resend's metadata, and the bytes in base64. */
+type ReceivedFile = { id: string; content: string; [key: string]: unknown };
 /** Emails received at the app's inbound address, by id: a spec puts one here before its webhook. */
-const received = new Map<string, { raw: string; email: Record<string, unknown> }>();
+const received = new Map<
+  string,
+  { raw: string; email: Record<string, unknown>; files: ReceivedFile[] }
+>();
 /** `batch-fail-once` addresses whose batch has already failed once (see failOnceMarker). */
 const failedOnce = new Set<string>();
 /**
@@ -131,8 +134,6 @@ await runMockServer({
     { method: 'POST', path: '/momence/api/v2/auth/token', handler: issueToken },
     // Members, sessions, bookings and tags that specs added (e2e/momence.ts).
     ...momenceWorld(),
-    // -- Mailchimp -----------------------------------------------------------
-    ...mailchimpRoutes(),
     // -- Stripe --------------------------------------------------------------
     ...stripeRoutes(),
     // -- pyre-agents (Eve) ---------------------------------------------------
@@ -209,12 +210,13 @@ await runMockServer({
       method: 'POST',
       path: '/resend/__received',
       handler: ({ body }) => {
-        const { id, raw, email } = body as {
+        const { id, raw, email, files } = body as {
           id: string;
           raw: string;
           email: Record<string, unknown>;
+          files?: ReceivedFile[];
         };
-        received.set(id, { raw, email });
+        received.set(id, { raw, email, files: files ?? [] });
         return { json: { ok: true } };
       },
     },
@@ -230,12 +232,33 @@ await runMockServer({
                 object: 'email',
                 id,
                 headers: {},
-                attachments: [],
+                attachments: found.files.map(({ content: _, ...file }) => file),
                 ...found.email,
                 raw: { download_url: `http://localhost:${MOCK_PORT}/resend/__raw/${id}` },
               },
             }
           : { status: 404, json: { name: 'not_found', message: 'Email not found' } };
+      },
+    },
+    {
+      path: /^\/resend\/emails\/receiving\/[^/]+\/attachments$/,
+      handler: ({ headers, path }) => {
+        if (headers.authorization !== `Bearer ${RESEND_KEY}`) return missingKey;
+        const id = path.split('/').at(-2) ?? '';
+        const data = (received.get(id)?.files ?? []).map(({ content: _, ...file }) => ({
+          ...file,
+          download_url: `http://localhost:${MOCK_PORT}/resend/__file/${id}/${file.id}`,
+          expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+        }));
+        return { json: { object: 'list', has_more: false, data } };
+      },
+    },
+    {
+      path: /^\/resend\/__file\/[^/]+\/[^/]+$/,
+      handler: ({ path }) => {
+        const [id, fileId] = path.split('/').slice(-2);
+        const file = received.get(id)?.files.find((f) => f.id === fileId);
+        return file ? { bytes: Buffer.from(file.content, 'base64') } : { status: 404, json: {} };
       },
     },
     {

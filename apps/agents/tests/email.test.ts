@@ -51,10 +51,10 @@ describe('send_email', () => {
     expect(postAgentApi.mock.calls[0][1].input).toEqual(EMAIL);
   });
 
-  it('passes plain through only when asked for', async () => {
-    await sendEmail(STAFF, 'session-1', null, { ...EMAIL, plain: true });
-    expect(postAgentApi.mock.calls[0][1].input).toEqual({ ...EMAIL, plain: true });
-    await sendEmail(STAFF, 'session-1', null, { ...EMAIL, plain: false });
+  it('passes shareChat through only when asked for', async () => {
+    await sendEmail(STAFF, 'session-1', null, { ...EMAIL, shareChat: true });
+    expect(postAgentApi.mock.calls[0][1].input).toEqual({ ...EMAIL, shareChat: true });
+    await sendEmail(STAFF, 'session-1', null, { ...EMAIL, shareChat: false });
     expect(postAgentApi.mock.calls[1][1].input).toEqual(EMAIL);
   });
 

@@ -42,6 +42,8 @@ export const LIVE_TEMPLATES = [
   'incident-reported',
   // Pyre Agent's answer to an email sent to its address.
   'pyre-agent-reply',
+  // An email it sends from a chat or a routine.
+  'pyre-agent-email',
   // The newsletter send job does nothing unless its template is live.
   'newsletter',
 ];

@@ -2,7 +2,6 @@
 // that care about a side effect outside the database.
 
 import type { RecordedRequest } from '@pyre/e2e-utils';
-import { MAILCHIMP, mailchimpHash } from './mock-server/mailchimp';
 import { expect, mock } from './test';
 
 /**
@@ -18,10 +17,12 @@ export function upstreamRequests(
 }
 
 export interface SentEmail {
+  from?: string;
   to: string | string[];
   cc?: string | string[];
   subject: string;
   html: string;
+  text?: string;
   reply_to?: string | string[];
   headers?: Record<string, string>;
   tags?: { name: string; value: string }[];
@@ -48,24 +49,10 @@ export function linkIn(email: SentEmail, pattern: RegExp): string | undefined {
 }
 
 /**
- * A suppression reaches both mirrors: Mailchimp marks the audience member
- * unsubscribed and Resend marks the contact unsubscribed. The database row is
- * the record; these keep the senders from mailing the address anyway.
+ * A suppression reaches Resend, which marks the contact unsubscribed. The
+ * database row is the record; this keeps Resend from mailing the address anyway.
  */
 export async function expectUnsubscribeMirrored(email: string) {
-  const hash = mailchimpHash(email);
-  await expect
-    .poll(
-      async () =>
-        (
-          await upstreamRequests(
-            'PATCH',
-            `/mailchimp/3.0/lists/${MAILCHIMP.audienceId}/members/${hash}`
-          )
-        ).map((r) => r.body),
-      { message: `Mailchimp told ${email} unsubscribed` }
-    )
-    .toContainEqual({ status: 'unsubscribed' });
   await expect
     .poll(
       async () =>

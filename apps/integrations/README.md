@@ -2,7 +2,7 @@
 
 Dedicated backend service (Astro SSR on Vercel) that connects Momence — the booking
 system and source of truth for members, sessions, and purchases — to everything
-downstream: transactional and marketing email (Resend), audience sync (Mailchimp),
+downstream: transactional and marketing email (Resend),
 product analytics (PostHog), and a custom email journey engine.
 
 There is no UI here (aside from a placeholder index page). The entire app is API
@@ -45,7 +45,6 @@ flowchart LR
 
     subgraph outbound["Outbound"]
         RESEND["Resend<br/>(email delivery)"]
-        MC["Mailchimp<br/>(audience sync)"]
         PH["PostHog<br/>(analytics)"]
         HOSTAPI["Momence Host API<br/>(live member reads, tags)"]
     end
@@ -63,7 +62,6 @@ flowchart LR
 
     WH_MOM --> BUS --> ENGINE
     WH_MOM --> SEND
-    WH_MOM --> MC
     WH_MOM --> PH
     TICK --> ENGINE
     ENGINE --> SEND
@@ -72,7 +70,6 @@ flowchart LR
     WH_RES --> PH
     WH_MC --> SUPPR
     UNSUB --> SUPPR
-    SUPPR --> MC
     SUPPR --> RESEND
     SEND --> RESEND
     SEND --> SB
@@ -107,7 +104,7 @@ Key design decisions:
 | Route | Method | Auth | Purpose |
 | --- | --- | --- | --- |
 | `/api/webhooks/momence` | POST | Shared secret + optional HMAC signature | Member, address, and booking events from Momence |
-| `/api/webhooks/momence-backfill` | POST | `MOMENCE_BACKFILL_SECRET` | Manual bulk sync of Momence members to Mailchimp/Resend |
+| `/api/webhooks/momence-backfill` | POST | `MOMENCE_BACKFILL_SECRET` | Manual bulk add of Momence members to the mailing list |
 | `/api/webhooks/resend` | POST | Svix HMAC signature | Email engagement events + bounce/complaint suppression |
 | `/api/webhooks/mailchimp` | GET/POST | URL secret param + HMAC signature | Mailchimp unsubscribes/cleans into the suppression store |
 | `/api/cron/tick` | GET/POST | `Bearer CRON_SECRET` | Hourly cron entry point (QStash schedule) — runs all registered jobs |
@@ -452,7 +449,8 @@ that dedupe per bought-pack via `send_key`, since a member can buy packs repeate
 
 `email_suppressions` in Supabase is the single source of truth for marketing
 consent. Every input funnels into `suppressEmail()`, which records the address and
-mirrors the opt-out to Resend and Mailchimp:
+mirrors the opt-out to Resend (the Mailchimp webhook stays until that account is
+closed; nothing is sent to Mailchimp any more):
 
 ```mermaid
 flowchart LR
@@ -461,7 +459,6 @@ flowchart LR
     C["Mailchimp webhook<br/>unsubscribe · cleaned"] --> S
     S["suppressEmail()"] --> T[("email_suppressions<br/>(source of truth)")]
     S -. mirror, best-effort .-> R["Resend contact<br/>unsubscribed"]
-    S -. mirror, best-effort .-> M["Mailchimp status<br/>unsubscribed"]
     T --> Q{"isSuppressed()?"}
     Q --> SEND["checked before every<br/>marketing send"]
 ```

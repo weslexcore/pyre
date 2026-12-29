@@ -39,13 +39,22 @@ describe('filterConversations', () => {
       turnCount: 1,
       routine: { routineId: 'r1', title: 'Weekly summary' },
     },
+    {
+      sessionId: 'c',
+      title: 'How many towels are left?',
+      startedAt: at,
+      lastAt: at,
+      turnCount: 1,
+      email: { subject: 'Towels' },
+    },
   ];
   const ids = (...args: Parameters<typeof filterConversations>) =>
     filterConversations(...args).map((c) => c.sessionId);
 
-  it('splits routines from the conversations a person started', () => {
-    expect(ids(list, 'all', '')).toEqual(['a', 'b']);
+  it('splits routines and emails from the conversations a person started', () => {
+    expect(ids(list, 'all', '')).toEqual(['a', 'b', 'c']);
     expect(ids(list, 'routines', '')).toEqual(['b']);
+    expect(ids(list, 'emails', '')).toEqual(['c']);
     expect(ids(list, 'conversations', '')).toEqual(['a']);
   });
 
@@ -74,6 +83,21 @@ describe('AskHistory', () => {
     expect(html).toContain('>Routine<');
     expect(html).toContain('title="Routine: Weekly shift notes summary"');
     expect(html).not.toContain('Read every shift note');
+  });
+
+  it('marks an email thread', () => {
+    const html = render([
+      {
+        sessionId: 's8',
+        title: 'How many towels are left?',
+        startedAt: now,
+        lastAt: now,
+        turnCount: 1,
+        email: { subject: 'Towels' },
+      },
+    ]);
+    expect(html).toContain('title="Email conversation: Towels"');
+    expect(html).toContain('>Email<');
   });
 
   it('keeps an archived conversation out of the list, under a folded Archived heading', () => {

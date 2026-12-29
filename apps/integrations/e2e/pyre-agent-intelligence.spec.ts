@@ -24,17 +24,17 @@ test('each question goes at the chosen intelligence, and the choice is kept', as
   await ask(`One ${marker}`);
   await expect(main.getByText(`First ${marker}.`)).toBeVisible({ timeout: 30_000 });
   const { id } = await eve.knowledgeSession(marker);
-  expect((await eve.session(id)).intelligence).toBe('high');
+  expect((await eve.session(id)).intelligence).toBe('medium');
 
   // Escape closes the menu and changes nothing.
-  await main.getByRole('button', { name: 'Intelligence: High' }).click();
+  await main.getByRole('button', { name: 'Intelligence: Medium' }).click();
   const menu = page.getByRole('menu', { name: 'Intelligence' });
   await expect(menu).toBeInViewport({ ratio: 1 });
-  await expect(menu.getByRole('menuitemradio', { name: /^High/ })).toBeFocused();
+  await expect(menu.getByRole('menuitemradio', { name: /^Medium/ })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(menu).toBeHidden();
 
-  await main.getByRole('button', { name: 'Intelligence: High' }).click();
+  await main.getByRole('button', { name: 'Intelligence: Medium' }).click();
   await menu.getByRole('menuitemradio', { name: /^Low/ }).click();
   await expect(menu).toBeHidden();
   await expect(main.getByRole('button', { name: 'Intelligence: Low' })).toBeVisible();
@@ -62,16 +62,16 @@ test('voice chat has the same choice beside the paperclip, clear of the panel', 
   await main.getByRole('button', { name: 'Voice chat', exact: true }).click();
   const bar = main.getByTestId('voice-bar');
   await expect(bar.getByRole('button', { name: 'Chat options' })).toBeVisible();
-  await bar.getByRole('button', { name: 'Intelligence: High' }).click();
+  await bar.getByRole('button', { name: 'Intelligence: Medium' }).click();
   const menu = page.getByRole('menu', { name: 'Intelligence' });
   await expect(menu).toBeInViewport({ ratio: 1 });
-  await menu.getByRole('menuitemradio', { name: /^Medium/ }).click();
-  await expect(bar.getByRole('button', { name: 'Intelligence: Medium' })).toBeVisible();
+  await menu.getByRole('menuitemradio', { name: /^High/ }).click();
+  await expect(bar.getByRole('button', { name: 'Intelligence: High' })).toBeVisible();
 
   // The text box shows it too.
   await bar.getByRole('button', { name: 'End voice chat' }).click();
   await expect(
-    main.getByTestId('text-composer').getByRole('button', { name: 'Intelligence: Medium' })
+    main.getByTestId('text-composer').getByRole('button', { name: 'Intelligence: High' })
   ).toBeVisible();
 });
 
@@ -84,7 +84,7 @@ test('a routine runs on the model chosen for it', async ({ page, db, marker }) =
     await main.getByRole('button', { name: 'New routine' }).click();
     await main.getByLabel('Name').fill(title);
     await main.getByLabel('What to ask Pyre Agent').fill(`Check the water log ${marker}`);
-    await expect(main.getByLabel('Model')).toHaveValue('high');
+    await expect(main.getByLabel('Model')).toHaveValue('medium');
     await main.getByLabel('Model').selectOption('low');
     await main.getByRole('button', { name: 'Create routine' }).click();
 

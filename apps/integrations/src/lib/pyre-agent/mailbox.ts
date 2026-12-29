@@ -116,6 +116,26 @@ export function agentRecipient(mailbox: AgentMailbox, recipients: string[]): Age
   return addressed ? { addressed: true, token: null } : { addressed: false };
 }
 
+/** The most people one of the agent's replies is copied to (Resend takes 50 addresses). */
+export const MAX_REPLY_CC = 40;
+
+/**
+ * Who else a reply to this email goes to: everyone in its To and Cc but the
+ * sender and the agent. Nobody when the agent itself is in neither, because
+ * it was blind copied and answering everyone would give that away.
+ */
+export function replyAllTo(
+  mailbox: AgentMailbox,
+  sender: string,
+  visible: readonly string[]
+): string[] {
+  const addresses = [...new Set(visible.map(bareAddress))].filter(Boolean);
+  if (!agentRecipient(mailbox, addresses).addressed) return [];
+  return addresses
+    .filter((address) => address !== sender && domainOf(address) !== mailbox.domain)
+    .slice(0, MAX_REPLY_CC);
+}
+
 /**
  * Headers from the raw message, in order (unfolded), so a result written by
  * the receiving server can be told from one the sender put further down.
@@ -290,20 +310,24 @@ function numericEntity(code: string): string | null {
 /** The innermost quote, so nested ones go from the inside out. */
 const INNER_BLOCKQUOTE = /<blockquote\b[^>]*>(?:(?!<blockquote\b)[\s\S])*?<\/blockquote>/gi;
 
+/** An email's HTML with each quoted block reduced to a quote mark. */
+export function withoutQuotes(html: string): string {
+  let body = html;
+  for (let before = ''; before !== body; ) {
+    before = body;
+    body = body.replace(INNER_BLOCKQUOTE, '<br>&gt;<br>');
+  }
+  return body;
+}
+
 /**
  * Readable text from an HTML-only email: blocks to lines, tags gone. Quoted
  * history becomes a bare ">" line, which stripQuotedReply drops, unless
  * `keepQuotes`.
  */
 export function htmlToText(html: string, keepQuotes = false): string {
-  let body = html.replace(/<(style|script|head)\b[\s\S]*?<\/\1>/gi, '');
-  if (!keepQuotes) {
-    for (let before = ''; before !== body; ) {
-      before = body;
-      body = body.replace(INNER_BLOCKQUOTE, '<br>&gt;<br>');
-    }
-  }
-  return body
+  const body = html.replace(/<(style|script|head)\b[\s\S]*?<\/\1>/gi, '');
+  return (keepQuotes ? body : withoutQuotes(body))
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/(p|div|li|tr|h[1-6]|blockquote)>/gi, '\n')
     .replace(/<li[^>]*>/gi, '- ')
