@@ -8,33 +8,42 @@ const location: LocationContent = {
   email: 'hi@pyresauna.com',
   instagram: '@pyre_sauna',
   instagramUrl: 'https://instagram.com/pyre_sauna',
-  mapsUrl:
-    'https://www.google.com/maps/search/?api=1&query=Pyre+Sauna',
+  mapsUrl: 'https://www.google.com/maps/search/?api=1&query=Pyre+Sauna',
   tagline: 'SELF-CARE TOGETHER',
   // Times are 24h wall clock so the LocalBusiness JSON-LD in layouts/main.astro
   // can read the same source the displayed hours do; formatHour() makes the
-  // marketing label ("16:00" -> "4PM").
-  hours: [
-    { day: 'WED', dayOfWeek: 'Wednesday', windows: [{ open: '16:00', close: '20:00' }] },
-    {
-      day: 'THURS',
-      dayOfWeek: 'Thursday',
-      windows: [
-        { open: '08:00', close: '12:00' },
-        { open: '16:00', close: '20:00' },
-      ],
-    },
-    {
-      day: 'FRI',
-      dayOfWeek: 'Friday',
-      windows: [
-        { open: '08:00', close: '12:00' },
-        { open: '16:00', close: '21:00' },
-      ],
-    },
-    { day: 'SAT', dayOfWeek: 'Saturday', windows: [{ open: '09:00', close: '20:00' }] },
-    { day: 'SUN', dayOfWeek: 'Sunday', windows: [{ open: '13:00', close: '20:00' }] },
-  ],
+  // marketing label ("16:00" -> "4PM"). The hours change along with the prices:
+  // `founding` holds the ones until then, `standard` the ones after (offer-phase.ts).
+  hours: {
+    founding: [
+      { day: 'WED', dayOfWeek: 'Wednesday', windows: [{ open: '16:00', close: '20:00' }] },
+      {
+        day: 'THURS',
+        dayOfWeek: 'Thursday',
+        windows: [
+          { open: '08:00', close: '12:00' },
+          { open: '16:00', close: '20:00' },
+        ],
+      },
+      {
+        day: 'FRI',
+        dayOfWeek: 'Friday',
+        windows: [
+          { open: '08:00', close: '12:00' },
+          { open: '16:00', close: '21:00' },
+        ],
+      },
+      { day: 'SAT', dayOfWeek: 'Saturday', windows: [{ open: '09:00', close: '20:00' }] },
+      { day: 'SUN', dayOfWeek: 'Sunday', windows: [{ open: '13:00', close: '20:00' }] },
+    ],
+    standard: [
+      { day: 'WED', dayOfWeek: 'Wednesday', windows: [{ open: '16:00', close: '21:00' }] },
+      { day: 'THURS', dayOfWeek: 'Thursday', windows: [{ open: '10:00', close: '21:00' }] },
+      { day: 'FRI', dayOfWeek: 'Friday', windows: [{ open: '10:00', close: '21:00' }] },
+      { day: 'SAT', dayOfWeek: 'Saturday', windows: [{ open: '09:00', close: '21:00' }] },
+      { day: 'SUN', dayOfWeek: 'Sunday', windows: [{ open: '13:00', close: '20:00' }] },
+    ],
+  },
 };
 
 /** "16:00" -> "4PM", "07:30" -> "7:30AM". */

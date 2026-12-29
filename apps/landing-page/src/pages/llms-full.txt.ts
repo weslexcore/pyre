@@ -41,7 +41,7 @@ export const GET: APIRoute = async ({ site }) => {
     .join('\n\n');
 
   const creditsSection = sessions.items
-    .filter((item) => item.id !== 'intro')
+    .filter((item) => item.id !== 'intro' && isCurrent(item))
     .map((item) => {
       const subscription = item.subscription
         ? ` or $${item.subscription.price}${item.subscription.period} as a monthly subscription`

@@ -3,9 +3,10 @@
 // the bottom of the page (`join`). Anyone not ready to commit is sent to the
 // /intro landing page. Prices, links and the deadline come from membership.ts
 // and sessions.ts so they stay in sync with the rest of the site.
+import { CREDIT_PRICE_USD } from './credits';
 import membership, { founding, membershipIntro, standard } from './membership';
 import { type OfferCopy, type OfferPhase, type PhasedText, phased } from './offer-phase';
-import { introOffer, SINGLE_CREDIT_PRICE } from './sessions';
+import { introOffer } from './sessions';
 
 const { price, originalPrice } = founding.unlimited;
 
@@ -16,7 +17,7 @@ export interface UnlimitedBenefit {
   /** Set on a benefit of only one phase of the founding offer. */
   offer?: OfferPhase;
   title: string;
-  body: string;
+  body: OfferCopy;
 }
 
 export interface UnlimitedFaq {
@@ -115,7 +116,10 @@ const unlimited = {
       },
       {
         title: `${GUEST_PASSES} guest passes / month`,
-        body: `Bring a friend, partner or coworker on us, four times a month. That's up to $${GUEST_PASSES * SINGLE_CREDIT_PRICE} of sessions to share.`,
+        body: phased(
+          (offer) =>
+            `Bring a friend, partner or coworker on us, four times a month. That's up to $${GUEST_PASSES * CREDIT_PRICE_USD[offer]} of sessions to share.`
+        ),
       },
       {
         title: '15% off the extras',

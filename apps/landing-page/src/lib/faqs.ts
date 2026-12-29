@@ -1,10 +1,11 @@
 import { MEMBERSHIP_NAME } from './membership';
-import { phased } from './offer-phase';
-import sessions, { introMembershipPerk, introOffer, SINGLE_CREDIT_PRICE } from './sessions';
+import { type OfferPhase, phased } from './offer-phase';
+import sessions, { introMembershipPerk, introOffer } from './sessions';
 import type { FAQContent } from './types';
 
-/** Cheapest multi-credit pack, for "credit packs start at …". */
-const smallestPack = sessions.items.find((item) => item.id === 'pack-2');
+/** Price of the cheapest multi-credit pack, for "credit packs start at …". */
+const smallestPackPrice = (offer: OfferPhase) =>
+  sessions.items.find((item) => item.id === 'pack-2' && item.offer === offer)?.price;
 
 const faqs: FAQContent = {
   title: 'Frequently Asked Questions',
@@ -17,7 +18,7 @@ const faqs: FAQContent = {
       question: 'What happens after my intro?',
       answer: phased(
         (offer) =>
-          `${introMembershipPerk[offer]} Prefer to come less often? Credit packs start at $${smallestPack?.price ?? SINGLE_CREDIT_PRICE} for ${smallestPack?.name.toLowerCase() ?? '1 credit'}, and every credit can be shared with friends and family.`
+          `${introMembershipPerk[offer]} Prefer to come less often? Credit packs start at $${smallestPackPrice(offer)} for 2 credits, and every credit can be shared with friends and family.`
       ),
     },
     {
