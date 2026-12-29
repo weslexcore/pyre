@@ -58,6 +58,15 @@ describe('emailBody', () => {
   it('reads the HTML when there is no text part', () => {
     expect(emailBody({ text: null, html: '<div>Robes too</div>' })).toBe('Robes too');
   });
+
+  it('keeps a forwarded email that its HTML puts in a quote', () => {
+    expect(
+      emailBody({
+        text: null,
+        html: '<div>Thoughts?</div><div>Begin forwarded message:</div><blockquote>400 dollars</blockquote>',
+      })
+    ).toContain('400 dollars');
+  });
 });
 
 describe('buildEmailMessage', () => {

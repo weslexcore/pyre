@@ -104,6 +104,8 @@ function failOnceMarker(batch: unknown[]): string | undefined {
   }
   return undefined;
 }
+/** Emails received at the app's inbound address, by id: a spec puts one here before its webhook. */
+const received = new Map<string, { raw: string; email: Record<string, unknown> }>();
 /** `batch-fail-once` addresses whose batch has already failed once (see failOnceMarker). */
 const failedOnce = new Set<string>();
 /**
@@ -199,6 +201,48 @@ await runMockServer({
               },
             }
           : { status: 404, json: { name: 'not_found', message: 'Email not found' } };
+      },
+    },
+    // Received email: what a spec put here, and its raw copy, whose URL is
+    // signed in production and so asks for no key.
+    {
+      method: 'POST',
+      path: '/resend/__received',
+      handler: ({ body }) => {
+        const { id, raw, email } = body as {
+          id: string;
+          raw: string;
+          email: Record<string, unknown>;
+        };
+        received.set(id, { raw, email });
+        return { json: { ok: true } };
+      },
+    },
+    {
+      path: /^\/resend\/emails\/receiving\/[^/]+$/,
+      handler: ({ headers, path }) => {
+        if (headers.authorization !== `Bearer ${RESEND_KEY}`) return missingKey;
+        const id = path.split('/').pop() ?? '';
+        const found = received.get(id);
+        return found
+          ? {
+              json: {
+                object: 'email',
+                id,
+                headers: {},
+                attachments: [],
+                ...found.email,
+                raw: { download_url: `http://localhost:${MOCK_PORT}/resend/__raw/${id}` },
+              },
+            }
+          : { status: 404, json: { name: 'not_found', message: 'Email not found' } };
+      },
+    },
+    {
+      path: /^\/resend\/__raw\/[^/]+$/,
+      handler: ({ path }) => {
+        const found = received.get(path.split('/').pop() ?? '');
+        return found ? { text: found.raw } : { status: 404, json: {} };
       },
     },
     // The suppression path marks contacts created before the mailing list

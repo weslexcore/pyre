@@ -47,6 +47,9 @@ describe('agentRecipient and threadAddress', () => {
     const token = newThreadToken();
     const address = threadAddress(mailbox, token);
     expect(address).toBe(`agent+${token}@agent.pyresauna.com`);
+    // A mail client may change the case of an address on the way back.
+    expect(agentRecipient(mailbox, [address.toUpperCase()])).toEqual({ addressed: true, token });
+    expect(address).toBe(address.toLowerCase());
     expect(agentRecipient(mailbox, [`Pyre Agent <${address}>`])).toEqual({
       addressed: true,
       token,
@@ -146,6 +149,27 @@ describe('checkSender', () => {
     if (!check.ok) expect(check.reason).toContain('mx.evil.test');
   });
 
+  it('counts only the topmost result, whoever a lower one says it is from', () => {
+    const forged = 'amazonses.com; dmarc=pass header.from=pyresauna.com';
+    expect(
+      checkSender(
+        ['amazonses.com; spf=fail smtp.mailfrom=evil.test; dkim=none; dmarc=none', forged],
+        from,
+        TRUSTED
+      ).ok
+    ).toBe(false);
+    expect(checkSender(['mx.other.test; spf=fail', forged], from, TRUSTED).ok).toBe(false);
+  });
+
+  it('reads no result out of a comment or a quoted address the sender chose', () => {
+    for (const planted of [
+      'amazonses.com; spf=pass smtp.mailfrom="x; dmarc=pass header.from=pyresauna.com"@evil.test',
+      'amazonses.com; spf=none (from evil.test; dmarc=pass header.from=pyresauna.com;) client-ip=1.2.3.4',
+    ]) {
+      expect(checkSender([planted], from, TRUSTED).ok).toBe(false);
+    }
+  });
+
   it('fails closed with no trusted server configured, naming what it saw', () => {
     const check = checkSender(['amazonses.com; dmarc=pass header.from=pyresauna.com'], from, []);
     expect(check.ok).toBe(false);
@@ -210,17 +234,63 @@ describe('stripQuotedReply', () => {
       'Yes please'
     );
     expect(stripQuotedReply('Do it\n-----Original Message-----\nold')).toBe('Do it');
+    expect(stripQuotedReply('Do it\n________________________________\nFrom: A\nTo: B\nold')).toBe(
+      'Do it'
+    );
+  });
+
+  it('keeps a reply written below or between the quotes', () => {
+    expect(
+      stripQuotedReply(
+        'On Mon, Dec 21, 2026 Pyre Agent wrote:\n\n> You have 38 towels.\n> Order more?\n\nYes, order 40 more'
+      )
+    ).toBe('Yes, order 40 more');
+  });
+
+  it('stops at a quoted thread whose lines are not marked', () => {
+    expect(stripQuotedReply('Yes\n\nOn Mon, Pyre Agent wrote:\nYou have 38 towels.')).toBe('Yes');
+  });
+
+  it('keeps an ordinary line that starts "From:"', () => {
+    const text = 'Book the shuttle.\nFrom: the hotel\nit leaves at 9';
+    expect(stripQuotedReply(text)).toBe(text);
+  });
+
+  it('keeps a forwarded email, by its marker or its subject', () => {
+    expect(
+      stripQuotedReply(
+        'What do you think?\n\n---------- Forwarded message ---------\nFrom: Vendor <v@x.test>\nSubject: Quote\n\n400 dollars'
+      )
+    ).toContain('400 dollars');
+    expect(
+      stripQuotedReply('Thoughts?\n\nBegin forwarded message:\n\n> From: Vendor\n> 400 dollars')
+    ).toContain('\n400 dollars');
+    expect(
+      stripQuotedReply('Thoughts?\n\nFrom: Vendor\nSent: today\n\n400 dollars', 'FW: Quote')
+    ).toContain('400 dollars');
+    // A reply to a forwarded email is still a reply.
+    expect(
+      stripQuotedReply('Yes\n\nFrom: Vendor\nSent: today\n\n400 dollars', 'RE: FW: Quote')
+    ).toBe('Yes');
   });
 });
 
 describe('htmlToText', () => {
+  const words = (html: string) => stripQuotedReply(htmlToText(html));
+
   it('turns blocks into lines, drops tags and quoted history, decodes entities', () => {
-    expect(
-      htmlToText(
-        '<div>How many towels &amp; robes?</div><div>Thanks</div><div class="gmail_quote">On Mon wrote: old</div>'
-      )
-    ).toBe('How many towels & robes?\nThanks');
-    expect(htmlToText('<p>a<br>b</p><blockquote>old</blockquote>')).toBe('a\nb');
+    const quote =
+      '<div class="gmail_quote"><div>On Mon, Pyre Agent wrote:<br></div><blockquote>old<blockquote>older</blockquote>old</blockquote></div>';
+    expect(words(`<div>How many towels &amp; robes?</div><div>Thanks</div>${quote}`)).toBe(
+      'How many towels & robes?\nThanks'
+    );
+    expect(words(`${quote}<div>Yes, order more</div>`)).toBe('Yes, order more');
+    expect(words('<p>a<br>b</p><blockquote>old</blockquote>')).toBe('a\nb');
+  });
+
+  it('decodes numeric entities in either case, and leaves one that names no character', () => {
+    expect(htmlToText('it&#39;s it&#x27;s it&#X27;s')).toBe("it's it's it's");
+    expect(htmlToText('a&#9999999;b &#x110000; &#0;')).toBe('a&#9999999;b &#x110000; &#0;');
   });
 });
 

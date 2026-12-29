@@ -67,12 +67,12 @@ export function trustedAuthServIds(): string[] {
     .filter(Boolean);
 }
 
-/** A fresh, unguessable Reply-To token. */
+/** A fresh, unguessable Reply-To token. Lowercase: mail clients and relays may lowercase an address. */
 export function newThreadToken(): string {
-  return randomBytes(18).toString('base64url');
+  return randomBytes(18).toString('hex');
 }
 
-const TOKEN_RE = /^[A-Za-z0-9_-]{16,64}$/;
+const TOKEN_RE = /^[a-z0-9_-]{16,64}$/;
 
 /** The Reply-To address that brings replies back into a thread. */
 export function threadAddress(mailbox: AgentMailbox, token: string): string {
@@ -95,8 +95,7 @@ export type AgentRecipient = { addressed: false } | { addressed: true; token: st
 
 /**
  * Whether one of the recipients is the agent, and the thread token when it
- * was written to a thread address. The token is case-sensitive; the rest of
- * the address is not.
+ * was written to a thread address, in any case.
  */
 export function agentRecipient(mailbox: AgentMailbox, recipients: string[]): AgentRecipient {
   let addressed = false;
@@ -109,9 +108,8 @@ export function agentRecipient(mailbox: AgentMailbox, recipients: string[]): Age
       continue;
     }
     if (local.startsWith(`${mailbox.local}+`)) {
-      // The original case of the token, from the raw text.
-      const original = /\+([A-Za-z0-9_-]+)@/.exec(raw)?.[1] ?? '';
-      if (TOKEN_RE.test(original)) return { addressed: true, token: original };
+      const token = local.slice(mailbox.local.length + 1);
+      if (TOKEN_RE.test(token)) return { addressed: true, token };
       addressed = true;
     }
   }
@@ -168,11 +166,25 @@ export type SenderCheck =
   | { ok: false; reason: string };
 
 /**
- * Whether the From domain is authenticated, by an Authentication-Results
+ * A result header without what a sender can write inside it: comments, and
+ * quoted strings that are more than a plain address or domain (a quoted local
+ * part can hold "; dmarc=pass").
+ */
+function withoutFreeText(header: string): string {
+  return header
+    .replace(/"[^"]*"/g, (quoted) => (/^"[\w.@+-]*"$/.test(quoted) ? quoted : '""'))
+    .replace(/\([^()]*\)/g, ' ');
+}
+
+/**
+ * Whether the From domain is authenticated, by the Authentication-Results
  * header a trusted server wrote: DMARC pass, or else DKIM or SPF pass on a
- * domain aligned with the From. Fails closed: no trusted result, or any
- * DMARC fail, is a refusal. The reason names the servers that were seen, so
- * the right authserv-id can be configured from a rejected test email.
+ * domain aligned with the From. `authResults` must be in message order: only
+ * the topmost counts, because the receiving server adds its own above
+ * everything the sender wrote, and a sender can write any server's name in
+ * one of theirs. Fails closed: no trusted result, or any DMARC fail, is a
+ * refusal. The reason names the servers that were seen, so the right
+ * authserv-id can be configured from a rejected test email.
  */
 export function checkSender(
   authResults: string[],
@@ -181,32 +193,27 @@ export function checkSender(
 ): SenderCheck {
   if (!fromAddress) return { ok: false, reason: 'no From address' };
   const fromDomain = domainOf(fromAddress);
-  const seen: string[] = [];
-  const results: string[] = [];
-  for (const header of authResults) {
-    const id = header.split(';')[0]?.trim().split(/\s+/)[0]?.toLowerCase() ?? '';
-    if (id) seen.push(id);
-    if (trusted.includes(id)) results.push(header.toLowerCase());
-  }
+  const serverOf = (header: string) =>
+    header.split(';')[0]?.trim().split(/\s+/)[0]?.toLowerCase() ?? '';
+  const seen = authResults.map(serverOf).filter(Boolean);
+  const topmost = authResults[0];
   if (trusted.length === 0) {
     return {
       ok: false,
       reason: `no trusted mail server configured (AGENT_EMAIL_AUTHSERV_IDS); seen: ${seen.join(', ') || 'none'}`,
     };
   }
-  if (results.length === 0) {
+  if (topmost === undefined || !trusted.includes(serverOf(topmost))) {
     return {
       ok: false,
-      reason: `no Authentication-Results from a trusted server; seen: ${seen.join(', ') || 'none'}`,
+      reason: `the topmost Authentication-Results is not from a trusted server; seen: ${seen.join(', ') || 'none'}`,
     };
   }
 
   const methods: { method: string; result: string; props: string }[] = [];
-  for (const header of results) {
-    for (const part of header.split(';').slice(1)) {
-      const match = /^\s*(dmarc|dkim|spf)\s*=\s*([a-z]+)(.*)$/s.exec(part);
-      if (match) methods.push({ method: match[1], result: match[2], props: match[3] });
-    }
+  for (const part of withoutFreeText(topmost.toLowerCase()).split(';').slice(1)) {
+    const match = /^\s*(dmarc|dkim|spf)\s*=\s*([a-z]+)(.*)$/s.exec(part);
+    if (match) methods.push({ method: match[1], result: match[2], props: match[3] });
   }
   const prop = (props: string, name: string) =>
     new RegExp(`${name.replace('.', '\\.')}=("?)([^\\s";]+)\\1`).exec(props)?.[2] ?? '';
@@ -272,48 +279,97 @@ const ENTITIES: Record<string, string> = {
   nbsp: ' ',
 };
 
-/** Readable text from an HTML-only email: blocks to lines, tags gone, quoted history dropped. */
-export function htmlToText(html: string): string {
-  return html
-    .replace(/<(style|script|head)[\s\S]*?<\/\1>/gi, '')
-    .replace(/<blockquote[\s\S]*?<\/blockquote>/gi, '')
-    .replace(/<div class="?gmail_quote[\s\S]*$/i, '')
+/** The character a numeric entity names (`#39`, `#x27`), or null when there is none. */
+function numericEntity(code: string): string | null {
+  const point = /^#x/i.test(code)
+    ? Number.parseInt(code.slice(2), 16)
+    : Number.parseInt(code.slice(1), 10);
+  return point > 0 && point <= 0x10ffff ? String.fromCodePoint(point) : null;
+}
+
+/** The innermost quote, so nested ones go from the inside out. */
+const INNER_BLOCKQUOTE = /<blockquote\b[^>]*>(?:(?!<blockquote\b)[\s\S])*?<\/blockquote>/gi;
+
+/**
+ * Readable text from an HTML-only email: blocks to lines, tags gone. Quoted
+ * history becomes a bare ">" line, which stripQuotedReply drops, unless
+ * `keepQuotes`.
+ */
+export function htmlToText(html: string, keepQuotes = false): string {
+  let body = html.replace(/<(style|script|head)\b[\s\S]*?<\/\1>/gi, '');
+  if (!keepQuotes) {
+    for (let before = ''; before !== body; ) {
+      before = body;
+      body = body.replace(INNER_BLOCKQUOTE, '<br>&gt;<br>');
+    }
+  }
+  return body
     .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/(p|div|li|tr|h[1-6])>/gi, '\n')
+    .replace(/<\/(p|div|li|tr|h[1-6]|blockquote)>/gi, '\n')
     .replace(/<li[^>]*>/gi, '- ')
     .replace(/<[^>]+>/g, '')
-    .replace(/&(#\d+|#x[0-9a-f]+|[a-z]+);/gi, (whole, code: string) => {
-      if (code.startsWith('#x')) return String.fromCodePoint(Number.parseInt(code.slice(2), 16));
-      if (code.startsWith('#')) return String.fromCodePoint(Number.parseInt(code.slice(1), 10));
-      return ENTITIES[code.toLowerCase()] ?? whole;
-    })
+    .replace(/&(#\d+|#x[0-9a-f]+|[a-z]+);/gi, (whole, code: string) =>
+      code.startsWith('#')
+        ? (numericEntity(code) ?? whole)
+        : (ENTITIES[code.toLowerCase()] ?? whole)
+    )
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 }
 
-/** Lines where a mail client starts the quoted thread under a reply. */
-const QUOTE_HEADERS = [
-  /^On .{1,200}wrote:\s*$/,
-  /^-{2,}\s*Original Message\s*-{2,}/i,
-  /^-{2,}\s*Forwarded message\s*-{2,}/i,
-  /^_{10,}\s*$/,
-  /^From: .+$/,
-];
+/** The line a mail client puts above an email being forwarded. */
+const FORWARD_MARKER = /^(-{2,}\s*Forwarded message\s*-{2,}|Begin forwarded message:)/i;
+const ON_WROTE = /^On .{1,200}wrote:$/;
 
-/** The new words of a reply: everything above the quoted thread, quote lines dropped. */
-export function stripQuotedReply(text: string): string {
+/** Whether an email passes another on: its own marker line, or a subject starting "Fwd:" or "FW:". */
+export function isForward(text: string, subject = ''): boolean {
+  return (
+    /^\s*(fwd?|fw)\s*:/i.test(subject) ||
+    text.split(/\r?\n/).some((line) => FORWARD_MARKER.test(line.trim()))
+  );
+}
+
+/**
+ * The new words of an email: the quoted thread dropped, and what was written
+ * above, between or below the quotes kept. A forwarded email is kept, since
+ * it is what the sender is asking about.
+ */
+export function stripQuotedReply(text: string, subject = ''): string {
   const lines = text.replace(/\r\n/g, '\n').split('\n');
+  if (isForward(text, subject)) {
+    return lines
+      .map((line) => line.replace(/^(\s*>)+ ?/, ''))
+      .join('\n')
+      .trim();
+  }
+  /** The next line at or after `from` with anything on it. */
+  const nextText = (from: number) =>
+    lines
+      .slice(from)
+      .find((line) => line.trim())
+      ?.trim() ?? '';
   const kept: string[] = [];
   for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
+    const line = lines[i].trim();
+    if (line.startsWith('>')) continue;
     // "On Mon, Dec 21, 2026 at 9:00 AM Pyre Agent <agent@…>" can wrap onto
     // the next line before "wrote:".
-    const joined = `${line} ${lines[i + 1] ?? ''}`.trim();
-    if (QUOTE_HEADERS.some((re) => re.test(line.trim()))) break;
-    if (/^On .{1,200}$/.test(line.trim()) && /^On .{1,200}wrote:\s*$/.test(joined)) break;
-    if (/^\s*>/.test(line)) continue;
-    kept.push(line);
+    const wrapped = /^On /.test(line) && ON_WROTE.test(`${line} ${(lines[i + 1] ?? '').trim()}`);
+    if (ON_WROTE.test(line) || wrapped) {
+      if (wrapped && !ON_WROTE.test(line)) i += 1;
+      // Marked quotes under it are dropped line by line, and a reply written
+      // below them is kept. Unmarked, nothing tells the two apart: stop.
+      if (nextText(i + 1).startsWith('>')) continue;
+      break;
+    }
+    if (/^-{2,}\s*Original Message\s*-{2,}/i.test(line)) break;
+    // Outlook: a rule, then a block of From, Sent, To and Subject lines.
+    if (/^_{10,}$/.test(line) && /^\*?From:/.test(nextText(i + 1))) break;
+    if (/^\*?From:\*? ?\S/.test(line) && /^\*?(Sent|Date|To|Cc|Subject):/.test(nextText(i + 1))) {
+      break;
+    }
+    kept.push(lines[i]);
   }
   return kept.join('\n').trim();
 }

@@ -167,8 +167,8 @@ export const CRON_JOBS: CronJob[] = [
       (await import('@/lib/pyre-agent/card-mentions')).settleStaleCardMentions(ctx),
   },
   {
-    // Emails to Pyre Agent's address whose run never reported back: settled
-    // from the audit log, so the sender gets an answer either way.
+    // Emails to Pyre Agent's address that stopped half way: never processed,
+    // never reported back on, or the reply not sent. The sender hears either way.
     name: 'pyre-agent-email-runs',
     run: async (ctx) => (await import('@/lib/pyre-agent/inbound-email')).settleStaleEmailRuns(ctx),
   },

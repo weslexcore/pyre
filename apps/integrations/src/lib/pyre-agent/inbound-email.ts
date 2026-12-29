@@ -23,8 +23,10 @@
 // can use the address to send mail at someone else (backscatter).
 //
 // Each email is a row in public.pyre_agent_inbound_emails, claimed by
-// Resend's email id, so a redelivered webhook starts nothing twice. A run the
-// agent never reports on is settled by the hourly tick from the audit log.
+// Resend's email id, so a redelivered webhook starts nothing twice. The hourly
+// tick picks up whatever stopped half way: an email received but never
+// processed is processed again, a run the agent never reported on is settled
+// from the audit log, and a reply still owed (reply_due_at) is sent again.
 // Server-only.
 
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -55,6 +57,7 @@ import {
   checkSender,
   headerValues,
   htmlToText,
+  isForward,
   messageIdOf,
   newThreadToken,
   parseRawHeaders,
@@ -73,6 +76,14 @@ export const REPLY_TEMPLATE = 'pyre-agent-reply';
 export const MAX_PER_HOUR = 20;
 /** A run the agent has not reported on in this long is settled from the audit log. */
 const STALE_MS = 30 * 60 * 1000;
+/** An email still 'received', or a reply still owed, this long after was dropped half way. */
+const DROPPED_MS = 10 * 60 * 1000;
+/** After this the tick stops trying: an answer this late is no use. */
+const GIVE_UP_MS = 24 * 60 * 60 * 1000;
+/** Time the tick needs left to process another email, and to send another reply. */
+const PROCESS_BUDGET_MS = 25_000;
+const SEND_BUDGET_MS = 5_000;
+const RAW_TIMEOUT_MS = 10_000;
 /** Bytes of the raw message read for its headers; the body is fetched as text and HTML. */
 const RAW_HEADER_BYTES = 128 * 1024;
 
@@ -84,9 +95,17 @@ export interface InboundEmailRow {
   subject: string;
   message_id: string | null;
   thread_id: string | null;
+  /** The token in the address it was sent to, when that was a thread's. */
+  thread_token: string | null;
   status: 'received' | 'running' | 'answered' | 'failed' | 'rejected' | 'ignored';
   reason: string | null;
   session_id: string | null;
+  /** The turn that answers it, when the agent named one. */
+  turn_id: string | null;
+  /** When a reply came to be owed; null once it is sent, or none is owed. */
+  reply_due_at: string | null;
+  /** What to reply, when it is not the agent's answer. */
+  reply_md: string | null;
   reply_resend_id: string | null;
   error: string | null;
   received_at: string;
@@ -144,7 +163,7 @@ export function parseReceivedEvent(body: unknown): ReceivedEvent | null {
 export type RecordOutcome =
   | { outcome: 'not-for-agent' }
   | { outcome: 'duplicate' }
-  | { outcome: 'recorded'; id: string; token: string | null };
+  | { outcome: 'recorded'; id: string };
 
 /**
  * Claim a received email: the webhook's fast part. Mail to other addresses
@@ -164,6 +183,7 @@ export async function recordInboundEmail(
       from_address: event.from,
       subject: event.subject,
       message_id: event.messageId,
+      thread_token: recipient.token,
     })
     .select('id')
     .single();
@@ -171,7 +191,7 @@ export async function recordInboundEmail(
     if (error.code === '23505') return { outcome: 'duplicate' };
     throw new Error(error.message);
   }
-  return { outcome: 'recorded', id: (data as { id: string }).id, token: recipient.token };
+  return { outcome: 'recorded', id: (data as { id: string }).id };
 }
 
 async function update(
@@ -207,43 +227,58 @@ function reject(
   });
 }
 
-/** The raw message's headers, in order; null when Resend gives no raw copy. */
+/**
+ * The raw message's headers, in order; null when Resend gives no raw copy.
+ * Throws when there is one and it cannot be read, so it is tried again.
+ */
 async function rawHeaders(url: string | undefined | null): Promise<[string, string][] | null> {
   if (!url) return null;
-  try {
-    const response = await fetch(url);
-    if (!response.ok || !response.body) return null;
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let text = '';
-    while (text.length < RAW_HEADER_BYTES) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      text += decoder.decode(value, { stream: true });
-      if (/\r?\n\r?\n/.test(text)) break;
-    }
-    await reader.cancel().catch(() => {});
-    return parseRawHeaders(text);
-  } catch (error) {
-    console.warn('[agent-email] could not read the raw message:', error);
-    return null;
+  const response = await fetch(url, { signal: AbortSignal.timeout(RAW_TIMEOUT_MS) });
+  if (!response.ok || !response.body) {
+    throw new Error(`Could not read the raw message (HTTP ${response.status})`);
   }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let text = '';
+  while (text.length < RAW_HEADER_BYTES) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    text += decoder.decode(value, { stream: true });
+    if (/\r?\n\r?\n/.test(text)) break;
+  }
+  await reader.cancel().catch(() => {});
+  return parseRawHeaders(text);
 }
 
 /** The new words of an email, from its text part (or its HTML when it has none). */
-export function emailBody(email: { text: string | null; html: string | null }): string {
-  const text = email.text?.trim() ? email.text : email.html ? htmlToText(email.html) : '';
-  const body = stripQuotedReply(text);
+export function emailBody(email: {
+  text: string | null;
+  html: string | null;
+  subject?: string | null;
+}): string {
+  const subject = email.subject ?? '';
+  let text = email.text?.trim() ? email.text : '';
+  if (!text && email.html) {
+    text = htmlToText(email.html);
+    // Some clients put the forwarded email itself in a quote.
+    if (isForward(text, subject)) text = htmlToText(email.html, true);
+  }
+  const body = stripQuotedReply(text, subject);
   return body.length > EMAIL_BODY_MAX ? `${body.slice(0, EMAIL_BODY_MAX - 1).trimEnd()}…` : body;
 }
 
 async function loadThread(
   db: SupabaseClient,
-  token: string | null,
+  row: Pick<InboundEmailRow, 'thread_id' | 'thread_token'>,
   owner: string
 ): Promise<EmailThreadRow | null> {
-  if (!token) return null;
-  const { data } = await db.from(THREADS_TABLE).select('*').eq('token', token).maybeSingle();
+  // An earlier try at this email may have started its thread already.
+  const [column, value] = row.thread_id
+    ? (['id', row.thread_id] as const)
+    : (['token', row.thread_token] as const);
+  if (!value) return null;
+  const { data, error } = await db.from(THREADS_TABLE).select('*').eq(column, value).maybeSingle();
+  if (error) throw new Error(`Could not read the email thread: ${error.message}`);
   const thread = data as EmailThreadRow | null;
   // Someone else on the thread writing in starts their own conversation.
   return thread && thread.owner_email === owner ? thread : null;
@@ -329,14 +364,18 @@ const NO_ACCESS_REPLY =
 
 /**
  * Everything after the webhook has answered: fetch the email, check it, and
- * start the agent. Never throws: a failure is logged on the row.
+ * start the agent. Never throws. Until the sender is verified, a failure
+ * leaves the row 'received' with its error, and the tick tries again; from
+ * then on the sender hears back whatever happens.
  */
 export async function processInboundEmail(
   db: SupabaseClient,
   mailbox: AgentMailbox,
-  runId: string,
-  token: string | null
+  runId: string
 ): Promise<void> {
+  /** Set once the sender is verified: what a failure reply needs. */
+  let verified: { row: InboundEmailRow; thread: EmailThreadRow | null } | null = null;
+  let opened = false;
   try {
     const { data: rowData } = await db
       .from(INBOUND_TABLE)
@@ -347,44 +386,29 @@ export async function processInboundEmail(
     if (row?.status !== 'received') return;
 
     const resend = getResend();
-    if (!resend) {
-      await update(db, runId, {
-        status: 'failed',
-        error: 'RESEND_API_KEY is not configured',
-        finished_at: new Date().toISOString(),
-      });
-      return;
-    }
+    if (!resend) throw new Error('RESEND_API_KEY is not configured');
     const { data: email, error } = await resend.emails.receiving.get(row.resend_email_id);
     if (error || !email) {
-      await update(db, runId, {
-        status: 'failed',
-        error: `Could not fetch the email from Resend: ${error?.message ?? 'not found'}`,
-        finished_at: new Date().toISOString(),
-      });
-      return;
+      throw new Error(`Could not fetch the email from Resend: ${error?.message ?? 'not found'}`);
     }
 
     const from = bareAddress(email.from);
-    const headers = (await rawHeaders(email.raw?.download_url)) ?? email.headers ?? {};
+    const raw = await rawHeaders(email.raw?.download_url);
+    const headers = raw ?? email.headers ?? {};
 
     const automated = automatedReason(headers, from, mailbox);
     if (automated) return reject(db, runId, 'ignored', automated);
 
     const roster = await listStaff();
-    if (!roster) {
-      await update(db, runId, {
-        status: 'failed',
-        error: 'The staff roster is unavailable',
-        finished_at: new Date().toISOString(),
-      });
-      return;
-    }
+    if (!roster) throw new Error('The staff roster is unavailable');
     const staff = roster.find((person) => person.active && person.email === from);
     if (!staff) return reject(db, runId, 'rejected', 'not-staff');
 
+    // Only the raw message says which result is topmost, so the parsed
+    // headers are never enough to vouch for a sender.
+    if (!raw) return reject(db, runId, 'rejected', 'unverified: no raw message', from);
     const sender = checkSender(
-      headerValues(headers, 'authentication-results'),
+      headerValues(raw, 'authentication-results'),
       from,
       trustedAuthServIds()
     );
@@ -395,13 +419,14 @@ export async function processInboundEmail(
       .from(INBOUND_TABLE)
       .select('id', { count: 'exact', head: true })
       .eq('asker_email', from)
-      .in('status', ['running', 'answered', 'failed'])
+      // Everything that got a reply, so an auto-responder cannot loop on any of them.
+      .or('status.in.(running,answered,failed),reason.eq.no-agent-access')
       .gte('received_at', since);
     if ((count ?? 0) >= MAX_PER_HOUR) return reject(db, runId, 'rejected', 'rate-limited', from);
 
     // A verified staff member from here on: they hear back whatever happens.
-    const thread =
-      (await loadThread(db, token, from)) ?? (await createThread(db, from, row.subject));
+    verified = { row: { ...row, asker_email: from }, thread: null };
+    const thread = (await loadThread(db, row, from)) ?? (await createThread(db, from, row.subject));
     const messageIds = row.message_id
       ? [...thread.message_ids.filter((id) => id !== row.message_id), row.message_id].slice(-20)
       : thread.message_ids;
@@ -414,6 +439,7 @@ export async function processInboundEmail(
     ]);
     const current = { ...row, asker_email: from, thread_id: thread.id };
     const threadNow = { ...thread, message_ids: messageIds };
+    verified = { row: current, thread: threadNow };
 
     const access = await getAccess(from);
     if (!access || !canViewPage(access, PYRE_AGENT_HREF)) {
@@ -422,7 +448,7 @@ export async function processInboundEmail(
         reason: 'no-agent-access',
         finished_at: new Date().toISOString(),
       });
-      await sendReply(db, mailbox, current, threadNow, NO_ACCESS_REPLY);
+      await replyWith(db, mailbox, current, threadNow, NO_ACCESS_REPLY);
       return;
     }
 
@@ -434,60 +460,92 @@ export async function processInboundEmail(
         .filter((a) => a.content_disposition !== 'inline')
         .map((a) => a.filename ?? 'unnamed'),
     };
-    await update(db, runId, { status: 'running', started_at: new Date().toISOString() });
-    const opened = await openConversation(db, runId, threadNow, from, context, scope);
-    if (!opened.ok) {
+    // Claimed from 'received', so the webhook and the tick cannot both start it.
+    const { data: claimed } = await db
+      .from(INBOUND_TABLE)
+      .update({ status: 'running', started_at: new Date().toISOString(), error: null })
+      .eq('id', runId)
+      .eq('status', 'received')
+      .select('id')
+      .maybeSingle();
+    if (!claimed) return;
+    const conversation = await openConversation(db, runId, threadNow, from, context, scope);
+    if (!conversation.ok) {
       await update(db, runId, {
         status: 'failed',
-        error: opened.error,
+        error: conversation.error,
         finished_at: new Date().toISOString(),
       });
-      await sendReply(db, mailbox, current, threadNow, opened.busy ? BUSY_REPLY : FAILED_REPLY);
+      const reply = conversation.busy ? BUSY_REPLY : FAILED_REPLY;
+      await replyWith(db, mailbox, current, threadNow, reply);
       return;
     }
+    opened = true;
     // Only while it has none: a turn quick enough to report first has set it.
     await db
       .from(INBOUND_TABLE)
-      .update({ session_id: opened.sessionId })
+      .update({ session_id: conversation.sessionId })
       .eq('id', runId)
       .is('session_id', null);
     await db
       .from(THREADS_TABLE)
       .update({
-        session_id: opened.sessionId,
-        conversation_id: thread.conversation_id ?? opened.sessionId,
+        session_id: conversation.sessionId,
+        conversation_id: thread.conversation_id ?? conversation.sessionId,
         updated_at: new Date().toISOString(),
       })
       .eq('id', thread.id);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     console.error(`[agent-email] processing ${runId} failed:`, message);
+    // The agent has it: its report, or the tick's sweep, closes the run.
+    if (opened) return;
+    if (!verified) return update(db, runId, { error: message });
     await update(db, runId, {
       status: 'failed',
       error: message,
       finished_at: new Date().toISOString(),
+      asker_email: verified.row.asker_email,
     });
+    await replyWith(db, mailbox, verified.row, verified.thread, FAILED_REPLY);
   }
 }
 
-/** Email the agent's words back to the person who wrote in, threaded under their email. */
+/** Reply in our own words, noted on the row first so the tick can send it if this cannot. */
+async function replyWith(
+  db: SupabaseClient,
+  mailbox: AgentMailbox,
+  row: InboundEmailRow,
+  thread: EmailThreadRow | null,
+  bodyMd: string
+): Promise<void> {
+  await update(db, row.id, { reply_due_at: new Date().toISOString(), reply_md: bodyMd });
+  await sendReply(db, mailbox, row, thread, bodyMd);
+}
+
+/**
+ * Email the agent's words back to the person who wrote in, threaded under
+ * their email. The reply stops being owed once it is sent or never can be;
+ * after any other failure the tick sends it again (the send key keeps that
+ * from mailing anyone twice).
+ */
 async function sendReply(
   db: SupabaseClient,
   mailbox: AgentMailbox,
   row: Pick<InboundEmailRow, 'id' | 'asker_email' | 'subject' | 'message_id' | 'session_id'>,
-  thread: EmailThreadRow,
+  thread: EmailThreadRow | null,
   bodyMd: string,
   pendingNote?: string
 ): Promise<void> {
   if (!row.asker_email) return;
   const origin = appOrigin();
-  const sessionId = row.session_id ?? thread.session_id;
+  const sessionId = row.session_id ?? thread?.session_id;
   try {
     const result = await sendTemplate({
       to: row.asker_email,
       template: REPLY_TEMPLATE,
       props: {
-        subject: replySubject(row.subject || thread.subject),
+        subject: replySubject(row.subject || (thread?.subject ?? '')),
         bodyMd: absolutizeLinks(bodyMd, origin),
         ...(pendingNote ? { pendingNote } : {}),
         conversationUrl: sessionId
@@ -496,18 +554,25 @@ async function sendReply(
       },
       kind: 'transactional',
       from: mailbox.from,
-      replyTo: threadAddress(mailbox, thread.token),
-      headers: threadingHeaders(thread.message_ids, messageIdOf(row.message_id)),
+      replyTo: thread ? threadAddress(mailbox, thread.token) : mailbox.address,
+      headers: threadingHeaders(thread?.message_ids ?? [], messageIdOf(row.message_id)),
       sendKey: `${REPLY_TEMPLATE}:${row.id}`,
       campaign: 'pyre-agent',
     });
     if (result.status === 'sent') {
-      if (result.id) await update(db, row.id, { reply_resend_id: result.id });
+      await update(db, row.id, {
+        reply_due_at: null,
+        ...(result.id ? { reply_resend_id: result.id } : {}),
+      });
+    } else if (result.reason === 'already-sent') {
+      await update(db, row.id, { reply_due_at: null });
     } else {
       console.warn(`[agent-email] reply to ${row.id} not sent: ${result.reason}`);
-      if (result.reason !== 'already-sent') {
-        await update(db, row.id, { error: `Reply not sent: ${result.reason}` });
-      }
+      await update(db, row.id, {
+        error: `Reply not sent: ${result.reason}`,
+        // Suppressed (the template is not live) is a decision, not an outage.
+        ...(result.status === 'suppressed' ? { reply_due_at: null } : {}),
+      });
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -547,12 +612,16 @@ export async function finishEmailRun(
   reportedSessionId?: string | null,
   turnId?: string | null
 ): Promise<boolean> {
+  const now = new Date().toISOString();
   const { data, error } = await db
     .from(INBOUND_TABLE)
     .update({
       status: outcome.ok ? 'answered' : 'failed',
       error: outcome.ok ? null : outcome.error.slice(0, 1000),
-      finished_at: new Date().toISOString(),
+      finished_at: now,
+      // Owed from here, so an answer that cannot be sent now is sent later.
+      reply_due_at: now,
+      turn_id: turnId ?? null,
     })
     .eq('id', runId)
     .eq('status', 'running')
@@ -564,19 +633,26 @@ export async function finishEmailRun(
     run.session_id = reportedSessionId;
     await update(db, run.id, { session_id: reportedSessionId });
   }
-
   const mailbox = agentMailbox();
+  if (mailbox) await deliverReply(db, mailbox, run);
+  else await update(db, run.id, { error: 'No agent mailbox to reply from' });
+  return true;
+}
+
+/** Send the reply a closed run owes: what was noted on it, else the agent's answer. */
+async function deliverReply(
+  db: SupabaseClient,
+  mailbox: AgentMailbox,
+  run: InboundEmailRow
+): Promise<void> {
   const { data: threadData } = run.thread_id
     ? await db.from(THREADS_TABLE).select('*').eq('id', run.thread_id).maybeSingle()
     : { data: null };
   const thread = threadData as EmailThreadRow | null;
-  if (!mailbox || !thread) {
-    await update(db, run.id, { error: 'No agent mailbox or thread to reply from' });
-    return true;
-  }
+  if (run.reply_md) return sendReply(db, mailbox, run, thread, run.reply_md);
 
-  const answer = outcome.ok ? await runAnswer(db, run, turnId) : '';
-  if (outcome.ok && !answer) {
+  const answer = run.status === 'answered' ? await runAnswer(db, run, run.turn_id) : '';
+  if (run.status === 'answered' && !answer) {
     await update(db, run.id, { status: 'failed', error: 'The agent ended without an answer' });
   }
 
@@ -595,29 +671,54 @@ export async function finishEmailRun(
     }
   }
   await sendReply(db, mailbox, run, thread, answer || FAILED_REPLY, pendingNote);
-  return true;
 }
 
-/** The cron job: runs the agent never reported on, settled so the sender hears back either way. */
+/**
+ * The cron job: whatever stopped half way, picked up so the sender hears back
+ * either way. Emails never processed, runs the agent never reported on, and
+ * replies that could not be sent.
+ */
 export async function settleStaleEmailRuns(ctx: CronJobContext): Promise<Record<string, unknown>> {
   const { getDb } = await import('@/lib/db');
   const db = getDb();
   if (!db) return { skipped: 'no-db' };
 
-  const { data, error } = await db
-    .from(INBOUND_TABLE)
-    .select('*')
-    .eq('status', 'running')
-    .lt('started_at', new Date(Date.now() - STALE_MS).toISOString())
-    .limit(50);
+  const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+  const [unprocessed, stale, owed] = await Promise.all([
+    db
+      .from(INBOUND_TABLE)
+      .select('*')
+      .eq('status', 'received')
+      .lt('received_at', ago(DROPPED_MS))
+      .order('received_at', { ascending: true })
+      .limit(50),
+    db
+      .from(INBOUND_TABLE)
+      .select('*')
+      .eq('status', 'running')
+      .lt('started_at', ago(STALE_MS))
+      .limit(50),
+    db
+      .from(INBOUND_TABLE)
+      .select('*')
+      .lt('reply_due_at', ago(DROPPED_MS))
+      .gt('reply_due_at', ago(GIVE_UP_MS))
+      .order('reply_due_at', { ascending: true })
+      .limit(50),
+  ]);
   // A database without the table yet (the migration applies on merge) has nothing to settle.
+  const error = unprocessed.error ?? stale.error ?? owed.error;
   if (error) return { skipped: error.message };
-  const runs = (data ?? []) as InboundEmailRow[];
-  if (ctx.dryRun) return { stale: runs.length, dryRun: true };
+  const received = (unprocessed.data ?? []) as InboundEmailRow[];
+  const runs = (stale.data ?? []) as InboundEmailRow[];
+  const replies = (owed.data ?? []) as InboundEmailRow[];
+  const found = { unprocessed: received.length, stale: runs.length, owed: replies.length };
+  if (ctx.dryRun) return { ...found, dryRun: true };
 
+  // Cheapest first: an email to process opens a conversation.
   let settled = 0;
   for (const run of runs) {
-    if (ctx.timeRemainingMs() < 5_000) break;
+    if (ctx.timeRemainingMs() < SEND_BUDGET_MS) break;
     const answered = !!(await runAnswer(db, run));
     const closed = await finishEmailRun(
       db,
@@ -626,5 +727,29 @@ export async function settleStaleEmailRuns(ctx: CronJobContext): Promise<Record<
     );
     if (closed) settled += 1;
   }
-  return { stale: runs.length, settled, dryRun: false };
+
+  const mailbox = agentMailbox();
+  let resent = 0;
+  let processed = 0;
+  if (mailbox) {
+    for (const run of replies) {
+      if (ctx.timeRemainingMs() < SEND_BUDGET_MS) break;
+      await deliverReply(db, mailbox, run);
+      resent += 1;
+    }
+    for (const run of received) {
+      if (Date.parse(run.received_at) < Date.now() - GIVE_UP_MS) {
+        await update(db, run.id, {
+          status: 'failed',
+          error: run.error ?? 'Never processed',
+          finished_at: new Date().toISOString(),
+        });
+        continue;
+      }
+      if (ctx.timeRemainingMs() < PROCESS_BUDGET_MS) break;
+      await processInboundEmail(db, mailbox, run.id);
+      processed += 1;
+    }
+  }
+  return { ...found, settled, resent, processed, dryRun: false };
 }

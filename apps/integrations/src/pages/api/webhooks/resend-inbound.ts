@@ -59,7 +59,7 @@ const handler: TracedAPIRoute = async ({ request }, tracer) => {
   );
   if (recorded.outcome !== 'recorded') return json({ ok: true, outcome: recorded.outcome });
 
-  waitUntil(processInboundEmail(db, mailbox, recorded.id, recorded.token));
+  waitUntil(processInboundEmail(db, mailbox, recorded.id));
   return json({ ok: true, outcome: 'accepted' });
 };
 
