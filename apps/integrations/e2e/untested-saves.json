@@ -35,7 +35,6 @@
   "DELETE /api/admin/board-form-media": "No test yet.",
   "DELETE /api/admin/board-media": "No test yet.",
   "DELETE /api/admin/push-subscriptions": "No test yet.",
-  "DELETE /api/admin/shift-note-media": "No test yet.",
   "DELETE /api/admin/staff-avatar": "No test yet.",
   "PATCH /api/admin/knowledge-queue": "No test yet.",
   "PATCH /api/admin/suggestions": "No test yet.",
