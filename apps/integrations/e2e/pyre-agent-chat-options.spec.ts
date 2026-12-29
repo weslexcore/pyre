@@ -2,7 +2,8 @@
 // chat's proposals are approved, and tools switched off for it. The choices
 // are the conversation's own, go with each question in its knowledge scope,
 // and stay with it when it is opened again; a new chat starts from the
-// defaults. Files can also be dropped anywhere on the chat.
+// defaults. Files can also be dropped anywhere on the chat. And what is said in
+// it, however long its words, stays inside it.
 
 import { DESKTOP_ONLY_TAG } from '@pyre/e2e-utils';
 import { eve, expect, test } from './pyre-agent-helpers';
@@ -64,6 +65,32 @@ test("a chat's own approvals and tools go with each question, and stay with the 
     approval: 'ask',
     toolsOff: ['schedule'],
   });
+});
+
+test('long web addresses wrap inside the conversation, and a wide table scrolls on its own', async ({
+  page,
+  marker,
+}) => {
+  const long = `https://example.test/${'orders-and-receipts'.repeat(12)}`;
+  const cells = (text: string) => `|${` ${text} |`.repeat(12)}`;
+  const answer = [
+    `See ${long} and \`${'x'.repeat(200)}\`.`,
+    `- ${long}`,
+    [cells('Heading'), cells('---'), cells('Temperature')].join('\n'),
+    `Done ${marker}.`,
+  ].join('\n\n');
+  await eve.script(marker, [{ answer }]);
+  await open(page, '/admin/ask');
+  const main = page.getByRole('main');
+  await main.getByLabel('Your question').fill(`${marker} ${long}`);
+  await main.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(main.getByText(`Done ${marker}.`)).toBeVisible({ timeout: 30_000 });
+
+  const overflow = (el: Element) => el.scrollWidth - el.clientWidth;
+  expect(await page.locator('.ask-conversation').evaluate(overflow)).toBeLessThanOrEqual(0);
+  // The table's words are left whole: it is wider than its own scroller.
+  const table = main.getByRole('table').locator('..');
+  expect(await table.evaluate(overflow)).toBeGreaterThan(0);
 });
 
 /** A 1x1 PNG. */

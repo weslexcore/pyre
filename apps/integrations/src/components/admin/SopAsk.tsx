@@ -2731,6 +2731,9 @@ export function SopAsk({
           {toolbarEnd && <div className="flex shrink-0 items-center gap-2">{toolbarEnd}</div>}
         </div>
 
+        {/* Everything in the conversation wraps inside it: a web address or any
+            other unbroken run of text breaks where it must. Tables keep whole
+            words, and scroll sideways on their own when they are too wide. */}
         <div
           ref={scrollRef}
           onScroll={onScroll}
@@ -2738,7 +2741,7 @@ export function SopAsk({
           onAnimationEnd={(event) => {
             if (event.target === event.currentTarget) setSwapping(false);
           }}
-          className={`ask-conversation min-h-0 flex-1 overflow-y-auto px-3 py-4 motion-safe:transition-opacity motion-safe:duration-150 ${
+          className={`ask-conversation min-h-0 flex-1 overflow-y-auto wrap-anywhere [&_table]:wrap-break-word px-3 py-4 motion-safe:transition-opacity motion-safe:duration-150 ${
             openingSessionId !== null && !settling ? 'motion-safe:opacity-0' : ''
           } ${docked ? '' : 'sm:px-5'}`}
         >
@@ -3069,7 +3072,7 @@ export function SopAsk({
                           }}
                         />
                       ) : (
-                        <p className="flex-1 whitespace-pre-wrap text-sm leading-6 text-white/75">
+                        <p className="min-w-0 flex-1 whitespace-pre-wrap wrap-anywhere text-sm leading-6 text-white/75">
                           {message.text}
                         </p>
                       )}
