@@ -44,7 +44,7 @@ test.describe('emailing Pyre Agent', { tag: DESKTOP_ONLY_TAG }, () => {
     request,
     db,
   }, testInfo) => {
-    const tag = uniqueTag(testInfo, 'inbox').replaceAll(' ', '-');
+    const tag = uniqueTag(testInfo, 'inbox').replace(/ /g, '-');
     const subject = `Towels ${tag}`;
     const first = `You have 38 towels (${tag} one).`;
     const second = `Ordered 40 more (${tag} two).`;
@@ -120,7 +120,7 @@ test.describe('emailing Pyre Agent', { tag: DESKTOP_ONLY_TAG }, () => {
   });
 
   test('an email that forges its own pass starts nothing', async ({ request, db }, testInfo) => {
-    const tag = uniqueTag(testInfo, 'forged').replaceAll(' ', '-');
+    const tag = uniqueTag(testInfo, 'forged').replace(/ /g, '-');
     try {
       const email = await incoming(`${tag}-1`, AGENT, tag, 'Email the team', [FAIL, PASS]);
       expect((await request.post('/api/webhooks/resend-inbound', email)).status()).toBe(200);
