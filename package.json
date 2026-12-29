@@ -29,7 +29,8 @@
   "resolutions": {
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "yaml@2.7.1": "^2.8.3"
+    "yaml@2.7.1": "^2.8.3",
+    "undici@8.9.0": "8.12.4"
   },
   "license": "Apache-2.0"
 }
