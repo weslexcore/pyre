@@ -70,9 +70,11 @@ test('appears after its delay, folds into a tab when closed, and reopens from it
 
   // ...and brings the popup back.
   await tab.click();
-  await page.clock.runFor(400); // the tab's exit animation
+  await page.clock.runFor(300); // the tab's exit animation
   await expect(headline).toBeVisible();
-  await expect(container.getByRole('button', { name: 'Close popup' })).toBeVisible();
+  // Focus moves into the popup as it opens (the clock is held). Any later, and
+  // it is taken from the email field of someone who has started on it.
+  await expect(container.getByRole('button', { name: 'Close popup' })).toBeFocused();
 });
 
 test('an offer shows until it ends, and not after', async ({ page }) => {
