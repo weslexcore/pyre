@@ -1,28 +1,51 @@
-// The founding membership ends by itself: pages built while it was on switch
-// to the standard membership once the visitor's clock passes the deadline.
-// Remove with src/lib/offer-phase.ts.
+// The founding membership ends by itself, and credit prices and opening hours
+// change with it: pages built before then switch once the visitor's clock
+// passes the deadline. Remove with src/lib/offer-phase.ts.
 
+import { DESKTOP_ONLY_TAG } from '@pyre/e2e-utils';
 import { FOUNDING_ENDS_AT } from '../src/lib/offer-phase';
 import { expect, test } from './test';
 
-const PAGES = ['/', '/unlimited', '/intro', '/hi', '/events', '/bft'];
+test.beforeEach(({ page }) => page.clock.setFixedTime(Date.parse(FOUNDING_ENDS_AT)));
 
-test('once the founding offer has ended, no page sells it', async ({ page }) => {
-  await page.clock.setFixedTime(Date.parse(FOUNDING_ENDS_AT));
-
-  for (const path of PAGES) {
+// One page to a test: leaving a page while it is still fetching logs an error.
+// The device makes no difference to which copy is on, so these run on one.
+for (const path of ['/', '/intro', '/hi', '/events', '/bft']) {
+  test(`once the founding offer has ended, ${path} no longer sells it`, {
+    tag: DESKTOP_ONLY_TAG,
+  }, async ({ page }) => {
     await page.goto(path);
     await expect(page.locator('html')).toHaveAttribute('data-offer-phase', 'standard');
     // What people can read: text that is hidden is not part of it.
-    await expect(page.locator('body'), path).not.toHaveText(
+    await expect(page.locator('body')).not.toHaveText(
       /founding unlimited|founding rate|become a founding|locked in for life|\$199|Jan 6/i,
       { useInnerText: true }
     );
-  }
+  });
+}
 
+test('once the founding offer has ended, the new membership, prices and hours are on', async ({
+  page,
+}) => {
   await page.goto('/unlimited');
   await expect(page).not.toHaveTitle(/founding/i);
+  await expect(page.locator('body')).not.toHaveText(/founding|\$199|Jan 6/i, {
+    useInnerText: true,
+  });
   const checkout = page.locator('#join');
   await expect(checkout).toContainText('$219', { useInnerText: true });
   await expect(checkout.getByRole('link', { name: /Join the Unlimited membership/ })).toBeVisible();
+
+  const hours = page.locator('footer');
+  await expect(hours).toContainText('10AM - 9PM', { useInnerText: true });
+  await expect(hours).not.toContainText('8AM - 12PM', { useInnerText: true });
+});
+
+test('once the founding offer has ended, credits sell at the new prices only', {
+  tag: DESKTOP_ONLY_TAG,
+}, async ({ page }) => {
+  await page.goto('/');
+  const credits = page.locator('#sessions');
+  await expect(credits).toContainText('$185', { useInnerText: true });
+  await expect(credits).not.toContainText('$165', { useInnerText: true });
 });

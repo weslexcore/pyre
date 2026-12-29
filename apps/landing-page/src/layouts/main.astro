@@ -239,7 +239,7 @@ const llmsTxtUrl = Astro.site ? new URL('/llms.txt', Astro.site).toString() : '/
 					addressCountry: 'US',
 				},
 				sameAs: ['https://instagram.com/pyre_sauna'],
-				openingHoursSpecification: location.hours.flatMap((day) =>
+				openingHoursSpecification: location.hours[currentOffer].flatMap((day) =>
 					day.windows.map((window) => ({
 						'@type': 'OpeningHoursSpecification',
 						dayOfWeek: day.dayOfWeek,
@@ -251,7 +251,7 @@ const llmsTxtUrl = Astro.site ? new URL('/llms.txt', Astro.site).toString() : '/
 					'@type': 'OfferCatalog',
 					name: 'Sauna & Wellness Services',
 					itemListElement: [
-						...sessions.items.flatMap((item) => [
+						...sessions.items.filter(isCurrent).flatMap((item) => [
 							{
 								'@type': 'Offer',
 								itemOffered: {
