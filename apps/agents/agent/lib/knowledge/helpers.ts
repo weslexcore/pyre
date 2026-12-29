@@ -79,6 +79,8 @@ export interface HelperUsage {
   costUsd?: number;
   inputTokens?: number;
   outputTokens?: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
 }
 
 /** Runs one helper's loop. Reports each model call's usage as it lands, so a stopped helper's is kept. */
@@ -115,6 +117,8 @@ const gatewayRun: RunHelper = async ({ model, system, prompt, tools }, onUsage, 
         costUsd: gatewayCost(step.providerMetadata),
         inputTokens: step.usage.inputTokens,
         outputTokens: step.usage.outputTokens,
+        cacheReadTokens: step.usage.inputTokenDetails?.cacheReadTokens,
+        cacheWriteTokens: step.usage.inputTokenDetails?.cacheWriteTokens,
       });
     },
   });
@@ -132,6 +136,8 @@ function addUsage(total: HelperUsage, more: HelperUsage): HelperUsage {
     costUsd: sum(total.costUsd, more.costUsd),
     inputTokens: sum(total.inputTokens, more.inputTokens),
     outputTokens: sum(total.outputTokens, more.outputTokens),
+    cacheReadTokens: sum(total.cacheReadTokens, more.cacheReadTokens),
+    cacheWriteTokens: sum(total.cacheWriteTokens, more.cacheWriteTokens),
   };
 }
 

@@ -55,7 +55,7 @@
 //
 // A question says which model should answer it — { intelligence: 'low' |
 // 'medium' | 'high' }, the composer's Intelligence choice: Haiku, Sonnet or
-// Opus (lib/knowledge/intelligence); high when it says nothing.
+// Opus (lib/knowledge/intelligence); Sonnet when it says nothing.
 //
 // A question may say which suggestions it is about — { about: { suggestionIds } },
 // from "Chat about this" on a suggestion card. The pending ones the asker

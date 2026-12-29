@@ -178,7 +178,7 @@ describe('parseRoutineInput', () => {
         title: 'Weekly notes',
         prompt: 'Summarize the week',
         cadence: { frequency: 'weekly', weekdays: [1, 5], monthDay: null, hour: 8 },
-        intelligence: 'high',
+        intelligence: 'medium',
         enabled: true,
         toolsOff: [],
         approval: 'settings',
@@ -225,7 +225,7 @@ describe('parseRoutineInput', () => {
     });
   });
 
-  it('keeps the chosen model, and runs on the most capable one when it names none', () => {
+  it('keeps the chosen model, and runs on Sonnet when it names none', () => {
     const level = (intelligence?: unknown) => {
       const parsed = parseRoutineInput({ ...base, frequency: 'daily', intelligence });
       return parsed.ok ? parsed.value.intelligence : null;
@@ -233,8 +233,8 @@ describe('parseRoutineInput', () => {
     expect([level('low'), level('medium'), level(), level('huge')]).toEqual([
       'low',
       'medium',
-      'high',
-      'high',
+      'medium',
+      'medium',
     ]);
   });
 

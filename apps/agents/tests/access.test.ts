@@ -31,21 +31,21 @@ describe('intelligenceOf', () => {
   it('follows the message being answered, not the one that opened the session', () => {
     expect(intelligenceOf({ initiator: asked('low'), current: asked('high') })).toBe('high');
     expect(intelligenceOf({ initiator: asked('high'), current: asked('medium') })).toBe('medium');
-    expect(intelligenceOf({ initiator: asked('low'), current: asked() })).toBe('high');
+    expect(intelligenceOf({ initiator: asked('low'), current: asked() })).toBe('medium');
   });
 
   it('reads the opening message when there is no other', () => {
     expect(intelligenceOf({ initiator: asked('medium'), current: null })).toBe('medium');
   });
 
-  it('is high for anything else', () => {
-    expect(intelligenceOf(undefined)).toBe('high');
-    expect(intelligenceOf({ initiator: asked('xhigh'), current: null })).toBe('high');
+  it('is medium for anything else', () => {
+    expect(intelligenceOf(undefined)).toBe('medium');
+    expect(intelligenceOf({ initiator: asked('xhigh'), current: null })).toBe('medium');
   });
 });
 
 describe('knowledgeModelOf', () => {
-  it('is Haiku, Sonnet or Opus by the level, and Opus when none was chosen', () => {
+  it('is Haiku, Sonnet or Opus by the level, and Sonnet when none was chosen', () => {
     const on = (intelligence?: string) =>
       knowledgeModelOf({
         initiator: principal({ agent: 'knowledge', ...(intelligence ? { intelligence } : {}) }),
@@ -54,7 +54,7 @@ describe('knowledgeModelOf', () => {
     expect(on('low')).toContain('haiku');
     expect(on('medium')).toContain('sonnet');
     expect(on('high')).toContain('opus');
-    expect(on()).toContain('opus');
+    expect(on()).toContain('sonnet');
   });
 });
 

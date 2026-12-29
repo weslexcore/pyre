@@ -219,7 +219,14 @@ export interface ModelCall {
   model: string;
   /** What a helper was asked to do; absent for the agent's own calls. */
   helper?: string;
-  usage: { costUsd?: number; inputTokens?: number; outputTokens?: number };
+  usage: {
+    costUsd?: number;
+    inputTokens?: number;
+    outputTokens?: number;
+    /** The parts of inputTokens read from and written to the prompt cache. */
+    cacheReadTokens?: number;
+    cacheWriteTokens?: number;
+  };
 }
 
 /** Record what a model call used (public.knowledge_model_calls), for the log's costs. */
@@ -228,8 +235,10 @@ export async function auditModelCall(
   turnId: string,
   call: ModelCall
 ): Promise<void> {
+  const { cacheReadTokens, cacheWriteTokens } = call.usage;
   try {
-    const { error } = await getDb()
+    const db = getDb();
+    const { error } = await db
       .from('knowledge_model_calls')
       .upsert(
         {
@@ -245,6 +254,19 @@ export async function auditModelCall(
         { onConflict: 'session_id,turn_id,call_key' }
       );
     if (error) throw new Error(error.message);
+    // In a write of its own: a database without the columns still logs the call.
+    if (cacheReadTokens !== undefined || cacheWriteTokens !== undefined) {
+      const { error: cacheError } = await db
+        .from('knowledge_model_calls')
+        .update({
+          cache_read_tokens: cacheReadTokens ?? null,
+          cache_write_tokens: cacheWriteTokens ?? null,
+        })
+        .eq('session_id', sessionId)
+        .eq('turn_id', turnId)
+        .eq('call_key', call.key);
+      if (cacheError) warn('cache tokens', cacheError.message);
+    }
   } catch (error) {
     warn('model call', error);
   }

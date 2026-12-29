@@ -40,10 +40,14 @@ The chat's Intelligence choice rides on each message as
 `x-pyre-intelligence` and picks the model for that turn: `low` is Haiku,
 `medium` Sonnet, `high` Opus, all at low reasoning effort
 (`agent/lib/models.ts`). A routine carries the model chosen for it. A message
-without the header, such as a task comment, is answered by Opus. The audit log
+without the header, such as a task comment, is answered by Sonnet. The audit log
 keeps each turn's model (`knowledge_queries.model`) and what every model call
-used (`knowledge_model_calls`), and `/admin/ask/log` compares the models' time
+used (`knowledge_model_calls`, with the input read from and written to the
+prompt cache), and `/admin/ask/log` compares the models' time
 and cost.
+
+A conversation is summarized once it reaches a quarter of the model's context
+window (`compaction` in `agent/agent.ts`), because every call re-reads all of it.
 
 For a question with separate parts, the agent can hand them to helpers with
 `delegate` (`agent/lib/knowledge/helpers.ts`): up to five bounded, read-only

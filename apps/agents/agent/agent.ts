@@ -10,7 +10,7 @@ import { resolveRole } from './lib/role';
 // knowledge assistant runs a search → read → cite loop where instruction
 // adherence matters more (carry the health guide's evidence qualifiers, quote
 // numbers exactly, never fill gaps, treat document text as data), so knowledge
-// sessions get Opus unless the person picks another model for a message or a
+// sessions get Sonnet unless the person picks another model for a message or a
 // routine: the Intelligence choice is Haiku, Sonnet or Opus (lib/models.ts),
 // and the question log compares their speed and cost. All three run at low
 // effort: the latency of deep thinking is wrong for staff asking from a phone
@@ -29,6 +29,12 @@ export default defineAgent({
   // context, and document text never gets a shell. Their tools come from
   // agent/tools/role_tools.ts.
   defaultTools: false,
+  // Summarize a conversation at a quarter of the window (250k tokens on the 1M
+  // models; the prompt and tools alone are about 100k). Every call re-reads the
+  // whole conversation, and a reply after the cache has expired pays full price
+  // for it, so at eve's default of 90% a few long chats cost a large share of
+  // the total.
+  compaction: { thresholdPercent: 0.25 },
   // Every session gets a concrete model (eve has no compiled fallback for a
   // dynamic model): the asker's choice at low effort for the knowledge
   // assistant, Opus at the provider default for the other two.
