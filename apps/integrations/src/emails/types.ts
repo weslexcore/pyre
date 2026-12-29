@@ -194,8 +194,8 @@ export interface PyreAgentReplyProps {
   pendingNote?: string;
   /** Who on the team can read the whole conversation, when it is shared. */
   sharedNote?: string;
-  /** The conversation on the dashboard's Pyre Agent page. */
-  conversationUrl: string;
+  /** The conversation on the dashboard's Pyre Agent page; left out for someone who cannot open it. */
+  conversationUrl?: string;
 }
 
 export interface PyreAgentEmailProps {
@@ -213,6 +213,8 @@ export interface PyreAgentEmailProps {
   routineTitle?: string;
   /** Who a reply goes to: the person it is from (the default), Pyre Agent, or both. */
   replyReaches?: 'sender' | 'agent' | 'both';
+  /** The recipient was given the conversation too, and agentUrl opens it. */
+  chatShared?: boolean;
   /** The dashboard's Pyre Agent page. */
   agentUrl: string;
 }

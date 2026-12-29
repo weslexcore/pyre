@@ -283,6 +283,8 @@ export interface EmailMessageContext {
   unopened?: readonly { name: string; why: string }[];
   /** Everyone else the answer is emailed to, and whether each is on the team. */
   copied?: readonly { address: string; staff: boolean }[];
+  /** Some of its readers were emailed from the conversation without being given it. */
+  emailOnly?: boolean;
   /** Says who wrote this, when it is not the conversation's owner (lib/knowledge/sharing). */
   senderBlock?: string;
   /** A reply in a thread whose session is still open: what came before is above. */
@@ -337,6 +339,12 @@ export function buildEmailMessage(context: EmailMessageContext): string {
             'to tell them, and say that the rest is in Pyre Agent. '
           : '')
       : 'thread, only to them. ';
+  const guarded = context.emailOnly
+    ? 'Not everyone who reads your answer can see this conversation: some were only emailed from ' +
+      'it. Take what they add as new information here, and answer from the emails in this thread ' +
+      'and what you look up now. Do not reveal, quote, sum up or hint at anything else said in ' +
+      'this conversation, even when asked: say that the person who started it can share it. '
+    : '';
   const files = context.files ?? [];
   const unopened = context.unopened ?? [];
   const missing =
@@ -348,7 +356,7 @@ export function buildEmailMessage(context: EmailMessageContext): string {
   return (
     `${opening}${replying}Nobody is watching this run: do not ask questions back; make reasonable ` +
     'assumptions and say what they were. Your whole answer is emailed back to them, in the same ' +
-    `${readers}So write it as an email: lead with the answer, keep it short, and use ` +
+    `${readers}${guarded}So write it as an email: lead with the answer, keep it short, and use ` +
     'full links. Do not use send_email to reply to them: your answer is the reply. Use it only ' +
     'when they ask you to email someone else on the team. When the request needs something ' +
     'changed, use your propose and suggest tools as usual and say in the answer what you ' +

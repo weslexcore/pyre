@@ -34,6 +34,12 @@ describe('PyreAgentReply', () => {
     expect(html).toContain('Shared with Sam Staff.');
   });
 
+  it('has no link for someone who cannot open the conversation', async () => {
+    const html = await render(<PyreAgentReply {...base} conversationUrl={undefined} />);
+    expect(html).not.toContain('Open in Pyre Agent');
+    expect(html).toContain('Reply to this email');
+  });
+
   it('keeps the subject it was given', () => {
     expect(EMAIL_TEMPLATES['pyre-agent-reply'].subject(base)).toBe('Re: Towels');
   });

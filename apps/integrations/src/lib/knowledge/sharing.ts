@@ -124,6 +124,15 @@ export async function shareWith(
  * from someone other than its owner. Outside <staff-question>, like the
  * quotes; the <sent-by> line is what the audit hook records.
  */
+export function buildEmailOnlySenderBlock(email: string): string {
+  return (
+    'This message is from a colleague you emailed from this conversation, not from the person who ' +
+    'started it. They were not given the conversation: they have seen only the emails.\n' +
+    `<sent-by>${email.replace(/[<>\s]/g, '')}</sent-by>`
+  );
+}
+
+/** The same for someone the conversation is shared with. */
 export function buildSenderBlock(email: string): string {
   return (
     "This message is from a colleague the conversation's owner shared it with, not from the " +

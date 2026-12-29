@@ -98,6 +98,15 @@ describe('parseEmailInput', () => {
     expect(parseEmailInput({ ...base, plain: 'yes' })).toEqual({ ok: true, email: base });
   });
 
+  it('shares the chat only when it is exactly true', () => {
+    const base = { to: ['me'], subject: 's', bodyMd: 'b' };
+    expect(parseEmailInput({ ...base, shareChat: true })).toEqual({
+      ok: true,
+      email: { ...base, shareChat: true },
+    });
+    expect(parseEmailInput({ ...base, shareChat: 'yes' })).toEqual({ ok: true, email: base });
+  });
+
   it('needs recipients, a subject and a body, within limits', () => {
     expect(parseEmailInput({ to: [], subject: 's', bodyMd: 'b' }).ok).toBe(false);
     expect(parseEmailInput({ to: ['me'], subject: ' ', bodyMd: 'b' }).ok).toBe(false);

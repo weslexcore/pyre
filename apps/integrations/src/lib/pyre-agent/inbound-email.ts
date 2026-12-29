@@ -15,7 +15,9 @@
 // on from their own email, each answered with their own access, as in any
 // shared conversation. An email the agent sends from a chat or a routine run
 // (./email) has a thread as well: a reply from anyone it was sent to continues
-// that conversation, which is shared with them then. Anyone else on the team who writes in to the thread
+// that conversation. Nobody is given the conversation by such a thread: whether
+// they can see it was the person's choice when it was sent, so the agent is
+// told when a reader has only the emails. Anyone else on the team who writes in to the thread
 // starts a conversation of their own; people outside it are never answered.
 // What is not an answer (busy, no access, could not finish) goes to the sender
 // alone.
@@ -60,6 +62,7 @@ import {
   knowledgeScopeForAccess,
 } from '@/lib/knowledge/scope';
 import {
+  buildEmailOnlySenderBlock,
   buildSenderBlock,
   conversationAccess,
   sharedWith,
@@ -406,7 +409,10 @@ async function openConversation(
   runId: string,
   thread: EmailThreadRow,
   asker: string,
-  context: Omit<EmailMessageContext, 'followUp' | 'earlier' | 'senderBlock' | 'answers'>,
+  context: Omit<
+    EmailMessageContext,
+    'followUp' | 'earlier' | 'senderBlock' | 'answers' | 'emailOnly'
+  >,
   scope: Awaited<ReturnType<typeof knowledgeScopeForAccess>>
 ): Promise<
   | { ok: true; sessionId: string; thread: EmailThreadRow }
@@ -420,7 +426,10 @@ async function openConversation(
     };
 
   const messageFor = (
-    more: Pick<EmailMessageContext, 'followUp' | 'earlier' | 'senderBlock' | 'answers'> = {}
+    more: Pick<
+      EmailMessageContext,
+      'followUp' | 'earlier' | 'senderBlock' | 'answers' | 'emailOnly'
+    > = {}
   ) => withFileParts(buildEmailMessage({ ...context, ...more }), context.files ?? []);
 
   const guest = thread.owner_email !== asker;
@@ -429,6 +438,13 @@ async function openConversation(
   if (thread.session_id) {
     // Its latest session: the conversation may have gone on in the dashboard.
     const conversationId = thread.conversation_id ?? thread.session_id;
+    const canSee = new Set([
+      thread.owner_email,
+      ...(await sharedWith(db, thread.owner_email, conversationId)),
+    ]);
+    const emailOnly =
+      agentEmail !== null &&
+      [asker, ...(context.copied ?? []).map((p) => p.address)].some((email) => !canSee.has(email));
     const current =
       (await sessionsOf(db, thread.owner_email, conversationId)).at(-1) ?? thread.session_id;
     const tail = await readEveSessionTail(config, current);
@@ -441,7 +457,14 @@ async function openConversation(
         messageFor({
           followUp: true,
           ...(agentEmail ? { answers: { subject: agentEmail.subject } } : {}),
-          ...(guest ? { senderBlock: buildSenderBlock(asker) } : {}),
+          ...(emailOnly ? { emailOnly } : {}),
+          ...(guest
+            ? {
+                senderBlock: canSee.has(asker)
+                  ? buildSenderBlock(asker)
+                  : buildEmailOnlySenderBlock(asker),
+              }
+            : {}),
         })
       );
       if (sent.ok) return { ok: true, sessionId: current, thread };
@@ -450,7 +473,11 @@ async function openConversation(
       if (sent.reason === 'error') return { ok: false, error: sent.detail };
     }
     // Its session has ended: a new one is handed the conversation so far.
-    const carried = buildCarryOver(await conversationTurns(db, thread.owner_email, conversationId));
+    // For someone who was only emailed, that is the email they answer and no more:
+    // the new conversation is theirs to open.
+    const carried = canSee.has(asker)
+      ? buildCarryOver(await conversationTurns(db, thread.owner_email, conversationId))
+      : null;
     let continued = thread;
     if (guest) {
       // Before the session: a quick answer already needs the thread to reply from.
@@ -462,6 +489,7 @@ async function openConversation(
       messageFor({
         ...(carried ? { earlier: carried.block } : {}),
         ...(agentEmail ? { answers: agentEmail } : {}),
+        ...(emailOnly ? { emailOnly } : {}),
       })
     );
     if (!sessionId) return { ok: false, error: 'The agent did not return a session' };
@@ -637,7 +665,7 @@ export async function processInboundEmail(
       .eq('id', conversation.thread.id);
     // Whoever writes in to somebody else's conversation is in it from then on.
     const onTeam = [from, ...copied].filter((address) => team.has(address));
-    if (copied.length > 0 || conversation.thread.owner_email !== from) {
+    if (conversation.thread.started_by !== 'agent' && onTeam.length > 0) {
       const holders = new Set(pageMentionCandidates(roster, PYRE_AGENT_HREF).map((p) => p.email));
       await shareWith(
         db,
@@ -691,7 +719,18 @@ async function sendReply(
   if (!row.asker_email) return;
   const origin = appOrigin();
   const sessionId = row.session_id ?? thread?.session_id;
+  const conversationUrl = sessionId
+    ? `${origin}${PYRE_AGENT_HREF}?c=${encodeURIComponent(sessionId)}`
+    : `${origin}${PYRE_AGENT_HREF}`;
   try {
+    // Someone who was only emailed from the conversation cannot open it.
+    const mayOpen =
+      thread?.started_by !== 'agent' ||
+      thread.owner_email === row.asker_email ||
+      (thread.conversation_id !== null &&
+        (await sharedWith(db, thread.owner_email, thread.conversation_id)).includes(
+          row.asker_email
+        ));
     const result = await sendTemplate({
       to: row.asker_email,
       ...(cc?.length ? { cc } : {}),
@@ -701,9 +740,7 @@ async function sendReply(
         bodyMd: absolutizeLinks(bodyMd, origin),
         ...(pendingNote ? { pendingNote } : {}),
         ...(sharedNote ? { sharedNote } : {}),
-        conversationUrl: sessionId
-          ? `${origin}${PYRE_AGENT_HREF}?c=${encodeURIComponent(sessionId)}`
-          : `${origin}${PYRE_AGENT_HREF}`,
+        ...(mayOpen ? { conversationUrl } : {}),
       },
       kind: 'transactional',
       from: mailbox.from,

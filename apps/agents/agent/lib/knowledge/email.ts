@@ -21,6 +21,8 @@ export interface SendEmailInput {
   bodyMd: string;
   /** Plain text with no branded template: the body goes out as written. */
   plain?: boolean;
+  /** Give the recipients the conversation too, not only the email. */
+  shareChat?: boolean;
 }
 
 export async function sendEmail(
@@ -36,6 +38,7 @@ export async function sendEmail(
       subject: input.subject,
       wouldSendTo: input.to,
       ...(input.plain ? { plain: true } : {}),
+      ...(input.shareChat ? { shareChat: true } : {}),
       note: 'Dry run: nothing was sent.',
     };
   }
@@ -44,6 +47,7 @@ export async function sendEmail(
     subject: input.subject,
     bodyMd: input.bodyMd,
     ...(input.plain ? { plain: true } : {}),
+    ...(input.shareChat ? { shareChat: true } : {}),
     ...(routineRunId ? { routineRunId } : {}),
   });
 }

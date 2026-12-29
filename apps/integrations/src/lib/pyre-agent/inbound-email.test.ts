@@ -136,6 +136,12 @@ describe('buildEmailMessage', () => {
     expect(fresh).toContain('<email-you-sent>\nThe tub was cold.\n</email-you-sent>');
   });
 
+  it('keeps the conversation from readers who were only emailed from it', () => {
+    const base = { subject: 'x', body: 'y', followUp: true };
+    expect(buildEmailMessage({ ...base, emailOnly: true })).toContain('Do not reveal');
+    expect(buildEmailMessage(base)).not.toContain('Do not reveal');
+  });
+
   it('says a reply continues the thread', () => {
     expect(buildEmailMessage({ subject: 'x', body: 'y', followUp: true })).toContain(
       'replied in the email thread'

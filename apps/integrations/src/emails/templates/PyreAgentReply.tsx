@@ -29,12 +29,14 @@ export function PyreAgentReply({
       {pendingNote ? <Text style={text}>{pendingNote}</Text> : null}
       {sharedNote ? <Text style={muted}>{sharedNote}</Text> : null}
       <Text style={muted}>
-        Pyre Agent. Reply to this email to keep the conversation going, or pick it up in the
-        dashboard.
+        Pyre Agent. Reply to this email to keep the conversation going
+        {conversationUrl ? ', or pick it up in the dashboard' : ''}.
       </Text>
-      <Button style={button} href={conversationUrl}>
-        Open in Pyre Agent
-      </Button>
+      {conversationUrl ? (
+        <Button style={button} href={conversationUrl}>
+          Open in Pyre Agent
+        </Button>
+      ) : null}
     </EmailLayout>
   );
 }

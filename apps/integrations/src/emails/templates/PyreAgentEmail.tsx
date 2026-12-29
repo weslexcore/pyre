@@ -20,6 +20,7 @@ export function PyreAgentEmail({
   bodyMd,
   routineTitle,
   replyReaches = 'sender',
+  chatShared = false,
   agentUrl,
 }: PyreAgentEmailProps) {
   return (
@@ -37,11 +38,16 @@ export function PyreAgentEmail({
         {replyReaches === 'sender'
           ? `Written by Pyre Agent. Reply to this email to reach ${senderName}.`
           : replyReaches === 'both'
-            ? `Written by Pyre Agent. Reply to this email to reach Pyre Agent and ${senderName}. Replying adds you to the Pyre Agent conversation it came from: you will be able to read all of it, and everyone in it will see your reply.`
+            ? `Written by Pyre Agent. Reply to this email to reach Pyre Agent and ${senderName}. Your reply is added to the conversation it came from${chatShared ? '' : ', which you cannot see'}.`
             : 'Written by Pyre Agent. Reply to this email to carry on the conversation.'}
       </Text>
+      {chatShared ? (
+        <Text style={muted}>
+          {`${senderName} shared that conversation with you: you can read all of it in Pyre Agent.`}
+        </Text>
+      ) : null}
       <Button style={button} href={agentUrl}>
-        Open Pyre Agent
+        {chatShared ? 'Open the conversation' : 'Open Pyre Agent'}
       </Button>
     </EmailLayout>
   );

@@ -13,6 +13,8 @@
 // one (lib/pyre-agent/mailbox). A reply goes back to the conversation or
 // routine run that sent it, for everyone who can use Pyre Agent, and to the
 // person it is from as well; to that person alone for anyone who cannot.
+// Answering is not seeing: recipients are given the conversation only when the
+// person asked for that (`shareChat`), and only its owner may.
 // An email asked for in plain text (`plain`) skips the branded layout: the
 // body goes out as the only part, text alone, with nothing added around
 // it — same template key, so the same gate, log and limits apply. The send_key is derived from the session and the email's content, so
@@ -26,7 +28,12 @@ import { createHash } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { normalizeEmail } from '@/lib/email/address';
 import { sendToEach } from '@/lib/email/send-each';
-import { conversationAccess } from '@/lib/knowledge/sharing';
+import {
+  conversationAccess,
+  MAX_SHARED_WITH,
+  sharedWith,
+  shareWith,
+} from '@/lib/knowledge/sharing';
 import { pageMentionCandidates } from '@/lib/mentions';
 import { absolutizeLinks } from '@/lib/notifications/messages';
 import { nameFor, type RosterRow } from '@/lib/notifications/recipients';
@@ -49,6 +56,8 @@ export interface EmailInput {
   bodyMd: string;
   /** Plain text, no branded template: the body is sent as written. */
   plain?: boolean;
+  /** Give the recipients this conversation too. Off: they get the email and can answer it. */
+  shareChat?: boolean;
 }
 
 export type ParsedEmail = { ok: true; email: EmailInput } | { ok: false; error: string };
@@ -73,7 +82,16 @@ export function parseEmailInput(input: Record<string, unknown>): ParsedEmail {
   if (bodyMd.length > BODY_MAX) {
     return { ok: false, error: `The body is too long (max ${BODY_MAX} characters).` };
   }
-  return { ok: true, email: { to, subject, bodyMd, ...(input.plain === true && { plain: true }) } };
+  return {
+    ok: true,
+    email: {
+      to,
+      subject,
+      bodyMd,
+      ...(input.plain === true && { plain: true }),
+      ...(input.shareChat === true && { shareChat: true }),
+    },
+  };
 }
 
 export type ResolvedRecipients =
@@ -203,8 +221,10 @@ export interface AgentEmailResult {
   alreadySent: string[];
   /** Display names it could not reach, and why. */
   notSent: { name: string; reason: string }[];
-  /** Display names of those who see this whole conversation if they reply. */
-  canJoinByReplying?: string[];
+  /** Display names of those who can read this whole conversation. */
+  chatSharedWith?: string[];
+  /** Display names of the others it reached: they have the email alone. */
+  emailOnly?: string[];
   note?: string;
 }
 
@@ -233,6 +253,30 @@ export async function sendAgentEmail(
   }
 ): Promise<{ ok: true; result: AgentEmailResult } | { ok: false; error: string; status: number }> {
   const { senderEmail, sessionId, email, recipients, origin } = args;
+  const sender = normalizeEmail(senderEmail);
+  const holders = new Set(pageMentionCandidates(roster, PYRE_AGENT_HREF).map((p) => p.email));
+  const { conversationId, ownerEmail, role } = await conversationAccess(db, sender, sessionId);
+  const canSee = new Set([ownerEmail, ...(await sharedWith(db, ownerEmail, conversationId))]);
+  if (email.shareChat) {
+    // Decided before anything is sent: an email cannot promise a chat it does not give.
+    if (role !== 'owner') {
+      return {
+        ok: false,
+        status: 403,
+        error:
+          'Only the person who started this conversation can share it. Nothing was sent; it can go as an email only.',
+      };
+    }
+    for (const to of recipients) if (holders.has(to)) canSee.add(to);
+    // Its owner is not one of the people it is shared with.
+    if (canSee.size - 1 > MAX_SHARED_WITH) {
+      return {
+        ok: false,
+        status: 422,
+        error: `A conversation can be shared with ${MAX_SHARED_WITH} people at most. Nothing was sent; send it as an email only, or to fewer people.`,
+      };
+    }
+  }
   const digest = emailDigest(email, recipients);
 
   const sent = await emailsSentInSession(db, sessionId);
@@ -269,14 +313,9 @@ export async function sendAgentEmail(
   };
   // From the agent's own address when it has one (AGENT_EMAIL_ADDRESS).
   const mailbox = agentMailbox();
-  const sender = normalizeEmail(senderEmail);
-  const holders = new Set(pageMentionCandidates(roster, PYRE_AGENT_HREF).map((p) => p.email));
   const answering = recipients.filter((to) => holders.has(to));
   let thread: string | null = null;
-  /** Already in the conversation, so a reply shows them nothing new. */
-  let owner = sender;
   if (mailbox && answering.length > 0) {
-    const { conversationId, ownerEmail, role } = await conversationAccess(db, sender, sessionId);
     const stored =
       role === 'none'
         ? null
@@ -289,11 +328,9 @@ export async function sendAgentEmail(
             bodyMd: email.bodyMd,
             recipients: answering,
           });
-    if (stored) {
-      thread = threadAddress(mailbox, stored.token);
-      owner = ownerEmail;
-    }
+    if (stored) thread = threadAddress(mailbox, stored.token);
   }
+  const chatUrl = `${origin}${PYRE_AGENT_HREF}?c=${encodeURIComponent(sessionId)}`;
   /** Where this person's reply goes. */
   const replyTo = (to: string): string | string[] => {
     if (!thread || !holders.has(to)) return sender;
@@ -305,7 +342,13 @@ export async function sendAgentEmail(
     recipients,
     (to) => ({
       template: TEMPLATE,
-      props: { ...props, replyReaches: replyReaches(to) },
+      props: {
+        ...props,
+        replyReaches: replyReaches(to),
+        ...(to !== sender && holders.has(to) && canSee.has(to)
+          ? { chatShared: true, agentUrl: chatUrl }
+          : {}),
+      },
       kind: 'transactional' as const,
       ...(mailbox ? { from: mailbox.from } : {}),
       replyTo: replyTo(to),
@@ -314,6 +357,18 @@ export async function sendAgentEmail(
     }),
     'pyre-agent-email'
   );
+
+  const reached = results
+    .filter((r) => r.status === 'sent' || r.reason === 'already-sent')
+    .map((r) => r.to);
+  // Only with those the email reached: nobody is let in without being told.
+  if (email.shareChat) {
+    await shareWith(
+      db,
+      { conversationId, ownerEmail },
+      reached.filter((to) => holders.has(to))
+    );
+  }
 
   const result: AgentEmailResult = {
     subject: email.subject,
@@ -333,15 +388,16 @@ export async function sendAgentEmail(
   if (result.sentTo.length === 0 && result.alreadySent.length === 0) {
     result.note = 'Nothing was delivered. Tell the person why, from notSent.';
   } else {
-    const joining = results
-      .filter((r) => r.status === 'sent' || r.reason === 'already-sent')
-      .filter((r) => thread && holders.has(r.to) && r.to !== sender && r.to !== owner)
-      .map((r) => nameFor(roster, r.to));
-    if (joining.length > 0) {
-      result.canJoinByReplying = joining;
+    const seeing = new Set(await sharedWith(db, ownerEmail, conversationId));
+    const others = reached.filter((to) => to !== sender && to !== ownerEmail);
+    const given = others.filter((to) => seeing.has(to)).map((to) => nameFor(roster, to));
+    const withheld = others.filter((to) => !seeing.has(to)).map((to) => nameFor(roster, to));
+    if (given.length > 0) result.chatSharedWith = given;
+    if (withheld.length > 0) result.emailOnly = withheld;
+    if (others.length > 0) {
       result.note =
-        'Warn the person: anyone in canJoinByReplying who replies to this email is added to this ' +
-        'conversation and can read all of it, including what was said before the email.';
+        'Tell the person who can read this whole conversation (chatSharedWith) and who has only ' +
+        'the email (emailOnly).';
     }
   }
   return { ok: true, result };

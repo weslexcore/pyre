@@ -30,11 +30,13 @@ describe('PyreAgentEmail', () => {
     expect(html).toContain('Weekly re-order');
   });
 
-  it('warns a colleague that replying puts them in the whole conversation', async () => {
-    const warning = 'you will be able to read all of it';
-    expect(await render(<PyreAgentEmail {...base} replyReaches="both" />)).toContain(warning);
-    expect(await render(<PyreAgentEmail {...base} replyReaches="agent" />)).not.toContain(warning);
-    expect(await render(<PyreAgentEmail {...base} />)).not.toContain(warning);
+  it('tells a colleague whether they were given the conversation', async () => {
+    const emailOnly = await render(<PyreAgentEmail {...base} replyReaches="both" />);
+    expect(emailOnly).toContain('which you cannot see');
+    expect(emailOnly).not.toContain('you can read all of it');
+    const shared = await render(<PyreAgentEmail {...base} replyReaches="both" chatShared />);
+    expect(shared).toContain('you can read all of it');
+    expect(shared).not.toContain('which you cannot see');
   });
 
   it('is the body alone when asked for in plain text, and the layout otherwise', () => {
