@@ -1,6 +1,6 @@
 // TypeScript interfaces for Pyre design system components
 
-import type { OfferCopy, OfferPhase } from './offer-phase';
+import type { OfferCopy, OfferPhase, RatesPhase } from './offer-phase';
 
 export interface ServiceCardProps {
   title: string;
@@ -355,7 +355,7 @@ export interface LocationContent {
   instagram: string;
   instagramUrl: string;
   mapsUrl?: string;
-  hours: Record<OfferPhase, DayHours[]>;
+  hours: Record<RatesPhase, DayHours[]>;
   tagline?: string;
 }
 

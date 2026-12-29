@@ -1,7 +1,7 @@
-import { type OfferPhase, offerAt } from './offer-phase';
+import { type RatesPhase, ratesAt } from './offer-phase';
 
 /** Drop-in price of one credit, before and after the prices change (offer-phase.ts). */
-export const CREDIT_PRICE_USD: Record<OfferPhase, number> = { founding: 25, standard: 30 };
+export const CREDIT_PRICE_USD: Record<RatesPhase, number> = { old: 25, new: 30 };
 
 // Credit cost derivation.
 //
@@ -22,9 +22,9 @@ export function creditsForPriceUsd(
   now: number = Date.now()
 ): number | null {
   if (priceUsd === undefined || priceUsd === null || priceUsd <= 0) return null;
-  const phase = offerAt(now);
+  const phase = ratesAt(now);
   const current = CREDIT_PRICE_USD[phase];
-  const other = CREDIT_PRICE_USD[phase === 'founding' ? 'standard' : 'founding'];
+  const other = CREDIT_PRICE_USD[phase === 'old' ? 'new' : 'old'];
   const creditPrice = priceUsd % current !== 0 && priceUsd % other === 0 ? other : current;
   return Math.max(1, Math.round(priceUsd / creditPrice));
 }

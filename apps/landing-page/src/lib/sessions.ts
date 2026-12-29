@@ -1,6 +1,6 @@
 import { CREDIT_PRICE_USD } from './credits';
 import { MEMBERSHIP_NAME } from './membership';
-import { OFFER_PHASES, type OfferPhase, phased } from './offer-phase';
+import { phased, RATES_PHASES, type RatesPhase } from './offer-phase';
 import { withBase } from './paths';
 import type { ActionRef } from './types';
 
@@ -19,7 +19,7 @@ export interface SessionSubscription {
 export interface SessionItem {
   id: string;
   /** Set when the item is only sold at these prices before, or after, they change (offer-phase.ts). */
-  offer?: OfferPhase;
+  rates?: RatesPhase;
   name: string;
   price: number;
   originalPrice?: number;
@@ -93,35 +93,35 @@ interface CreditPrices {
 }
 
 /** What packs and subscriptions cost, before and after the prices change. */
-const CREDIT_PRICES: Record<OfferPhase, CreditPrices> = {
-  founding: { pack2: 45, pack4: 85, subscription4: 75, pack8: 165, subscription8: 140 },
-  standard: { pack2: 50, pack4: 95, subscription4: 85, pack8: 185, subscription8: 160 },
+const CREDIT_PRICES: Record<RatesPhase, CreditPrices> = {
+  old: { pack2: 45, pack4: 85, subscription4: 75, pack8: 165, subscription8: 140 },
+  new: { pack2: 50, pack4: 95, subscription4: 85, pack8: 185, subscription8: 160 },
 };
 
 const PACK_CAPTION = 'Expires 3 months after purchase';
 const SUBSCRIPTION_CAPTION = 'Billed monthly, credits expire monthly';
 
-/** Credits, packs and subscriptions at the prices of one phase. */
-function creditItems(offer: OfferPhase): SessionItem[] {
-  const prices = CREDIT_PRICES[offer];
+/** Credits, packs and subscriptions at the old prices or the new. */
+function creditItems(rates: RatesPhase): SessionItem[] {
+  const prices = CREDIT_PRICES[rates];
   /** A price plus its struck-through value and savings vs. buying single credits. */
   const creditPricing = (credits: number, price: number) => ({
     price,
-    originalPrice: credits * CREDIT_PRICE_USD[offer],
-    savings: credits * CREDIT_PRICE_USD[offer] - price,
+    originalPrice: credits * CREDIT_PRICE_USD[rates],
+    savings: credits * CREDIT_PRICE_USD[rates] - price,
   });
 
   return [
     {
-      offer,
+      rates,
       id: 'single',
       name: '1 Credit',
-      price: CREDIT_PRICE_USD[offer],
+      price: CREDIT_PRICE_USD[rates],
       description: 'Drop-in for an hour',
       href: '/events',
     },
     {
-      offer,
+      rates,
       id: 'pack-2',
       name: '2 Credits',
       ...creditPricing(2, prices.pack2),
@@ -130,7 +130,7 @@ function creditItems(offer: OfferPhase): SessionItem[] {
       href: 'https://momence.com/m/702636',
     },
     {
-      offer,
+      rates,
       id: 'pack-4',
       name: '4 Credits',
       ...creditPricing(4, prices.pack4),
@@ -146,7 +146,7 @@ function creditItems(offer: OfferPhase): SessionItem[] {
       },
     },
     {
-      offer,
+      rates,
       id: 'pack-8',
       name: '8 Credits',
       ...creditPricing(8, prices.pack8),
@@ -178,7 +178,7 @@ const sessions: SessionsContent = {
       landing: true,
       ctaLabel: 'Learn more',
     },
-    ...OFFER_PHASES.flatMap(creditItems),
+    ...RATES_PHASES.flatMap(creditItems),
   ],
 };
 

@@ -196,9 +196,11 @@
   --sidebar-ring: var(--pyre-red);
 }
 
-/* Copy for the phase of the founding offer that is not on (lib/offer-phase.ts). */
+/* Whichever membership, credit prices and opening hours are not on (lib/offer-phase.ts). */
 [data-offer-phase='founding'] [data-offer='standard'],
-[data-offer-phase='standard'] [data-offer='founding'] {
+[data-offer-phase='standard'] [data-offer='founding'],
+[data-rates-phase='old'] [data-rates='new'],
+[data-rates-phase='new'] [data-rates='old'] {
   display: none;
 }
 
