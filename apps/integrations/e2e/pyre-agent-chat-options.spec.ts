@@ -2,8 +2,9 @@
 // chat's proposals are approved, and tools switched off for it. The choices
 // are the conversation's own, go with each question in its knowledge scope,
 // and stay with it when it is opened again; a new chat starts from the
-// defaults.
+// defaults. Files can also be dropped anywhere on the chat.
 
+import { DESKTOP_ONLY_TAG } from '@pyre/e2e-utils';
 import { eve, expect, test } from './pyre-agent-helpers';
 import { ADMIN } from './roles';
 import { open } from './test';
@@ -63,4 +64,51 @@ test("a chat's own approvals and tools go with each question, and stay with the 
     approval: 'ask',
     toolsOff: ['schedule'],
   });
+});
+
+/** A 1x1 PNG. */
+const PNG =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
+test('photos dragged onto the chat go with the next question', {
+  tag: DESKTOP_ONLY_TAG,
+}, async ({ page, marker }) => {
+  await eve.script(marker, [{ answer: `Seen ${marker}.` }]);
+  await open(page, '/admin/ask');
+  const main = page.getByRole('main');
+  const chat = main.getByRole('heading', { name: 'Try asking' });
+  await expect(chat).toBeVisible();
+  await expect(main.getByLabel('Your question')).toBeEnabled();
+
+  const dragged = await page.evaluateHandle((png) => {
+    const bytes = Uint8Array.from(atob(png), (c) => c.charCodeAt(0));
+    const data = new DataTransfer();
+    data.items.add(new File([bytes], 'count-sheet.png', { type: 'image/png' }));
+    data.items.add(new File([bytes], 'towel-log.png', { type: 'image/png' }));
+    return data;
+  }, PNG);
+  const overlay = main.getByTestId('drop-files');
+
+  // Dragged across and out again: nothing is attached.
+  await chat.dispatchEvent('dragover', { dataTransfer: dragged });
+  await expect(overlay).toBeVisible();
+  await overlay.dispatchEvent('dragleave', { dataTransfer: dragged });
+  await expect(overlay).toBeHidden();
+  const files = main.getByRole('list', { name: 'Attached files' });
+  await expect(files).toHaveCount(0);
+
+  await chat.dispatchEvent('dragover', { dataTransfer: dragged });
+  await overlay.dispatchEvent('drop', { dataTransfer: dragged });
+  await expect(overlay).toBeHidden();
+  await expect(files.getByRole('listitem')).toHaveText([/count-sheet\.png/, /towel-log\.png/]);
+
+  await main.getByLabel('Your question').fill(`What do these say? ${marker}`);
+  await main.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(main.getByText(`Seen ${marker}.`)).toBeVisible({ timeout: 30_000 });
+  await expect(files.getByRole('img', { name: 'count-sheet.png' })).toBeVisible();
+  await expect(files.getByRole('img', { name: 'towel-log.png' })).toBeVisible();
+  // The agent got the pictures themselves, not only their names.
+  const [message] = (await eve.knowledgeSession(marker)).messages;
+  expect(message).toContain('[file count-sheet.png image/png]');
+  expect(message).toContain('[file towel-log.png image/png]');
 });
