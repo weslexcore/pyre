@@ -1,0 +1,19 @@
+---
+// Social & Print: Pyre's posts, menus, signs and cards, made with AI and
+// exported from the dashboard (lib/social). Data loads through
+// /api/admin/social/*, which re-checks the Social & Print grant on every
+// request.
+import { SocialGallery } from '@/components/admin/social/SocialGallery';
+import AdminLayout from '@/layouts/AdminLayout.astro';
+import { designAssistAvailable } from '@/lib/social/assist';
+
+const assistAvailable = designAssistAvailable();
+---
+
+<AdminLayout
+  title="Social & Print"
+  subtitle="Make posts, menus, signs and cards with AI, see them at every size, and download them."
+  wide
+>
+  <SocialGallery client:load assistAvailable={assistAvailable} />
+</AdminLayout>

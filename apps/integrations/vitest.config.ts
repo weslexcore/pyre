@@ -9,5 +9,8 @@ export default defineConfig({
   test: {
     // Playwright's specs (yarn test:e2e), not vitest's.
     exclude: [...configDefaults.exclude, 'e2e/**'],
+    // The shared brand stylesheets lib/social imports as text (?raw); vitest
+    // would otherwise hand them over empty.
+    css: { include: [/\/social\/shared\/[^/]+\.css/] },
   },
 });

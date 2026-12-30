@@ -87,6 +87,38 @@ export interface EmailTemplateRevisionRow {
   created_at: string;
 }
 
+/** A social post, menu, sign or card (lib/social); `files` and `sizes` are validated by the app. */
+export interface SocialDesignRow {
+  id: string;
+  slug: string;
+  kind: string;
+  title: string;
+  description: string;
+  sizes: unknown;
+  pages: number;
+  files: unknown;
+  template_slug: string | null;
+  revision: number;
+  created_by: string | null;
+  updated_by: string | null;
+  archived_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SocialDesignRevisionRow {
+  id: string;
+  design_id: string;
+  revision: number;
+  title: string;
+  sizes: unknown;
+  pages: number;
+  files: unknown;
+  edited_by: string | null;
+  note: string | null;
+  created_at: string;
+}
+
 export interface EmailSendRow {
   id: string;
   email: string;
