@@ -128,12 +128,28 @@ create policy "admins can select connected app calls"
 grant select, insert, update, delete on public.connected_app_clients to service_role;
 grant select, insert, update, delete on public.connected_app_codes to service_role;
 grant select, insert, update, delete on public.connected_app_tokens to service_role;
--- The record of what was done is kept: the app can add to it, not take away.
--- Revoked by name, because Supabase's default privileges grant everything.
-revoke delete, truncate on public.connected_apps from anon, authenticated, service_role;
-revoke delete, truncate on public.connected_app_calls from anon, authenticated, service_role;
 grant select, insert, update on public.connected_apps to service_role;
 grant select, insert, update on public.connected_app_calls to service_role;
+
+-- The record of what was done is kept. A trigger rather than only leaving out
+-- the grant, because Supabase's default privileges grant delete anyway.
+create function public.connected_apps_keep_record()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  raise exception '% is a record of what was done and cannot be deleted from', tg_table_name;
+end;
+$$;
+
+create trigger connected_apps_keep_record
+  before delete or truncate on public.connected_apps
+  for each statement execute function public.connected_apps_keep_record();
+
+create trigger connected_app_calls_keep_record
+  before delete or truncate on public.connected_app_calls
+  for each statement execute function public.connected_apps_keep_record();
 
 comment on table public.connected_app_clients is
   'AI apps that registered themselves with the MCP endpoint (OAuth dynamic client registration). Gives no access by itself.';

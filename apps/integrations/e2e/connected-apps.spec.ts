@@ -218,6 +218,10 @@ test('an app of your own suggests a change, and only you can make it', async ({
     { tool: 'propose_inventory_update', outcome: 'ok', action_id: expect.any(String) },
   ]);
 
+  // Nobody can take it off the record, not even the app's own database role.
+  const erased = await db.from('connected_app_calls').delete().eq('owner_email', person.email);
+  expect(erased.error?.message).toContain('cannot be deleted');
+
   // Disconnected, neither of its tokens is any good.
   await page.getByRole('button', { name: `Disconnect ${appName}` }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Disconnect', exact: true }).click();

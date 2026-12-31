@@ -226,7 +226,7 @@ the app did. The code is in `src/lib/connected-apps/`.
 - **The record** (`connected_app_calls`): each call with its person, app, input
   and outcome, written before the tool runs; if it cannot be written, the tool
   does not run. People see their own on `/admin/ask/apps`, admins everyone's.
-  The app's database role cannot delete from it.
+  The database refuses to delete from it.
 
 ## The hourly cron
 
