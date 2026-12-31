@@ -1,0 +1,17 @@
+---
+// A person's own AI apps, connected to Pyre's tools: how to connect one, the
+// changes they suggested that still wait, and a record of everything they did
+// as the person (/api/admin/connected-apps). Admins can see everyone's.
+import { ConnectedApps } from '@/components/admin/ConnectedApps';
+import AdminLayout from '@/layouts/AdminLayout.astro';
+import { mcpUrl } from '@/lib/connected-apps/oauth';
+
+const isAdmin = Astro.locals.adminAccess?.isAdmin === true;
+---
+
+<AdminLayout
+  title="Connected Apps"
+  subtitle="Use Pyre from Claude, ChatGPT, Cursor or another AI app, as yourself"
+>
+  <ConnectedApps client:load address={mcpUrl(Astro.url.origin)} isAdmin={isAdmin} />
+</AdminLayout>

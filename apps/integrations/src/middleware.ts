@@ -17,8 +17,9 @@ export const onRequest = defineMiddleware(async (context, next) => {
 
   const { session } = await validateSession(context.cookies);
   if (!session.isAuthenticated || !session.user) {
-    // The login page sends them back here once they have signed in.
-    const params = new URLSearchParams({ returnUrl: pathname });
+    // The login page sends them back here once they have signed in, query and
+    // all: an app asking to connect (/admin/ask/connect) says which in it.
+    const params = new URLSearchParams({ returnUrl: `${pathname}${context.url.search}` });
     return context.redirect(`/?${params.toString()}`, 302);
   }
 

@@ -54,6 +54,7 @@ Triggers call `realtime.send` on private topics (for example `notif:<email>`). B
 - Guests and email: `guest_profiles`, `guest_floor_checkins`, `journeys`, `newsletters`, `email_sends`
 - Business: `partners`, `referrers`, `business_metrics_daily`, `business_metrics_weekly`, `business_costs`, `pay_settings`
 - `boards`, `board_cards`, `staff_notifications`, `pyre_agent_*`, `app_settings`
+- `connected_app*`: people's own AI apps, their hashed tokens, and the log of what they did. `connected_apps` and `connected_app_calls` are never deleted from
 
 ## Testing
 

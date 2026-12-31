@@ -20,6 +20,7 @@ Staff admin dashboard (`src/pages/admin`), Momence webhooks, email journeys and 
 - A Resend or PostHog failure must never make the Momence webhook return 500.
 - Real sends are gated by `EMAIL_LIVE_TEMPLATES` and `EMAIL_DEV_WHITELIST`.
 - `security.checkOrigin` is off in `astro.config.mjs`, so every cookie-authenticated mutating route must require JSON and call `assertSameOrigin()`. Copy the pattern in `src/pages/api/admin/water-tests.ts`.
+- A connected app (`/mcp`, `src/lib/connected-apps/`) only reads and proposes. Never add a tool that applies, sends or deletes, and run every tool through `callTool()`, which records the call first and does not run what it cannot record. `README.md` "Connected apps" has the rest.
 - Guard pages and routes with the helpers in `src/lib/auth/admin.ts` (`requireAdmin`, `requirePage`, `requireStaff`, …). Access comes from the `staff` table.
 - Keep the immutable cache header for `/email/(.*)` in `vercel.json`, and version email asset URLs instead of replacing files.
 - Cron jobs are registered in `src/lib/cron/jobs.ts` and run from `/api/cron/tick` (QStash, `Bearer CRON_SECRET`; `?dryRun=1` and `?job=<name>` for testing).
@@ -40,4 +41,4 @@ Staff admin dashboard (`src/pages/admin`), Momence webhooks, email journeys and 
 
 ## Read more
 
-`README.md` sections "System overview", "The hourly cron", "Email system", "Journeys", "Suppression" and "Partner verification", plus `docs/event-flows.md`.
+`README.md` sections "System overview", "The hourly cron", "Email system", "Journeys", "Suppression", "Partner verification" and "Connected apps", plus `docs/event-flows.md`.

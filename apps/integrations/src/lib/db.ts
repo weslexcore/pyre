@@ -654,6 +654,8 @@ export interface PyreAgentActionRow {
   error: string | null;
   /** Applied as soon as it was proposed (the person's auto-approve). */
   auto_applied?: boolean;
+  /** The connected app that proposed it (lib/connected-apps); null for Pyre Agent itself. */
+  connected_app_id?: string | null;
   decided_at: string | null;
   created_at: string;
   updated_at: string;

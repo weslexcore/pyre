@@ -1,0 +1,53 @@
+---
+import { canViewPage } from '@/components/admin/adminTools';
+// Where an AI app sends a person to be connected (the OAuth authorization
+// endpoint; lib/connected-apps/oauth). They sign in first like anywhere in
+// the dashboard (src/middleware.ts keeps the query), see which app is asking
+// and what it could do, and say yes or no. Saying either goes through
+// /api/admin/connected-apps, which checks it all again.
+import { ConnectApp } from '@/components/admin/ConnectApp';
+import AdminLayout from '@/layouts/AdminLayout.astro';
+import { parseConnectRequest, redirectPlace } from '@/lib/connected-apps/oauth';
+import { clientForRequest } from '@/lib/connected-apps/store';
+import { areasFor } from '@/lib/connected-apps/tools';
+import { getDb } from '@/lib/db';
+import { PYRE_AGENT_HREF } from '@/lib/pyre-agent/types';
+
+// Nobody may put this page in a frame and have a person press Connect unseen.
+Astro.response.headers.set('Content-Security-Policy', "frame-ancestors 'none'");
+Astro.response.headers.set('X-Frame-Options', 'DENY');
+Astro.response.headers.set('Referrer-Policy', 'no-referrer');
+
+const params = Object.fromEntries(Astro.url.searchParams);
+const parsed = parseConnectRequest(params, Astro.url.origin);
+const access = Astro.locals.adminAccess ?? null;
+const allowed = !!access && canViewPage(access, PYRE_AGENT_HREF);
+const db = getDb();
+const client = allowed && parsed.ok && db ? await clientForRequest(db, parsed.request) : null;
+const error = !parsed.ok
+  ? parsed.error
+  : client
+    ? null
+    : 'This app is not registered here any more, or asked to go back to an address it never gave. Remove it from the app and add it again.';
+---
+
+<AdminLayout title="Connect an app">
+  {
+    client && parsed.ok ? (
+      <ConnectApp
+        client:load
+        request={params}
+        appName={client.name}
+        place={redirectPlace(parsed.request.redirectUri)}
+        email={Astro.locals.adminUser?.email ?? ''}
+        reads={access ? areasFor(access, false) : []}
+        proposes={access ? areasFor(access, true) : []}
+      />
+    ) : (
+      <div role="alert" class="max-w-xl rounded border border-white/10 bg-white/[0.03] p-4">
+        <h2 class="text-base text-[var(--pyre-creme)]">This app can't be connected</h2>
+        <p class="mt-2 text-sm text-white/70">{error}</p>
+      </div>
+    )
+  }
+</AdminLayout>

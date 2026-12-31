@@ -1145,7 +1145,13 @@ export async function checkAction(
 export async function proposeAction(
   db: SupabaseClient,
   access: PageAccess,
-  context: { email: string; sessionId: string; turnId: string | null },
+  context: {
+    email: string;
+    sessionId: string;
+    turnId: string | null;
+    /** The person's own AI app that proposed it (lib/connected-apps), not Pyre Agent. */
+    connectedAppId?: string;
+  },
   kind: ActionKind,
   input: Record<string, unknown>
 ): Promise<ProposeResult> {
@@ -1167,6 +1173,7 @@ export async function proposeAction(
       details: proposal.details,
       rationale: str(input.rationale).slice(0, MAX_RATIONALE),
       request,
+      ...(context.connectedAppId ? { connected_app_id: context.connectedAppId } : {}),
     })
     .select('*')
     .single();

@@ -853,6 +853,12 @@ const ADMIN_SUBPAGES: AdminSubpage[] = [
     keywords: ['dashboard', 'document', 'report', 'plan', 'saved', 'shared', 'artifact'],
   },
   {
+    href: '/admin/ask/apps',
+    title: 'Connected Apps',
+    parent: '/admin/ask',
+    keywords: ['claude', 'chatgpt', 'cursor', 'mcp', 'connect', 'model', 'ai app', 'activity'],
+  },
+  {
     href: '/admin/ask/settings',
     title: 'Pyre Agent Settings',
     parent: '/admin/ask',
