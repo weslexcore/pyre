@@ -34,12 +34,22 @@ pre{white-space:pre-wrap}
 }`;
 
 /**
- * Runs after the runtime. The frame may open the print dialog here, which
+ * In the ordinary frame, which may not open the print dialog: a Print button
+ * the page has of its own (window.print) asks for the printable copy instead.
+ */
+export const ARTIFACT_PRINT_ASK = `window.print=function(){parent.postMessage({type:'pyre:print'},'*')};`;
+
+/**
+ * Runs after the runtime, before the page. The browser's own print is kept
+ * from the start, so a page with a function named print cannot take its place.
+ * What becomes of a press is told to the print page (pyre:print-state), since
+ * a dialog that does not open says nothing itself. The frame may open the print dialog here, which
  * comes with alert, confirm and prompt (one sandbox flag covers them all), so
  * those are taken away again.
  */
 export const ARTIFACT_PRINT_RUNTIME = String.raw`(function(){
 'use strict';
+var dialog=window.print.bind(window),asked=false,waiting=false;
 window.alert=window.confirm=window.prompt=function(){};
 var DARK='#1c1b17',SIDES=['top','right','bottom','left'];
 function shade(c){
@@ -70,12 +80,20 @@ function ink(){
     });
   });
 }
-function print(tries){
+function tell(state){parent.postMessage({type:'pyre:print-state',state:state},'*')}
+function ask(tries){
   // What the page is still reading belongs on the paper: wait for it, ten seconds at most.
-  if(window.pyre.busy()&&tries>0){setTimeout(function(){print(tries-1)},200);return}
-  ink();window.print();
+  if(window.pyre.busy()&&tries>0){setTimeout(function(){ask(tries-1)},200);return}
+  waiting=false;asked=false;ink();tell('opening');dialog();
+  setTimeout(function(){if(!asked)tell('failed')},1500);
 }
-addEventListener('message',function(e){if(e.source===parent&&e.data&&e.data.type==='pyre:print')print(50)});
+function press(){
+  if(waiting)return;
+  waiting=true;if(window.pyre.busy())tell('waiting');ask(50);
+}
+window.print=press;
+addEventListener('beforeprint',function(){asked=true});
+addEventListener('message',function(e){if(e.source===parent&&e.data&&e.data.type==='pyre:print')press()});
 addEventListener('DOMContentLoaded',function(){
   var soon=null;
   ink();

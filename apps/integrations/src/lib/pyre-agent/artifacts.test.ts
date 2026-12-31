@@ -221,6 +221,17 @@ describe('the frame', () => {
     expect(artifactDocument('<p>x</p>')).not.toContain('data-pyre-print');
   });
 
+  it("hears a Print button of the page's own, and what became of a print", () => {
+    expect(parseArtifactMessage({ type: 'pyre:print', href: '/x' })).toEqual({
+      type: 'pyre:print',
+    });
+    expect(parseArtifactMessage({ type: 'pyre:print-state', state: 'failed' })).toEqual({
+      type: 'pyre:print-state',
+      state: 'failed',
+    });
+    expect(parseArtifactMessage({ type: 'pyre:print-state', state: 'other' })).toBeNull();
+  });
+
   it('gives the page no network and nowhere to navigate', () => {
     expect(ARTIFACT_CSP).toContain("default-src 'none'");
     expect(ARTIFACT_CSP).toContain("connect-src 'none'");
