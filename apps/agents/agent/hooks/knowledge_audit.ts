@@ -6,7 +6,6 @@
 // turn.
 
 import { defineHook } from 'eve/hooks';
-import { claudeCost } from '../lib/claude';
 import { auditModelCall, auditQuestion } from '../lib/knowledge/audit';
 import { knowledgeModelOf } from '../lib/models';
 import { resolveRole } from '../lib/role';
@@ -25,11 +24,10 @@ export default defineHook({
       try {
         const { turnId, stepIndex, usage } = event.data;
         if (!usage || resolveRole(ctx.session.auth).role !== 'knowledge') return;
-        const model = knowledgeModelOf(ctx.session.auth);
         await auditModelCall(ctx.session.id, turnId, {
           key: `step:${stepIndex}`,
-          model,
-          usage: { ...usage, costUsd: claudeCost(model, usage) },
+          model: knowledgeModelOf(ctx.session.auth),
+          usage,
         });
       } catch (error) {
         console.warn('[knowledge-audit] hook failed:', error);

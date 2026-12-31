@@ -3,13 +3,14 @@
 // The naming is a few words of summary, so it goes to the cheapest model
 // rather than the one that answers. Server-only.
 //
-// Called at Anthropic with this app's own key (lib/claude.ts).
+// Credentials are the AI Gateway's, resolved the way every model call in this
+// app resolves them (lib/jev.ts): Vercel OIDC when deployed, a key locally.
 
-import { generateText } from 'ai';
-import { type ClaudeModel, claude } from '@/lib/claude';
+import { createGateway, generateText } from 'ai';
+import { jevOptions } from '@/lib/jev';
 import { cleanGeneratedTitle } from './history';
 
-export const TITLE_MODEL: ClaudeModel = 'anthropic/claude-haiku-5.5';
+export const TITLE_MODEL = 'anthropic/claude-haiku-5.5';
 
 const TITLE_TIMEOUT_MS = 15_000;
 /** Enough of each side to tell what the conversation is about. */
@@ -23,14 +24,17 @@ const SYSTEM = [
 
 /**
  * A title for a conversation that opened with this question and answer, or
- * null when there is no Anthropic key or the model returned nothing usable.
+ * null when no model can be reached or it returned nothing usable.
  */
 export async function generateConversationTitle(
   question: string,
   answer: string | null
 ): Promise<string | null> {
-  const model = claude(TITLE_MODEL);
-  if (!model) return null;
+  const options = jevOptions();
+  if (!options) return null;
+  const model = options.apiKey
+    ? createGateway({ apiKey: options.apiKey }).languageModel(TITLE_MODEL)
+    : TITLE_MODEL;
   const { text } = await generateText({
     model,
     system: SYSTEM,

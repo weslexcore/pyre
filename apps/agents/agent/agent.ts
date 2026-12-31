@@ -1,11 +1,9 @@
 import { defineAgent, defineDynamic } from 'eve';
-import { CLAUDE_CONTEXT_TOKENS, claude } from './lib/claude';
 import { knowledgeModelOf, MODEL_OPTIONS, SCHEDULER_MODEL, SUGGESTER_MODEL } from './lib/models';
 import { resolveRole } from './lib/role';
 
-// Every role runs on Claude, called directly at Anthropic with
-// ANTHROPIC_API_KEY (lib/claude.ts): when the account is out of credit the turn
-// fails with Anthropic's reason instead of moving to Vercel's paid models.
+// Model strings route through Vercel AI Gateway (OIDC on Vercel; local dev
+// needs AI_GATEWAY_API_KEY).
 //
 // The two roles want different models. The scheduler is judgment over a
 // pre-computed context, at the model's default reasoning settings. The
@@ -16,11 +14,10 @@ import { resolveRole } from './lib/role';
 // routine: the Intelligence choice is Haiku, Sonnet or Opus (lib/models.ts),
 // and the question log compares their speed and cost. All three run at low
 // effort: the latency of deep thinking is wrong for staff asking from a phone
-// with a guest waiting, and the same effort keeps the comparison fair. The model
-// is chosen from the auth attributes that pick the role's prompt and tools
-// (lib/role.ts), which stay the same for a whole turn. Prompt caches are per
-// model, so the first message after a switch re-reads the conversation at
-// uncached prices.
+// with a guest waiting, and the same effort keeps the comparison fair. The model is chosen
+// every turn, from the auth attributes that pick the role's prompt and tools
+// (lib/role.ts). Prompt caches are per model, so the first message after a
+// switch re-reads the conversation at uncached prices.
 //
 // The suggester reads one record (a shift note) and proposes follow-up work
 // for an admin to review — structured judgment over a small context, like the
@@ -41,31 +38,20 @@ export default defineAgent({
   // Every session gets a concrete model (eve has no compiled fallback for a
   // dynamic model): the asker's choice at low effort for the knowledge
   // assistant, Opus at the provider default for the other two.
-  // Chosen at every step because eve takes a provider's own model object only
-  // there; for a whole turn it accepts nothing but a gateway model name.
   model: defineDynamic({
     events: {
-      'step.started': (_event, ctx) => {
+      'turn.started': (_event, ctx) => {
         switch (resolveRole(ctx.session.auth).role) {
           case 'knowledge':
             return {
-              model: claude(knowledgeModelOf(ctx.session.auth)),
-              modelContextWindowTokens: CLAUDE_CONTEXT_TOKENS,
+              model: knowledgeModelOf(ctx.session.auth),
               reasoning: 'low' as const,
               modelOptions: MODEL_OPTIONS,
             };
           case 'suggester':
-            return {
-              model: claude(SUGGESTER_MODEL),
-              modelContextWindowTokens: CLAUDE_CONTEXT_TOKENS,
-              modelOptions: MODEL_OPTIONS,
-            };
+            return { model: SUGGESTER_MODEL, modelOptions: MODEL_OPTIONS };
           case 'scheduler':
-            return {
-              model: claude(SCHEDULER_MODEL),
-              modelContextWindowTokens: CLAUDE_CONTEXT_TOKENS,
-              modelOptions: MODEL_OPTIONS,
-            };
+            return { model: SCHEDULER_MODEL, modelOptions: MODEL_OPTIONS };
         }
       },
     },
