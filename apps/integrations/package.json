@@ -25,6 +25,7 @@
     "e2e:supabase:stop": "tsx e2e/supabase.ts stop"
   },
   "dependencies": {
+    "@ai-sdk/anthropic": "4.0.80",
     "@astrojs/check": "^0.9.12",
     "@astrojs/react": "^7.0.0",
     "@astrojs/vercel": "^11.0.22",

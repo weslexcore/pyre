@@ -133,6 +133,9 @@ interface ImportMetaEnv {
   // suggestions come only from a note's AI button. Now a setting on
   // /admin/settings; this is only its fallback.
   readonly SUGGESTIONS_AUTO?: string;
+  // Pyre's own Anthropic key: conversation titles and the SOP writing
+  // assistant (lib/claude.ts). Needed deployed too; unset, both are off.
+  readonly ANTHROPIC_API_KEY?: string;
   // AI Gateway key for Jev (lib/jev.ts). Local dev only: deployed, the
   // Gateway authenticates with Vercel OIDC.
   readonly AI_GATEWAY_API_KEY?: string;

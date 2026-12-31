@@ -286,7 +286,8 @@ in its text, and again when a file is added to it.
   scope), and they only read: nothing here can act on another site.
   - Search is Exa through AI Gateway. The gateway runs it as a tool inside a
     model request, so a small relay model (`SEARCH_RELAY_MODEL`) makes that
-    one call; no extra key, the gateway's own auth covers it.
+    one call; no extra key, the gateway's own auth covers it. It is the one
+    Claude call left on the gateway.
   - Pages are read with eve's `web_fetch` implementation (https only, public
     addresses only), PDFs by `agent/lib/knowledge/web-pdf.ts` under the same
     address rules, as text in parts (`fromPage`).
@@ -519,7 +520,17 @@ admin board ── proposal banner, dashed "AI draft" cards, approve ───�
 
 ## Environment
 
-See `.env.example`. Key segmentation is per deployment boundary: one
+See `.env.example`. Every Claude call goes straight to Anthropic with
+`ANTHROPIC_API_KEY` (`agent/lib/claude.ts`), not through AI Gateway: the
+gateway answers a request that key cannot pay for on Vercel's credentials and
+bills it as gateway credit, and has no setting to stop that. So when the
+account is out of credit or over its spend limit the turn fails, and the chat,
+routine run or task comment shows Anthropic's reason. Costs in the question log
+are worked out from the tokens at the list prices in that file; change them
+there when a model or a price changes. The gateway still carries what is not
+Claude (web search, the vision model).
+
+Key segmentation is per deployment boundary: one
 dedicated Supabase secret key for this whole app (`SUPABASE_AGENTS_SECRET_KEY`
 — mint it in the Supabase dashboard, revocable independently of
 integrations'), `AGENT_API_SECRET` for outbound writes to integrations,
@@ -583,7 +594,8 @@ without writing anything, set `AGENT_FORCE_DRY_RUN=1` and run
 2. Mint the agents Supabase key; generate `AGENT_API_SECRET` and
    `EVE_CHANNEL_SECRET` (e.g. `openssl rand -hex 32`).
 3. New Vercel project **pyre-agents**: Root Directory `apps/agents`, Node 24,
-   AI Gateway enabled, env vars from `.env.example`.
+   AI Gateway enabled, env vars from `.env.example` (`ANTHROPIC_API_KEY`
+   included: without it every turn fails).
 4. pyre-integrations env additions: `AGENT_API_SECRET`, `AGENTS_BASE_URL`
    (this app's deployment URL), `EVE_CHANNEL_SECRET`.
 5. **Protected (preview/staging) deployments only.** Vercel Deployment
