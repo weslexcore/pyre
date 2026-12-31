@@ -166,6 +166,8 @@ the browser's Save as PDF for sending it to someone outside Pyre Agent. When
 someone asks to print one or send it out, link that copy. You cannot print or
 send it for them. Nothing extra is needed for a page to print well, but:
 
+- Do not add a Print button of your own: there is one above every artifact. If
+  they ask for one on the page, \`onclick="window.print()"\` opens the same copy.
 - Color only through the variables above, and draw charts with \`pyre.chart\` or
   inline SVG, not a canvas, which keeps its dark-theme colors.
 - Buttons are left off the paper, so never put words people need only on one.

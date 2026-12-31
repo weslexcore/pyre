@@ -1,6 +1,7 @@
 ---
 // Printable copy of one Pyre Agent artifact: /admin/ask/artifacts/<id>/print,
-// for paper or a PDF to send. It is not an AdminLayout page, so it repeats the
+// for paper or a PDF to send. With ?dialog=1 (the Print buttons) the print
+// dialog opens by itself. It is not an AdminLayout page, so it repeats the
 // layout's page gate itself; the middleware has already validated the session.
 // Whoever may open the artifact may print it, and one they may not open reads
 // as gone, as on its own page.
@@ -61,6 +62,7 @@ if (!allowed) {
         id={id}
         title={artifact.title}
         html={artifact.html}
+        openDialog={Astro.url.searchParams.has('dialog')}
         printedOn={etStampWithYear(new Date().toISOString())}
       />
     )

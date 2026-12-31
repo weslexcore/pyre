@@ -11,6 +11,7 @@ import {
   type ArtifactSummary,
   type ArtifactView,
   artifactPrintHref,
+  artifactPrintNowHref,
 } from '@/lib/pyre-agent/artifact-types';
 import { openAgentChat, useAgentChatAvailable } from '@/lib/pyre-agent/open-chat';
 import { BookmarkIcon, CheckIcon, PeopleIcon, PinIcon, PrintIcon, SpeechIcon } from '../ChatIcons';
@@ -131,12 +132,12 @@ export function PinArtifact({
   );
 }
 
-/** Its printable copy, in a tab of its own as the inventory's sheets are. */
+/** Its printable copy, in a tab of its own, where the print dialog opens by itself. */
 export function PrintArtifact({ artifact }: { artifact: Pick<ArtifactSummary, 'id'> }) {
   return (
     <IconTip label="Print it, or save it as a PDF to send">
       <a
-        href={artifactPrintHref(artifact.id)}
+        href={artifactPrintNowHref(artifact.id)}
         target="_blank"
         rel="noopener"
         className={artifactButtonClass}
