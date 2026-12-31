@@ -20,6 +20,27 @@ import type { KnowledgeScope } from '../role';
 const TABLE = 'knowledge_queries';
 const CONFLICT = 'session_id,turn_id';
 
+/**
+ * The tool a call was for. A skill's tool is run by use_tool
+ * (lib/knowledge/areas); the log and the trail record the tool itself, with
+ * its own input. The chat does the same to the live stream
+ * (apps/integrations/src/lib/knowledge/stream.ts): change them together.
+ */
+export function calledTool(
+  tool: string,
+  input: Record<string, unknown>
+): { tool: string; input: Record<string, unknown> } {
+  if (tool !== 'use_tool' || typeof input?.tool !== 'string') return { tool, input };
+  const inner = input.input;
+  return {
+    tool: input.tool,
+    input:
+      typeof inner === 'object' && inner !== null && !Array.isArray(inner)
+        ? (inner as Record<string, unknown>)
+        : {},
+  };
+}
+
 /** The tool calls recorded per turn, in order. */
 export interface AuditToolCall {
   tool: string;

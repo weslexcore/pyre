@@ -32,6 +32,7 @@ import {
   auditTrailCalls,
   auditTrailResult,
   auditTurnStarted,
+  calledTool,
 } from '../lib/knowledge/audit';
 import { reportCardMentionEnded } from '../lib/knowledge/card-mentions';
 import { reportEmailRunEnded } from '../lib/knowledge/email-runs';
@@ -173,8 +174,10 @@ export default eveChannel({
         .filter((a) => a.kind === 'tool-call')
         .map((a) => ({
           callId: a.callId,
-          tool: (a as { toolName: string }).toolName,
-          input: a.input as Record<string, unknown>,
+          ...calledTool(
+            (a as { toolName: string }).toolName,
+            a.input as Record<string, unknown>
+          ),
         }));
       await Promise.all([
         auditToolCalls(
