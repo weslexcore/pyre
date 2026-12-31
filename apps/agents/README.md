@@ -46,8 +46,10 @@ used (`knowledge_model_calls`, with the input read from and written to the
 prompt cache), and `/admin/ask/log` compares the models' time
 and cost.
 
-A conversation is summarized once it reaches a quarter of the model's context
-window (`compaction` in `agent/agent.ts`), because every call re-reads all of it.
+A conversation is summarized once it reaches 250k tokens (`compaction` in
+`agent/agent.ts`), because every call re-reads all of it. A routine's own run
+gets to 500k (`contextWindowFor` in `agent/lib/models.ts`): it is one turn, so
+the prompt cache holds and summarizing would cost more than it saves.
 
 For a question with separate parts, the agent can hand them to helpers with
 `delegate` (`agent/lib/knowledge/helpers.ts`): up to five bounded, read-only
