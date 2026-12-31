@@ -47,6 +47,24 @@ describe('reduceStreamEvent', () => {
     ).toEqual({ type: 'message', text: 'Let me check.', finishReason: 'tool-calls' });
   });
 
+  it("reports a skill's tool as itself, not as the use_tool that ran it", () => {
+    const calls = (input: unknown) =>
+      reduceStreamEvent(
+        {
+          type: 'actions.requested',
+          data: { actions: [{ kind: 'tool-call', callId: 'a', toolName: 'use_tool', input }] },
+        },
+        1
+      );
+    expect(calls({ tool: 'propose_shift_crew', input: { rationale: 'Swap' } })).toEqual({
+      type: 'activity',
+      calls: [{ callId: 'a', tool: 'propose_shift_crew', input: { rationale: 'Swap' } }],
+    });
+    expect(calls({ tool: 'get_segments' })).toMatchObject({
+      calls: [{ tool: 'get_segments', input: {} }],
+    });
+  });
+
   it('reports the tools a step called with their inputs, skipping non-tool actions', () => {
     expect(
       reduceStreamEvent(
