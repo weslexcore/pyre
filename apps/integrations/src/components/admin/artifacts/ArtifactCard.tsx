@@ -10,6 +10,7 @@ import {
   ChatAboutArtifact,
   KeepButton,
   PinArtifact,
+  PrintArtifact,
   ShareArtifact,
 } from './ArtifactControls';
 import { ArtifactFrame } from './ArtifactFrame';
@@ -39,7 +40,8 @@ function ArtifactCard({ id }: { id: string }) {
       className="overflow-visible rounded-lg border border-white/15 bg-white/[0.03]"
     >
       <header className="relative flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2">
-        <div className="min-w-0 flex-1">
+        {/* A row of its own on a phone: the buttons that come in late move nothing. */}
+        <div className="min-w-0 grow basis-full sm:basis-0">
           <p className="font-mono text-[10px] uppercase tracking-wide text-[var(--pyre-gold)]">
             {ARTIFACT_KIND_LABELS[artifact.kind]}
             {artifact.role === 'viewer' && (
@@ -51,6 +53,7 @@ function ArtifactCard({ id }: { id: string }) {
         <div className="flex flex-wrap items-center gap-1.5">
           <KeepButton artifact={artifact} onChange={patch} />
           <ShareArtifact artifact={artifact} onChange={patch} />
+          <PrintArtifact artifact={artifact} />
           <ChatAboutArtifact artifact={artifact} />
           <PinArtifact artifact={artifact} />
           <button

@@ -1,15 +1,19 @@
 // What a person does with an artifact, wherever it is drawn (the chat's
 // card, the side panel, the full page): its owner keeps it and shares it;
-// anyone refreshes its data. Sharing is with named people who hold Pyre
+// anyone refreshes its data or prints it. Sharing is with named people who hold Pyre
 // Agent, or with everyone who does. The route does the checking
 // (/api/admin/agent-artifacts).
 
 import { useRef, useState } from 'react';
 import { sendJson } from '@/lib/client/api';
 import { useDismiss } from '@/lib/client/useDismiss';
-import type { ArtifactSummary, ArtifactView } from '@/lib/pyre-agent/artifact-types';
+import {
+  type ArtifactSummary,
+  type ArtifactView,
+  artifactPrintHref,
+} from '@/lib/pyre-agent/artifact-types';
 import { openAgentChat, useAgentChatAvailable } from '@/lib/pyre-agent/open-chat';
-import { BookmarkIcon, CheckIcon, PeopleIcon, PinIcon, SpeechIcon } from '../ChatIcons';
+import { BookmarkIcon, CheckIcon, PeopleIcon, PinIcon, PrintIcon, SpeechIcon } from '../ChatIcons';
 import { IconTip } from '../IconTip';
 import { useChatPeople } from '../ShareConversation';
 import { announceArtifactsChanged } from './artifactEvents';
@@ -123,6 +127,23 @@ export function PinArtifact({
       >
         <PinIcon className="h-4 w-4" filled={pinned} />
       </button>
+    </IconTip>
+  );
+}
+
+/** Its printable copy, in a tab of its own as the inventory's sheets are. */
+export function PrintArtifact({ artifact }: { artifact: Pick<ArtifactSummary, 'id'> }) {
+  return (
+    <IconTip label="Print it, or save it as a PDF to send">
+      <a
+        href={artifactPrintHref(artifact.id)}
+        target="_blank"
+        rel="noopener"
+        className={artifactButtonClass}
+        aria-label="Print"
+      >
+        <PrintIcon className="h-4 w-4" />
+      </a>
     </IconTip>
   );
 }
@@ -265,6 +286,18 @@ export function ShareArtifact({ artifact, onChange }: Props) {
               ))}
             </ul>
           )}
+          <p className="mt-2 border-t border-white/10 pt-2 text-xs text-white/60">
+            For anyone else,{' '}
+            <a
+              href={artifactPrintHref(artifact.id)}
+              target="_blank"
+              rel="noopener"
+              className="text-[var(--pyre-gold)] underline"
+            >
+              open the printable copy
+            </a>{' '}
+            and save it as a PDF to send: it holds what the page shows at that moment.
+          </p>
           {error && (
             <p role="alert" className="mt-2 text-xs text-[var(--pyre-red)]">
               {error}
