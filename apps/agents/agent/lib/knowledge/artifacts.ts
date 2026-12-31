@@ -12,6 +12,9 @@
 // an artifact shares what it shows. readArtifactData makes the same read as
 // the person here (who will own it), so the page's script can be written
 // against what it will really get.
+//
+// How to write a page is the `artifacts` skill (../prompts/artifacts), which
+// lists the sources and changes below.
 
 import type { KnowledgeScope } from '../role';
 import { callPyre, type MemoryKind, type ProposalKind } from './boards';
@@ -107,26 +110,6 @@ export const ARTIFACT_WRITES: Record<Exclude<ProposalKind, MemoryKind>, string> 
   'segment.remove': 'propose_segment_removal',
 };
 
-const WRITE_LIST = Object.entries(ARTIFACT_WRITES)
-  .map(([kind, tool]) => `${kind} (${tool})`)
-  .join('; ');
-
-const SOURCE_LIST = Object.entries(ARTIFACT_SOURCES)
-  .map(([source, about]) => `${source} (${about})`)
-  .join('; ');
-
-/** How to write a page, for the create tool's description. */
-export const ARTIFACT_AUTHORING = [
-  'html is the body of the page: markup, <style> and <script> inline, no <html> or <head>. It runs in a sandboxed frame with no network at all: no fetch, no outside scripts, stylesheets, fonts or images (inline SVG and data: images work). Everything it shows it carries or reads through pyre.read.',
-  'The frame already has the dashboard look (dark background, cream text, gold accent; CSS variables --pyre-gold, --pyre-sage, --pyre-red, --pyre-blue, --muted, --line) and these classes: .grid (responsive tiles), .card, .stat with .label .value .delta inside, .up .down .gold .muted, .pill, .row, .doc (a readable column for documents), td.num. Write for a phone and a desk: no fixed widths.',
-  'window.pyre: read(source, input) returns a promise of the data and rejects with a plain message when the read is refused (show that message where the data would go); live(fn, { every: seconds }) runs fn now, again on that interval (60 by default, 15 at least) and when the viewer presses Refresh: put every read and its rendering inside it; chart(elementOrSelector, { type: "bar" | "line", labels, series: [{ name, values }], format: "number" | "currency" | "money" | "percent" }); format.number, format.currency (whole dollars), format.money (dollars and cents), format.percent, format.date.',
-  `Sources for pyre.read, each returning what the named tool returns for the same input: ${SOURCE_LIST}.`,
-  'Reads are made with the access of the person you are building it for (its owner), whoever looks at it later: everyone they share it with sees everything it shows. A page may read only the sources its own text names, so write each source name out as a plain string in the script, never built from parts. Read data live where it can change, so the page is current each time it is opened; what has no source (the web, a file they attached) is written into the page as of today, with the date on the page.',
-  'Markdown: a document is easiest written as markdown. Put it in <script type="text/markdown">...</script> anywhere in html and it is drawn in place: headings (# to ####), paragraphs, bold, italic, strikethrough, inline code and fenced code, links, quotes, tables, bullet and numbered lists (nest with two spaces), and task lists. Start its lines at the left margin, and never write </script> inside it. A task list ("- [ ] Order towels", "- [x] Book the plumber") draws real checkboxes: the owner ticks them on the page and each tick is saved into the artifact itself as [x], for everyone it is shared with (who see the boxes but cannot tick them) and for you: read_artifact shows what is ticked, and update_artifact edits can add, reword, tick or clear tasks. Use it for checklists, plans with steps, agendas and trackers. Markup and markdown mix: several markdown blocks can sit between cards and charts. pyre.markdown(elementOrSelector, text) draws markdown a script built (from a read, say); checkboxes drawn that way are not saved.',
-  `Changing data from the page: pyre.write(kind, input) makes one change and returns a promise of { label, href, warning } once it is made, or rejects with a plain message (refused, or "Cancelled" when the viewer said no): show that message next to what they pressed. Kinds, each taking the same input as the propose tool named (without rationale): ${WRITE_LIST}. Use it for a view people work from: a task list whose cards can be moved, re-dated, assigned or commented on (ids from the cards or board source), a count sheet for the inventory. It runs as the person looking at the page, with their own access, not the owner's, so a change they could not make on the dashboard is refused; and unless their auto-approve covers that kind they confirm each change in a box under the page first. Call it only from something the viewer presses, never on load or on a timer. Like the sources, a page may make only the kinds its own text names, so write each kind out as a plain string ("board_card.update"). After a change goes, live() renders run again, so read data inside live().`,
-  'Links to dashboard pages (/admin/...) open them; other links ask the viewer first.',
-].join('\n');
-
 const NO_SESSION = { error: 'No session to make the artifact in.' };
 
 export async function createArtifact(
@@ -139,7 +122,7 @@ export async function createArtifact(
   if ('error' in result) return result;
   return {
     ...result,
-    note: 'It is drawn in the chat under your answer, so do not repeat its contents: say in a sentence or two what it shows. You cannot see it rendered. Link it with the url above. It lives in this conversation until the person presses Keep (or you pass save: true because they asked to keep it); only a kept one can be shared, which they do from the artifact itself.',
+    note: 'It is drawn in the chat under your answer, so do not repeat its contents: say in a sentence or two what it shows. You cannot see it rendered. Link it with the url above. It lives in this conversation until the person presses Keep (or you pass save: true because they asked to keep it); only a kept one can be shared, which they do from the artifact itself. Its Print button prints it or saves it as a PDF.',
   };
 }
 

@@ -75,6 +75,7 @@ export const TOOL_LABELS: Record<string, string> = {
   list_pages: 'Looked up the pages',
   open_page: 'Opened',
   delegate: 'Got help with',
+  load_skill: 'Read the guide for',
   create_artifact: 'Built',
   update_artifact: 'Changed',
   read_artifact: 'Read an artifact',
@@ -131,6 +132,7 @@ export const TOOL_ACTIVITY_LABELS: Record<string, string> = {
   list_pages: 'Finding the page',
   open_page: 'Opening a page',
   delegate: 'Working on several parts at once',
+  load_skill: 'Reading how to do this',
   create_artifact: 'Building an artifact',
   update_artifact: 'Changing an artifact',
   read_artifact: 'Reading an artifact',
@@ -190,6 +192,7 @@ function keyArgument(input: Record<string, unknown>): string | null {
   if (typeof input.url === 'string') return webAddress(input.url);
   if (typeof input.title === 'string') return `"${input.title}"`;
   if (typeof input.name === 'string') return `"${input.name}"`;
+  if (typeof input.skill === 'string') return input.skill;
   // Work handed to helpers: what each was asked to do.
   if (Array.isArray(input.tasks)) {
     const titles = input.tasks

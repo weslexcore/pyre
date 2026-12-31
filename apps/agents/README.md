@@ -266,7 +266,15 @@ in its text, and again when a file is added to it.
   `artifact_data`). A page can carry markdown (`<script type="text/markdown">` blocks, drawn by
   `lib/pyre-agent/artifact-markdown.ts` there); the checkboxes of its task
   lists are live for the owner, and a tick is written back into the page's
-  own text as `[x]`, which is what `read_artifact` returns. The agents app, the integrations app and migration
+  own text as `[x]`, which is what `read_artifact` returns. Print on an
+  artifact opens its printable copy (`/admin/ask/artifacts/<id>/print`), the
+  same frame in black on white, to print or save as a PDF
+  (`lib/pyre-agent/artifact-print.ts` there). How to write a page (the format,
+  styles, sources, changes, printing) is the `artifacts` skill
+  (`agent/skills/artifacts.ts`, text in `agent/lib/prompts/artifacts.ts`),
+  which the agent loads with `load_skill` when it is about to build or change
+  one, so other conversations do not carry it. The skill and the tool are
+  resolved for the knowledge role only. The agents app, the integrations app and migration
   `20261220192357_pyre_agent_artifacts.sql` go out together.
 - **Who may ask** is the "Ask" checkbox on `/admin/users` (the
   `/admin/ask` page grant); the dashboard's ask route checks it on every

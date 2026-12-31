@@ -17,6 +17,7 @@ import {
   ChatAboutArtifact,
   KeepButton,
   PinArtifact,
+  PrintArtifact,
   ShareArtifact,
 } from './ArtifactControls';
 import { ArtifactFrame } from './ArtifactFrame';
@@ -143,7 +144,8 @@ export function ArtifactPanel({ state, titleId, end, large }: Props) {
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="artifact-panel">
       <header className="relative flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-white/10 px-4 py-2.5">
-        <div className="min-w-0 flex-1">
+        {/* A row of its own on a phone: the buttons that come in late move nothing. */}
+        <div className="min-w-0 grow basis-full sm:basis-0">
           <p className="font-mono text-[10px] uppercase tracking-wide text-[var(--pyre-gold)]">
             {ARTIFACT_KIND_LABELS[artifact.kind]}
             <span className="text-white/40">
@@ -172,6 +174,7 @@ export function ArtifactPanel({ state, titleId, end, large }: Props) {
           </button>
           <KeepButton artifact={artifact} onChange={patch} />
           <ShareArtifact artifact={artifact} onChange={patch} />
+          <PrintArtifact artifact={artifact} />
           <ChatAboutArtifact artifact={artifact} />
           <PinArtifact artifact={artifact} />
           {end?.(artifact)}

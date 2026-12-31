@@ -396,6 +396,79 @@ test.describe('artifacts', () => {
     await viewer.context().close();
   });
 
+  test('prints from its own frame, black on white, once its live data is in', async ({
+    page,
+    request,
+    pageAs,
+    marker,
+  }) => {
+    const title = `Sheet ${marker}`;
+    const made = await pyreOp(request, SCHEDULER.email, 'artifact_create', {
+      title,
+      kind: 'document',
+      save: true,
+      html: `
+<h1>${title}</h1>
+<p id="light" style="color:#f5f1e9">written in light text</p>
+<p id="hours">loading</p>
+<button id="change">Move it</button> <span id="outcome"></span>
+<script>
+  pyre.live(async () => {
+    await pyre.read('schedule_timesheet', {});
+    document.getElementById('hours').textContent = 'timesheet read';
+  });
+  document.getElementById('change').onclick = () =>
+    pyre.write('board_card.update', {}).catch((e) => {
+      document.getElementById('outcome').textContent = e.message;
+    });
+</script>`,
+    });
+    const id = (made.body.artifact as { id: string }).id;
+    await open(page, `/admin/ask/artifacts/${id}`);
+    const print = page.getByRole('link', { name: 'Print', exact: true });
+    await expect(print).toHaveAttribute('href', `/admin/ask/artifacts/${id}/print`);
+
+    // The dialog cannot be seen from a test: note which document asked for it,
+    // and what that document held.
+    await page.addInitScript(() => {
+      window.print = () => {
+        document.documentElement.dataset.printed = document.body.innerText;
+      };
+    });
+    // Hold the live read back: a print pressed meanwhile waits for it.
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(`**${API}`, async (route) => {
+      await held;
+      await route.continue();
+    });
+    await open(page, `/admin/ask/artifacts/${id}/print`);
+    const sheet = pageOf(page);
+    await expect(sheet.getByRole('heading', { name: title })).toBeVisible();
+    await expect(sheet.getByText(/· Printed /)).toBeVisible();
+    await expect(sheet.locator('body')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+    await expect(sheet.locator('#light')).toHaveCSS('color', 'rgb(28, 27, 23)');
+    await page.getByRole('button', { name: 'Print', exact: true }).click();
+    await expect(sheet.locator('#hours')).toHaveText('loading');
+    release();
+    await expect(sheet.locator('html')).toHaveAttribute('data-printed', /timesheet read/);
+    // The page around it did not print too.
+    await expect(page.locator('html')).not.toHaveAttribute('data-printed');
+
+    // It is a copy: nothing on it changes anything.
+    await sheet.getByRole('button', { name: 'Move it' }).click();
+    await expect(sheet.locator('#outcome')).toContainText('copy for printing');
+
+    // Not shared with them: nothing to print, even with its address.
+    const other = await pageAs(EMAIL_EDITOR);
+    const refused = await other.request.get(`/admin/ask/artifacts/${id}/print`);
+    expect(refused.status()).toBe(404);
+    expect(await refused.text()).not.toContain(title);
+    await other.context().close();
+  });
+
   test('one not kept yet is on the artifacts page with its expiry, to keep, archive or delete', async ({
     page,
     request,
