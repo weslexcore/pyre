@@ -17,11 +17,7 @@ afterEach(() => vi.restoreAllMocks());
 
 describe('what an app is offered', () => {
   it('follows the pages the person holds', () => {
-    // Shift notes are everyone's, so search and the notes always are too.
-    const everyone = names(toolsFor(access('/admin/ask')));
-    expect(everyone).not.toContain('get_inventory');
-    expect(everyone).not.toContain('read_sop');
-    expect(everyone).not.toContain('find_cards');
+    expect(toolsFor(access('/admin/ask'))).toEqual([]);
     expect(names(toolsFor(access('/admin/ask', '/admin/inventory')))).toEqual(
       expect.arrayContaining(['get_inventory', 'propose_inventory_update'])
     );

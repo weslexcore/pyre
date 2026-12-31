@@ -54,9 +54,13 @@ export async function callTool(
 function buildServer(caller: McpCaller): McpServer {
   const server = new McpServer(
     { name: 'pyre', title: 'Pyre', version: '1.0.0' },
-    { instructions: instructions(caller) }
+    { instructions: instructions(caller), capabilities: { tools: {} } }
   );
-  for (const tool of toolsFor(caller.access)) {
+  const tools = toolsFor(caller.access);
+  // With none registered the SDK would answer "no such method", which an app
+  // shows as broken; an empty list is the truth.
+  if (tools.length === 0) server.server.setRequestHandler('tools/list', () => ({ tools: [] }));
+  for (const tool of tools) {
     server.registerTool(
       tool.name,
       {
