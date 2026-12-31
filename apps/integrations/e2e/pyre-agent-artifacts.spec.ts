@@ -396,6 +396,33 @@ test.describe('artifacts', () => {
     await viewer.context().close();
   });
 
+  test("a Print button of the page's own opens the printable copy, printing", async ({
+    page,
+    context,
+    request,
+    marker,
+  }) => {
+    const title = `Own button ${marker}`;
+    const made = await pyreOp(request, SCHEDULER.email, 'artifact_create', {
+      title,
+      kind: 'document',
+      save: true,
+      html: `<h1>${title}</h1><button onclick="window.print()">Print this</button>`,
+    });
+    const id = (made.body.artifact as { id: string }).id;
+    await context.addInitScript(() => {
+      window.print = () => {
+        document.documentElement.dataset.printed = 'yes';
+      };
+    });
+    await open(page, `/admin/ask/artifacts/${id}`);
+    const opened = context.waitForEvent('page');
+    await pageOf(page).getByRole('button', { name: 'Print this' }).click();
+    const copy = await opened;
+    await expect(copy).toHaveURL(new RegExp(`/admin/ask/artifacts/${id}/print`));
+    await expect(pageOf(copy).locator('html')).toHaveAttribute('data-printed', 'yes');
+  });
+
   test('prints from its own frame, black on white, once its live data is in', async ({
     page,
     request,
@@ -413,6 +440,8 @@ test.describe('artifacts', () => {
 <p id="hours">loading</p>
 <button id="change">Move it</button> <span id="outcome"></span>
 <script>
+  // Named like the browser's own: it must not take its place.
+  function print() {}
   pyre.live(async () => {
     await pyre.read('schedule_timesheet', {});
     document.getElementById('hours').textContent = 'timesheet read';
@@ -426,7 +455,7 @@ test.describe('artifacts', () => {
     const id = (made.body.artifact as { id: string }).id;
     await open(page, `/admin/ask/artifacts/${id}`);
     const print = page.getByRole('link', { name: 'Print', exact: true });
-    await expect(print).toHaveAttribute('href', `/admin/ask/artifacts/${id}/print`);
+    await expect(print).toHaveAttribute('href', `/admin/ask/artifacts/${id}/print?dialog=1`);
 
     // The dialog cannot be seen from a test: note which document asked for it,
     // and what that document held.
@@ -444,18 +473,27 @@ test.describe('artifacts', () => {
       await held;
       await route.continue();
     });
-    await open(page, `/admin/ask/artifacts/${id}/print`);
+    // As the Print button opens it: the dialog comes without another press.
+    await open(page, `/admin/ask/artifacts/${id}/print?dialog=1`);
     const sheet = pageOf(page);
     await expect(sheet.getByRole('heading', { name: title })).toBeVisible();
     await expect(sheet.getByText(/· Printed /)).toBeVisible();
     await expect(sheet.locator('body')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
     await expect(sheet.locator('#light')).toHaveCSS('color', 'rgb(28, 27, 23)');
-    await page.getByRole('button', { name: 'Print', exact: true }).click();
+    await expect(page.getByText(/Getting its live data/)).toBeVisible();
     await expect(sheet.locator('#hours')).toHaveText('loading');
     release();
     await expect(sheet.locator('html')).toHaveAttribute('data-printed', /timesheet read/);
     // The page around it did not print too.
     await expect(page.locator('html')).not.toHaveAttribute('data-printed');
+    // A reload does not print again, and the bar's button does.
+    await expect(page).toHaveURL(new RegExp(`/${id}/print$`));
+    await sheet.locator('html').evaluate((el) => el.removeAttribute('data-printed'));
+    await page.getByRole('button', { name: 'Print', exact: true }).click();
+    await expect(sheet.locator('html')).toHaveAttribute('data-printed', /timesheet read/);
+    // The stand-in opens no dialog, as some browsers may not: the page says so.
+    await page.getByRole('button', { name: 'Print the whole page instead' }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-printed');
 
     // It is a copy: nothing on it changes anything.
     await sheet.getByRole('button', { name: 'Move it' }).click();
