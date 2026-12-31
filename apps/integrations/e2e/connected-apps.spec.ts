@@ -254,7 +254,7 @@ test.describe('the sign-in behind it', { tag: DESKTOP_ONLY_TAG }, () => {
     expect((await mcp(request, next.access_token, 'tools/list')).status).toBe(401);
   });
 
-  test('an app loses what its person loses', async ({ request, as, pageAs, person }, testInfo) => {
+  test('an app loses what its person loses', async ({ request, as, person }, testInfo) => {
     const admin = await as(ADMIN);
     const grant = async (pages: string[]) => {
       const saved = await admin.patch('/api/admin/users', { data: { id: person.id, pages } });
@@ -267,12 +267,15 @@ test.describe('the sign-in behind it', { tag: DESKTOP_ONLY_TAG }, () => {
         : status;
     };
     await grant(['/admin/ask', '/admin/inventory']);
-    const page = await pageAs(person);
-    const { tokens } = await connect(request, page.request, uniqueTag(testInfo, 'App'));
+    const signedIn = await request.post('/api/auth/password', {
+      data: { email: person.email, password: PASSWORD },
+    });
+    expect(signedIn.status(), await signedIn.text()).toBe(200);
+    const { tokens } = await connect(request, request, uniqueTag(testInfo, 'App'));
     expect(await offered(tokens.access_token)).toContain('get_inventory');
 
     await grant(['/admin/ask']);
-    expect(await offered(tokens.access_token)).not.toContain('get_inventory');
+    expect(await offered(tokens.access_token)).toEqual([]);
     await grant([]);
     expect(await offered(tokens.access_token)).toBe(403);
   });

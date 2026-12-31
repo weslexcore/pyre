@@ -14,7 +14,7 @@ import { type PeopleNames, personName } from '@/lib/sops/names';
 import { AgentActions } from './AgentActions';
 import { confirmAction } from './ConfirmDialog';
 import { CopyButton } from './CopyButton';
-import { buttonClass, cardClass, goldButtonClass, } from './ui';
+import { buttonClass, cardClass, goldButtonClass } from './ui';
 import { useDecideAction } from './useDecideAction';
 
 const API = '/api/admin/connected-apps';
