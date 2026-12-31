@@ -1,0 +1,51 @@
+---
+// Where the link in a connected app's answer leads: the one change it
+// proposed, for the person it was proposed as to apply or dismiss. Anybody
+// else's reads as gone.
+import { ProposedChange } from '@/components/admin/ProposedChange';
+import AdminLayout from '@/layouts/AdminLayout.astro';
+import { CONNECTED_APPS_HREF } from '@/lib/connected-apps/links';
+import { getDb, type PyreAgentActionRow } from '@/lib/db';
+import { normalizeEmail } from '@/lib/email/address';
+import { isUuid } from '@/lib/http/json';
+import { actionView } from '@/lib/pyre-agent/actions';
+
+const { id } = Astro.params;
+const db = getDb();
+const { data, error } =
+  db && isUuid(id)
+    ? await db
+        .from('pyre_agent_actions')
+        .select('*, connected_apps(name)')
+        .eq('id', id)
+        .eq('asked_by', normalizeEmail(Astro.locals.adminUser?.email ?? ''))
+        .maybeSingle()
+    : { data: null, error: null };
+if (error) console.error('[connected-apps] change not read:', error.message);
+const row = data as (PyreAgentActionRow & { connected_apps: { name: string } | null }) | null;
+---
+
+<AdminLayout title="Proposed Change">
+  {
+    row ? (
+      <ProposedChange
+        client:load
+        action={actionView(row)}
+        appName={row.connected_apps?.name ?? null}
+      />
+    ) : (
+      <div class="max-w-xl text-sm text-white/70">
+        <p>
+          {error
+            ? 'That change could not be loaded. Try again.'
+            : `There is no such change for ${Astro.locals.adminUser?.email}. If you use more than one account, sign in as the one the app is connected to.`}
+        </p>
+        <p class="mt-3">
+          <a class="underline hover:text-white" href={CONNECTED_APPS_HREF}>
+            Your connected apps
+          </a>
+        </p>
+      </div>
+    )
+  }
+</AdminLayout>

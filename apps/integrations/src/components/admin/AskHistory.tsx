@@ -24,6 +24,7 @@ import {
   CloseIcon,
   FilterIcon,
   GearIcon,
+  LinkIcon,
   LogIcon,
   PinIcon,
   RoutineIcon,
@@ -779,6 +780,14 @@ export function AskHistory({
           className={pageLinkClass}
         >
           <ArtifactIcon />
+        </a>
+        <a
+          href="/admin/ask/apps"
+          aria-label="Connected apps"
+          title="Connected apps"
+          className={pageLinkClass}
+        >
+          <LinkIcon />
         </a>
         <a
           href="/admin/ask/settings"

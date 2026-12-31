@@ -198,6 +198,36 @@ note, first-visit flag, and member/pack standing (one Host API call per person,
 inside a time budget — `enriched: false` means it ran out). Nothing here is ever
 shown to a guest.
 
+### Connected apps
+
+Staff can use Pyre's tools from an AI app of their own (Claude, ChatGPT, Cursor,
+anything that speaks MCP) instead of the Pyre Agent chat. They add the address
+on `/admin/ask/apps` (`<origin>/mcp`) to the app as a custom connector; it sends
+them to `/admin/ask/connect` to sign in and approve it. It needs a grant of
+Pyre Agent (`/admin/ask`). The chat itself stays in their app; Pyre keeps what
+the app did. The code is in `src/lib/connected-apps/`.
+
+- **Sign-in** (`oauth.ts`, `store.ts`): this app is a small OAuth 2.1 server for
+  its own `/mcp` and nothing else. Apps register themselves
+  (`/api/oauth/register`), PKCE is required, and tokens are opaque and stored
+  hashed. An access token lasts an hour, a refresh token 60 days and one use.
+  Supabase Auth's own OAuth server is not used on purpose: its tokens are full
+  sessions, and can change the person's password.
+- **Access**: worked out from the `staff` table on every request, so an app
+  loses a tool when its person loses the page.
+- **Tools** (`tools.ts`): search, SOPs, schedule, shift notes, water log, boards
+  and inventory to read; tasks, comments and inventory changes to propose. Guest
+  profiles, incidents, money, pay and the mailing list are left out. The list is
+  separate from Pyre Agent's (`apps/agents`), so a tool added there is not
+  offered here until it is added here too.
+- **Changes** are proposals (`pyre_agent_actions`, with `connected_app_id`). The
+  tool answers with a link to `/admin/ask/changes/<id>`, where the person
+  presses Apply. Auto-approve never applies to them.
+- **The record** (`connected_app_calls`): each call with its person, app, input
+  and outcome, written before the tool runs; if it cannot be written, the tool
+  does not run. People see their own on `/admin/ask/apps`, admins everyone's.
+  The app's database role cannot delete from it.
+
 ## The hourly cron
 
 An Upstash QStash schedule (cron `0 * * * *`) POSTs to `/api/cron/tick` once an
