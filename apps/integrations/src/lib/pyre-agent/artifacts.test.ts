@@ -209,6 +209,18 @@ describe('the frame', () => {
     expect(doc.indexOf('window.pyre=')).toBeLessThan(doc.indexOf('<h1 id="mine">'));
   });
 
+  it('marks only the copy for paper as one, named and dated as words', () => {
+    const printed = artifactDocument('<p>x</p>', false, {
+      title: 'Hours </title><script>',
+      printedOn: 'Dec 31, 2026, 1:00 PM',
+    });
+    expect(printed).toContain('<html lang="en" data-pyre-print>');
+    expect(printed).toContain('<title>Hours &lt;/title&gt;&lt;script&gt;</title>');
+    expect(printed).toContain('Printed Dec 31, 2026, 1:00 PM');
+    expect(printed).toContain(`content="${ARTIFACT_CSP}"`);
+    expect(artifactDocument('<p>x</p>')).not.toContain('data-pyre-print');
+  });
+
   it('gives the page no network and nowhere to navigate', () => {
     expect(ARTIFACT_CSP).toContain("default-src 'none'");
     expect(ARTIFACT_CSP).toContain("connect-src 'none'");

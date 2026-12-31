@@ -51,6 +51,7 @@
 // so every turn resolves the same set.
 
 import { defineDynamic, defineTool } from 'eve/tools';
+import { loadSkill } from 'eve/tools/load_skill';
 import { webFetch } from 'eve/tools/web_fetch';
 import { z } from 'zod';
 import { readArea } from '../lib/knowledge/area-reads';
@@ -58,7 +59,6 @@ import { lookModelOutput } from '../lib/media/look';
 import { lookAtMediaAsPerson, lookAtNoteAttachment, MEDIA_SOURCES } from '../lib/media/open';
 import { auditModelCall } from '../lib/knowledge/audit';
 import {
-  ARTIFACT_AUTHORING,
   createArtifact,
   listArtifacts,
   readArtifact,
@@ -454,16 +454,27 @@ export default defineDynamic({
             return openPage(scopeOf(ctx), input, watched, ctx.abortSignal);
           },
         }),
+        // eve's own load_skill, offered here and not as a static tool file so
+        // that only this role has it (as with every other tool).
+        load_skill: defineTool({
+          description:
+            'Load the full instructions of one skill from the Available skills list, before doing the work it describes. Once in a conversation is enough while its text is still there.',
+          inputSchema: z.object({
+            skill: z.string().min(1).max(60).describe('The name of the skill, e.g. "artifacts".'),
+          }),
+          execute(input, ctx) {
+            return loadSkill.execute(input, ctx);
+          },
+        }),
         create_artifact: defineTool({
           description:
-            'Build an artifact: a page of HTML, CSS and JavaScript drawn in the chat under your answer, for what markdown cannot carry. A dashboard with live numbers and charts, a formatted document or plan, a tracker, a calculator. The person can keep it, open it beside any page or as a full page, and share it with colleagues. Use it when they ask for a dashboard, a document, a report, a plan or "something I can come back to", not for an ordinary answer. Before writing code against a source, call read_artifact_data to see exactly what it returns.\n' +
-            ARTIFACT_AUTHORING,
+            'Build an artifact: a page of HTML, CSS and JavaScript drawn in the chat under your answer, for what markdown cannot carry. A dashboard with live numbers and charts, a formatted document or plan, a tracker, a calculator. The person can keep it, open it beside any page or as a full page, and share it with colleagues. Use it when they ask for a dashboard, a document, a report, a plan or "something I can come back to", not for an ordinary answer. How to write the page is in the artifacts skill: load it with load_skill first, unless its text is already in this conversation. The page has no network and its own data calls, so one written without the skill does not work.',
           inputSchema: z.object({
             title: z.string().min(1).max(120).describe('Its name, plain: "Weekly business overview".'),
             kind: z
               .enum(['dashboard', 'document', 'page'])
               .describe('dashboard: numbers that update; document: something to read (a plan, a report); page: anything else.'),
-            html: z.string().min(1).max(300000).describe('The body of the page.'),
+            html: z.string().min(1).max(300000).describe('The body of the page, as the artifacts skill describes.'),
             save: z
               .boolean()
               .optional()
@@ -475,7 +486,7 @@ export default defineDynamic({
         }),
         update_artifact: defineTool({
           description:
-            'Change an artifact this person owns: exact find-and-replace edits to its page (preferred: each find is text copied from read_artifact that matches one place), or html to replace the whole page, and/or a new title. save: true keeps it when they ask. Every open copy redraws, for the people it is shared with too. Read it with read_artifact first unless you wrote it earlier in this conversation and have not changed it since.',
+            'Change an artifact this person owns: exact find-and-replace edits to its page (preferred: each find is text copied from read_artifact that matches one place), or html to replace the whole page, and/or a new title. save: true keeps it when they ask. Every open copy redraws, for the people it is shared with too. Load the artifacts skill first unless its text is already in this conversation. Read the page with read_artifact first unless you wrote it earlier in this conversation and have not changed it since.',
           inputSchema: z.object({
             id: z.string().uuid().describe('The artifact id from create_artifact or list_artifacts.'),
             edits: z
@@ -528,7 +539,7 @@ export default defineDynamic({
         }),
         read_artifact_data: defineTool({
           description:
-            'Make one read exactly as an artifact page would with pyre.read(source, input), as this person: the real result, in the shape the page will receive. Call it before writing a page against a source, so the script uses field names that exist. Sources are listed under create_artifact.',
+            'Make one read exactly as an artifact page would with pyre.read(source, input), as this person: the real result, in the shape the page will receive. Call it before writing a page against a source, so the script uses field names that exist. Sources are listed in the artifacts skill.',
           inputSchema: z.object({
             source: z.string().min(1).max(60).describe('The source name, e.g. business_overview or schedule_timesheet.'),
             input: z.record(z.string(), z.unknown()).optional().describe('The input the page will pass.'),

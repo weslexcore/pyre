@@ -1,0 +1,68 @@
+---
+// Printable copy of one Pyre Agent artifact: /admin/ask/artifacts/<id>/print,
+// for paper or a PDF to send. It is not an AdminLayout page, so it repeats the
+// layout's page gate itself; the middleware has already validated the session.
+// Whoever may open the artifact may print it, and one they may not open reads
+// as gone, as on its own page.
+import { canViewPath } from '@/components/admin/adminTools';
+import { ArtifactPrint } from '@/components/admin/artifacts/ArtifactPrint';
+import PrintLayout from '@/layouts/PrintLayout.astro';
+import { etStampWithYear } from '@/lib/client/format';
+import { getDb } from '@/lib/db';
+import { normalizeEmail } from '@/lib/email/address';
+import { isUuid } from '@/lib/http/route';
+import { ARTIFACTS_HREF, artifactHref } from '@/lib/pyre-agent/artifact-types';
+import { loadArtifact } from '@/lib/pyre-agent/artifacts';
+import { PYRE_AGENT_HREF } from '@/lib/pyre-agent/types';
+
+Astro.response.headers.set('Cache-Control', 'private, no-store');
+
+const user = Astro.locals.adminUser ?? null;
+const access = Astro.locals.adminAccess ?? null;
+const allowed = !!user && !!access && canViewPath(access, PYRE_AGENT_HREF);
+const id = (Astro.params.id ?? '').toLowerCase();
+
+let artifact: { title: string; html: string } | null = null;
+let error: string | null = null;
+
+const db = getDb();
+if (!allowed) {
+  Astro.response.status = 403;
+} else if (!db) {
+  error = 'Storage unavailable';
+  Astro.response.status = 503;
+} else {
+  const email = normalizeEmail(user.email);
+  const found = email && isUuid(id) ? await loadArtifact(db, email, id) : null;
+  if (found) {
+    artifact = { title: found.row.title, html: found.row.html };
+  } else {
+    error = 'This artifact is no longer available.';
+    Astro.response.status = 404;
+  }
+}
+---
+
+<PrintLayout
+  title={artifact?.title ?? 'Artifact'}
+  back={artifact
+    ? { href: artifactHref(id), label: 'Artifact' }
+    : { href: ARTIFACTS_HREF, label: 'Artifacts' }}
+  allowed={allowed}
+  error={error}
+  count={artifact ? 1 : 0}
+  portrait
+>
+  {
+    // Not drawn on the server: its frame would load, and say so, before React listens.
+    artifact && (
+      <ArtifactPrint
+        client:only="react"
+        id={id}
+        title={artifact.title}
+        html={artifact.html}
+        printedOn={etStampWithYear(new Date().toISOString())}
+      />
+    )
+  }
+</PrintLayout>

@@ -129,6 +129,11 @@ export function artifactHref(id: string): string {
   return `${ARTIFACTS_HREF}/${id}`;
 }
 
+/** Its printable copy: black on white, with the browser's print dialog (and Save as PDF). */
+export function artifactPrintHref(id: string): string {
+  return `${artifactHref(id)}/print`;
+}
+
 /** The Realtime topic an artifact's changes are broadcast on (the migration's trigger). */
 export function artifactTopic(id: string): string {
   return `pyre-artifact:${id}`;

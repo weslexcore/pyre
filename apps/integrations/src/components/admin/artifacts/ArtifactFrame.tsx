@@ -11,6 +11,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   ARTIFACT_SHELL_URL,
+  type ArtifactPrinting,
   artifactDocument,
   artifactLinkTarget,
   parseArtifactMessage,
@@ -51,6 +52,13 @@ interface Props {
   refreshKey?: number;
   /** Its owner is looking: the checkboxes of its markdown task lists are live. */
   canEdit?: boolean;
+  /**
+   * The copy for paper (ArtifactPrint): drawn black on white, as tall as it
+   * is, and only to be read, so nothing on it changes anything.
+   */
+  printing?: ArtifactPrinting;
+  /** Bump to open the print dialog for it, once it is drawn. */
+  printKey?: number;
 }
 
 export function ArtifactFrame({
@@ -61,9 +69,13 @@ export function ArtifactFrame({
   maxHeight = 460,
   refreshKey = 0,
   canEdit = false,
+  printing,
+  printKey = 0,
 }: Props) {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [shellReady, setShellReady] = useState(false);
+  /** The page itself has loaded and listens (the shell says nothing of its own). */
+  const [pageReady, setPageReady] = useState(false);
   const [height, setHeight] = useState(160);
   const [scriptError, setScriptError] = useState<string | null>(null);
   const reads = useRef<number[]>([]);
@@ -74,6 +86,8 @@ export function ArtifactFrame({
   const drawn = useRef(html);
   const canEditRef = useRef(canEdit);
   canEditRef.current = canEdit;
+  const printingRef = useRef(printing);
+  printingRef.current = printing;
   /** Ticks are saved one after another: each is an edit of the page before it. */
   const ticks = useRef<Promise<void>>(Promise.resolve());
   const writes = useRef<number[]>([]);
@@ -145,6 +159,9 @@ export function ArtifactFrame({
       const message = parseArtifactMessage(event.data);
       if (!message) return;
       switch (message.type) {
+        case 'pyre:ready':
+          setPageReady(true);
+          break;
         case 'pyre:height':
           setHeight(message.height);
           break;
@@ -216,6 +233,15 @@ export function ArtifactFrame({
           break;
         }
         case 'pyre:write': {
+          if (printingRef.current) {
+            post({
+              type: 'pyre:data',
+              id: message.id,
+              ok: false,
+              error: 'This is the copy for printing. Open the artifact to make changes.',
+            });
+            break;
+          }
           const now = Date.now();
           writes.current = writes.current.filter((at) => now - at < 60_000);
           if (writes.current.length >= MAX_WRITES_PER_MINUTE) {
@@ -307,7 +333,12 @@ export function ArtifactFrame({
    */
   const drawShell = () => {
     drawn.current = htmlRef.current;
-    post({ type: 'pyre:render', doc: artifactDocument(htmlRef.current, canEditRef.current) });
+    setPageReady(false);
+    post({
+      type: 'pyre:render',
+      doc: artifactDocument(htmlRef.current, canEditRef.current, printingRef.current),
+      print: printingRef.current !== undefined,
+    });
     setShellReady(true);
   };
 
@@ -328,6 +359,13 @@ export function ArtifactFrame({
     frameRef.current?.contentWindow?.postMessage({ type: 'pyre:refresh' }, window.location.origin);
   }, [shellReady, refreshKey]);
 
+  const printed = useRef(0);
+  useEffect(() => {
+    if (!pageReady || printed.current === printKey) return;
+    printed.current = printKey;
+    frameRef.current?.contentWindow?.postMessage({ type: 'pyre:print' }, window.location.origin);
+  }, [pageReady, printKey]);
+
   return (
     <div className={fill ? 'flex min-h-0 flex-1 flex-col' : ''}>
       <iframe
@@ -336,7 +374,7 @@ export function ArtifactFrame({
         onLoad={drawShell}
         title={title}
         data-testid="artifact-frame"
-        className={`block w-full rounded-md border-0 bg-[var(--pyre-black)] ${fill ? 'min-h-0 flex-1' : ''}`}
+        className={`block w-full border-0 ${printing ? 'bg-white' : 'rounded-md bg-[var(--pyre-black)]'} ${fill ? 'min-h-0 flex-1' : ''}`}
         style={fill ? undefined : { height: Math.max(80, Math.min(height, maxHeight)) }}
       />
       {confirming[0] && (
