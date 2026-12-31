@@ -12,7 +12,6 @@
 // what is being worked on.
 
 import type { APIRoute } from 'astro';
-import { claudeRefusal } from '@/lib/claude';
 import { getDb } from '@/lib/db';
 import { normalizeEmail } from '@/lib/email/address';
 import { gateMutation, isUuid, json, readJsonBody } from '@/lib/http/route';
@@ -109,16 +108,11 @@ export const POST: APIRoute = async ({ cookies, request }) => {
     const message = error instanceof Error ? error.message : String(error);
     console.error(`[sop-assist] ${mode} ${sop.slug}:`, message);
     const timedOut = error instanceof Error && error.name === 'TimeoutError';
-    // Out of credit, over the spend limit, a bad key: trying again won't help,
-    // so say what Anthropic said.
-    const refusal = claudeRefusal(error);
     return json(
       {
         error: timedOut
           ? 'The assistant took too long. Try again, or work on a shorter section.'
-          : refusal
-            ? `The assistant could not finish. Anthropic said: ${refusal}`
-            : 'The assistant could not finish. Try again in a moment.',
+          : 'The assistant could not finish. Try again in a moment.',
       },
       502
     );

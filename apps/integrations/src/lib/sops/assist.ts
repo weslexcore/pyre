@@ -8,18 +8,18 @@
 // editing accepts it and presses Save, so the version history records them
 // as the author, the same as any other edit.
 //
-// One structured call to Claude, made from this app: no tools, no
+// One structured call through AI Gateway, made from this app: no tools, no
 // agent session, nothing it can read beyond what is passed in. The library
 // context (the other documents' titles and two from the same section as
-// style examples) is limited to what the person asking may view. The key is
-// Pyre's own Anthropic key (lib/claude.ts); without one the assistant is off.
+// style examples) is limited to what the person asking may view. Gateway
+// credentials come from lib/jev.ts, so the assistant is off wherever Jev is.
 // Server-only.
 
-import { generateText, type LanguageModel, Output } from 'ai';
+import { createGateway, generateText, type LanguageModel, Output } from 'ai';
 import { z } from 'zod';
-import { type ClaudeModel, claude, claudeAvailable } from '@/lib/claude';
 import type { SopRow } from '@/lib/db';
 import type { Db } from '@/lib/http/route';
+import { jevOptions } from '@/lib/jev';
 import { getSetting } from '@/lib/settings/store';
 import { MAX_ASSIST_CHAT_MESSAGES, MAX_ASSIST_CHAT_TEXT } from './assist-limits';
 import { canViewSop, type SopViewer } from './levels';
@@ -30,7 +30,7 @@ import { MAX_SOP_CHANGE_NOTE, MAX_SOP_CONTENT, MAX_SOP_TITLE } from './save-vers
  * and answers within the 60s function budget (astro.config.mjs) where Opus
  * may not on a long document.
  */
-export const SOP_ASSIST_MODEL: ClaudeModel = 'anthropic/claude-sonnet-5.5';
+export const SOP_ASSIST_MODEL = 'anthropic/claude-sonnet-5.5';
 
 /** Under the 60s function limit, so a slow answer fails cleanly. */
 const ASSIST_TIMEOUT_MS = 55_000;
@@ -331,12 +331,21 @@ export async function loadAssistContext(
   };
 }
 
+/** The Gateway model, or null when AI Gateway cannot be reached from here. */
+function assistModel(): LanguageModel | null {
+  const options = jevOptions();
+  if (!options) return null;
+  return options.apiKey
+    ? createGateway({ apiKey: options.apiKey }).languageModel(SOP_ASSIST_MODEL)
+    : SOP_ASSIST_MODEL;
+}
+
 /**
  * Whether the assistant is offered: switched on at /admin/settings
- * (sops.assist) and an Anthropic key set here.
+ * (sops.assist) and AI Gateway reachable from here.
  */
 export async function sopAssistEnabled(): Promise<boolean> {
-  return claudeAvailable() && (await getSetting('sops.assist'));
+  return jevOptions() !== null && (await getSetting('sops.assist'));
 }
 
 /** A leading "# Title" line the model (or the create form's stub) left in the body. */
@@ -347,15 +356,16 @@ function stripTitleHeading(content: string, title: string): string {
 }
 
 /**
- * Ask for a proposal. Throws when there is no Anthropic key, the call fails
+ * Ask for a proposal. Throws when the Gateway is unreachable, the call fails
  * or times out, or the answer does not fit an SOP (the route reports it).
  */
 export async function runSopAssist(
   request: AssistRequest,
   options: { model?: LanguageModel } = {}
 ): Promise<AssistProposal> {
-  const model = options.model ?? claude(SOP_ASSIST_MODEL);
-  if (!model) throw new Error('The writing assistant is not configured here (no Anthropic key)');
+  const model = options.model ?? assistModel();
+  if (!model)
+    throw new Error('The writing assistant is not configured here (no AI Gateway access)');
 
   const { output } = await generateText({
     model,

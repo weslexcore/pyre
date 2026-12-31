@@ -6,6 +6,7 @@ import {
   type DelegateContext,
   delegate,
   delegateInput,
+  gatewayCost,
   type HelperTask,
   helperLevel,
   recordTools,
@@ -36,6 +37,16 @@ describe('helperLevel', () => {
     expect(helperLevel('high', 'low')).toBe('low');
     expect(helperLevel('high', 'medium')).toBe('medium');
     expect(helperLevel('low', 'high')).toBe('low');
+  });
+});
+
+describe('gatewayCost', () => {
+  it('reads the cost as the gateway sends it, and nothing else', () => {
+    expect(gatewayCost({ gateway: { cost: '0.0123' } })).toBe(0.0123);
+    expect(gatewayCost({ gateway: { cost: 0 } })).toBe(0);
+    expect(gatewayCost({ gateway: { cost: 'free' } })).toBeUndefined();
+    expect(gatewayCost({ gateway: {} })).toBeUndefined();
+    expect(gatewayCost(undefined)).toBeUndefined();
   });
 });
 

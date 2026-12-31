@@ -18,7 +18,6 @@
 
 import { generateText, isStepCount, type ToolSet, tool } from 'ai';
 import { z } from 'zod';
-import { type ClaudeModel, claude, claudeCost } from '../claude';
 import { KNOWLEDGE_MODELS } from '../models';
 import { INTELLIGENCES, type Intelligence, type KnowledgeScope } from '../role';
 import { canRead } from './area-reads';
@@ -86,14 +85,21 @@ export interface HelperUsage {
 
 /** Runs one helper's loop. Reports each model call's usage as it lands, so a stopped helper's is kept. */
 export type RunHelper = (
-  request: { model: ClaudeModel; system: string; prompt: string; tools: ToolSet },
+  request: { model: string; system: string; prompt: string; tools: ToolSet },
   onUsage: (usage: HelperUsage) => void,
   signal: AbortSignal
 ) => Promise<string>;
 
-const claudeRun: RunHelper = async ({ model, system, prompt, tools }, onUsage, signal) => {
+/** What AI Gateway charged for a call, from its metadata. */
+export function gatewayCost(metadata: unknown): number | undefined {
+  const raw = (metadata as { gateway?: { cost?: unknown } } | undefined)?.gateway?.cost;
+  const cost = typeof raw === 'string' && raw.trim() ? Number(raw) : raw;
+  return typeof cost === 'number' && Number.isFinite(cost) && cost >= 0 ? cost : undefined;
+}
+
+const gatewayRun: RunHelper = async ({ model, system, prompt, tools }, onUsage, signal) => {
   const result = await generateText({
-    model: claude(model),
+    model,
     // As the agent itself runs (agent/agent.ts): quick, on every model.
     reasoning: 'low',
     system,
@@ -104,17 +110,16 @@ const claudeRun: RunHelper = async ({ model, system, prompt, tools }, onUsage, s
     prepareStep: ({ stepNumber }) =>
       stepNumber >= MAX_STEPS - 1 ? { toolChoice: 'none' as const } : undefined,
     maxOutputTokens: MAX_OUTPUT_TOKENS,
-    // Each step re-reads the ones before it: cache up to the end of the last.
-    providerOptions: { anthropic: { cacheControl: { type: 'ephemeral' } } },
+    providerOptions: { gateway: { caching: 'auto' } },
     abortSignal: signal,
     onStepEnd: (step) => {
-      const usage = {
+      onUsage({
+        costUsd: gatewayCost(step.providerMetadata),
         inputTokens: step.usage.inputTokens,
         outputTokens: step.usage.outputTokens,
         cacheReadTokens: step.usage.inputTokenDetails?.cacheReadTokens,
         cacheWriteTokens: step.usage.inputTokenDetails?.cacheWriteTokens,
-      };
-      onUsage({ ...usage, costUsd: claudeCost(model, usage) });
+      });
     },
   });
   return result.text;
@@ -323,7 +328,7 @@ export async function delegate(
   tasks: readonly HelperTask[],
   ctx: DelegateContext
 ): Promise<{ count: number; reports: HelperReport[]; note: string }> {
-  const run = ctx.run ?? claudeRun;
+  const run = ctx.run ?? gatewayRun;
   const reports = await Promise.all(
     tasks.map(async (task, index): Promise<HelperReport> => {
       const intelligence = helperLevel(task.intelligence, ctx.ceiling);

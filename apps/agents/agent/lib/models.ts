@@ -1,16 +1,15 @@
-// Which model each role runs on. All of them are Claude, called directly at
-// Anthropic (./claude). In its own file, not agent.ts, so the channel can log
-// the model a turn ran on and the tests can read the choice.
+// Which model each role runs on. Model strings route through Vercel AI
+// Gateway. In its own file, not agent.ts, so the channel can log the model a
+// turn ran on and the tests can read the choice.
 
 import type { SessionAuth } from 'eve/context';
-import type { ClaudeModel } from './claude';
 import { type Intelligence, intelligenceOf } from './role';
 
-export const SCHEDULER_MODEL: ClaudeModel = 'anthropic/claude-opus-5.6';
-export const SUGGESTER_MODEL: ClaudeModel = 'anthropic/claude-opus-5.6';
+export const SCHEDULER_MODEL = 'anthropic/claude-opus-5.6';
+export const SUGGESTER_MODEL = 'anthropic/claude-opus-5.6';
 
 /** The knowledge assistant's models, by the chat's Intelligence choice. */
-export const KNOWLEDGE_MODELS: Record<Intelligence, ClaudeModel> = {
+export const KNOWLEDGE_MODELS: Record<Intelligence, string> = {
   low: 'anthropic/claude-haiku-5.5',
   medium: 'anthropic/claude-sonnet-5.6',
   high: 'anthropic/claude-opus-5.6',
@@ -40,6 +39,6 @@ export const MODEL_OPTIONS = {
 } as const;
 
 /** The model a knowledge turn is answered with. */
-export function knowledgeModelOf(auth: SessionAuth | undefined): ClaudeModel {
+export function knowledgeModelOf(auth: SessionAuth | undefined): string {
   return KNOWLEDGE_MODELS[intelligenceOf(auth)];
 }
