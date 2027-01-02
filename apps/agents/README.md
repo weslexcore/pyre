@@ -51,8 +51,19 @@ A conversation is summarized once it reaches 250k tokens (`compaction` in
 gets to 500k (`contextWindowFor` in `agent/lib/models.ts`): it is one turn, so
 the prompt cache holds and summarizing would cost more than it saves.
 
+A conversation starts with the tools most questions need and a list of skills.
+Each skill in `agent/lib/knowledge/areas` is one area of work (the schedule,
+customer email, campaigns, …): its instructions and the definitions of its
+tools, in one file. `load_skill` brings them in as a tool result and `use_tool`
+runs the tools, so a conversation pays only for the areas it touches and the
+prompt cache holds when it loads one. Changing the real tool list part way
+through would write the whole conversation to the cache again. The audit log
+and the chat record the tool itself, not `use_tool` (`calledTool` in
+`agent/lib/knowledge/audit.ts`). A person's list leaves out the areas they
+have no access to, and every tool still checks access itself.
+
 For a question with separate parts, the agent can hand them to helpers with
-`delegate` (`agent/lib/knowledge/helpers.ts`): up to five bounded, read-only
+`delegate` (the `helpers` skill; `agent/lib/knowledge/helpers.ts`): up to five bounded, read-only
 tool loops that run side by side inside the tool call, each on the level the
 agent picks, never above the message's own. They are not eve subagents, which
 answer in a later turn; the chat, the audit log, routines and task replies all

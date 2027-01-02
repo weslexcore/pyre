@@ -20,6 +20,7 @@ const { getAvailability, getDuties, getScheduleChanges, getScheduleRequests, get
 const { proposeAvailability, proposeRequestDecisions, proposeShiftCrew } = await import(
   '../agent/lib/knowledge/schedule-edits'
 );
+const { areaSkills } = await import('../agent/lib/knowledge/areas');
 const { knowledgeInstructionsFor, scheduleAccessLine } = await import(
   '../agent/lib/prompts/knowledge'
 );
@@ -184,8 +185,9 @@ describe('scheduleAccessLine', () => {
   it('lands in the knowledge prompt', () => {
     const prompt = knowledgeInstructionsFor('2026-11-30', EMPLOYEE);
     expect(prompt).toContain(scheduleAccessLine(EMPLOYEE));
-    expect(prompt).toContain('`get_schedule_requests`');
-    expect(prompt).toContain('`get_timesheet`');
+    const { schedule } = areaSkills(EMPLOYEE);
+    expect(schedule.markdown).toContain('`get_schedule_requests`');
+    expect(schedule.markdown).toContain('`get_timesheet`');
   });
 });
 

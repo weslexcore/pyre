@@ -82,6 +82,20 @@ export function createStreamReducerState(): StreamReducerState {
   return { blockText: '', turnId: null, cancelled: false };
 }
 
+/**
+ * The tool a call was for. The agent runs a skill's tool through use_tool; the
+ * chat shows, and looks for proposals by, the tool itself. The agent records
+ * its trail the same way (apps/agents/agent/lib/knowledge/audit.ts): change
+ * them together.
+ */
+function calledTool(
+  tool: string,
+  input: Record<string, unknown>
+): { tool: string; input: Record<string, unknown> } {
+  if (tool !== 'use_tool' || typeof input.tool !== 'string') return { tool, input };
+  return { tool: input.tool, input: isRecord(input.input) ? input.input : {} };
+}
+
 /** Reduce one upstream Eve event to what the island needs, or null to skip it. */
 export function reduceStreamEvent(
   event: UpstreamEvent,
@@ -114,8 +128,7 @@ export function reduceStreamEvent(
         .filter((a) => a.kind === 'tool-call' && typeof a.toolName === 'string')
         .map<AskToolCall>((a) => ({
           callId: typeof a.callId === 'string' ? a.callId : '',
-          tool: a.toolName as string,
-          input: isRecord(a.input) ? a.input : {},
+          ...calledTool(a.toolName as string, isRecord(a.input) ? a.input : {}),
         }));
       return calls.length > 0 ? { type: 'activity', calls } : null;
     }
