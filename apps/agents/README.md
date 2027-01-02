@@ -281,7 +281,7 @@ in its text, and again when a file is added to it.
   lists are live for the owner, and a tick is written back into the page's
   own text as `[x]`, which is what `read_artifact` returns. Print on an
   artifact opens its printable copy (`/admin/ask/artifacts/<id>/print`), the
-  same frame in black on white, to print or save as a PDF
+  same frame in black on white, and the print dialog, to print or save as a PDF
   (`lib/pyre-agent/artifact-print.ts` there). How to write a page (the format,
   styles, sources, changes, printing) is the `artifacts` skill
   (`agent/skills/artifacts.ts`, text in `agent/lib/prompts/artifacts.ts`),

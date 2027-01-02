@@ -30,7 +30,7 @@
 // Pure strings, client-bundle-safe; exported for tests.
 
 import { ARTIFACT_MARKDOWN_SOURCE, ARTIFACT_MARKDOWN_WIRING } from './artifact-markdown';
-import { ARTIFACT_PRINT_CSS, ARTIFACT_PRINT_RUNTIME } from './artifact-print';
+import { ARTIFACT_PRINT_ASK, ARTIFACT_PRINT_CSS, ARTIFACT_PRINT_RUNTIME } from './artifact-print';
 
 /** The shell's policy, inherited by the artifact inside it. */
 export const ARTIFACT_CSP = [
@@ -112,12 +112,17 @@ export function artifactDocument(
 <meta name="viewport" content="width=device-width, initial-scale=1">
 ${printing ? `<title>${title}</title>\n` : ''}<style>${ARTIFACT_BASE_CSS}${printing ? ARTIFACT_PRINT_CSS : ''}</style>
 <script>${ARTIFACT_RUNTIME}</script>
-${printing ? `<script>${ARTIFACT_PRINT_RUNTIME}</script>\n` : ''}</head>
+<script>${printing ? ARTIFACT_PRINT_RUNTIME : ARTIFACT_PRINT_ASK}</script>
+</head>
 <body>
 ${printing ? `<p class="pyre-printed">${title} · Printed ${escapeText(printing.printedOn)}</p>\n` : ''}${html}
 </body>
 </html>`;
 }
+
+const PRINT_STATES = ['waiting', 'opening', 'failed'] as const;
+/** After a press of Print: waiting for live data, asking the browser, or no dialog came. */
+export type ArtifactPrintState = (typeof PRINT_STATES)[number];
 
 /** Messages the artifact sends up (through the shell). */
 export type ArtifactMessage =
@@ -127,6 +132,8 @@ export type ArtifactMessage =
   | { type: 'pyre:height'; height: number }
   | { type: 'pyre:error'; message: string }
   | { type: 'pyre:open'; href: string }
+  | { type: 'pyre:print' }
+  | { type: 'pyre:print-state'; state: ArtifactPrintState }
   | { type: 'pyre:task'; block: number; index: number; checked: boolean };
 
 /** Read an untrusted message from the frame; null for anything else. */
@@ -135,7 +142,12 @@ export function parseArtifactMessage(data: unknown): ArtifactMessage | null {
   const m = data as Record<string, unknown>;
   switch (m.type) {
     case 'pyre:ready':
+    case 'pyre:print':
       return { type: m.type };
+    case 'pyre:print-state': {
+      const state = PRINT_STATES.find((known) => known === m.state);
+      return state ? { type: m.type, state } : null;
+    }
     case 'pyre:read':
       if (typeof m.id !== 'number' || typeof m.source !== 'string' || m.source.length > 60) {
         return null;

@@ -134,6 +134,11 @@ export function artifactPrintHref(id: string): string {
   return `${artifactHref(id)}/print`;
 }
 
+/** What a Print button opens: the printable copy, with the print dialog opening on it by itself. */
+export function artifactPrintNowHref(id: string): string {
+  return `${artifactPrintHref(id)}?dialog=1`;
+}
+
 /** The Realtime topic an artifact's changes are broadcast on (the migration's trigger). */
 export function artifactTopic(id: string): string {
   return `pyre-artifact:${id}`;

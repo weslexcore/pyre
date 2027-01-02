@@ -12,11 +12,12 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ARTIFACT_SHELL_URL,
   type ArtifactPrinting,
+  type ArtifactPrintState,
   artifactDocument,
   artifactLinkTarget,
   parseArtifactMessage,
 } from '@/lib/pyre-agent/artifact-frame';
-import { toggleArtifactTask } from '@/lib/pyre-agent/artifact-types';
+import { artifactPrintNowHref, toggleArtifactTask } from '@/lib/pyre-agent/artifact-types';
 import { goToPage } from '@/lib/pyre-agent/open-page';
 import { reloadViews } from './useArtifact';
 
@@ -59,6 +60,8 @@ interface Props {
   printing?: ArtifactPrinting;
   /** Bump to open the print dialog for it, once it is drawn. */
   printKey?: number;
+  /** What became of it: the print page says so, as a dialog that stays shut does not. */
+  onPrintState?: (state: ArtifactPrintState) => void;
 }
 
 export function ArtifactFrame({
@@ -71,6 +74,7 @@ export function ArtifactFrame({
   canEdit = false,
   printing,
   printKey = 0,
+  onPrintState,
 }: Props) {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [shellReady, setShellReady] = useState(false);
@@ -88,6 +92,8 @@ export function ArtifactFrame({
   canEditRef.current = canEdit;
   const printingRef = useRef(printing);
   printingRef.current = printing;
+  const onPrintStateRef = useRef(onPrintState);
+  onPrintStateRef.current = onPrintState;
   /** Ticks are saved one after another: each is an edit of the page before it. */
   const ticks = useRef<Promise<void>>(Promise.resolve());
   const writes = useRef<number[]>([]);
@@ -161,6 +167,16 @@ export function ArtifactFrame({
       switch (message.type) {
         case 'pyre:ready':
           setPageReady(true);
+          break;
+        case 'pyre:print':
+          // A Print button of the page's own. Only a press opens a tab: the
+          // page's script could ask at any time.
+          if (!printingRef.current && navigator.userActivation?.isActive !== false) {
+            window.open(artifactPrintNowHref(idRef.current), '_blank', 'noopener');
+          }
+          break;
+        case 'pyre:print-state':
+          onPrintStateRef.current?.(message.state);
           break;
         case 'pyre:height':
           setHeight(message.height);
